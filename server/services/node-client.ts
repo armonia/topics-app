@@ -44,6 +44,7 @@ export type NodeFailureReason =
   | "rejected"
   | "model_rejected"
   | "paused"
+  | "blocked_copy"
   | "not_found"
   | "server_error";
 
@@ -410,11 +411,8 @@ async function readErrorBody(res: Response): Promise<{ error?: string; code?: st
 }
 
 /**
- * An HTTP answer that is not ok, named. The node's gate writes `code` next to
- * `error` (server.ts, the `host_not_allowed` branch), and the runs route is
- * does the same with `no_such_repo` (older nodes send only `error`): the code wins over the status
- * whenever it is there, because the status alone cannot tell a wrong host
- * from a revoked device (both 403).
+ * An HTTP answer that is not ok, named. The node writes `code` next to `error` (older nodes only
+ * `error`): the code wins over the status, which alone cannot tell a wrong host from a revoked device.
  */
 function isNodeRouteUrl(url: string): boolean {
   try {
@@ -447,6 +445,8 @@ async function nodeErrorFromResponse(res: Response, what: string, url: string): 
   // a verdict, not a silence.
   // The origin project (or the node's own) is paused: nothing started, the card waits for "Continua".
   if (body.code === "project_paused") return new NodeError("paused", msg, res.status);
+  // The node's old copy of the card cannot be replaced: a card there still waits on it. The node is alive.
+  if (body.code === "blocks_live_dependent") return new NodeError("blocked_copy", msg, res.status);
   if (body.code === "invalid_task_model") return new NodeError("model_rejected", msg, res.status);
   if (res.status === 400 || res.status === 422) return new NodeError("rejected", msg, res.status);
   return new NodeError("server_error", msg, res.status);
