@@ -4884,6 +4884,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50546154222",
       "shard": "6",
       "at": "2026-12-19T22:36:56.912Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "new activity lifts a row over the others: it travels there",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: row lifted by recency: no single frame may carry most of the move ({\"start\":296,\"end\":93,\"distance\":203,\"intermediate\":4,\"maxStep\":166})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 142.1\nReceived:    166",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "2",
+      "at": "2026-12-19T22:55:45.808Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "the drawer slides on transform alone, at a constant width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: drawer closing: no single frame may carry most of the move ({\"start\":0,\"end\":-375,\"distance\":375,\"intermediate\":4,\"maxStep\":329})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 262.5\nReceived:    329",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "2",
+      "at": "2026-12-19T22:55:45.808Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "3",
+      "at": "2026-12-19T22:51:55.601Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "3",
+      "at": "2026-12-19T22:51:55.601Z"
+    },
+    {
+      "file": "dictation-hermetic.spec.ts",
+      "title": "⌘⇧D: il testo trascritto entra nel composer AL CURSORE",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByRole('textbox', { name: /Campo del messaggio|Message input for/ })\nExpected pattern: /git rebase --onto main/i\nReceived string:  \"prima dopo\"\nTimeout: 30000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 30000ms\n  - waiting for getByRole('textbox', { name: /Campo del messaggio|Message input for/ })\n    63 × locator resolved to <textarea rows=\"1\" placeholder=\"Messaggio…\" data-testid=\"chat-message-input\" aria-describedby=\"chat-input-hint\" aria-label=\"Campo del messaggio per dictation-hermetic-1797720728119\" class=\"flex-1 min-…",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "1",
+      "at": "2026-12-19T22:56:45.983Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/famed-seam` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/famed-seam` (il ramo è intatto).\", \"createdAt\": \"2026-12-19T22:43:19.761Z\", \"id\": \"67b2d1bb-faf6-49d0-8a56-e94fce63a7a6\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"def556ec-aa32-43cc-b91f-a…",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "1",
+      "at": "2026-12-19T22:56:45.983Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13910/api/hub/contesto\",\n+   \"request http://localhost:13910/api/hub/hub-config\",\n+ ]",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "5",
+      "at": "2026-12-19T22:53:53.125Z"
+    },
+    {
+      "file": "drag-no-text-selection.spec.ts",
+      "title": "TOPIC-BROWSER-01s: trascinando la barra sopra il testo della chat non si seleziona niente, durante e dopo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the chat can no longer be selected after a drag\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0",
+      "sha": "2af98c16867d358dc3c7745f73332ad799e224f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50548809249",
+      "shard": "6",
+      "at": "2026-12-19T22:54:42.468Z"
     }
   ]
 }
