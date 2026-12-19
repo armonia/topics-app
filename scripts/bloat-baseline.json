@@ -687,8 +687,9 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 2286,
+      "lines": 2409,
       "why": [
+        "2026-12-18, a node rerun keeps its pull request and origin branch (card 09047c0e): 2286 on the baseline -> 2409, +123 of which this card adds the delegated pre-node push and a failed push that requeues the card with the reason; the rest is main growth since the baseline.",
         "2026-12-10, a delivery that is not on origin never reaches review (card 175d67c2): 2270 on main -> 2286, +16 the publish check in conclude() that parks the card with the reason.",
         "2026-12-06, lossless restart (PR 2438): 1986 -> 2152, +166 a silent node keeps its run instead of a cancel and a rerun, a delivery cut in its measure resumes the measure, and the boot tells reattached runs apart from untouched cards.",
         "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
