@@ -18,6 +18,7 @@
  * with a fake node, a fake clock and no repository at all
  * (`task-dispatcher-remote-node.test.ts`).
  */
+import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
@@ -985,13 +986,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         } } : {}),
       };
       emit(svc.setDispatchState({ taskId: task.id, state: CHIP_WORKING }));
-      lateComment.writeNote(task.id, runId);
+      lateComment.writeNote(task.id);
       try {
         svc.addComment({
           taskId: task.id, author: "system", kind: "service",
           content:
-            `Questa card gira sul nodo «${name}» (corsa \`${runId.slice(0, 8)}\`). ` +
-            "Stato e commenti di servizio arrivano qui a ogni giro; il ramo torna a consegna fatta.",
+            runsOnNodeNote(name),
         });
       } catch { /* best-effort: the note never blocks the dispatch */ }
     } catch (err) {
@@ -1023,6 +1023,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       if (nodeFailureReason(err) === "paused") {
         try { releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true }); }
         catch (e) { log(`nodo: la card ${task.id} non è tornata in coda dopo la pausa`, e); }
+        return;
+      }
+      // The node is alive but refuses to replace its old copy of this card: another card there
+      // waits on it. Retrying the same node every round changes nothing, so the card leaves it
+      // (skipped for a while) and the thread names the blocker the node reported.
+      if (nodeFailureReason(err) === "blocked_copy") {
+        const why = err instanceof Error ? err.message : String(err);
+        const note = `Il nodo «${name}» è vivo ma non sostituisce la vecchia copia di questa card, perché una sua card la aspetta come blocco: ${why}.`;
+        if (!requeueOffMachine(task.id, `${note} Tolgo la macchina fissa e la rimetto in coda: riparte su un'altra macchina.`, undefined, machineId)) {
+          parkNodeCard(task, note);
+        }
         return;
       }
       // The node does not run this card's model: another machine may. The card
@@ -1590,10 +1601,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       }
       const spent = red && parkWhenSpent ? svc.get(taskId)?.task : undefined;
       if (red && spent) { parkNodeCard(spent, nodePreReviewExhaustedReason(name, red)); return; }
-      const reason = planted.planted
-        ? `Consegnato dal nodo «${name}»: il ramo \`${branch}\` è stato piantato in questo checkout` +
-          (planted.commit ? ` su \`${planted.commit.slice(0, 8)}\`.` : ".")
-        : `Consegnato dal nodo «${name}», ma il ramo non è arrivato: ${planted.reason ?? "motivo non dichiarato"}.`;
+      const reason = branchFromNodeNote(name, planted.planted, planted.reason);
       const nextMove = planted.planted
         ? "Da qui l'atterraggio è quello di sempre: guarda il diff e approva, oppure rimandala indietro."
         : "Il lavoro è sul nodo, non qui: sistema quello che manca e rimanda indietro la card per farla riconsegnare.";
@@ -1659,7 +1667,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
         };
       });
-      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling }), timedOut])
+      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling, waitCeilingMs: host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS }), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
         .then((red) => {
           // Another measure of this card is running and never moves it out of in_progress: nobody else would
@@ -1871,8 +1879,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           inFlight.delete(taskId);
           parkNodeCard(
             task,
-            `Il nodo «${nodeName(node.machineId)}» ha ancora la copia della consegna precedente (corsa \`${node.runId.slice(0, 8)}\`) ` +
-              "e non la cancella: cancellala là, poi rimetti la card in coda.",
+            nodeKeepsOldCopyNote(nodeName(node.machineId)),
           );
         }
         continue;

@@ -210,6 +210,7 @@ describe('outbound registry contract', () => {
       'browser:close-pane',
       'browser:focus-pane',
       'browser:force-open',
+      'browser:login-done',
       'browser:login-request',
       'browser:navigate',
       'browser:open-near-pane',
@@ -464,9 +465,12 @@ describe('outbound registry contract', () => {
   // names (CONNECTION-PROGRESS-01).
   // 113 -> 114: `person-key:changed`, the signing key registered for the person
   // changed (PERSON-SIG-04). Sender `server/lib/person-key-store.ts`.
-  // 114 -> 115: `open-questions:updated`, the list of questions an agent pinned above a chat.
-  test('all 115 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(115);
+  // 114 -> 115: `browser:login-done`, the wait on a detached login ended and the
+  // topic goes back to the main window (card 92de2897). Sender
+  // `server/routes/browser-login-request.ts`, listener `usePanelLifecycle`.
+  // 115 -> 116: `open-questions:updated`, the list of questions an agent pinned above a chat.
+  test('all 116 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(116);
   });
 });
 

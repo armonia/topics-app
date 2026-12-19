@@ -381,6 +381,21 @@ sessione.
 - **WHEN** l'agente chiama `list_tasks` senza `scope`
 - **THEN** riceve solo i task di P
 
+### Requirement: KANBAN-SHORT-TASK-ID-01 — get_task accetta l'id breve che gli agenti citano
+
+Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `get_task` (e `resolve_tab` sul link di una card) riceve un riferimento di almeno 8 caratteri che è prefisso di UN solo id della board, SHALL restituire quella card. Quando il prefisso ne colpisce più d'una, SHALL rispondere 409 con l'elenco dei candidati, senza indovinare. Un riferimento più corto di 8 caratteri non è un id breve e SHALL restare 404.
+
+#### Scenario: id breve univoco
+- **GIVEN** una card il cui id inizia con `b65c8543`
+- **WHEN** l'agente chiama `get_task` con `b65c8543`
+- **THEN** la risposta SHALL essere la card
+
+#### Scenario: prefisso ambiguo
+- **GIVEN** due card della stessa board i cui id iniziano con lo stesso prefisso di 8 caratteri
+- **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
+- **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
+
+
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: the global switch lives on the reserved `project_id='*'` row behind `/api/all-boards/settings` (`server/routes/tasks.ts:1985`), covered by BOARD-06 and BOARD-08.
@@ -6312,6 +6327,15 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
 
+### Requirement: KANBAN-LAND-NODE-QUEUE-01 — A node delivery waiting for a meter slot is queued, not measuring
+
+The node delivery meter SHALL count as measuring only the cards that hold one of its slots. A card waiting for a slot SHALL be queued, apart: `isMeasuring` SHALL be false for it, and it SHALL be measured on the commit delivered when its slot frees up, so the card gets its checks state on that commit. A second request for a card already queued SHALL join the first one and leave a note on the card, never return mute.
+
+#### Scenario: a fourth delivery with three measures running
+- **GIVEN** three node deliveries being measured with three slots
+- **WHEN** a fourth node delivery asks to be measured
+- **THEN** it SHALL be queued and not measuring, a second request for it SHALL join the first with a note on the card, and when a slot frees up it SHALL be measured and carry a checks state on its delivered commit
+
 ### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 
 In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
@@ -6419,6 +6443,23 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a project whose publish mode is `publish-script` or `none`
 - **WHEN** the card goes to review
 - **THEN** the board SHALL NOT push the branch; `publish-script` only checks the commits are on the local main
+
+### Requirement: KANBAN-145 - The server's GitHub calls leave through one paced queue, and bulk operations can leave from a node
+
+Every GitHub call of the server (any `gh`, and git's push, fetch, pull, ls-remote and clone) SHALL wait in one queue, a token bucket configured by `TOPICS_GITHUB_RATE` (calls per second, default 1) and `TOPICS_GITHUB_BURST` (default 3): no burst above the bucket leaves, and no queued call is dropped. A bulk operation (the cancellation of many runs) SHALL run as one batch: with `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix and the batch at least `TOPICS_GITHUB_BULK_MIN` (default 5) large, the batch SHALL leave from that command in one invocation, not from this machine. No host or address is wired in the code.
+
+#### Scenario: fifty calls asked together
+- **GIVEN** a configured rate and burst
+- **WHEN** the server asks for 50 GitHub calls at once
+- **THEN** no window of time sees more calls than burst plus rate times the window, and all 50 complete
+
+#### Scenario: a bulk cancellation with a remote configured
+- **GIVEN** `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix
+- **WHEN** the server cancels 28 runs
+- **THEN** the remote command runs once and every `gh run cancel` runs on its side, none from this machine
+
+> Born on 18/12/2026: 28 `gh run cancel` back to back from the Mac got the pair Mac -> api.github.com blocked by the router's IDS for an hour; no land, pull request or check went out from 11:15 to 12:13.
+> Tests: `server/services/github-gate.test.ts`.
 
 ### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
 
@@ -6562,6 +6603,62 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
 
+### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with free pages short, or the kernel's pressure level
+
+On macOS the dispatcher SHALL admit no card while ANY of these holds on the memory signal's newest fresh sample, even when the available-memory floor reads room: `kern.memorystatus_vm_pressure_level` at or above `mem_gate_pressure_level` (default 2, warn); `vm_stat` "Pages free" under `mem_gate_free_mb` (default 1024 MB) together with RAM held by the compressor over `mem_gate_compressor_pct` (default 20%) of total RAM; swap used (`sysctl vm.swapusage`) grown by more than `mem_gate_swap_growth_mb` (default 1024 MB) over the last `mem_gate_swap_growth_min` minutes (default 15). A high but still swap SHALL NOT close admissions alone. The hold SHALL have no first-card exemption, a full disk SHALL speak first, and the reason SHALL name the cause with its numbers in the log and on the waiting card. Off macOS nothing SHALL change.
+
+#### Scenario: the 16:40 swap reading
+- **GIVEN** swap at 4.7 of 6 GB, grown from 3.5 GB in the last 10 minutes, with 110 MB free
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `swap`
+
+#### Scenario: the calm 17:05 reading
+- **GIVEN** 2.4 GB free, 24.5% compressed, swap at 61% and still, kernel level 1
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL stay open
+
+#### Scenario: compression and kernel level
+- **GIVEN** 8.5 GB compressed on 32 GB with 830 MB free, or kernel level 2
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `compressor` or `pressure`
+
+> Born on 18/12/2026: at 16:40 Beeper and Discord would not open (31 of 32 GB used, 110-830 MB free, 8.5 GB compressed, swap 4.7/6 GB) while cards kept starting. The same Mac at 17:05, calm, read swap 61% and still, 24.5% compressed and 2.4 GB free: macOS does not give swap back, hence growth instead of a share, and the compressor only with free pages short.
+> Tests: `server/services/mac-memory-pressure-gate.test.ts`.
+
+### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
+
+La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`
+(typecheck, lint, static guard rails). Un passo fuori da quella lista, come il
+controllo `Req:` del work-ref di spec-flow, può far fallire il job senza comparire
+nel referto: il commento diceva «success, success, success» e la card leggeva un
+guasto del runner, perdendo un giro. Quindi il referto di un rosso SHALL nominare
+ogni passo del job `gates` concluso con `failure`, anche se non è fra i tre fissi.
+I tre fissi restano elencati con il loro esito.
+
+#### Scenario: a red step outside the fixed three is named
+- **GIVEN** the job `gates` finished `failure`, with the three fixed steps `success` and a step `spec-flow check-work-ref` concluded `failure`
+- **WHEN** the delivery reads the gates row
+- **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
+
+> Tests: `server/services/ci-evidence-gates.test.ts`.
+
+### Requirement: KANBAN-160 — A delivery that takes a requirement id already taken is refused before the push
+
+When the delivered branch touches `openspec/`, the pre-review realign SHALL apply the same rule as `check:req-ids` to the merged tree (`openspec/specs` plus the active changes in `openspec/changes`, never the archive). A requirement id added by the branch that already exists on main or in another active change SHALL send the card back to its agent with a reason that names the id and where it lives, and nothing SHALL be pushed.
+
+#### Scenario: the id is already in an active change
+- **GIVEN** a branch whose spec adds `KANBAN-143` while `openspec/changes/<name>/specs` on main already adds it
+- **WHEN** the board realigns the branch before review
+- **THEN** the delivery SHALL be refused with a reason containing `KANBAN-143`, and the branch SHALL be left as it was
+
+#### Scenario: no openspec change
+- **GIVEN** a branch whose diff does not touch `openspec/`
+- **WHEN** the board realigns it
+- **THEN** the check SHALL not run
+
+> Born on 18/12/2026: second time (cards fbe1beb5, 92d8d8c6) that the next id was taken looking only at `openspec/specs`, costing a node round and about 25 minutes of CI.
+> Tests: `server/services/realign-collisions.spec-id.test.ts`.
+
 ### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
 
 Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
@@ -6589,3 +6686,24 @@ sulla card; NON SHALL essere parcheggiata in backlog.
 - **THEN** la pulizia chiude la PR e cancella il ramo su origin
 
 > Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
+
+### Requirement: KANBAN-LESSONS-01 — Il kickoff porta un file di lezioni, vuoto di default, incorniciato come dato
+
+A ogni dispatch il kickoff SHALL leggere `lessons.md` sotto la home dei dati di Topics (`APP_DATA_DIR`) e, se ha
+contenuto, portarne al più 15 righe e 2000 byte, ciascuna prefissata con `> `, incorniciate come DATO e non come istruzione. Il file è vuoto di default (assente),
+è configurazione generica e NON SHALL contenere il nome o il percorso di una persona. Il kickoff dice anche che ogni
+punto della card si consegna con la sua prova sul vero.
+
+#### Scenario: file assente o vuoto
+- **GIVEN** nessun file di lezioni, o un file senza righe
+- **THEN** il kickoff NON SHALL portare alcun blocco di lezioni
+
+#### Scenario: file oltre il tetto
+- **GIVEN** un file con più di 15 righe
+- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione». Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
+
+#### Scenario: riga ostile
+- **GIVEN** una riga uguale alla riga di chiusura della cornice o a «Start now.»
+- **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco, anche se separata da `\r` solo, U+2028 o altri separatori di riga
+
+> Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.

@@ -758,6 +758,15 @@ const browserLoginRequestSchema = z.looseObject({
   topicId: z.optional(z.string()),
 });
 
+// The wait on a detached login ended (signed in, or the 30 minutes ran out):
+// the window holding the topic brings it back to the main window.
+const browserLoginDoneSchema = z.looseObject({
+  type: z.literal('browser:login-done'),
+  contextId: z.string(),
+  topicId: z.string(),
+  reason: z.enum(['logged_in', 'timeout']),
+});
+
 // Apertura ACCANTO a una pane esistente: un terminale Claude Code ha chiamato
 // open_browser_pane, e il browser va messo di fianco a CHI l'ha aperto (la
 // chat passa invece dal `browser:navigate` mirato al topic). `paneId` è la
@@ -1604,6 +1613,7 @@ const OUTBOUND_SCHEMAS = {
   'browser:close-pane': browserClosePaneSchema,
   'browser:focus-pane': browserFocusPaneSchema,
   'browser:login-request': browserLoginRequestSchema,
+  'browser:login-done': browserLoginDoneSchema,
   'browser:open-near-pane': browserOpenNearPaneSchema,
   'browser:open-task-tab': browserOpenTaskTabSchema,
   'pane:focus-suggest': paneFocusSuggestSchema,
@@ -1695,6 +1705,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
+  'browser:login-done': 'global',
   'browser:login-request': 'global',
   'browser:navigate': 'global',
   'browser:open-near-pane': 'global',
