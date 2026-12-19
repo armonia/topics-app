@@ -31,11 +31,13 @@ import { worktreeRootDir } from "../services/worktree-manager";
 import { getDefaultProviderName, tryGetProvider, resolveTurnAlive, freeModelsConfigured } from "../providers";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { automaticDispatchHooks } from "../services/task-auto-model";
+import { pinnedModelMissing } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
-import { resolveAgentRuntime } from "../services/app-settings";
+import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
+import { createSwapHistory, macMemoryPressureFromSamples, macMemoryPressureVerdict, stagedMacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
 import { totalmem as osTotalmem } from "node:os";
 import { readDelegatedNodeToken } from "../services/node-client";
 import { appendDelegatedRunAudit, delegatedPolicyForTask } from "../lib/delegated-agent-start";
@@ -49,6 +51,7 @@ import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker, wake
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
+import { workRefRefusalForBranch } from "../services/work-ref-gate";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -70,6 +73,22 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
   // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
   loadCardPeaksFile(join(resolveAppDataDir(), "card-memory-peaks.json"));
   const { DISPATCH_AUTONOMY, DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, agentWorktreeDeps, claudeSessionTracker, cloudEnabled, cloudNode, macBridge, ctx, deliveryIsOnMain, dispatchExtraPaths, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, liveTurnOwner, memSignal, memoryOwners, nodeBranchPlanter, nodeClient, projectPathForNode, remoteNodeRoad, retirementConsequences, runHeadlessReattach, runHeadlessTurn, scheduleEngine, tickScheduledCards, announceTick, releaseWakingCards, taskAttemptStore, turniInVolo, worktreeGc } = scope;
+  // THE macOS PRESSURE GATE on the memory signal's newest sample: swap growing,
+  // compressor with free pages short, or the kernel's level close admissions even
+  // when the available-GB floor reads room (18/12/2026: 110 MB free, 8.5 GB
+  // compressed, swap 4.7/6 GB, cards still starting). The swap growth reads its
+  // own hour of history, the signal keeps 180 s. Thresholds re-read each call,
+  // like the runtime: a change in the settings applies at the next tick. Off
+  // macOS it never closes.
+  const swapHistory = createSwapHistory();
+  const macMemoryPressure = () => {
+    // A test server can stage the reading (`routes/e2e.ts`); the verdict stays the real one.
+    const staged = stagedMacMemoryPressureReading();
+    if (staged) return macMemoryPressureVerdict(staged, resolveMacMemoryGateThresholds());
+    return macMemoryPressureFromSamples(
+      memSignal.samples(), Date.now(), process.platform, osTotalmem(), resolveMacMemoryGateThresholds(), swapHistory,
+    );
+  };
   // Before the first tick: a node whose breaker was open stays out after the restart every land of server/ causes.
   persistNodeBreakers(runtimeStatePath(ctx.STATE_DIR, NODE_BREAKERS_FILE));
   // An empty run's block survives the restart, so the second identical one still becomes a question.
@@ -106,7 +125,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
     proveDelivery: (taskId, branch) => late.proveNodeDelivery ? late.proveNodeDelivery(taskId, branch) : Promise.resolve(null),
-    measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
+    workRefBeforeReview: async (taskId, branch) => {
+      const projectId = dispatcherSvc.get(taskId)?.task.projectId;
+      const repo = projectId ? projectPathForNode(projectId) : null;
+      return repo ? workRefRefusalForBranch(repo, branch) : null;
+    },
+    measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
@@ -125,6 +149,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // (agent tab deleted after a prior run) would never dispatch. tick() clears
     // the dead link so the task runs again.
     topicExists: (id) => dispatchTopicIsLive(ctx.getTopicById(id)),
+    // A card at work keeps its topic archived by design: only a deleted topic is a dead binding at boot.
+    topicPresent: (id) => !!ctx.getTopicById(id),
     // Which runtime a selection resolves to, whether an unconstrained Auto task
     // has a runtime that is not held, and the automatic pick itself (AGPT-01).
     // Built in task-auto-model.ts, where the dispatcher tests drive the same hooks.
@@ -134,6 +160,11 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       getProvider: tryGetProvider,
       log: (message) => console.log(dispatcherLogLine(message)),
     }),
+    pinnedModelMissing: (provider, model) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy like the other snapshot reads of this file
+      const { getSnapshotManager } = require("../providers/snapshot-manager") as typeof import("../providers/snapshot-manager");
+      return pinnedModelMissing(provider, model, getSnapshotManager().getSnapshot());
+    },
     setTopicRouting: (id, topicsRouting) => {
       const topic = ctx.getTopicById(id);
       if (!topic || topic.topicsRouting != null) return;
@@ -348,6 +379,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       worktreesPath: () => ctx.worktreeManager.worktreesDir(),
       inputs: dispatchMemoryInputs,
       memoryOwners: () => memoryOwners.latest(),
+      memoryPressure: macMemoryPressure,
     }),
     // Il ramo di una card nasce da MAIN, non dall'HEAD del checkout condiviso, e
     // da qui in poi la stessa nascita la usa anche un sotto-agente isolato
@@ -607,6 +639,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     worktreesPath: () => ctx.worktreeManager.worktreesDir(),
     inputs: dispatchMemoryInputs,
     memoryOwners: () => memoryOwners.latest(),
+    memoryPressure: macMemoryPressure,
   });
   late.resourceBlock = () => chatPreviewFloor({ cardGB: AGENT_COST_FLOOR_MEM_GB, reservedGB: 0, reservedCards: 0, spendingHere: false, ourWorkRunning: true }).reason;
 

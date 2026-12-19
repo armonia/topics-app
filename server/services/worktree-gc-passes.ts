@@ -27,6 +27,7 @@ export interface GcRow {
   id: string;
   projectId: string;
   absPath: string;
+  archivedCheckoutRef?: string;
   branchName: string | null;
   mode: "branch" | "reuse" | "detached";
   status?: string;
@@ -77,14 +78,26 @@ export async function capPass(ctx: PassesCtx, projectId?: string): Promise<numbe
   const rows = ctx.rows();
   // The cheap question first: a create asks for one project, and most are under the cap.
   if (projectId && rows.filter((w) => w.projectId === projectId && w.status !== "error" && ctx.isOurs(w.absPath) && ctx.folderPresent(w.absPath)).length <= settings.maxPerProject) return 0;
+  // The expensive question ("is a task working here, is somebody inside?") is
+  // asked only for rows of a project that is over the cap: the others never
+  // produce a plan, and it was one SQL read per row of every project on the loop
+  // (card 63b071f3).
+  const inRootOf = new Map(rows.map((w) => [w.id, ctx.isOurs(w.absPath) && ctx.folderPresent(w.absPath)] as const));
+  const counted = new Map<string, number>();
+  for (const w of rows) if (inRootOf.get(w.id) && w.status !== "error") counted.set(w.projectId, (counted.get(w.projectId) ?? 0) + 1);
+  const overCap = (id: string) => (counted.get(id) ?? 0) > settings.maxPerProject;
   const plans = planOverCap(rows.map((w) => {
-    const t = ctx.taskOf(w.id);
-    const working = t.taskId !== null && (t.status === "in_progress" || ctx.isInFlight(t.taskId));
+    let exempt = false;
+    if (inRootOf.get(w.id) && overCap(w.projectId)) {
+      const t = ctx.taskOf(w.id);
+      const working = t.taskId !== null && (t.status === "in_progress" || ctx.isInFlight(t.taskId));
+      exempt = working || ctx.liveInside(w.absPath);
+    }
     return {
       id: w.id, projectId: w.projectId, status: (w.status ?? "ready") as "pending" | "ready" | "error",
       createdAtMs: Date.parse(w.createdAt ?? "") || 0,
-      inRoot: ctx.isOurs(w.absPath) && ctx.folderPresent(w.absPath),
-      exempt: working || ctx.liveInside(w.absPath),
+      inRoot: inRootOf.get(w.id) === true,
+      exempt,
     };
   }), settings.maxPerProject).filter((p) => !projectId || p.projectId === projectId);
 
