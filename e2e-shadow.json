@@ -300,6 +300,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50455516619",
       "shard": "6",
       "at": "2026-12-19T07:01:44.014Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "2",
+      "at": "2026-12-19T07:14:53.424Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "2",
+      "at": "2026-12-19T07:14:53.424Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "2",
+      "at": "2026-12-19T07:14:53.424Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "4",
+      "at": "2026-12-19T07:20:05.444Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "4",
+      "at": "2026-12-19T07:20:05.444Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"a4fd6f4e-a767-4778-9795-803e048ae5b2\"\nReceived string:        \"{\\\"ba2f3a44-f178-49b3-a6e9-fdb5f272f1fa\\\":{\\\"id\\\":\\\"ba2f3a44-f178-49b3-a6e9-fdb5f272f1fa\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:ba2f3a44\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-19T07:03:19.522Z\\\",\\\"updatedAt\\\":\\\"2026-12-19T07:03:19.522Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"db2b6ff7-b387-4bda-b8c9-98a2792d…",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "1",
+      "at": "2026-12-19T07:18:46.328Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"f8b1c79d-806b-4e87-adb1-ec92f7272a02\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797664046789\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "6",
+      "at": "2026-12-19T07:17:55.753Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"aaff8957-cb28-42b9-891e-bdfe437588f0\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"aaff8957-cb28-42b9-891e-bdfe437588f0\"]')",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "6",
+      "at": "2026-12-19T07:17:55.753Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "6",
+      "at": "2026-12-19T07:17:55.753Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "361d80f26e90512d999f877ba42b090e36b880f5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50457196366",
+      "shard": "6",
+      "at": "2026-12-19T07:17:55.753Z"
     }
   ]
 }
