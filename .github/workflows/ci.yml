@@ -522,16 +522,8 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: client
 
-      # No file of test:unit launches a real Chromium today: the ones that do
-      # (server/browser-dom-cobrowse.test.ts and the rest of test:heavy) are
-      # skipped unless TOPICS_HEAVY_TESTS=1, which no workflow sets, and the
-      # other browser tests run against fakes. The step stays until someone
-      # decides to drop it or to run test:heavy here.
-      - name: Install Playwright browsers (Chromium)
-        # Cached .deb and browsers (.github/actions/playwright-browsers): uncached, apt took 7-19 min here (23/11/2026).
-        uses: ./.github/actions/playwright-browsers
-        with:
-          browsers: chromium
+      # No Chromium step here (card fbc2b70a): no file of test:unit launches a real browser
+      # (test:heavy is off), and the install cost ~21 s of every shard's critical path.
 
       # `main` as a ref, like `gates` has it (it
       # fetches it for the migrations gate). tests/unit/migration-number-
