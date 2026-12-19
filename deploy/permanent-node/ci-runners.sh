@@ -50,6 +50,9 @@ N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
 # Sizing: one merge group runs ~8 light jobs, ~4 at a time. Run 50552844487 measured 1465 s of light jobs back to back
 # (24 min on ONE runner) against ~5.7 min in parallel; 4 runners give ~6 min. The placement takes the lane only while
 # MERGE_MIN_IDLE (default 2, scripts/light-placement.sh) of them are idle, else the group goes to GitHub as before.
+# The m* runners are exempt from ci-governor (CI_EXEMPT default `ci-runner:0,ci-runner:m*`): the governor pauses idle runners,
+# a paused Listener reads as offline, and the lane opens only on runners online AND idle. A node whose governor drop-in sets
+# CI_EXEMPT by hand must add `ci-runner:m*` to it.
 # A runner already registered keeps its labels: add one by hand through the REST API, no restart, no job touched:
 #   gh api -X POST repos/armonia/topics-app/actions/runners/<id>/labels -f 'labels[]=permanent-merge'
 N_MERGE_LIGHT=${N_MERGE_LIGHT:-4}

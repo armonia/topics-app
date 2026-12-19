@@ -97,6 +97,8 @@ jobs:
   # MERGE_MIN_IDLE (2) of its runners are online AND idle, and `permanent-light` (or GitHub, by
   # the usual rule) on pull_request. Busy merge runners or none online: the usual rule, so a group
   # never waits on a label nobody can serve now, and never funnels all its jobs onto one runner
+  # The merge runners are exempt from the ci-governor (CI_EXEMPT, ci-governor.py): it pauses idle runners and a paused one
+  # reads as offline, so a governed merge runner would never let the lane open.
   # (run 50552844487: 1465 s back to back on one runner against ~5.7 min in parallel). The variable
   # set to '-' turns the lane off. scripts/light-placement.merge-lane.test.ts evaluates the
   # runs-on of every light job for both events.
