@@ -1103,6 +1103,13 @@ export interface WSBrowserLoginRequestMessage {
   detached: boolean;
   topicId?: string;
 }
+/** A detached login ended: the window holding the topic brings it back to main. */
+export interface WSBrowserLoginDoneMessage {
+  type: 'browser:login-done';
+  contextId: string;
+  topicId: string;
+  reason: 'logged_in' | 'timeout';
+}
 /**
  * Pane / sidebar UI state replicated across windows (Phase 30 PANE-02).
  * Split into init (full snapshot keyed by store key) vs updated (single
@@ -1342,6 +1349,7 @@ export type WSMessage =
   | WSBrowserClosePaneMessage
   | WSBrowserFocusPaneMessage
   | WSBrowserLoginRequestMessage
+  | WSBrowserLoginDoneMessage
   | WSUIStateInitMessage
   | WSUIStateUpdatedMessage
   | WSProjectMessage
