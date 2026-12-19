@@ -4524,6 +4524,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50543946171",
       "shard": "5",
       "at": "2026-12-19T22:06:30.008Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reasoning block that never carries text reserves no row, so none vanishes",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "2",
+      "at": "2026-12-19T22:05:07.109Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "3",
+      "at": "2026-12-19T22:07:22.560Z"
+    },
+    {
+      "file": "chat-silent-tool-live-cut-history.spec.ts",
+      "title": "a Stop pressed while the cut reply's history is in flight stays pressed, and the queue stays put",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "3",
+      "at": "2026-12-19T22:07:22.560Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/gallant-buffalo` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/gallant-buffalo` (il ramo è intatto).\", \"createdAt\": \"2026-12-19T21:53:44.877Z\", \"id\": \"8100a028-b2b7-4c79-bcef-519e8aecd066\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"aa24b6d7-9651-4…",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "1",
+      "at": "2026-12-19T22:06:41.931Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "1",
+      "at": "2026-12-19T22:06:41.931Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "on a 320 px pane the answer is never cut: it wraps, and the open row says it once",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "5",
+      "at": "2026-12-19T22:09:07.443Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"f7147f90-256b-4788-a928-843961e1b4b7\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797717706873\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "f660b74d33e39dd69c630187dcd6d5c80f53fdb5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50543948107",
+      "shard": "5",
+      "at": "2026-12-19T22:09:07.443Z"
     }
   ]
 }
