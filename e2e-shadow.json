@@ -5472,6 +5472,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
       "shard": "8",
       "at": "2026-12-19T23:34:12.645Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a turn with work enough to fold (manytool) does not fold under the eyes of the window that sent it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "2",
+      "at": "2026-12-19T23:34:51.022Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "8",
+      "at": "2026-12-19T23:36:24.776Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a long name keeps its letters before the hint keeps its words",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\n    14 × locator resolved to <span data-open=\"\" data-testid=\"project-hub-week\" title=\"4% della settimana↵Nessun agente da oltre 7 giorni\" class=\"project-hub-hint text-…",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "4",
+      "at": "2026-12-19T23:39:46.121Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "3",
+      "at": "2026-12-19T23:35:08.125Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"0936f45d-8bb6-4f5f-b8c1-eb52c16db6c7\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"0936f45d-8bb6-4f5f-b8c1-eb52c16db6c7\"]').getByTestId('preview-card').locator('img')",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "1",
+      "at": "2026-12-19T23:38:04.162Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "1",
+      "at": "2026-12-19T23:38:04.162Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "1aab0a779ebd2cf526b730261373846f1d8fa6f0",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552793175",
+      "shard": "5",
+      "at": "2026-12-19T23:38:34.013Z"
     }
   ]
 }
