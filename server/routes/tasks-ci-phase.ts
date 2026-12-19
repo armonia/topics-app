@@ -25,6 +25,7 @@ import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOT
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
+import { failLinesOf } from "../services/same-red-redelivery";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { Task, TaskService } from "../services/tasks";
 
@@ -182,8 +183,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return false;
     }
     if (await holdInheritedRed(projectId, t)) return false;
-    const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }));
-    return sendBackToAgent(projectId, taskId, message);
+    return sendBackToAgent(projectId, taskId, redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }), failLinesOf(t.checks ?? [])));
   }
 
   /**
