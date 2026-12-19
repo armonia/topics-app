@@ -6429,6 +6429,23 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the card goes to review
 - **THEN** the board SHALL NOT push the branch; `publish-script` only checks the commits are on the local main
 
+### Requirement: KANBAN-145 - The server's GitHub calls leave through one paced queue, and bulk operations can leave from a node
+
+Every GitHub call of the server (any `gh`, and git's push, fetch, pull, ls-remote and clone) SHALL wait in one queue, a token bucket configured by `TOPICS_GITHUB_RATE` (calls per second, default 1) and `TOPICS_GITHUB_BURST` (default 3): no burst above the bucket leaves, and no queued call is dropped. A bulk operation (the cancellation of many runs) SHALL run as one batch: with `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix and the batch at least `TOPICS_GITHUB_BULK_MIN` (default 5) large, the batch SHALL leave from that command in one invocation, not from this machine. No host or address is wired in the code.
+
+#### Scenario: fifty calls asked together
+- **GIVEN** a configured rate and burst
+- **WHEN** the server asks for 50 GitHub calls at once
+- **THEN** no window of time sees more calls than burst plus rate times the window, and all 50 complete
+
+#### Scenario: a bulk cancellation with a remote configured
+- **GIVEN** `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix
+- **WHEN** the server cancels 28 runs
+- **THEN** the remote command runs once and every `gh run cancel` runs on its side, none from this machine
+
+> Born on 18/12/2026: 28 `gh run cancel` back to back from the Mac got the pair Mac -> api.github.com blocked by the router's IDS for an hour; no land, pull request or check went out from 11:15 to 12:13.
+> Tests: `server/services/github-gate.test.ts`.
+
 ### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
 
 When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
@@ -6570,6 +6587,28 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with free pages short, or the kernel's pressure level
+
+On macOS the dispatcher SHALL admit no card while ANY of these holds on the memory signal's newest fresh sample, even when the available-memory floor reads room: `kern.memorystatus_vm_pressure_level` at or above `mem_gate_pressure_level` (default 2, warn); `vm_stat` "Pages free" under `mem_gate_free_mb` (default 1024 MB) together with RAM held by the compressor over `mem_gate_compressor_pct` (default 20%) of total RAM; swap used (`sysctl vm.swapusage`) grown by more than `mem_gate_swap_growth_mb` (default 1024 MB) over the last `mem_gate_swap_growth_min` minutes (default 15). A high but still swap SHALL NOT close admissions alone. The hold SHALL have no first-card exemption, a full disk SHALL speak first, and the reason SHALL name the cause with its numbers in the log and on the waiting card. Off macOS nothing SHALL change.
+
+#### Scenario: the 16:40 swap reading
+- **GIVEN** swap at 4.7 of 6 GB, grown from 3.5 GB in the last 10 minutes, with 110 MB free
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `swap`
+
+#### Scenario: the calm 17:05 reading
+- **GIVEN** 2.4 GB free, 24.5% compressed, swap at 61% and still, kernel level 1
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL stay open
+
+#### Scenario: compression and kernel level
+- **GIVEN** 8.5 GB compressed on 32 GB with 830 MB free, or kernel level 2
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `compressor` or `pressure`
+
+> Born on 18/12/2026: at 16:40 Beeper and Discord would not open (31 of 32 GB used, 110-830 MB free, 8.5 GB compressed, swap 4.7/6 GB) while cards kept starting. The same Mac at 17:05, calm, read swap 61% and still, 24.5% compressed and 2.4 GB free: macOS does not give swap back, hence growth instead of a share, and the compressor only with free pages short.
+> Tests: `server/services/mac-memory-pressure-gate.test.ts`.
 
 ### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
 
