@@ -28,7 +28,7 @@ describe("land: nothing to carry, the delivered files are already on main", () =
       autoMerge,
       listProjectDirs: () => [REPO],
       stampLanding: async () => {},
-      closeDelivery: async (i) => { swept.push(i); return { pr: { number: 4281, url: "u" }, branchDeleted: true, problems: [] }; },
+      closeDelivery: async (i: { cwd: string; branch: string; reason: string; closePr: boolean }) => { swept.push(i); return { pr: { number: 4281, url: "u" }, branchDeleted: true, problems: [] }; },
     } as any);
   }
 
