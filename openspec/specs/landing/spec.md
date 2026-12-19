@@ -788,7 +788,9 @@ metterla in coda con `gh pr merge --auto` senza metodo né messaggio. La card
 SHALL restare in consegna finché la PR è MERGED, poi SHALL seguire il percorso
 di sempre (main locale in fast-forward sul commit della coda, Done, rilascio).
 Una PR uscita dalla coda senza unione o chiusa SHALL tornare sulla card come un
-land fallito. La spazzata dei main non pubblicati NON SHALL tentare il push e
+land fallito, salvo una PR scartata per un guasto dei soli runner: quella SHALL
+tornare in coda (mutation `enqueuePullRequest`, mai `gh pr merge`) al massimo una
+volta per la stessa testa. La spazzata dei main non pubblicati NON SHALL tentare il push e
 NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
 comportamento SHALL restare quello di LAND-14 e LAND-21.
 
@@ -800,7 +802,14 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 #### Scenario: coda attiva, PR scartata o chiusa
 - **GIVEN** una PR messa in coda dal land
 - **WHEN** la coda la scarta per un gruppo rosso o qualcuno la chiude
-- **THEN** il land SHALL risultare fallito col motivo, senza ricadere sul merge locale
+- **THEN** il land SHALL risultare fallito col motivo, senza ricadere sul merge locale, salvo lo scenario seguente
+
+#### Scenario: PR scartata per un guasto dei runner, rimessa in coda
+- **GIVEN** la coda ha scartato la PR della card, unibile (MERGEABLE) e senza controlli obbligatori rossi sulla sua testa
+- **WHEN** il land legge i job dell'ultimo run `merge_group` della PR
+- **THEN** se ogni job fallito è dei runner (annullato, scaduto, uno step Setup Node o «Set up job» rotto, runner perso senza step proprio fallito) il land SHALL rimetterla in coda e scriverlo sulla card, al massimo una volta per la stessa testa, contata dalla cronologia della PR su GitHub
+- **AND** un job fallito su un gate o un test SHALL dare un land fallito che rimanda la card all'agente con job, step, link e coda del log, senza rimetterla in coda
+- **AND** alla seconda uscita per la stessa testa, con un rosso obbligatorio sulla testa, o senza un run `merge_group` da leggere, il land SHALL risultare fallito come sopra
 
 #### Scenario: coda attiva, main locale indietro
 - **GIVEN** la merge queue su main e main locale indietro rispetto a origin
@@ -817,7 +826,7 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **GIVEN** il server riparte mentre la PR della card è in coda, già unita, o scartata
 - **WHEN** il land riparte
 - **THEN** lo stato SHALL leggersi da GitHub (ultima PR del ramo, qualunque stato), non dalla memoria del processo
-- **AND** una PR MERGED che contiene il commit della card SHALL dare la card unita senza aprire una PR nuova; una PR ancora in coda SHALL dare attesa; una PR aperta uscita dalla coda o chiusa senza unione SHALL dare un land fallito
+- **AND** una PR MERGED che contiene il commit della card SHALL dare la card unita senza aprire una PR nuova; una PR ancora in coda SHALL dare attesa; una PR aperta uscita dalla coda o chiusa senza unione SHALL dare un land fallito, salvo la rimessa in coda per un guasto dei runner
 
 #### Scenario: riavvio del server con GitHub irraggiungibile
 - **GIVEN** l'ultima risposta letta sulla merge queue di un repo (on/off e quando) è scritta sotto la cartella di stato del server
