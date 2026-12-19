@@ -36,6 +36,15 @@
  * the forms too, in wider levels (`FormLevel`), and there is no Settings
  * window behind a last row any more (USERMENU-06).
  *
+ * ── THE GROUPS, BY WHAT YOU OPEN THE MENU FOR (18/12) ──────────────────────
+ * Account and plan; the people; how the window looks and what it shows; the
+ * system (the System page with its problem count, performance and agents, the
+ * devices and the agents' tools); then the app itself (first-run setup,
+ * support, the version, last). «Sistema» was a row of its own above the card
+ * and a second «Sistema» in here that opened the performance: one door now,
+ * and the level beside it is named for what it holds. The phone's sheet keeps
+ * its own order (`IdentityMenuItems`), from the same pieces.
+ *
  * ── AND THE MENU DOES NOT REPEAT THE CARD ───────────────────────────────────
  * The card that opens it already says your name and what the machine is
  * spending. The menu says the things the card cannot: the address you are
@@ -47,7 +56,8 @@ import { MenuWidthProvider } from '../Shared/SubmenuItem';
 import { PresencePopover } from './PresencePopover';
 import { TopicsMenuItems, type TopicsMenuItemsProps } from './TopicsMenuItems';
 import { SidebarSystemMenu } from './SidebarSystemMenu';
-import { IdentityMenuItems } from './IdentityMenuItems';
+import { AccountHeader, FirstRunRow, MachineRows, PeopleRows, PlanRows, SupportRow } from './IdentityMenuItems';
+import { SystemMenuItem } from './SystemMenuItem';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
 import type { WorkSignal } from './workSignals';
 import type { UserMenuLevel } from '@/lib/openUserMenu';
@@ -118,6 +128,8 @@ export function ProfileMenu({
   focusRequest?: number;
 }) {
   const width = useAnchorWidth(anchorEl, MIN_WIDTH);
+  // The pinned foot the version row is drawn into (`SidebarSystemMenu`).
+  const [versionHost, setVersionHost] = useState<HTMLDivElement | null>(null);
 
   return (
     <PresencePopover
@@ -140,8 +152,16 @@ export function ProfileMenu({
           the menu open behind it, and answering is not a press outside. */}
       <ConfirmInsidePopoverContext.Provider value={true}>
       <MenuWidthProvider width={width}>
-      <div className="max-h-[min(70vh,560px)] overflow-y-auto">
-        <IdentityMenuItems data={identity} width={width} onClose={onClose} openLevel={openLevel} />
+      {/* The body is capped and scrolls; the VERSION stays below it, pinned
+          (18/12: with «Sistema» in here the body passed 560 and the last rows,
+          the version among them, ended below the fold of the panel). 640 fits
+          the whole body on a 900 px window. */}
+      <div className="max-h-[min(75vh,640px)] overflow-y-auto">
+        <AccountHeader data={identity} onClose={onClose} />
+        <PlanRows onClose={onClose} openLevel={openLevel} />
+
+        <div className="border-t border-app-border" />
+        <PeopleRows data={identity} width={width} onClose={onClose} />
 
         <div className="border-t border-app-border" />
         <TopicsMenuItems
@@ -157,8 +177,19 @@ export function ProfileMenu({
           openLevel={openLevel}
           onNavigate={onClose}
           onOpenChangelog={(version) => { onClose(); commands.onOpenChangelog(version); }}
+          leading={<SystemMenuItem onNavigate={onClose} />}
+          versionHost={versionHost}
+          beforeVersion={(
+            <>
+              <MachineRows data={identity} width={width} onClose={onClose} openLevel={openLevel} />
+              <div className="border-t border-app-border" />
+              <FirstRunRow onClose={onClose} />
+              <SupportRow onClose={onClose} />
+            </>
+          )}
         />
       </div>
+      <div ref={setVersionHost} data-testid="profile-menu-foot" className="border-t border-app-border" />
       </MenuWidthProvider>
       </ConfirmInsidePopoverContext.Provider>
     </PresencePopover>
