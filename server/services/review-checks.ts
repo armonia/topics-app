@@ -963,6 +963,9 @@ function headlineFailure(runs: CheckRun[]): CheckRun | undefined {
   return runs.find((r) => !r.ok && !r.notMeasured && !r.timedOut && !r.spawnError) ?? runs.find((r) => !r.ok);
 }
 
+/** Why a skipped row measured nothing, in the card's words. */
+const skipWhy = (r: CheckRun): string => (r.deferredToQueue ? "gira nel gruppo di merge" : "nessun commit proprio");
+
 export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string | null }): string {
   if (!runs.length) return "Checks pre-review: nessun comando dichiarato.";
   const failed = headlineFailure(runs);
@@ -972,7 +975,7 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
   const line = (r: CheckRun) => {
     // SKIPPED is not a measured pass: a time next to it would claim a run
     // that never happened (`ciSkipped`, no commit of its own beyond main).
-    if (r.skipped) return `⤳ \`${r.name}\` (saltato: nessun commit proprio)`;
+    if (r.skipped) return `⤳ \`${r.name}\` (saltato: ${skipWhy(r)})`;
     const queued = r.queuedMs ?? 0;
     const run = fmtMs(Math.max(0, r.ms - queued));
     const parts = [run];
@@ -1050,7 +1053,7 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
 export function formatChecksThreadSummary(runs: CheckRun[], _opts?: { commit?: string | null }): string {
   const failed = headlineFailure(runs);
   if (!failed) {
-    return checksSummaryGreen(runs.filter((r) => r.skipped).map((r) => r.name));
+    return checksSummaryGreen(runs.filter((r) => r.skipped).map((r) => ({ name: r.name, why: skipWhy(r) })));
   }
   const position = runs.indexOf(failed) + 1;
   const check = failed.name !== failed.cmd && failed.name.length <= 64 ? `«${failed.name}»` : `check ${position}`;

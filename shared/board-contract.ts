@@ -287,6 +287,12 @@ export interface CheckRun {
    */
   skipped?: boolean;
   /**
+   * With `skipped`: the pull request CI did not run this row's jobs because the
+   * merge group runs them before main moves (the e2e suite since 18/12/2026,
+   * `ciDeferredToQueue` in `ci-evidence.ts`). Not "no commit of its own".
+   */
+  deferredToQueue?: boolean;
+  /**
    * Time the command spent queueing for a gate slot before it started (read
    * from the line `slot.ts` prints, see shared/slot-acquired.ts). Not counted
    * against the check's cap; shown so a slow verdict names the queue, not the
