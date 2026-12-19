@@ -192,7 +192,7 @@ jobs:
 
   commit-baselines:
     needs: regenerate
-    if: ${{ needs.regenerate.outputs.regenerated == 'true' }}
+    if: ${{ always() && needs.regenerate.outputs.regenerated == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
