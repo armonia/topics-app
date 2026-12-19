@@ -8,10 +8,13 @@
 
 /** Things a text for people must not contain; each entry names the kind. */
 const FORBIDDEN: Array<[string, RegExp]> = [
-  ["hash", /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/],
-  ["path", /(?:^|[\s(`"'])(?:\/(?:Users|home|tmp|var|private|opt|etc)\/|[A-Za-z]:\\)\S*/],
+  // 8+ hex characters (letters only included, «deadbeef»), or 7 with a digit and a letter.
+  ["hash", /\b(?:[0-9a-f]{8,40}|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7})\b/],
+  // Any absolute path of two or more segments, a home path, a Windows drive.
+  ["path", /(?:^|[\s(`"'«])(?:~\/|\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+|[A-Za-z]:\\)\S*/],
   ["iso", /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/],
-  ["tool", /`(?:send_to_agent|spawn_agent|update_task|comment_task|get_task|list_tasks|create_task|read_agent|stop_agent|wait_for_[a-z_]+|bun [^`]*|git [^`]*|gh [^`]*|[a-z]+_[a-z_]+\([^`]*\))`/],
+  // A backticked snake_case name, a call, or a shell command.
+  ["tool", /`(?:[^`\s]*_[^`\s]*|[^`]*\([^`]*\)|(?:bun|git|gh|npm|npx|curl|sqlite3)\b[^`]*)`/],
 ];
 
 /**
@@ -44,7 +47,7 @@ export function branchFromNodeNote(node: string, planted: boolean, reason?: stri
     : `Consegnato dal nodo «${node}», ma il ramo non è arrivato: ${reason ?? "motivo non dichiarato"}.`; // allow-italian: board comment text, Italian by design
 }
 
-/** Starts with «CI senza verdetto su»: the board replaces the older copy by that prefix. */
+/** Starts with the CI-without-verdict prefix: the board replaces the older copy by that prefix. */
 export function ciNoVerdictNote(): string {
   return (
     "CI senza verdetto sulla consegna: la card resta in review e atterra da sola appena la CI dà un esito verde. " + // allow-italian: board comment text, Italian by design
@@ -104,4 +107,43 @@ export function checksSummaryGreen(skipped: string[]): string {
   return skipped.length
     ? `Checks pre-review verdi (saltati: ${skipped.join(", ")}, nessun commit proprio).` // allow-italian: board comment text, Italian by design
     : "Checks pre-review verdi.";
+}
+
+export function nodeBaseMissingReason(): string {
+  return (
+    "il punto di partenza della consegna non è in questo checkout, nemmeno dopo aver aggiornato da origin: " + // allow-italian: board comment text, Italian by design
+    "il pacchetto del nodo contiene solo il lavoro successivo, quindi non si applica. " + // allow-italian: board comment text, Italian by design
+    "Aggiorna questo repo e riprova." // allow-italian: board comment text, Italian by design
+  );
+}
+
+export function nodeBranchCreateFailedReason(): string {
+  return "non sono riuscito a creare il ramo della consegna in questo checkout"; // allow-italian: board comment text, Italian by design
+}
+
+/** The note a card gets when its agent declares an external wait. */
+export function waitNote(said: string | null, minutes: number, streak: number): string {
+  return (
+    (said ? `In attesa: ${said}. ` : "In attesa di una condizione esterna. ") + // allow-italian: board comment text, Italian by design
+    `Rilascio lo slot, il task torna in coda e riprovo tra circa ${minutes} min` + // allow-italian: board comment text, Italian by design
+    (streak > 1 ? ` (attesa ${streak}).` : ".") // allow-italian: board comment text, Italian by design
+  );
+}
+
+/** The note when repeated waits hit the cap and the decision goes back to the person. */
+export function waitedOutNote(streak: number, serieMs: number, said: string | null): string {
+  const hours = Math.round(serieMs / 3_600_000);
+  const minutes = Math.round(serieMs / 60_000);
+  const howLong =
+    serieMs >= 3_600_000
+      ? `da circa ${hours} ${hours === 1 ? "ora" : "ore"}` // allow-italian: board comment text, Italian by design
+      : minutes >= 1
+        ? `da ${minutes} ${minutes === 1 ? "minuto" : "minuti"}` // allow-italian: board comment text, Italian by design
+        : "da meno di un minuto"; // allow-italian: board comment text, Italian by design
+  return (
+    `Sono ${streak} ${streak === 1 ? "attesa" : "attese"} di fila per la stessa ragione, ${howLong}` + // allow-italian: board comment text, Italian by design
+    (said ? `: ${said}.` : ".") +
+    " La condizione non sta arrivando da sola, quindi la decisione torna a te. " + // allow-italian: board comment text, Italian by design
+    "Rimetti il task in Todo per farlo riprovare, oppure sistema ciò che sta aspettando." // allow-italian: board comment text, Italian by design
+  );
 }

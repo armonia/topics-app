@@ -23,6 +23,7 @@ import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 import { reportClosesItself } from "../../schedule/recurring-report";
+import { waitNote, waitedOutNote } from "../../../shared/person-copy";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -237,22 +238,7 @@ function assertParentValid(taskId: string, parentId: string): void {
     // La durata detta come sta: il tetto sul CONTEGGIO può scattare in pochi
     // minuti (attese corte una dietro l'altra), e scrivere «da un'ora» lì
     // sarebbe una bugia sulla sola cosa che l'umano userà per decidere.
-    const ore = Math.round(serieMs / 3_600_000);
-    const minuti = Math.round(serieMs / 60_000);
-    const quanto = serieMs >= 3_600_000
-      ? `da circa ${ore} ${ore === 1 ? "ora" : "ore"}`
-      : minuti >= 1
-        ? `da ${minuti} ${minuti === 1 ? "minuto" : "minuti"}`
-        : "da meno di un minuto";
-    // La parola «fallito» non compare, e non per delicatezza: qui non è
-    // successa nessuna delle cose che quella parola descrive. Nemmeno
-    // negata («non è un fallimento») ci va, perché nominarla la mette in
-    // testa a chi legge la card. Si dice cosa è successo e cosa fare.
-    const nota =
-      `Sono ${streak} ${streak === 1 ? "attesa" : "attese"} di fila per la stessa ragione, ${quanto}` +
-      (detto ? `: ${detto}.` : ".") +
-      " La condizione non sta arrivando da sola, quindi la decisione torna a te. " +
-      "Rimetti il task in Todo per farlo riprovare, oppure sistema ciò che sta aspettando.";
+    const nota = waitedOutNote(streak, serieMs, detto);
     try { svc.addComment({ taskId, author: "system", content: nota }); } catch { /* dedupe/best-effort */ }
     const rimborso = args.refundAttempt ? "dispatch_attempts = MAX(dispatch_attempts - 1, 0)," : "";
     // Parcheggiato in backlog senza finestra: non deve ripartire da solo,
@@ -1330,10 +1316,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       }
       const mins = isMachine ? askedMins : Math.max(askedMins, agentWaitWindowMinutes(streak));
 
-      const note =
-        (detto ? `In attesa: ${detto}. ` : "In attesa di una condizione esterna. ") +
-        `Rilascio lo slot, il task torna in coda e riprovo tra ~${mins} min` +
-        (streak > 1 ? ` (attesa ${streak}).` : ".");
+      const note = waitNote(detto, mins, streak);
       // Note first (author = the agent by default) so the "perché è fermo" trail
       // survives clearing the topic link.
       try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
