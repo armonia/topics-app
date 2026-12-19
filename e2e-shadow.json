@@ -3600,6 +3600,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50535748700",
       "shard": "5",
       "at": "2026-12-19T20:44:44.314Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "ce6ff5c4885b81b3eee7b1bc8b320218ccf2c6c6",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50536798570",
+      "shard": "8",
+      "at": "2026-12-19T20:55:31.307Z"
+    },
+    {
+      "file": "project-chat-live-turn.spec.ts",
+      "title": "a turn stopped before it said anything, a read in flight: no bubble left behind",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: \"route.fetch: Target page, context or browser has been closed\nCall log:\n  - → POST http://localhost:13941/api/history/topic%3A2323438e\n    - user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15\n    - accept: */*\n    - accept-encoding: gzip,deflate,br\n    - content-type: application/json\n    - referer: http://localhost:13941/\n    - origin: http://localhost:13941\n    - sec-fetch-dest: empty\n    - sec-fetch-mode: cors\n    - sec-fetch-site: same-origin\n    - cache-control: no-cache\n    - pragma: no-cache\n    - acce…",
+      "sha": "ce6ff5c4885b81b3eee7b1bc8b320218ccf2c6c6",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50536798570",
+      "shard": "3",
+      "at": "2026-12-19T20:57:51.910Z"
+    },
+    {
+      "file": "chat-infinite-scroll.spec.ts",
+      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 180000ms exceeded.",
+      "sha": "ce6ff5c4885b81b3eee7b1bc8b320218ccf2c6c6",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50536798570",
+      "shard": "1",
+      "at": "2026-12-19T21:00:39.682Z"
+    },
+    {
+      "file": "sidebar-cards-chip.spec.ts",
+      "title": "a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: opening: no frame jumps more than half the way\n\nexpect(received).toBeLessThan(expected)\n\nExpected: < 44\nReceived:   60.5625",
+      "sha": "ce6ff5c4885b81b3eee7b1bc8b320218ccf2c6c6",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50536798570",
+      "shard": "1",
+      "at": "2026-12-19T21:00:39.682Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"466199c7-e1ce-45bd-abcf-b3ba40e55f74\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797713104344\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "ce6ff5c4885b81b3eee7b1bc8b320218ccf2c6c6",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50536798570",
+      "shard": "5",
+      "at": "2026-12-19T20:51:40.899Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "ce6ff5c4885b81b3eee7b1bc8b320218ccf2c6c6",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50536798570",
+      "shard": "5",
+      "at": "2026-12-19T20:51:40.899Z"
     }
   ]
 }
