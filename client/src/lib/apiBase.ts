@@ -55,6 +55,8 @@ export function readErrorBody(
       const obj = parsed as Record<string, unknown>;
       const said = reasonOf(obj);
       if (said) message = said;
+      // JSON with no sentence in it ({"ok":false}, {"status":"starting"}) is not a message either.
+      else message = statusText || 'Request failed';
       const { error: _, ...rest } = obj;
       if (Object.keys(rest).length) extra = rest;
     }

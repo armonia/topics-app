@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../Shared/ConfirmDialog';
 import { SELECTED_SURFACE, SELECTED_SURFACE_SOFT, SIDEBAR_ACTIVE, SIDEBAR_INDENT_STEP, TREE_ROW_CARD } from '@/lib/selectionStyles';
 import { useToast } from '../Shared/Toast';
 import { useT } from '../../hooks/useT';
+import { ErrorLine } from '../Sidebar/ErrorLine';
 import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { SkeletonRows } from '../Shared/Skeleton';
 import { lazyWarm } from '../../lib/lazyWarm';
@@ -1373,7 +1374,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   if (error && files.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
-        <p className="text-red-500 text-prose">{error}</p>
+        <p className="text-red-500 text-prose"><ErrorLine text={error} testId="file-tree-error" /></p>
         <button onClick={loadFiles} className="text-compact text-primary hover:underline">Retry</button>
       </div>
     );
@@ -1552,7 +1553,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
          un errore, nei due temi. */
       className="px-3 py-1 text-mini text-amber-800 dark:text-amber-400 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-2 flex-shrink-0"
     >
-      <span className="truncate">{error}</span>
+      <ErrorLine text={error} className="truncate" />
       <button onClick={loadFiles} className="text-mini text-primary hover:underline flex-shrink-0">{tr('common.retry')}</button>
     </div>
   ) : null;
