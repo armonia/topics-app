@@ -19,8 +19,9 @@ const pace = [
 describe('highestQuota', () => {
   test('names the provider in the visible text and in the title', () => {
     const hot = highestQuota(pace, tr);
-    expect(hot?.text).toBe('Codex sett. 100%');
+    expect(hot?.text).toBe('Codex 100%');
     expect(hot?.title).toContain('Codex codex1');
+    expect(hot?.title).toContain('settimana');
     // The state of the provider in use stays readable; inactive rows stay out.
     expect(hot?.title).toContain('Claude claude2 9%');
     expect(hot?.title).not.toContain('claude1');

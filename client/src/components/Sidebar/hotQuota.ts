@@ -44,7 +44,7 @@ function mostUsed(pace: unknown, tr: Translate): { text: string; title: string; 
   }
   if (!best || best.pct < HOT_QUOTA_AT) return null;
   const pct = Math.round(best.pct);
-  // The visible text NAMES the provider: a bare «week 100%» read as the state of
+  // The visible text NAMES the provider and the figure; the window goes in the title: a bare «week 100%» read as the state of
   // the account in use when it was another provider's. The title also carries
   // the other active rows, so the state of the provider in use stays readable
   // when a secondary one is the most used.
@@ -54,7 +54,7 @@ function mostUsed(pace: unknown, tr: Translate): { text: string; title: string; 
   return {
     pct,
     lead: title,
-    text: tr(best.week ? 'accounts.hot.weekNamed' : 'accounts.hot.fiveHNamed', { provider: best.provider, pct }),
+    text: tr('accounts.hot.named', { provider: best.provider, pct }),
     title: rest.length ? `${title}. ${tr('accounts.hot.others', { list: rest.join(', ') })}` : title,
   };
 }

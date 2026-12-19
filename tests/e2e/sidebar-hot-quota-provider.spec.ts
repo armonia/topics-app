@@ -3,7 +3,7 @@
  *
  * The badge on the card with your name takes the highest quota among the plans
  * in use. Two plans are in use here: Codex at 100% of its week and Claude, the
- * account in use, at 9%. The badge must say whose 100% it is («Codex sett.
+ * account in use, at 9%. The badge must say whose 100% it is («Codex
  * 100%»), its tooltip must also give the state of the other plan in use, and
  * a plan that is not in use stays out.
  *
@@ -70,7 +70,7 @@ test.describe("hot quota badge", () => {
     await goToApp(page);
     await openMainChat(page, scene!);
     const badge = page.getByTestId("identity-hot-quota");
-    await expect(badge).toHaveText("Codex sett. 100%", { timeout: 20_000 });
+    await expect(badge).toHaveText("Codex 100%", { timeout: 20_000 });
     const title = await page.getByTestId("identity-me-profile").getAttribute("title");
     expect(title ?? "").toContain("Codex codex1@example.com");
     expect(title ?? "").toContain("Claude claude2@example.com 9%");
