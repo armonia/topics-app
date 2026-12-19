@@ -65,3 +65,7 @@ merge_group: job screens added or removed
 push: e2e step Upload the e2e screens of this shard runs differently
 push: job screens added or removed
 push: light-placement step lane runs differently
+merge_group: unit-shard matrix differs
+merge_group: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
+push: unit-shard matrix differs
+push: unit-shard step Unit + integration tests (one process per file, this shard's share) changed

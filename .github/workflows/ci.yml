@@ -457,7 +457,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
@@ -559,7 +559,7 @@ jobs:
         run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
         env:
           TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
-          TOPICS_UNIT_SHARD_TOTAL: 4
+          TOPICS_UNIT_SHARD_TOTAL: 8
 
       - name: Unit + integration tests (one process per file, this shard's share)
         if: ${{ github.event_name != 'pull_request' }}
@@ -569,7 +569,7 @@ jobs:
         # on specflow.armonia.io. Same run, not a second one (scripts/test-unit-shards.ts).
         env:
           TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
-          TOPICS_UNIT_SHARD_TOTAL: 4
+          TOPICS_UNIT_SHARD_TOTAL: 8
           TOPICS_UNIT_JUNIT_OUT: ${{ github.event_name != 'pull_request' && format('test-results/bun-junit-{0}.xml', matrix.shard) || '' }}
 
       # Each shard's share; `unit` merges the four into the one report the
