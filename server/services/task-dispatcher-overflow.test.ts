@@ -438,7 +438,7 @@ describe("overflow: il ramo della card, l'origin, il modello", () => {
   });
 
   it("modello non Claude (Codex): niente Cloud, la card va sul PC", async () => {
-    const h = harness();
+    const h = harness({ pcRuntimes: ["claude-code", "codex"] });
     h.seed(CARD, { model: "codex:gpt-5.5" });
     await settleTwoRounds(h);
     expect(h.task(CARD).machineId).toBe(PC);
@@ -548,7 +548,7 @@ describe("a node that cannot reach origin: the carried branch rides with the run
 
 describe("overflow: il modello predefinito della board", () => {
   it("board con dispatchModel Codex e card senza modello: niente Cloud, va sul PC", async () => {
-    const h = harness();
+    const h = harness({ pcRuntimes: ["claude-code", "codex"] });
     h.svc.updateBoardSettings(PID, { dispatchModel: "codex:gpt-5.5" });
     h.seed(CARD);
     await settleTwoRounds(h);
@@ -906,7 +906,7 @@ describe("overflow: le due regole pure", () => {
 
   it("Cloud solo con origin GitHub e modello Claude: altrimenti il PC", () => {
     expect(pickOverflowMachine(both, { ...ok, githubOrigin: false })?.id).toBe("pc");
-    expect(pickOverflowMachine(both, { ...ok, model: "codex:gpt-5.5" })?.id).toBe("pc");
+    expect(pickOverflowMachine(both.map((x) => ({ ...x, runtimes: ["codex"] })), { ...ok, model: "codex:gpt-5.5" })?.id).toBe("pc");
     expect(pickOverflowMachine([m("cloud", "cloud", true)], { ...ok, model: "claude-code:sonnet" })?.id).toBe("cloud");
     expect(pickOverflowMachine([m("cloud", "cloud", true)], { ...ok, model: "codex" })).toBeNull();
   });

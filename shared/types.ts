@@ -1552,6 +1552,8 @@ export interface Machine {
   cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null; pace?: { account: string; usedPct: number; ratePerHour: number; allowedPerHour: number; resetsAtMs: number | null; over: boolean }[] } | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
+  /** Coding runtimes (`claude-code`, `codex`, `jcode`...) the node last reported ready; absent = not reported yet. */
+  runtimes?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
   /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */
