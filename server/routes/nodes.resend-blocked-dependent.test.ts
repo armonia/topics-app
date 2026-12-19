@@ -25,13 +25,25 @@ const ORIGIN_KEY = "https://github.com/example/repo.git";
 const ORIGIN_TASK_ID = "origin-card";
 const RUN_KEY = `node-run:${ORIGIN_TASK_ID}`;
 
-function setup(deleteBoardTask: (projectId: string, taskId: string) => Promise<Response>) {
+type RunGit = (cwd: string, args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
+
+// Archives only when no live dependent hangs on the card, like the real board.
+function archiveOnDelete(db: ReturnType<typeof freshDb>) {
+  return async (_projectId: string, taskId: string) => {
+    const live = db.prepare("SELECT 1 FROM tasks WHERE blocked_by_task_id = ? AND archived = 0").get(taskId);
+    if (live) return new Response(JSON.stringify({ error: "x", code: "blocks_live_dependent" }), { status: 409 });
+    db.prepare("UPDATE tasks SET archived = 1 WHERE id = ?").run(taskId);
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+}
+
+function setup(deleteBoardTask: (projectId: string, taskId: string) => Promise<Response>, runGit?: RunGit) {
   const db = freshDb();
   const ctx = { ...makeCtx(db, []), projectStore: { list: () => [{ id: BOARD_ID, path: REPO_PATH }], get: () => null } } as any;
   const tasksRouter = createTasksRouter(ctx, undefined);
   const nodesRouter = createNodesRouter(ctx, {
     deleteBoardTask,
-    runGit: async () => ({ code: 0, stdout: ORIGIN_KEY, stderr: "" }),
+    runGit: runGit ?? (async () => ({ code: 0, stdout: ORIGIN_KEY, stderr: "" })),
   });
   return { db, tasksRouter, nodesRouter };
 }
@@ -127,6 +139,66 @@ describe("resending a node run whose prior copy is parked in backlog", () => {
     const row = db.prepare("SELECT claude_task_id FROM tasks WHERE id = ?").get(prior.id) as any;
     expect(row.claude_task_id, "the key stays on the blocked backlog copy").toBe(RUN_KEY);
     expect((db.prepare("SELECT count(*) c FROM tasks WHERE status = 'backlog' AND archived = 0").get() as any).c).toBe(1);
+  });
+});
+
+describe("a todo copy blocked only by a card born on the node (KANBAN-77)", () => {
+  test("the copy is replaced and the node-born blocker now waits on the new copy", async () => {
+    const { db, tasksRouter, nodesRouter } = setup(async (_projectId, taskId) => {
+      const live = db.prepare("SELECT 1 FROM tasks WHERE blocked_by_task_id = ? AND archived = 0").get(taskId);
+      if (live) return new Response(JSON.stringify({ error: "x", code: "blocks_live_dependent" }), { status: 409 });
+      db.prepare("UPDATE tasks SET archived = 1 WHERE id = ?").run(taskId);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "old copy" }))!.json();
+    db.prepare("UPDATE tasks SET claude_task_id = ?, status = 'todo', dispatch_state = 'queued' WHERE id = ?").run(RUN_KEY, prior.id);
+    const native = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "born here", blockedByTaskId: prior.id }))!.json();
+
+    const resp = await resend(nodesRouter);
+    expect(resp?.status).toBe(201);
+    const { runId } = await resp!.json();
+    expect(runId).not.toBe(prior.id);
+    const row = db.prepare("SELECT blocked_by_task_id, archived FROM tasks WHERE id = ?").get(native.id) as any;
+    expect(row.blocked_by_task_id).toBe(runId);
+    expect(row.archived).toBe(0);
+  });
+
+  test("a blocker that is itself a mirror of an origin card keeps the refusal", async () => {
+    const { db, tasksRouter, nodesRouter } = setup(async (projectId, taskId) => archiveOnDelete(db)(projectId, taskId));
+    const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "old copy" }))!.json();
+    db.prepare("UPDATE tasks SET claude_task_id = ?, status = 'todo', dispatch_state = 'queued' WHERE id = ?").run(RUN_KEY, prior.id);
+    const mirror = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "mirror", blockedByTaskId: prior.id }))!.json();
+    db.prepare("UPDATE tasks SET claude_task_id = 'node-run:other' WHERE id = ?").run(mirror.id);
+
+    const resp = await resend(nodesRouter);
+    expect(resp?.status).toBe(409);
+    const row = db.prepare("SELECT blocked_by_task_id FROM tasks WHERE id = ?").get(mirror.id) as any;
+    expect(row.blocked_by_task_id).toBe(prior.id);
+    expect((db.prepare("SELECT archived FROM tasks WHERE id = ?").get(prior.id) as any).archived).toBe(0);
+  });
+
+  test("a refusal after the check (unreachable branch) leaves the node-born blocker hooked and the copy unarchived", async () => {
+    const { db, tasksRouter, nodesRouter } = setup(
+      async (projectId, taskId) => archiveOnDelete(db)(projectId, taskId),
+      async (_cwd, args) => (args[0] === "fetch" ? { code: 1, stdout: "", stderr: "no" } : { code: 0, stdout: ORIGIN_KEY, stderr: "" }),
+    );
+    const prior = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "old copy" }))!.json();
+    db.prepare("UPDATE tasks SET claude_task_id = ?, status = 'todo', dispatch_state = 'queued' WHERE id = ?").run(RUN_KEY, prior.id);
+    const native = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "born here", blockedByTaskId: prior.id }))!.json();
+
+    const url = new URL("http://topics.test/api/nodes/runs");
+    const resp = await nodesRouter(
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ originTaskId: ORIGIN_TASK_ID, originUrl: ORIGIN_KEY, text: "Mirror", baseBranch: "topics/gone" }),
+      }),
+      url, url.pathname, "POST",
+    );
+    expect(resp?.status).toBe(409);
+    expect(((await resp!.json()) as any).code).toBe("branch_unreachable");
+    expect((db.prepare("SELECT blocked_by_task_id FROM tasks WHERE id = ?").get(native.id) as any).blocked_by_task_id).toBe(prior.id);
+    expect((db.prepare("SELECT archived FROM tasks WHERE id = ?").get(prior.id) as any).archived).toBe(0);
   });
 });
 
