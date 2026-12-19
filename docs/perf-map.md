@@ -970,3 +970,32 @@ union. Reading the union alone would have said the change did nothing.
 There is no gate on the profile: it needs a seeded server, a headless Chromium
 and six minutes. The gate is the bun test above; this is the measurement that
 says what the gate is defending.
+
+## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
+
+**Memory is not the problem now.** `footprint` of the live server read 486-546 MB
+three times in ten minutes (the 1.2-1.4 GB of the morning was a reading during
+boot churn, 2.2 GB on 12-04 before the idle-GC work); a quiet copy of the same
+database sits at 143-167 MB. Under the 800 MB bar. **CPU was the real gap:**
+live server about 24% of a core over 60 s (`ps -o time=` delta), against 4% for
+the quiet copy, which has no agents, no dispatcher and no polls.
+
+**Method, repeatable without touching the live server.** Clone the data
+(`cp -c` of `topics.db`, `-wal`, `-shm`, instant on APFS), then:
+`TOPICS_QUIET=1 TOPICS_QUIET_KEEP="merged pull requests,production checkout,machine health,quota sampler,provider hold,project quota" TOPICS_DATA_DIR=<clone> PORT=<free> bun --cpu-prof --cpu-prof-md --cpu-prof-dir=<dir> run server.ts`,
+leave it ~5 minutes, stop it with SIGINT: the `.md` profile is written on exit
+and names JS functions (a native `sample` of Bun only shows anonymous JIT frames).
+
+**Where the CPU went (share of 16 s of CPU in 283 s):** SQLite statements 39%,
+git/gh child processes 14%, session transcript tail and import 17%, lag sampler 5%.
+The biggest single cause: `findForkContinuation` asked the database "is this
+file already followed?" for EVERY transcript in a project folder (hundreds)
+before checking that the file was newer than the session, and each of the 30
+dormant sessions rescans its folder every 10 s. The ownership query now runs
+only on a file that passed the cheap stat filters (test: no query for 20 older
+files). Tail of the list, each 1-3%, not cured here: `whatIsStillWorking`
+(quiescence), `chatsParkedOnQuestion`, `readDefaults` in the project quota
+sweep, squash-landed git rounds, `readDaemonVersion` in the heartbeat. Re-run
+the method above after landing to read the new split; the 5-minute live bar
+(server under 15% CPU, under 800 MB) needs a restart of the live server and is
+NOT measured by this card.
