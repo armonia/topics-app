@@ -10,7 +10,7 @@
  * JS objects, the engine's off-heap memory and native buffers each point to a
  * different part of the code.
  *
- * So the process takes its own census, once per threshold it crosses (2, 4, 8,
+ * So the process takes its own census, once per threshold it crosses (1, 2, 4, 8,
  * 16 GB): JS heap size, the memory JSC accounts outside the heap (strings and
  * buffers it does not own), the share of the footprint neither of them explains
  * (native allocations), and the object types that dominate the heap by count.
@@ -24,7 +24,7 @@
  */
 
 /** Footprints (MB) at which a census is written, each once per process. */
-export const HEAP_CENSUS_STEPS_MB = [2048, 4096, 8192, 16384] as const;
+export const HEAP_CENSUS_STEPS_MB = [1024, 2048, 4096, 8192, 16384] as const;
 
 /** How often the footprint is read to see whether a step was crossed. */
 export const HEAP_CENSUS_TICK_MS = 60_000;

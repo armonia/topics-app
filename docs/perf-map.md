@@ -42,6 +42,58 @@ intentions.
 | **Boot memory peak** | `phys_footprint (peak)` of a FRESH server booted on a copy of the real DB | `bun run probe:boot-memory` | not yet — new 2026-08-19 |
 | **What the memory panel SAYS** | that the headline number is explained when most of it is swapped, and that the advice matches the case | `tests/e2e/perf-panel.spec.ts` | yes — its 4 cases land in shard 3 of the real planner (verified, not assumed) |
 
+## 2026-12-19: idle server at 1.3-2.2 GB and 21-35% CPU — NOT reproduced, NOT fixed
+
+The task was to find what holds 1.2-2.2 GB and 21-35% of a core in a server at
+rest, and to bring it under 15% / 800 MB. **That bar is not met and no cause is
+named here**: the session that did this work had no access to the live server
+or to the user's data (`list_computer_folders` returned no machine), so what
+follows is what a clean Linux container can and cannot say.
+
+Method: `bun server.ts` with `SERVER_HOST=127.0.0.1 PORT=0` (the default bind
+is `::`, which fails with `EAFNOSUPPORT` on a host without IPv6), five minutes
+at rest, CPU as the delta of `ps -o time=` over 60 s, memory as RSS (there is
+no `footprint` on Linux, so RSS is an upper bound of the macOS number).
+
+| state | CPU at rest | RSS |
+|---|---|---|
+| empty state, fresh `$HOME` | 0.0-1.7% (median 0.0) | 104-107 MB |
+| 1000 topics, 250,000 messages, DB 1.0 GB, every chat written in the last hour (synthetic) | **3.3%** flat | 251 → 263 MB (+2 MB/min) |
+| same DB, messages spread over 180 days, 20 chats in the last 25 h (synthetic) | 0.0-1.7% | 188-194 MB |
+
+What this rules out: the runtime, the boot, the timers as a set and the size of
+the message table are NOT enough to reach 21% / 1.3 GB. Even a 1 GB database
+costs about 90 MB of RSS over the empty server.
+
+What it found, small: the 3.3% of the second row is one query,
+`LAST_RECENT_MESSAGES_AT_SQL` (`server/lib/ripresa-boot.ts`), logged by
+`[DB-SLOW]` at 470-585 ms and run about four times a minute. It walks every chat
+written in the last 25 hours, so its cost grows with the number of RECENT chats,
+not with the database. In the third row (realistic recency) it disappears. It is
+a candidate for a user who has hundreds of chats active every day, not a proof
+that it is the user's 21%.
+
+What it cannot see, and the reason the number stays open: everything that
+exists only on the live machine — provider children and brokers, terminals,
+Chromium contexts of the browser pane, connected windows and their sockets,
+transcript tailing of real `.jsonl` files, mail and calendar accounts. Those
+are the first suspects, and none of them runs in this container.
+
+To close it, on the machine that shows the 21-35%, with the app idle:
+
+1. CPU at rest: `bun --cpu-prof --cpu-prof-dir=/tmp/prof server.ts`, wait five
+   minutes, stop it with SIGINT, read the `.cpuprofile` self time per function
+   EXCLUDING `(idle)`/`(program)` (a wall-clock profile attributes blocked time
+   to the running frame; compare against the `ps -o time=` delta before
+   believing a number).
+2. Heap by type: `import { heapStats } from "bun:jsc"` in the running process
+   (`server/lib/heap-census.ts` does this on its own, but its first step was
+   2 GB, so it never fired at 1.3 GB; the first step is now 1 GB, and the
+   `[heap-census]` line in the server log of the next reading names the types).
+3. If heap size plus `extraMemorySize` explain little of the footprint, the
+   cost is native (buffers, child processes counted by the harness, the page
+   cache of the database), and the type counts are a red herring.
+
 ## 2026-08-19: what "1.8 GB and 57 fps" actually was
 
 A day of measurements against the user's own window, kept because the three
