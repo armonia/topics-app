@@ -25,7 +25,7 @@
  */
 import { describe, test, expect, afterEach } from "bun:test";
 import { execFileSync } from "child_process";
-import { existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { basename, join } from "path";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeCheckWorktree, openNodeDeliveryCheckout, resolveNodeCheckoutTarget } from "./node-check-worktree";
@@ -655,7 +655,7 @@ describe("reuse of a released node checkout (card 677f12d7: fewer GB written per
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         if (e.name === ".git") continue;
         const p = join(dir, e.name);
-        if (e.isDirectory()) stamp(p, into); else into.set(p, require("fs").statSync(p).ino);
+        if (e.isDirectory()) stamp(p, into); else into.set(p, statSync(p).ino);
       }
     };
     stamp(a!.cwd, before);
