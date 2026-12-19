@@ -728,7 +728,9 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 3. ogni percorso citato DEVE esistere, e una riga citata (`file:riga`) DEVE
    contenere almeno uno dei simboli dichiarati;
 4. almeno uno dei simboli dichiarati DEVE comparire in un commit di tutta la
-   storia (`git log --all -S`).
+   storia (`git log --all -S`);
+5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
+   rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -6309,6 +6311,15 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **GIVEN** a node delivery whose commit is an ancestor of the realigned tip
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
+
+### Requirement: KANBAN-LAND-NODE-QUEUE-01 — A node delivery waiting for a meter slot is queued, not measuring
+
+The node delivery meter SHALL count as measuring only the cards that hold one of its slots. A card waiting for a slot SHALL be queued, apart: `isMeasuring` SHALL be false for it, and it SHALL be measured on the commit delivered when its slot frees up, so the card gets its checks state on that commit. A second request for a card already queued SHALL join the first one and leave a note on the card, never return mute.
+
+#### Scenario: a fourth delivery with three measures running
+- **GIVEN** three node deliveries being measured with three slots
+- **WHEN** a fourth node delivery asks to be measured
+- **THEN** it SHALL be queued and not measuring, a second request for it SHALL join the first with a note on the card, and when a slot frees up it SHALL be measured and carry a checks state on its delivered commit
 
 ### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 

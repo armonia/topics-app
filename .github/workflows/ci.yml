@@ -963,6 +963,7 @@ jobs:
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
+          bash scripts/ci-stranded-booking.test.sh
           bash scripts/bot-push-main.queue.test.sh
           bash scripts/light-placement.test.sh
           bun test scripts/light-placement.jobs.test.ts
@@ -1708,6 +1709,13 @@ jobs:
       - name: Rilancio delle run rimaste senza runner (ci-rerun-starved)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-rerun-starved.test.sh
+
+      # The cancel of a merge group stranded on a booking label no runner serves
+      # (ci-stranded-booking.yml). The failure it guards: the head group queued 90 minutes on
+      # its booking label (18/12), or a group cancelled that was only waiting its turn. No network.
+      - name: Gruppi di merge bloccati su una prenotazione (ci-stranded-booking)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-stranded-booking.test.sh
 
       # The wait for an empty merge queue before the release bump push. The failure it
       # guards: a bump pushed under a full queue restarts every group. No network.

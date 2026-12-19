@@ -438,9 +438,12 @@ test.describe("the foot of the column", () => {
         readings.some((r) => r.state === state && r.label.startsWith(id));
       expect(measured("populated", "friend-chip"), "no chip ink was measured").toBe(true);
       expect(measured("populated", "identity-name"), "no card name was measured with chips above it").toBe(true);
-      expect(measured("populated", "metrics-total"), "the machine's numbers were not measured").toBe(true);
+      // Since the figures became named chips (memory, CPU, frame rate: USERBAR-01) the nearest
+      // testid of a number is its chip, `figure-*`, no longer `metrics-total`.
+      const numbersMeasured = (state: string) => measured(state, "metrics-total") || measured(state, "figure-");
+      expect(numbersMeasured("populated"), "the machine's numbers were not measured").toBe(true);
       expect(measured("alone", "identity-name"), "no card name was measured alone").toBe(true);
-      expect(measured("alone", "metrics-total"), "the machine's numbers were not measured alone").toBe(true);
+      expect(numbersMeasured("alone"), "the machine's numbers were not measured alone").toBe(true);
       for (const r of readings) {
         expect(
           r.ratio,

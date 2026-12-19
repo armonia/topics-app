@@ -71,3 +71,5 @@ merge_group: gates-2 step Corsia riservata ai gruppi di merge (light-placement.m
 push: light-placement step place changed
 push: light-placement step lane changed
 push: gates-2 step Corsia riservata ai gruppi di merge (light-placement.merge-lane) runs differently
+merge_group: gates-2 step Gruppi di merge bloccati su una prenotazione (ci-stranded-booking) runs differently
+push: gates-2 step Gruppi di merge bloccati su una prenotazione (ci-stranded-booking) runs differently
