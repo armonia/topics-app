@@ -52,6 +52,7 @@ import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
 import { workRefRefusalForBranch } from "../services/work-ref-gate";
+import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -128,7 +129,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     workRefBeforeReview: async (taskId, branch) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       const repo = projectId ? projectPathForNode(projectId) : null;
-      return repo ? workRefRefusalForBranch(repo, branch) : null;
+      if (!repo) return null;
+      return (await workRefRefusalForBranch(repo, branch)) ?? (await conflictRefusalForBranch(repo, branch));
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
