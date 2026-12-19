@@ -67,8 +67,12 @@ guardando l'elenco.
 `haiku`}. The route SHALL resolve one model in this order: the call's `model`,
 then the `model:` of the chosen profile (SUBAGENT-09), then, with no profile
 either, plain Sonnet by its concrete id (`claude-sonnet-5-5`, never the `[1m]`
-variant) under a Claude parent. Opus is reached only by `model: "opus"` or
-`"inherit"` written in the call, or by a profile that names it.
+variant) under a Claude parent. An explicit `model: "inherit"` with no profile
+counts as that default, not as a choice. Opus is reached only by `model:
+"opus"` written in the call, by a profile that names it, or by taste work (what
+a person looks at and judges: graphics, UI, copy for customers): a prompt that
+reads as taste work SHALL start on Opus, never below, in a chat as in a card,
+whatever the call or the profile says.
 
 `inherit` SHALL resolve to the parent's model: for a `topic:` parent,
 `topics.model` as stored, `[1m]` suffix included; for a Claude PTY parent, the

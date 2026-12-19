@@ -36,13 +36,31 @@ describe("resolveSubagentLaunch", () => {
     }
   });
 
-  test("an explicit inherit or opus keeps Opus; oracle keeps its profile's model", () => {
+  test("an explicit opus keeps Opus; oracle keeps its profile's model", () => {
     const opusParent = { model: "claude-opus-5-5", effort: "xhigh" };
-    expect(launch({ model: "inherit" }, opusParent)).toMatchObject({ model: "claude-opus-5-5", modelSource: "parent" });
     expect(launch({ model: "opus" }, opusParent)).toMatchObject({ model: "opus", modelSource: "call" });
     expect(launch({ agentType: "oracle" }, opusParent)).toMatchObject({ model: "claude-opus-5-5", modelSource: "parent" });
     const verifier: AgentProfile = { name: "verifier", description: "Refute.", model: "opus", effort: "xhigh", source: "user", path: "/h/v.md" };
     expect(launch({ agentType: "verifier" }, opusParent, new Map([["verifier", verifier]]))).toMatchObject({ model: "opus", modelSource: "profile" });
+  });
+
+  const opusParent = { model: "claude-opus-5-5", effort: "xhigh" };
+  const spawn = (call: Record<string, unknown>, prompt: string) => {
+    const r = resolveSubagentLaunch({ call, profiles, parent: opusParent, prompt });
+    if (!r.ok) throw new Error(r.error);
+    return r.launch;
+  };
+
+  test("a profile-less spawn with an explicit inherit on a mechanical prompt starts on Sonnet", () => {
+    expect(spawn({ model: "inherit" }, "rename the helper and update the imports")).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+  });
+
+  test("a profile-less spawn with an explicit inherit on a taste prompt starts on Opus, in a chat too", () => {
+    expect(spawn({ model: "inherit" }, "redesign the landing layout")).toMatchObject({ model: "opus", modelSource: "taste" });
+  });
+
+  test("a profile-less spawn with a written opus starts on Opus", () => {
+    expect(spawn({ model: "opus" }, "rename the helper and update the imports")).toMatchObject({ model: "opus", modelSource: "call" });
   });
 
   test("a parent on a GPT model hands nothing down, and says why", () => {
@@ -170,8 +188,8 @@ describe("resolveSubagentLaunch", () => {
     }
   });
 
-  test("taste detection only applies inside a card", () => {
-    expect(tasteLaunch({ agentType: "worker" }, "rifai la grafica della slide 3", false)).toMatchObject({ modelSource: "parent" });
+  test("taste detection also applies outside a card", () => {
+    expect(tasteLaunch({ agentType: "worker" }, "rifai la grafica della slide 3", false)).toMatchObject({ model: "opus", modelSource: "taste" });
     expect(isTasteWork("fix the retry loop")).toBe(false);
   });
 
