@@ -73,12 +73,14 @@ export function cureDepsOf(
   dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void },
   /** Free GB of the fullest worktree volume (`nodeWorktreeFreeGb`): the figure the dispatcher's floor reads. */
   diskGB?: () => number | null,
+  /** Free memory in GB; tests pass it so the host's own RAM never decides the floor. */
+  memGB?: () => number | null,
 ): CureDeps {
   return {
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
-    resourceFloorActive: () => resourceFloorActiveNow({ diskGB }),
+    resourceFloorActive: () => resourceFloorActiveNow({ diskGB, memGB }),
   };
 }
 

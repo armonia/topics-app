@@ -25,7 +25,7 @@ import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schem
 export function freshDb(): Database {
   const db = new Database(":memory:");
   db.run("PRAGMA foreign_keys = ON");
-  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT)`);
+  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT, slug TEXT)`);
   db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, effort TEXT, project_path TEXT)`);
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);

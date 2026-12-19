@@ -34,6 +34,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
+import { readTaskByRef } from "../lib/task-id-prefix";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -1542,9 +1543,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (sess instanceof Response) return sess;
 
       if (method === "GET") {
-        const got = svc.get(item.taskId, { projectId: sess.projectId });
-        if (!got) return json({ error: "task not found", code: "not_found" }, 404);
-        return json(got);
+        return readTaskByRef(db, item.taskId, sess.projectId, (id) => svc.get(id, { projectId: sess.projectId }), json);
       }
       if (method === "PATCH") {
         const gatedPatch = fanOutGate(item.taskId, "do NOT change the task's status, title or assignee");

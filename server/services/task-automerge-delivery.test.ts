@@ -120,7 +120,7 @@ describe("land vs consegna — su git vero", () => {
       });
       expect(res.status).toBe("merged");
       if (res.status !== "merged") return;
-      expect(res.deliveryDrift).toContain("non è raggiungibile");
+      expect(res.deliveryDrift).toContain("non è più raggiungibile");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

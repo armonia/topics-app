@@ -1,3 +1,4 @@
+import { staleChecksNote } from "../../shared/person-copy";
 interface StaleChecksDeps {
   addComment(args: { taskId: string; author: string; content: string; kind: "service" }): unknown;
 }
@@ -15,12 +16,10 @@ export function createStaleChecksNoter(deps: StaleChecksDeps) {
     const pair = `${checksCommit ?? "null"}->${deliveryCommit}`;
     if (staleChecksNoted.get(taskId) === pair) return;
     staleChecksNoted.set(taskId, pair);
-    const checksSha = checksCommit ? `\`${checksCommit.slice(0, 8)}\`` : "nessun commit";
     try {
       deps.addComment({
         taskId, author: "system", kind: "service",
-        content: `L'approvazione aspetta ancora un verdetto sul commit che consegna: la barra ha misurato ${checksSha}, ` + // allow-italian: board notes are written in Italian like every other service comment
-          `la consegna è ora su \`${deliveryCommit.slice(0, 8)}\`. Resta in review finché i due coincidono.`,
+        content: staleChecksNote(Boolean(checksCommit)),
       });
     } catch { /* a trace, not a gate */ }
   };
