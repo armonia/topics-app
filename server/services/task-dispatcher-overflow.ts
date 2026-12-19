@@ -324,12 +324,18 @@ export function createOverflow(ctx: DispatcherCtx) {
     t: Task,
     settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
     round: { no: number; moved: number },
+    // A resume's own branch: the one its live worktree has checked out (it can differ from `prior_branch`).
+    liveBranch?: string | null,
   ): boolean {
     if (!deps.overflowMachines || !deps.node) return false;
     // A card RESUMING its work (in progress, no live turn) moves only from a pushed branch: its
-    // worktree is not carried, and a live local session (`claudeTaskId`) stays on this Mac.
+    // worktree is not carried. (`claudeTaskId` is an idempotency key of the producers, not a live session.)
     const isResume = t.status === "in_progress";
-    if (isResume && (t.claudeTaskId || !carriedBranch(t, phantomBranches.get(t.id)))) return false;
+    const live = isResume ? (liveBranch?.trim() || null) : null;
+    // The branch the node starts from: the live worktree's, else the one the card already carries.
+    const carried = live ?? carriedBranch(t, phantomBranches.get(t.id));
+    if (isResume && !carried) return false;
+    if (live) t = { ...t, deliveryBranch: null, priorBranch: live };
     let localId: string | null = null;
     try { localId = deps.node.localMachineId?.() ?? null; } catch { /* unknown: no move */ }
     // A delegated card's authority names THIS machine (`policy.machineId`):
@@ -379,12 +385,13 @@ export function createOverflow(ctx: DispatcherCtx) {
     setNodeWaking(t.id, null);
     setCloudPaceHold(t.id, null);
     let moved: Task | null = null;
-    // A resumed card goes back to the queue first (topic link cleared, its branch kept): the move below takes `todo` only.
-    if (isResume) {
-      try { deps.svc.release({ taskId: t.id, requeue: true, by: "dispatcher" }); }
-      catch (err) { log(`overflow: release of ${t.id} before the move failed`, err); return false; }
+    // A resume leaves in ONE write (unbound, queued, branch recorded): a refusal leaves it in progress, on its topic.
+    try {
+      moved = deps.svc.overflowToMachine({
+        taskId: t.id, machineId: target.id, localMachineId: localId,
+        ...(isResume ? { resume: { priorBranch: carried as string } } : {}),
+      });
     }
-    try { moved = deps.svc.overflowToMachine({ taskId: t.id, machineId: target.id, localMachineId: localId }); }
     catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }
     if (!moved) return false;
     round.moved += 1;

@@ -251,8 +251,13 @@ export function createResume(ctx: DispatcherCtx) {
         if (clock() - since >= cloudPaceReleaseMs()) {
           let moved = false;
           try {
-            const settings = deps.svc.getBoardSettings(t.projectId);
-            moved = ctx.overflow.overflowCardToFreeSeat(t, settings, { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0 });
+            // The worktree stays on this Mac: dirty (or unreadable) work keeps the card here, and the
+            // branch the worktree is on, not the recorded one, is what the node starts from.
+            const live = deps.liveWorktree ? await deps.liveWorktree(taskId) : null;
+            if (!live || live.dirty === false) {
+              const settings = deps.svc.getBoardSettings(t.projectId);
+              moved = ctx.overflow.overflowCardToFreeSeat(t, settings, { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0 }, live?.branch ?? null);
+            }
           } catch (err) { log(`resume overflow of ${taskId} failed`, err); }
           if (moved) {
             heldResumeSince.delete(taskId);

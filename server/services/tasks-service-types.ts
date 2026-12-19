@@ -585,8 +585,11 @@ export interface TaskService {
    * "this Mac only", and running on this machine (`machine_id` NULL or
    * `localMachineId`). `null` = it did not apply (it moved, a person picked a
    * machine meanwhile), and the caller leaves it alone.
+   * With `resume`, the card is `in_progress` and bound to its topic: the same write
+   * unbinds it, puts it back in the queue and records `priorBranch` as the branch it
+   * carries. All or nothing: when it does not apply the card is untouched.
    */
-  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null }): Task | null;
+  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null; resume?: { priorBranch: string } }): Task | null;
   /**
    * How many live cards name `machineId` (Todo or in progress, not archived),
    * across every board: what the overflow counts against a machine's slots.
