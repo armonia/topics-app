@@ -289,6 +289,14 @@ Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e 
 - **WHEN** la coda remota è impostata e ogni check della board è una prova della CI o un check pesante mandato al nodo
 - **THEN** la card è leggera e paga l'agente, non il listino dei check locali; una card segnata pesante paga sempre il listino
 
+### Requirement: PERSON-COPY-01 — I commenti di sistema per le persone non portano hash, path, ore ISO né nomi di tool
+
+I testi che il sistema scrive nel thread di una card per una persona dicono cosa è cambiato e cosa serve, in parole; gli identificativi restano nei campi del commento, non nella frase.
+
+#### Scenario: un testo per persone con un hash, un path, un'ora ISO o un tool tra apici è rifiutato dal test
+- **WHEN** un template di commento di sistema produce un testo con un hash esadecimale, un path assoluto, un'ora ISO o un nome di tool tra apici inversi
+- **THEN** il test sui template inventariati fallisce
+
 ### Requirement: HEAVY-REMOTE-02 — Il contatto del check remoto può usare un comando leggero a parte
 
 Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando invece del modello della coda; il comando vero resta quello del modello. Vuoto, il contatto resta quello di oggi.
