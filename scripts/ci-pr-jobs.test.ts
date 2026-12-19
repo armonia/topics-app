@@ -292,14 +292,14 @@ export function touchedRunners(doc: Doc, c: Ctx): string[] {
 
 /**
  * Semantic comparison of the merge_group and push runs of `mineText` against `baseText`: every job
- * runs or not alike, waits for the same jobs (the old PR plan job aside, always skipped there), the
+ * runs or not alike, waits for the same jobs (the PR-only jobs aside (the old plan job, pr-unit), always skipped there), the
  * steps that run are the same text, and the e2e matrix is the same. One line per difference.
  */
 export function queueDrift(baseText: string, mineText: string): string[] {
   const base = parse(baseText);
   const mine = parse(mineText);
   const drift: string[] = [];
-  const NEW_JOBS = new Set(["pr-e2e-plan"]);
+  const NEW_JOBS = new Set(["pr-e2e-plan", "pr-unit"]);
   const keyOf = (st: Step) => st.id ?? st.name ?? st.uses ?? "";
   for (const event of ["merge_group", "push"] as const) {
     const c = ctx(event);

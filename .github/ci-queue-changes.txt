@@ -131,12 +131,6 @@ push: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenc
 merge_group: unit-shard step Install Playwright browsers (Chromium) runs differently
 push: unit-shard step Install Playwright browsers (Chromium) runs differently
 
-# pr-unit (card 9ef4b88e): pull requests only. check, verdict and inherit-verdict also wait for it (skipped outside pull requests).
-merge_group: check waits for other jobs
-push: check waits for other jobs
+# pr-unit (card 9ef4b88e): pull requests only, skipped on the queue and on push; the waits on it are not drift (NEW_JOBS in ci-pr-jobs.test.ts).
 merge_group: check step Unit + integration tests changed
 push: check step Unit + integration tests changed
-merge_group: inherit-verdict waits for other jobs
-push: inherit-verdict waits for other jobs
-merge_group: verdict waits for other jobs
-push: verdict waits for other jobs
