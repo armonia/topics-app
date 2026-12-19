@@ -230,7 +230,7 @@ test.describe("ogni modulo vive dove si usa", () => {
       await route.fulfill({ json: fleet });
     });
     const tool = `mcp__e2e_homes__probe_${Date.now()}`;
-    await request.post(`${E2E_BASE}/api/tool-grants`, { data: { pattern: tool }, ignoreHTTPSErrors: true });
+    await request.post(`${E2E_BASE}/api/tool-grants`, { data: { pattern: tool }, headers: { "X-Topics-Action-Origin": "interface" }, ignoreHTTPSErrors: true });
     const topic = await createTopic(request, `Homes tools ${Date.now()}`);
     try {
       await resetPaneStore(request, [topic.id]);

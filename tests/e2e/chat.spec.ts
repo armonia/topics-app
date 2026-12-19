@@ -876,7 +876,9 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
 
       // La colonna resta scrivibile dall'API: i dati non sono stati buttati con
       // la UI, e il giorno in cui il canale di permesso esiste sono ancora la'.
+      // Raising the autonomy loosens a guard: only the person's interface may (PERSON-SIG-09).
       const patch = await request.patch(`${E2E_BASE}/api/topics/${topic.id}`, {
+        headers: { "X-Topics-Action-Origin": "interface" },
         data: { autonomyLevel: "yolo" },
       });
       expect(patch.ok(), "PATCH autonomyLevel resta accettata").toBe(true);
