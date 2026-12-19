@@ -214,6 +214,20 @@ export function latestCiRun(sha: string, runs: GithubRun[], workflowFile?: strin
   return mine.reduce<GithubRun | null>((best, r) => (!best || r.id > best.id ? r : best), null);
 }
 
+/** The job of ci.yml that runs the specs a pull request touched, for the screens. Its red step is a warning, never the job's verdict. */
+export const PR_SCREENS_JOB = "e2e screens (pull request)";
+const TOUCHED_STEP = "E2E dei file toccati (pull request, per gli scatti)";
+const TOUCHED_WARN_STEP = "Warn on a red touched spec";
+
+/** The screens job when `check:e2e-touched` ended red on it (the warn step only runs then), else null. */
+function redTouchedSpecs(jobs: GithubJob[]): GithubJob | null {
+  const screens = jobs.find((j) => j.name === PR_SCREENS_JOB);
+  const steps = screens?.steps ?? [];
+  const red = steps.some((s) => s.name === TOUCHED_STEP && s.status === "completed" && s.conclusion === "failure")
+    || steps.some((s) => s.name === TOUCHED_WARN_STEP && s.status === "completed" && s.conclusion === "success");
+  return screens && red ? screens : null;
+}
+
 /** The e2e outcome of `sha`, given the runs listed for it and the jobs of its latest run. */
 export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[]): CiEvidence {
   const run = latestCiRun(sha, runs);
@@ -231,6 +245,13 @@ export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[
   const changes = jobs.find((j) => j.name === CHANGES_JOB);
   if (e2e.length > 0 && changes?.conclusion === "success"
     && e2e.every((j) => j.status === "completed" && j.conclusion === "skipped")) {
+    // The full e2e is the queue's, but the touched specs of the card ran in
+    // PR_SCREENS_JOB and its red step is only a warning there (the job is green):
+    // a red touched spec stops the delivery here, not one merge-queue round later.
+    const screens = jobs.find((j) => j.name === PR_SCREENS_JOB);
+    if (screens && screens.status !== "completed") return { kind: "pending", run };
+    const red = redTouchedSpecs(jobs);
+    if (red) return { kind: "fail", run, jobs: [red], failed: [red] };
     return { kind: "deferred", run, reason: E2E_DEFERRED_TO_QUEUE };
   }
   if (e2e.length === 0) {
