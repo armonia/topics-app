@@ -992,6 +992,20 @@ describe("buildSidebarItems — native sub-agents nest under their parent", () =
     expect(kid?.subAgents?.map((s) => s.id)).toEqual(["grand"]);
   });
 
+  // @covers LAYOUT-USAB-09
+  test("a sub-topic (parentId) nests under its parent row", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { orch: chat("orch"), sub: chat("sub", { parentId: "orch" }) },
+      terminalSessions: [],
+      openPanels: [projectPaneId, "orch", "sub"],
+      projectOpenPanes: {},
+    });
+    const children = projectChildren(items);
+    expect(children.map((c) => c.id)).toEqual(["orch"]);
+    expect(children[0].subAgents?.map((s) => s.id)).toEqual(["sub"]);
+  });
+
   test("an open native child stays a nested row and holds its parent, never a flat one", () => {
     const items = buildSidebarItems({
       ...base,
