@@ -39,7 +39,7 @@ import { NODE_BRANCH_GRACE_POLLS, NODE_DEAD_POLLS, NODE_MEDIA_RETRY_POLLS, NODE_
 import { createNodeBranchPlanter } from "./node-branch-plant";
 import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from "./task-delivery-capture";
 import type { TaskFile } from "../../shared/task-labels";
-import { createNodeClient, NODE_RUN_BODY_LIMIT_BYTES, NodeError, type NodeRunReport } from "./node-client";
+import { NODE_RUN_BODY_LIMIT_BYTES, NodeError, type NodeRunReport } from "./node-client";
 
 import { wakeBreaker, nodeBlocked } from "./wake-breaker";
 import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, NODE_PRE_REVIEW_RED_NOTE, MAX_AUTO_BOUNCES } from "./red-bounce";
