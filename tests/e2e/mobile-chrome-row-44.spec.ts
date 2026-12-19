@@ -6,9 +6,6 @@
  * taken with a chat open and the tab row on screen, and uploaded in `e2e-screens`.
  *
  * @covers MOBILE-CHROME-10
- *
- * CHROMEROW-01  the visible chrome row is 44px tall at 390px wide
- * CHROMEROW-02  every button in it sits inside the row and inside the viewport
  */
 import { test, expect } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -38,8 +35,7 @@ test.afterAll(async ({ request }) => {
   await deleteTopic(request, topicId);
 });
 
-test("CHROMEROW-01/02: the row is 44px and its buttons stay inside it", async ({ page }, testInfo) => {
-  test.info().annotations.push({ type: "spec", description: "CHROMEROW-01" });
+test("the chrome row is 44px with a chat open and its buttons stay inside it", async ({ page }, testInfo) => {
   await page.goto(E2E_BASE);
   await expect(page.locator('[data-testid="mobile-chrome-bar"]')).toBeVisible({ timeout: 15000 });
   await page.getByText(NAME).first().tap();
