@@ -156,6 +156,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
   test.afterAll(async ({ request }) => {
     // The staged macOS reading is process-wide too: hand the probe back.
     await stageMacReading(request, null).catch(() => {});
+    await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: true } }).catch(() => {});
     // Interruttore e tetto tornano com'erano: sono GLOBALI, e lasciarli mossi
     // cambierebbe il mondo sotto le spec che girano dopo (`board.spec.ts`
     // asserisce «the test env starts manual»).
@@ -382,6 +383,13 @@ test.describe("Il chip della coda porta la sua ragione", () => {
    * The hold is the one the overflow round writes, seeded through the suite's setup verb.
    */
   test("cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440", async ({ page, request }) => {
+    // The cards the earlier tests left in Todo are not part of this scene: they crowd the waiting
+    // group and stretch the queue, and what the group shows then depends on the order specs ran in.
+    for (const key of [...createdTasks].reverse()) {
+      const [pid, tid] = key.split(":");
+      await deleteTask(request, pid, tid);
+    }
+    createdTasks.length = 0;
     const until = new Date(Date.now() + 6 * 3600_000).toISOString();
     const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
     const refused = await createTask(request, { text: "Card col cloud rifiutato", status: "todo" });
