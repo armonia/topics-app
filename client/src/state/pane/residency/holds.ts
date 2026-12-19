@@ -25,11 +25,14 @@ export function usePaneKey(): string | undefined {
  * quante altre pane si aprano.
  *
  * Si usa per il lavoro che uno SMONTAGGIO PERDEREBBE, non per "questa pane è
- * importante". I due casi reali oggi:
+ * importante". I casi reali oggi:
  *
  *  - una pane browser mentre un agente la sta guidando: smontarla toglierebbe
  *    al server l'esecutore delle sue operazioni
  *    (`server/browser-native-delegate.ts`);
+ *  - a browser pane hidden while it holds a login typed halfway: a reload
+ *    brings back the cookies and a saved login, not the form in progress
+ *    (`lib/shell/pendingLogin.ts`, card 7a61541d);
  *  - una chat con immagini o file in attesa di invio, o con un messaggio in
  *    modifica: sono gli unici pezzi di stato della chat che NON sono già
  *    persistiti (bozza, coda e scroll lo sono).

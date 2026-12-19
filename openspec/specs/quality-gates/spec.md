@@ -1407,6 +1407,19 @@ Lo stesso SHALL valere per `prepare-e2e`, che le shard e `verdict` aspettano: l'
 `LANE_WAIT_S` secondi la mappa SHALL dire `"prep": "ubuntu-24.04"` (GitHub) e una prenotazione `-prep` del nodo
 permanente SHALL essere restituita; un'API illeggibile o un errore del passo SHALL lasciare la mappa della prenotazione.
 
+Le scelte qui sopra valgono solo nel momento in cui sono fatte: il `runs-on` di un job e' fissato alla sua creazione e
+il suo `timeout-minutes` conta solo dopo l'avvio. Il 18/12/2026 fra le 18:57 e le 20:27 il gruppo in testa alla coda
+ha avuto due shard in coda 90 minuti sulla sua etichetta di prenotazione, con i runner presi dal gruppo dietro e poi
+messi in pausa. Per questo `ci-stranded-booking.yml` SHALL girare ogni 5 minuti su un runner di GitHub (mai su un
+runner prenotabile) e `scripts/ci-stranded-booking.sh` SHALL annullare una run di gruppo di merge con un job in coda da
+`STRANDED_MIN` minuti (10) o piu' su un'etichetta `BOOKING_PREFIX*` (`pn-`) che nessun runner online porta da libero o
+mentre esegue un job della stessa run, e SHALL scriverlo nel log. Runner illeggibili, o una lista di runner o di job
+letta solo in parte (`total_count` oltre la pagina letta), NON SHALL annullare niente.
+
+#### Scenario: gruppo di merge bloccato su una prenotazione
+- **GIVEN** un job di un gruppo di merge in coda da 12 minuti su `pn-X` e nessun runner di `pn-X` online e libero
+- **THEN** la run SHALL essere annullata; con un runner di `pn-X` online e libero, o un'attesa di 3 minuti, nessuna azione
+
 #### Scenario: prepare-e2e su una corsia in pausa
 - **GIVEN** il runner `-prep` prenotato offline (in pausa) o occupato per `LANE_WAIT_S` secondi
 - **THEN** `prepare-e2e` SHALL andare su GitHub, e le shard e `verdict` NON SHALL restare ad aspettarlo
