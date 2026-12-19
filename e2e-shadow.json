@@ -960,6 +960,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50464737096",
       "shard": "8",
       "at": "2026-12-19T08:41:08.229Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "90ec8b0d13ca3e1aabd19c42a46dccd8d4dc63da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50466615860",
+      "shard": "4",
+      "at": "2026-12-19T08:59:25.158Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13911/api/hub/contesto\",\n+   \"request http://localhost:13911/api/hub/hub-config\",\n+ ]",
+      "sha": "90ec8b0d13ca3e1aabd19c42a46dccd8d4dc63da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50466615860",
+      "shard": "5",
+      "at": "2026-12-19T09:02:10.869Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "90ec8b0d13ca3e1aabd19c42a46dccd8d4dc63da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50466615860",
+      "shard": "6",
+      "at": "2026-12-19T08:59:37.794Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "90ec8b0d13ca3e1aabd19c42a46dccd8d4dc63da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50466615860",
+      "shard": "6",
+      "at": "2026-12-19T08:59:37.794Z"
+    },
+    {
+      "file": "sub-agent-description-cut.spec.ts",
+      "title": "the same 90-character description at 900 px: the body carries it whole exactly when the row cuts it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "90ec8b0d13ca3e1aabd19c42a46dccd8d4dc63da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50466615860",
+      "shard": "7",
+      "at": "2026-12-19T08:59:37.994Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "90ec8b0d13ca3e1aabd19c42a46dccd8d4dc63da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50466615860",
+      "shard": "8",
+      "at": "2026-12-19T09:00:47.973Z"
     }
   ]
 }
