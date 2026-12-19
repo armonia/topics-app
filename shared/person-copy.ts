@@ -103,10 +103,9 @@ export function sessionChangedNote(): string {
   return "Sessione cambiata: l'agente che lavora su questa card è un altro."; // allow-italian: board comment text, Italian by design
 }
 
-export function checksSummaryGreen(skipped: string[]): string {
-  return skipped.length
-    ? `Checks pre-review verdi (saltati: ${skipped.join(", ")}, nessun commit proprio).` // allow-italian: board comment text, Italian by design
-    : "Checks pre-review verdi.";
+export function checksSummaryGreen(skipped: Array<string | { name: string; why: string }>): string {
+  const items = skipped.map((s) => (typeof s === "string" ? `${s}, nessun commit proprio` : `${s.name}, ${s.why}`)); // allow-italian: board comment text, Italian by design
+  return items.length ? `Checks pre-review verdi (saltati: ${items.join("; ")}).` : "Checks pre-review verdi."; // allow-italian: board comment text, Italian by design
 }
 
 export function nodeBaseMissingReason(): string {
