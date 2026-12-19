@@ -1,6 +1,8 @@
 /**
  * A node that refuses a resend because an old copy still blocks a live card
  * is alive: the card says why and leaves that node (card 2a0d258a).
+ *
+ * @covers KANBAN-77
  */
 import { describe, it, expect, afterEach } from "bun:test";
 import { createNodeClient } from "./node-client";
