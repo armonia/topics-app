@@ -39,13 +39,16 @@ export interface MergedPrSettleSvc {
 
 /**
  * The merged pull request is this card's work, not an older round on the same branch name: its head is
- * the card's delivered commit, or it merged after the card's last reopening. A card reopened on an old
+ * the card's delivered commit, or it merged after the card's last reopening; a merge before the
+ * last reopening never counts, even on the same head. A card reopened on an old
  * branch (bf32e03e, PR #4095) must not be closed by the merge of the round before.
  */
 export function mergedPrIsCards(card: Pick<MergedPrCandidate, "deliveryCommit" | "reopenedAt">, pr: Pick<CardPullRequest, "headRefOid" | "mergedAt">): boolean {
-  if (card.deliveryCommit && pr.headRefOid && pr.headRefOid === card.deliveryCommit) return true;
   const reopened = card.reopenedAt ? Date.parse(card.reopenedAt) : NaN;
   const merged = pr.mergedAt ? Date.parse(pr.mergedAt) : NaN;
+  // Reopened after this merge: the card was sent back for more work, so the merge closes nothing, whatever the head.
+  if (Number.isFinite(reopened) && Number.isFinite(merged) && merged <= reopened) return false;
+  if (card.deliveryCommit && pr.headRefOid && pr.headRefOid === card.deliveryCommit) return true;
   return Number.isFinite(reopened) && Number.isFinite(merged) && merged > reopened;
 }
 

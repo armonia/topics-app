@@ -103,6 +103,10 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(svc.get(id)!.task.status).toBe("review");
     expect(svc.get(id)!.comments.length).toBe(0);
 
+    // Reopened AFTER its own PR merged (head = the delivered commit): the card went back for more work, not closed again.
+    expect(await run({ ...card, deliveryCommit: "abc4097" })).toEqual({ merged: 0, open: 1, unknown: 0 });
+    expect(svc.get(id)!.task.status).toBe("review");
+
     // Merged after the reopening: it is the work done since.
     expect(await run({ ...card, reopenedAt: "2026-12-18T20:00:00Z" })).toEqual({ merged: 1, open: 0, unknown: 0 });
     expect(svc.get(id)!.task.status).toBe("done");
