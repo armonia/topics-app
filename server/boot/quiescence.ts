@@ -2,7 +2,7 @@
  * The restart gate: what is still working, and the wait that ends when it is safe to stop.
  */
 import { cardTurnsHoldingReload, chatGraceMs, chatsHolding, describeInFlight, dispatchDoor, sharedWait, splitOnPerson, turnComesBack as turnComesBackDecision, unadoptableStreams, unfinishedStreams, quiescenceVerdict, reloadHeldNotice, unrecoverableHolders } from "../lib/quiescence";
-import { chatsParkedOnQuestion, PARKED_ASK_HOLD_MS } from "../lib/parked-asks";
+import { chatsParkedOnQuestionAsync, PARKED_ASK_HOLD_MS } from "../lib/parked-asks";
 import { touchReloadDeferred, clearReloadDeferred } from "../lib/reload-deferred";
 import { countBusyAgentTerminals } from "../routes/terminal";
 import { tryGetProvider } from "../providers";
@@ -298,7 +298,7 @@ export function bootQuiescence(
     if (cards === 0) {
       const now = Date.now();
       if (now - askProbeCache.at >= QUIESCENCE_BROKER_PROBE_MS) {
-        askProbeCache = { at: now, parked: chatsParkedOnQuestion(ctx.db, decodeCol, { now, ttlMs: PARKED_ASK_HOLD_MS, fastPathKeys: pendingAskKeys() }) };
+        askProbeCache = { at: now, parked: await chatsParkedOnQuestionAsync(ctx.db, decodeCol, { now, ttlMs: PARKED_ASK_HOLD_MS, fastPathKeys: pendingAskKeys() }) };
       }
       parked = askProbeCache.parked;
     }
