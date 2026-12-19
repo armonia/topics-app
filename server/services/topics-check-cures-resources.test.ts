@@ -88,7 +88,7 @@ describe("the memory floor the cures read is the runtime's", () => {
 
 describe("the disk the cures read is the dispatcher's", () => {
   test("a worktree volume that cannot be read is no floor, whatever the home volume says", () => {
-    const mk = (disk: () => number | null) => cureDepsOf(new Database(":memory:"), {} as never, { reassignFromForbidden: () => false, emitTask: () => {} }, disk);
+    const mk = (disk: () => number | null) => cureDepsOf(new Database(":memory:"), {} as never, { reassignFromForbidden: () => false, emitTask: () => {} }, disk, () => 64);
     expect(mk(() => null).resourceFloorActive!()).toBe(false);
   });
 });
