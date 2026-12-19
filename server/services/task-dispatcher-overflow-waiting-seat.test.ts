@@ -61,7 +61,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
 
   /** An `in_progress` card bound to a topic with no live turn: what a resume finds. */
-  function seedResuming(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: readonly string[]; claudeTaskId?: string; uncommitted?: number } = {}) {
+  function seedResume(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: readonly string[]; claudeTaskId?: string; uncommitted?: number } = {}) {
     const ts = new Date(h.now()).toISOString();
     h.db.run("INSERT OR IGNORE INTO topics (id) VALUES (?)", [`topic-${id}`]);
     h.db.run(
@@ -86,7 +86,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   it("(a) a resume held by the memory floor for more than the release window moves to the PC, from its pushed branch", async () => {
     const h = harness({ pcSlots: 4 });
     await h.tick(); // origin lookup
-    seedResuming(h, "ripresa-ferma");
+    seedResume(h, "ripresa-ferma");
     await resumeTwice(h, "ripresa-ferma");
     expect(h.task("ripresa-ferma").machineId).toBe(PC);
     expect(h.pushed).toContain("topics/prior-lavoro");
@@ -96,7 +96,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   it("(a) before the release window the resume keeps waiting here", async () => {
     const h = harness({ pcSlots: 4 });
     await h.tick();
-    seedResuming(h, "ripresa-fresca");
+    seedResume(h, "ripresa-fresca");
     await h.dispatcher.resume("ripresa-fresca", "continua");
     h.advance(2 * 60_000);
     await h.dispatcher.resume("ripresa-fresca", "continua");
@@ -112,7 +112,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
     it(`(b) a held resume with ${name} stays on the Mac`, async () => {
       const h = harness({ pcSlots: 4, localCaps: { os: "macos", tools: ["git"], secrets: [] }, pcCaps: { os: "windows", tools: ["git"], secrets: [] } });
       await h.tick();
-      seedResuming(h, "ripresa-mac", extra);
+      seedResume(h, "ripresa-mac", extra);
       await resumeTwice(h, "ripresa-mac");
       expect(h.task("ripresa-mac").machineId).toBeNull();
       expect(h.task("ripresa-mac").status).toBe("in_progress");
@@ -127,7 +127,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
     h.seed("su-nodo-2", { machineId: PC });
     await settleTwoRounds(h);
     expect(h.created).toHaveLength(2);
-    seedResuming(h, "ripresa-locale", { stayLocal: true });
+    seedResume(h, "ripresa-locale", { stayLocal: true });
     void h.dispatcher.resume("ripresa-locale", "continua");
     for (let i = 0; i < 40; i++) await Promise.resolve();
     expect(h.turns).toHaveLength(1);
