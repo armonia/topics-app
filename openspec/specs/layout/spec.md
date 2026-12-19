@@ -4730,3 +4730,17 @@ dal centro della sua voce.
 - **THEN** c'è un solo chip di card in tutta la barra, nella riga di quella chat, che
   conta 2; aperto, mostra sotto la riga le due card aperte e non quella chiusa, e
   nessuna riga esce dalla card del progetto
+
+### Requirement: LAYOUT-44 — The CI regenerates only the screen baselines a PR declared
+
+A card branch whose `screens` job is red for pixel differences SHALL have its baselines rewritten by the CI only when every changed screen is listed in `tests/visual/expected-changes.txt`. A changed screen outside the list SHALL leave `screens` red and every baseline untouched.
+
+#### Scenario: A diff outside the declared list
+- **GIVEN** a PR that declares `visual-phone/board.png` and also changes `visual-phone/chat.png`
+- **WHEN** the regeneration classifies the changed screens
+- **THEN** nothing is regenerated and `screens` stays red
+
+#### Scenario: Only declared screens differ
+- **GIVEN** a PR that declares `visual-phone/board.png` and only that screen changes
+- **WHEN** the regeneration classifies the changed screens
+- **THEN** that baseline is rewritten, committed on the branch, and the comparison restarts
