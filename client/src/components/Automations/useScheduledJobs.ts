@@ -20,6 +20,8 @@ export interface ScheduledJobsData {
   update(id: string, input: Partial<JobInput>): Promise<boolean>;
   remove(id: string): Promise<boolean>;
   runNow(id: string): Promise<boolean>;
+  /** An agent job becomes a recurring card on the board a person confirmed (SCHED-13). */
+  convertToCard(id: string, projectId: string): Promise<boolean>;
   runs(id: string): Promise<JobRun[]>;
   clearError(): void;
 }
@@ -64,6 +66,7 @@ export function useScheduledJobs(): ScheduledJobsData {
     update: (id, input) => write(() => scheduledJobsApi.update(id, input)),
     remove: (id) => write(() => scheduledJobsApi.remove(id)),
     runNow: (id) => write(() => scheduledJobsApi.runNow(id)),
+    convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId)),
     runs,
     clearError,
   };

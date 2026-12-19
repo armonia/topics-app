@@ -104,6 +104,25 @@ function verdictWordOf(content: string | null | undefined): string | null {
 /** Only an image or a video shows a screen: a log or a document is not a visual proof. */
 const VISUAL_PROOF_RE = /\.(png|jpe?g|webp|gif|webm|mp4|mov)(?:[?#].*)?$/i;
 
+/**
+ * Non-visual evidence a verdict can carry instead of a picture (card 7354187b, 18/12): a behaviour with no
+ * surface to photograph (a Tauri window, which does not exist on the nodes) can still be proven by tests,
+ * mutations that turn them red, or `file:line` references. Images stay welcome, never required.
+ */
+const EVIDENCE_RES: ReadonlyArray<RegExp> = [
+  /(?<![\w/.-])(?:[\w.-]+\/)*[\w.-]+\.[a-z]{1,5}:\d+(?::\d+)?\b/gi, // file:line
+  /\b(?:bun|npm|pnpm|yarn|npx|bunx|cargo|go|deno)\s+(?:run\s+)?test\b|\b(?:pytest|vitest|jest)\b/gi, // a test command
+  /\bmutazion[ei]\b|\bmutations?\b|\bmutant[ie]?\b/gi, // allow-italian: the words for mutation testing
+];
+
+/** The non-visual evidence a verdict comment names (at most a few, deduplicated), in order of appearance. */
+export function nonVisualEvidenceOf(content: string | null | undefined): string[] {
+  const text = content ?? "";
+  const found: Array<{ at: number; what: string }> = [];
+  for (const re of EVIDENCE_RES) for (const m of text.matchAll(re)) found.push({ at: m.index ?? 0, what: m[0] });
+  return [...new Set(found.sort((a, b) => a.at - b.at).map((f) => f.what))].slice(0, 5);
+}
+
 export interface DelegatedSightOk {
   /** The reviewer's comment that carried the verdict. */
   verdictId: string | null;
@@ -114,8 +133,9 @@ export interface DelegatedSightOk {
 /**
  * The sight-ok given by an independent reviewer, when the board allows it.
  * It needs, together: a verdict "unire" written by an agent signature that is a real session and NOT one of the
- * delivery's authors, visual proof on the thread (or the card preview), no request for a person's eye in the
- * brief, and no reviewer saying a human eye is needed. CI stays the business of the land's other gates.
+ * delivery's authors, a proof (an image or video on the thread or the card preview, OR non-visual evidence named
+ * in the verdict: tests, mutations, `file:line`), no request for a person's eye in the brief, and no reviewer
+ * saying a human eye is needed. CI stays the business of the land's other gates.
  */
 export function delegatedSightOk(args: {
   brief: string;
@@ -146,9 +166,11 @@ export function delegatedSightOk(args: {
   const standing = [...lastOf.values()];
   if (standing.length === 0 || standing.some((v) => !MERGE_WORDS.has(v.word))) return null;
   const verdict = standing[standing.length - 1]!.c;
-  const proofs = [...after.flatMap((c) => c.media ?? []), ...(args.previewImage ? [args.previewImage] : [])].filter((m) => VISUAL_PROOF_RE.test(m));
+  const visual = [...after.flatMap((c) => c.media ?? []), ...(args.previewImage ? [args.previewImage] : [])].filter((m) => VISUAL_PROOF_RE.test(m));
+  const evidence = standing.flatMap((v) => nonVisualEvidenceOf(v.c.content));
+  const proofs = [...new Set([...visual, ...evidence])];
   if (proofs.length === 0) return null;
-  return { verdictId: verdict.id ?? null, reviewer: reviewerOf(verdict)!, proofs: [...new Set(proofs)] };
+  return { verdictId: verdict.id ?? null, reviewer: reviewerOf(verdict)!, proofs };
 }
 
 /** The reason to hold the land, or `null` when it may go ahead. */
@@ -169,12 +191,19 @@ interface HoldTask { status: string; text: string; assignedTopicId?: string | nu
 
 /**
  * The delegated sight-ok of a card in review, read from the card alone (the board's switch is the caller's).
- * The CI must be green on the very commit that lands; `force` is not read here, it never reaches this gate.
+ * The checks must NOT be red on the delivered commit; checks not yet measured on it are fine, because the
+ * land's CI phase measures the delivered commit before the merge (card 7354187b, 18/12). A red result whose
+ * commit is unknown counts as red on the delivered one (fail closed); a red measured on an older commit only
+ * says the delivered one is not measured yet. A delivered commit is still required. `force` is not read here.
  */
 export function delegatedSightOfCard(got: { task: HoldTask; comments?: ReadonlyArray<VisualOkComment> }): DelegatedSightOk | null {
   const delivered = (got.task.deliveryCommit ?? "").trim().toLowerCase();
-  const measured = (got.task.checksCommit ?? "").trim().toLowerCase();
-  if (got.task.checksState !== "pass" || delivered.length < 7 || measured.length < 7 || !(delivered.startsWith(measured) || measured.startsWith(delivered))) return null;
+  if (delivered.length < 7) return null;
+  if (got.task.checksState === "fail") {
+    const measured = (got.task.checksCommit ?? "").trim().toLowerCase();
+    const onDelivered = measured.length < 7 || delivered.startsWith(measured) || measured.startsWith(delivered);
+    if (onDelivered) return null;
+  }
   return delegatedSightOk({
     brief: `${got.task.text}\n${got.task.description ?? ""}`,
     reviewAt: got.task.reviewAt ?? null,

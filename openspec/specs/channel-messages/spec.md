@@ -81,3 +81,55 @@ say so once and then what the work is still doing.
 - **GIVEN** a job whose last step is a provider usage-window error with an ISO reset time
 - **WHEN** its progress line is written
 - **THEN** the line says the work is stopped by the quota and when it resumes, in local time, with no ISO time
+
+### Requirement: CHANNELS-STEER-01 — An answer to a message joined into a running turn rings as a new message
+
+When a message joins a turn that already showed a message in the chat (a
+progress message growing by edits), the turn's final text SHALL leave as a new
+message in the outbox, never as an edit of the message already shown: an edit
+on Discord, WhatsApp or Telegram notifies nobody and stays above, out of view.
+The first progress message counts even after a channel renews it. A turn with
+no joined message keeps streaming its final text into its own progress message.
+
+#### Scenario: the person writes while the turn runs
+- **GIVEN** a turn whose first output is already in the chat
+- **WHEN** a message from the person joins the turn and the turn answers it
+- **THEN** the answer is a new outbox message and no edit of the earlier message carries it
+
+### Requirement: CHANNELS-RELIABILITY-01 — Red channel thresholds wait for a person on the board
+
+When the channel threshold check has a Topics board configured, each red
+threshold SHALL appear on that board in review with a question that says when
+it was first detected. Repeated checks SHALL leave one open card per threshold.
+When a threshold turns green, only its own card SHALL close. When a threshold
+returns red within the configured recurrence window, the same card SHALL return
+to review with its question restored. A failed board sync SHALL have a distinct
+exit code from red or green so the scheduled caller can detect it and retry.
+Without a board configuration, the check SHALL only report its thresholds.
+
+#### Scenario: a real threshold goes red, green and red again
+- **GIVEN** two different red thresholds and a configured Topics board
+- **WHEN** the check runs twice, one threshold turns green and then the other turns green
+- **THEN** each threshold has only one card, and only its own recovery closes it
+- **WHEN** the second threshold returns red within the board's recurrence window
+- **THEN** the same card returns to review with a question saying when the new red began
+
+#### Scenario: a chat turn registers background work after closing
+- **GIVEN** a chat turn that closed within thirty minutes of arrival
+- **WHEN** a background job is registered later against that turn
+- **THEN** the late registration SHALL NOT extend the measured chat turn or trigger the stalled-turn threshold
+
+#### Scenario: Topics is temporarily unavailable at recovery
+- **GIVEN** a previously red threshold is green and Topics fails to accept the update
+- **WHEN** the check runs with board sync enabled
+- **THEN** it reports the green threshold and exits with status 2 so the next run can retry closing the card
+
+#### Scenario: the board state file cannot be read
+- **GIVEN** a threshold remains red, its card is open and the local state file is unreadable or corrupt
+- **WHEN** the check runs with board sync enabled
+- **THEN** it starts with empty state, finds the open card by fingerprint and restores its saved reference without a duplicate
+
+#### Scenario: Topics replies with a value other than a JSON object
+- **GIVEN** Topics replies with a JSON array to a card creation or status update
+- **WHEN** the check runs with board sync enabled
+- **THEN** it reports the sync error and exits with status 2 without recording that transition as successful

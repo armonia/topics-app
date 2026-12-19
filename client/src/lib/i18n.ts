@@ -272,7 +272,7 @@ export async function pushOutputLanguage(pref: LocalePreference): Promise<void> 
   try {
     await apiFetch('/api/app-settings', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify({ outputLanguage: pref }),
     });
   } catch {
