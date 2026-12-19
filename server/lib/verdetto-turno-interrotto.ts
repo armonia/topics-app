@@ -78,6 +78,10 @@ export function verdettoDaApporre(
  * chiamante passa il testo del cartello, così la formulazione resta una sola
  * cosa sola, decisa da `cancelledNotice`.
  *
+ * `scope` narrows the walk to the boot's orphan window (rows written since the previous boot plus
+ * the mid-turn sessions): older rows were repaired by a previous boot, and decoding 30 days of
+ * blocks before the port opens was the biggest cold-cache cost of the sweep.
+ *
  * Ripetibile a ogni boot senza accumulare: `verdettoDaApporre` scarta chi ha
  * già un verdetto. Restituisce quante righe ha riparato.
  *
@@ -86,14 +90,14 @@ export function verdettoDaApporre(
  * row too gave the person two notices for one cut, the second saying "no
  * activity for 3 minutes" about a restart (test D of card a57e6d4d).
  */
-export function bonificaTurniMuti(db: DbLike, testo: string): number {
+export function bonificaTurniMuti(db: DbLike, testo: string, scope?: { sql: string; params: Record<string, unknown> }): number {
   const iter = db.prepare(
     `SELECT id, blocks FROM messages WHERE role = 'assistant'
        AND blocks IS NOT NULL AND partial = 0
        AND COALESCE(end_reason, '') <> 'cut-by-restart'
-       AND timestamp >= date('now', '-30 days')
+       AND timestamp >= date('now', '-30 days') ${scope?.sql ?? ""}
        AND ${NOT_ARCHIVED_SQL}`,
-  ).iterate() as Iterable<{ id: string; blocks: unknown }>;
+  ).iterate((scope?.params ?? {}) as never) as Iterable<{ id: string; blocks: unknown }>;
   // Si raccoglie PRIMA di scrivere: aggiornare la tabella che si sta scorrendo
   // è un comportamento che SQLite non definisce.
   const toRepair: Array<{ id: string; blocks: string }> = [];

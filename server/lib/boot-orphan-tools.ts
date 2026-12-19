@@ -24,7 +24,7 @@ const RUNNING_RE = /"status":"(running|pending|waiting_for_input|awaiting_permis
 const INTERRUPTED_RE = /Interrotto/;
 const INTERRUPTED_MARKER = "⚠️ Turno interrotto prima di una risposta finale: la sessione si è chiusa mentre un tool era ancora in corso (probabile comando che non è terminato). Il tool interessato risulta in errore qui sotto. Puoi rilanciarlo o riprendere da qui.";
 
-type OrphanRow = { id: string; session_key: string | null; content: string | null; tool_calls: unknown; blocks: unknown; end_reason: string | null };
+type OrphanRow = { id: string; session_key: string | null; content?: string | null; tool_calls: unknown; blocks: unknown; end_reason: string | null };
 
 /**
  * `liveSessions`: the chat sessions whose child the broker still lists alive at boot.
@@ -57,6 +57,10 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
       params: { $since: scan.since, $sessions: JSON.stringify([...scan.sessions]) },
     }
     : { sql: "", params: {} };
+  // Where the time goes, logged in one line at the end: walk + decode, UPDATEs, second and third pass.
+  const t0 = performance.now();
+  let scanned = 0;
+  let tDecoded = t0, tUpdated = t0, tExplained = t0;
   const owed: OwedAnswer[] = [];
   const owedIds = new Set<string>();
   /** The owed answers of the row being walked, with when they were given. */
@@ -93,17 +97,23 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     // zstd-compressed JSON (`shared/message-blob.ts`), so a `LIKE` on those
     // columns would find nothing.
     const rowIter = db.prepare(
-      `SELECT id, session_key, content, tool_calls, blocks, end_reason FROM messages
+      `SELECT id, session_key, tool_calls, blocks, end_reason FROM messages
        WHERE timestamp >= date('now', '-30 days') ${window.sql} AND partial = 0
          AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)
          AND ${NOT_ARCHIVED_SQL}`
     ).iterate(window.params as never) as Iterable<OrphanRow>;
     const rows: OrphanRow[] = [];
     for (const r of rowIter) {
+      scanned++;
       // Only what will be rewritten is kept: the other rows leave scope here.
       if (RUNNING_RE.test((decodeCol(r.tool_calls) ?? "") + (decodeCol(r.blocks) ?? ""))) rows.push(r);
     }
-    if (rows.length === 0) return owed;
+    tDecoded = performance.now();
+    if (rows.length === 0) { tUpdated = tExplained = tDecoded; return owed; }
+    // `content` is not read by the walk (it is the widest column and most rows never need it):
+    // only the rows that will be rewritten fetch it, by primary key.
+    const contentOf = db.prepare(`SELECT content FROM messages WHERE id = ?`);
+    for (const r of rows) r.content = (contentOf.get(r.id) as { content: string | null } | null)?.content ?? null;
     const updateRow = db.prepare(`UPDATE messages SET content = ?, tool_calls = ?, blocks = ? WHERE id = ?`);
     const now = Date.now();
     let msgs = 0, tools = 0;
@@ -164,7 +174,7 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
         const hasProse = typeof r.content === "string" && r.content.trim().length > 0;
         const content = hasProse || alive || !closedAny || r.end_reason === "cut-by-restart" ? r.content : INTERRUPTED_MARKER;
         db.transaction(() => {
-          updateRow.run(content, tcStr, blStr, r.id);
+          updateRow.run(content ?? null, tcStr, blStr, r.id);
           for (const { owed: o, at } of rowOwed) markAnswerOwed(db, { toolCallId: o.toolCallId, sessionKey: o.sessionKey, rowId: r.id }, at);
         })();
         msgs++;
@@ -172,6 +182,7 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
         for (const { owed: o, at } of rowOwed) markAnswerOwed(db, { toolCallId: o.toolCallId, sessionKey: o.sessionKey, rowId: r.id }, at);
       }
     }
+    tUpdated = performance.now();
     if (msgs > 0) console.log(`[boot] finalized ${tools} orphaned running tool(s) across ${msgs} message(s)`);
     if (spared > 0) console.log(`[boot] ${spared} message(s) with a live broker child: only permissions closed, the rest left alone`);
     if (owed.length > 0) console.log(`[boot] ${owed.length} answer(s) to a question whose asker is gone still owed to the model: they go out as the next message`);
@@ -201,14 +212,22 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     }
     for (const id of toExplain) { writeExplanation.run(INTERRUPTED_MARKER, id); explainCount++; }
     if (explainCount > 0) console.log(`[boot] added interruption explanation to ${explainCount} message(s)`);
+    tExplained = performance.now();
 
     // THIRD PASS: the mute turns WITH prose, which are most of them. The two
     // above explain only rows that wrote NOTHING, and an agent's turn nearly
     // always writes something. The walk and its reason live with the function
     // called here, tested on their own.
-    bonificaTurniMuti(db, INTERRUPTED_MARKER.replace(/^⚠️\s*/, ""));
+    bonificaTurniMuti(db, INTERRUPTED_MARKER.replace(/^⚠️\s*/, ""), scan ? window : undefined);
   } catch (e) {
     console.warn(`[boot] finalizeOrphanedRunningTools failed:`, e);
+  } finally {
+    const end = performance.now();
+    // A failure mid-way leaves the later marks unset: they collapse onto the last one reached, never a negative lap.
+    tUpdated = Math.max(tUpdated, tDecoded);
+    tExplained = Math.max(tExplained, tUpdated);
+    const ms = (a: number, b: number) => Math.max(0, Math.round(b - a));
+    console.log(`[boot] orphans: ${scanned} rows decoded ${ms(t0, tDecoded)} ms, UPDATE ${ms(tDecoded, tUpdated)} ms, second pass ${ms(tUpdated, tExplained)} ms, third pass ${ms(tExplained, end)} ms`);
   }
   return owed;
 }
