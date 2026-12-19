@@ -14,7 +14,7 @@ import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schem
 
 const PID = "alpha-abc123";
 
-function setup(agentWorkspace: DispatcherDeps["agentWorkspace"]) {
+function setup(agentWorkspace: DispatcherDeps["agentWorkspace"], extra: Partial<DispatcherDeps> = {}) {
   const db = new Database(":memory:");
   db.run("PRAGMA foreign_keys = ON");
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY)");
@@ -70,14 +70,16 @@ function setup(agentWorkspace: DispatcherDeps["agentWorkspace"]) {
     graceMs: 10,
     retryBackoffMs: 0,
     log: () => {},
+    ...extra,
   };
   const dispatcher = createTaskDispatcher(deps);
   svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true });
+  db.run("INSERT INTO machines (id) VALUES ('pc-node')");
   const ts = new Date().toISOString();
-  return { db, dispatcher, worktreesCreated, topicsCreated, seed: (agentId: string) => {
+  return { db, dispatcher, worktreesCreated, topicsCreated, seed: (agentId: string, machineId: string | null = null) => {
     db.run(
-      "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, agent_id) VALUES ('t1', ?, 'task', 'todo', ?, ?, ?)",
-      [PID, ts, ts, agentId],
+      "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, agent_id, machine_id) VALUES ('t1', ?, 'task', 'todo', ?, ?, ?, ?)",
+      [PID, ts, ts, agentId, machineId],
     );
   } };
 }
@@ -105,5 +107,28 @@ describe("task-dispatcher: card with a registry agent", () => {
     await flush();
     expect(h.topicsCreated.length).toBe(0);
     expect(h.worktreesCreated.length).toBe(0);
+  });
+
+  it("SCHED-14c: a card born on a board whose default machine is a remote node still runs in the agent's workspace here", async () => {
+    const remoteRuns: unknown[] = [];
+    const node = {
+      createRun: ({ body }: { body: unknown }) => { remoteRuns.push(body); return Promise.resolve({ runId: "run-1" }); },
+      readRun: async () => ({ status: "in_progress", dispatchState: "working", dispatchError: null, comments: [], deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null }),
+      fetchBundle: async () => ({ empty: true as const }),
+      cancelRun: async () => {},
+      baseUrlOf: (id: string) => (id === "pc-node" ? "http://pc-node:1" : null),
+      tokenOf: () => "tok",
+      nameOf: () => "PC",
+      localMachineId: () => "this-mac",
+      originUrlOf: async () => "git@github.com:acme/alpha.git",
+      plantBranch: async () => ({ planted: true, commit: "c0ffeec0ffee", commitCount: 1, reason: null }),
+    } as unknown as DispatcherDeps["node"];
+    const h = setup((id) => (id === "reporter" ? "/agents/reporter" : null), { node });
+    h.seed("reporter", "pc-node");
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(remoteRuns.length).toBe(0);
+    expect(h.worktreesCreated.length).toBe(0);
+    expect(h.topicsCreated[0]?.projectPath).toBe("/agents/reporter");
   });
 });
