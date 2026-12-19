@@ -9,6 +9,8 @@ import {
   configFromEnv,
   decide,
   removeRunners,
+  resolveTypes,
+  timerUnit,
   type Config,
   type HServer,
   type Ledger,
@@ -23,6 +25,8 @@ const T = (s: string) => Date.parse(s);
 const cfg: Config = {
   token: "t",
   location: "loc",
+  typeNames: ["big", "alt"],
+  bootMin: 30,
   types: [
     { name: "big", hourly: 0.177 },
     { name: "alt", hourly: 0.177 },
@@ -164,9 +168,23 @@ describe("fallback type", () => {
   });
 });
 
-// Answers shaped as Hetzner Cloud and GitHub send them.
+// Answers shaped as Hetzner Cloud and GitHub send them (GET /pricing: gross and net per location, as strings).
+const price = (gross: string, location = "loc") => ({ location, price_hourly: { net: String(Number(gross) / 1.22), gross }, price_monthly: { net: "1", gross: "1" } });
+const PRICING = {
+  pricing: {
+    currency: "EUR",
+    vat_rate: "22.00",
+    primary_ips: [{ type: "ipv4", prices: [price("0.0010"), price("0.0050", "other")] }, { type: "ipv6", prices: [price("0.0")] }],
+    server_types: [
+      { id: 1, name: "big", prices: [price("0.1760"), price("0.9", "other")] },
+      { id: 2, name: "alt", prices: [price("0.1760")] },
+      { id: 3, name: "cx53", prices: [price("0.1760")] },
+      { id: 4, name: "cpx62", prices: [price("0.1790")] },
+    ],
+  },
+};
 type Call = { method: string; url: string; body?: unknown };
-function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; deleteFails?: boolean; runners?: { id: number; name: string }[] } = {}) {
+function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; deleteFails?: boolean; runners?: { id: number; name: string; status?: string }[] } = {}) {
   const calls: Call[] = [];
   const created: unknown[] = [];
   const f = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -175,6 +193,7 @@ function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
     const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
+    if (url.endsWith("/pricing")) return json(PRICING);
     if (url.includes("/servers?label_selector")) return json({ servers: opts.servers ?? [], meta: { pagination: { page: 1, per_page: 25, total_entries: (opts.servers ?? []).length } } });
     if (url.endsWith("/firewalls?label_selector=topics-ci-ledger%3D1")) return json({ firewalls: opts.box ? [opts.box] : [] });
     if (url.endsWith("/firewalls") && method === "POST") return json({ firewall: { id: 55, labels: body.labels } }, 201);
@@ -187,7 +206,7 @@ function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record
     if (url.includes("/v1/servers/") && method === "DELETE") return opts.deleteFails ? json({ error: { code: "locked", message: "x" } }, 423) : json({ action: { id: 1, status: "running" } });
     if (url.endsWith("/graphql")) return json({ data: { repository: { mergeQueue: { entries: { nodes: (opts.queue ?? []).map((enqueuedAt) => ({ enqueuedAt })) } } } } });
     if (url.endsWith("/registration-token")) return json({ token: "REG", expires_at: "2026-12-10T13:00:00Z" }, 201);
-    if (url.includes("/actions/runners?per_page")) return json({ total_count: (opts.runners ?? []).length, runners: opts.runners ?? [] });
+    if (url.includes("/actions/runners?per_page")) return json({ total_count: (opts.runners ?? []).length, runners: (opts.runners ?? []).map((r) => ({ os: "Linux", busy: false, labels: [], status: "offline", ...r })) });
     if (url.includes("/actions/runners/") && method === "DELETE") return new Response(null, { status: 204 });
     return json({}, 404);
   }) as unknown as typeof fetch;
@@ -197,20 +216,20 @@ const longWait = (now: number) => [new Date(now - 90 * M).toISOString()];
 
 describe("tick against the API", () => {
   test("cx53 unavailable falls back to cpx62, and the price rides on the server", async () => {
-    const c: Config = { ...cfg, types: [{ name: "cx53", hourly: 0.177 }, { name: "cpx62", hourly: 0.18 }] };
+    const c: Config = { ...cfg, typeNames: ["cx53", "cpx62"], types: [] };
     const api = fakeApi({ queue: longWait(NOW), createFailsFor: ["cx53"] });
     const a = await tick(c, "gh", NOW, false, api.f);
     expect(a.kind).toBe("create");
     expect(api.created).toHaveLength(1);
     const body = api.created[0] as { server_type: string; labels: Record<string, string>; public_net: { enable_ipv6: boolean }; firewalls: unknown[] };
     expect(body.server_type).toBe("cpx62");
-    expect(body.labels["ci-dyn-price"]).toBe("180");
+    expect(body.labels["ci-dyn-price"]).toBe("180"); // 0.179 server + 0.001 IPv4, gross, from /pricing
     expect(body.public_net.enable_ipv6).toBe(false);
     expect(body.firewalls).toHaveLength(1);
   });
   test("a failure that is not capacity does not fall through to the next type", async () => {
     const api = fakeApi({ queue: longWait(NOW), createFailsFor: ["big", "alt"] });
-    await expect(tick({ ...cfg, types: [{ name: "big", hourly: 0.1 }] }, "gh", NOW, false, api.f)).rejects.toThrow("resource_unavailable");
+    await expect(tick({ ...cfg, typeNames: ["big"], types: [] }, "gh", NOW, false, api.f)).rejects.toThrow("resource_unavailable");
   });
   test("dry run never writes to Hetzner and never asks for a runner token", async () => {
     const api = fakeApi({ queue: longWait(NOW) });
@@ -221,14 +240,17 @@ describe("tick against the API", () => {
   });
   test("closing writes the ledger BEFORE the delete, then deregisters only our runners", async () => {
     const s = mkServer(5, NOW - 2 * H - M);
-    const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, runners: [{ id: 1, name: "ci-dynamic-1" }, { id: 2, name: "topics-permanent-node-1" }, { id: 3, name: "ci-dynamic-light-1" }] });
+    const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, runners: [{ id: 1, name: "ci-dynamic-1" }, { id: 2, name: "topics-permanent-node-1" }, { id: 3, name: "ci-dynamic-light-1" }, { id: 4, name: "ci-dynamic-2", status: "online" }] });
     const a = await tick(cfg, "gh", NOW, false, api.f);
     expect(a).toMatchObject({ kind: "delete", id: 5 });
     const order = api.calls.filter((x) => x.method !== "GET" && !x.url.endsWith("/graphql")).map((x) => `${x.method} ${x.url.split("/v1")[1] ?? x.url.split("/repos/")[1]}`);
     expect(order[0]).toBe("PUT /firewalls/55");
     expect(order[1]).toBe("DELETE /servers/5");
     expect(order.filter((o) => o.includes("actions/runners/"))).toEqual(["DELETE o/r/actions/runners/1", "DELETE o/r/actions/runners/3"]);
-    const put = api.calls.find((x) => x.method === "PUT")?.body as { labels: Record<string, string> };
+    const puts = api.calls.filter((x) => x.method === "PUT").map((x) => (x.body as { labels: Record<string, string> }).labels);
+    expect(puts[0].spent).toBe("0"); // the intent, before the delete
+    expect(puts[0].closing_id).toBe("5");
+    const put = { labels: puts[1] };
     expect(put.labels.spent).toBe(String(3 * 177));
     expect(put.labels.closed).toBe("5");
   });
@@ -248,7 +270,7 @@ describe("tick against the API", () => {
     expect(hook.join()).toContain("FAILED");
   });
   test("runner deregistration works on its own and counts what it removed", async () => {
-    const api = fakeApi({ runners: [{ id: 1, name: "ci-dynamic-0" }, { id: 2, name: "other-1" }] });
+    const api = fakeApi({ runners: [{ id: 1, name: "ci-dynamic-0" }, { id: 2, name: "other-1" }, { id: 4, name: "ci-dynamic-9", status: "online" }] });
     expect(await removeRunners(cfg, "gh", api.f)).toBe(1);
   });
   test("alert always reaches stderr and posts to the webhook when set", async () => {
@@ -272,10 +294,123 @@ describe("recipe and configuration", () => {
     expect(ci).not.toContain("topics-permanent-node");
   });
   test("types, budget and the prefix come from the environment", () => {
-    const c = configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a:0.2, b:0.3" });
-    expect(c.types).toEqual([{ name: "a", hourly: 0.2 }, { name: "b", hourly: 0.3 }]);
+    const c = configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a, b" });
+    expect(c.typeNames).toEqual(["a", "b"]);
     expect(c.budget).toBe(31.51);
     expect(c.runnerPrefix).toBe("ci-dynamic");
-    expect(() => configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a" })).toThrow();
+    expect(() => configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: " , " })).toThrow();
+  });
+});
+
+describe("the shut-down window follows the real rhythm of the scheduler", () => {
+  const tight = { ...cfg, budget: 0.5 };
+  // The month is almost spent, so the next hour does not fit.
+  const T0 = T("2026-12-31T08:00:00Z");
+  const run = (createdMinAgo: number, gapMin: number) =>
+    decide({
+      queue: queueWaiting(T0, 120),
+      servers: [mkServer(1, T0 - createdMinAgo * M)],
+      ledger: { month: "2026-12", spent: 0, day: "2026-12-31", daySpent: 0, closed: 0, lastTick: T0 - gapMin * M },
+      now: T0,
+      cfg: { ...tight, tickMin: 5 },
+    });
+  test("a run 48 minutes after the previous one deletes while the hour still has 30 minutes", () => {
+    expect(run(30, 48).kind).toBe("delete");
+  });
+  test("a run 63 minutes after the previous one deletes while the hour still has 50 minutes", () => {
+    expect(run(10, 63).kind).toBe("delete");
+  });
+  test("with a fast scheduler the same server is left alone far from the hour end", () => {
+    expect(run(30, 5).kind).toBe("none");
+  });
+});
+
+describe("a delete that failed keeps the server in the count", () => {
+  test("only the intent is written before the delete, the cost is folded after it succeeds", async () => {
+    const s = mkServer(5, NOW - 3 * H);
+    const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, deleteFails: true });
+    await expect(tick(cfg, "gh", NOW, false, api.f)).rejects.toThrow("locked");
+    const puts = api.calls.filter((x) => x.method === "PUT").map((x) => (x.body as { labels: Record<string, string> }).labels);
+    expect(puts).toHaveLength(1);
+    expect(puts[0].closing_id).toBe("5");
+    expect(puts[0].spent).toBe("0");
+    expect(puts[0].closed).toBe("0");
+  });
+  test("the next day it is still counted and, with a full queue and no budget, the delete is tried again", () => {
+    const s = mkServer(5, T("2026-12-30T22:10:00Z"));
+    const day2 = T("2026-12-31T20:00:00Z");
+    const ledger: Ledger = { month: "2026-12", spent: 29000, day: "2026-12-30", daySpent: 0, closed: 0, lastTick: day2 - 5 * M, closing: { id: 5, created: Date.parse(s.created), at: T("2026-12-30T23:00:00Z"), price: 177 } };
+    expect(spendOf(ledger, [s], day2, cfg).monthSpent).toBeGreaterThan(29000);
+    const a = decide({ queue: queueWaiting(day2, 120), servers: [s], ledger, now: day2, cfg });
+    expect(a).toMatchObject({ kind: "delete", id: 5 });
+    expect((a as { reason: string }).reason).toContain("retry");
+  });
+  test("a retry is not forced while the budget still holds the server and the queue is full", () => {
+    const s = mkServer(5, NOW - 30 * M);
+    const ledger: Ledger = { month: "2026-12", spent: 0, day: "2026-12-10", daySpent: 0, closed: 0, lastTick: NOW - 5 * M, closing: { id: 5, created: Date.parse(s.created), at: NOW - 40 * M, price: 177 } };
+    expect(decide({ queue: queueWaiting(NOW, 120), servers: [s], ledger, now: NOW, cfg }).kind).toBe("none");
+  });
+  test("a delete that succeeded but whose ledger write was lost is folded at the next run", async () => {
+    const created = NOW - 2 * H - M;
+    const at = NOW - 10 * M;
+    const labels = { "topics-ci-ledger": "1", month: "2026-12", spent: "0", day: "2026-12-10", day_spent: "0", closed: "0", closing_id: "5", closing_created: String(Math.floor(created / 1000)), closing_at: String(Math.floor(at / 1000)), closing_price: "177" };
+    const api = fakeApi({ servers: [], box: { id: 55, labels }, queue: [] });
+    await tick(cfg, "gh", NOW, false, api.f);
+    const last = api.calls.filter((x) => x.method === "PUT").at(-1)?.body as { labels: Record<string, string> };
+    expect(last.labels.spent).toBe(String(2 * 177)); // created 2h01 before now, ended 10 minutes ago: 2 started hours
+    expect(last.labels.closed).toBe("5");
+    expect(last.labels.closing_id).toBeUndefined();
+  });
+});
+
+describe("runners and a server that never joins", () => {
+  test("a runner with our prefix that is still online is never removed", async () => {
+    const api = fakeApi({ runners: [{ id: 1, name: "ci-dynamic-1", status: "online" }, { id: 2, name: "ci-dynamic-2" }] });
+    expect(await removeRunners(cfg, "gh", api.f)).toBe(1);
+    const deleted = api.calls.filter((x) => x.method === "DELETE").map((x) => x.url.split("/").pop());
+    expect(deleted).toEqual(["2"]);
+  });
+  test("30 minutes after creation with no runner online the server is deleted", () => {
+    const s = mkServer(8, NOW - 31 * M);
+    const a = decide({ queue: queueWaiting(NOW, 120), servers: [s], ledger: empty, now: NOW, onlineRunners: 0, cfg });
+    expect(a).toMatchObject({ kind: "delete", id: 8 });
+    expect((a as { reason: string }).reason).toContain("no runner online");
+  });
+  test("it waits while the boot time is not over, or when a runner is online", () => {
+    expect(decide({ queue: queueWaiting(NOW, 120), servers: [mkServer(8, NOW - 20 * M)], ledger: empty, now: NOW, onlineRunners: 0, cfg }).kind).toBe("none");
+    expect(decide({ queue: queueWaiting(NOW, 120), servers: [mkServer(8, NOW - 40 * M)], ledger: empty, now: NOW, onlineRunners: 3, cfg }).kind).toBe("none");
+  });
+  test("tick reads the online runners from GitHub, deletes and warns", async () => {
+    const warned: string[] = [];
+    const api = fakeApi({ servers: [mkServer(8, NOW - 35 * M)], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, queue: longWait(NOW), runners: [{ id: 1, name: "ci-dynamic-1" }] });
+    const f = (async (u: string | URL | Request, i?: RequestInit) => {
+      if (String(u).startsWith("https://hook.example")) {
+        warned.push(String(i?.body));
+        return new Response("ok");
+      }
+      return api.f(u, i);
+    }) as unknown as typeof fetch;
+    const a = await tick({ ...cfg, alertUrl: "https://hook.example/x" }, "gh", NOW, false, f);
+    expect(a).toMatchObject({ kind: "delete", id: 8 });
+    expect(warned.join()).toContain("no runner online");
+  });
+});
+
+describe("prices come from Hetzner", () => {
+  test("gross hourly price plus the IPv4 address, at our location, in the order of the names", async () => {
+    const types = await resolveTypes({ ...cfg, typeNames: ["cpx62", "cx53", "missing"], location: "loc" }, fakeApi().f);
+    expect(types.map((t) => t.name)).toEqual(["cpx62", "cx53"]);
+    expect(types[0].hourly).toBeCloseTo(0.18, 6);
+    expect(types[1].hourly).toBeCloseTo(0.177, 6);
+  });
+  test("a location the types are not priced in is an error, not a free server", async () => {
+    await expect(resolveTypes({ ...cfg, location: "nowhere" }, fakeApi().f)).rejects.toThrow();
+  });
+});
+
+describe("scheduler", () => {
+  test("the timer interval is the configured tick", () => {
+    expect(timerUnit(7)).toContain("OnUnitActiveSec=7min");
+    expect(timerUnit(7)).toContain("OnBootSec=7min");
   });
 });

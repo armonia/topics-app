@@ -17,9 +17,13 @@
  * (a firewall that also carries the ssh-only rule), and a running server is counted from its own
  * `created` field and from the price label it was born with. A crash between two calls loses nothing.
  *
- * USAGE   bun run scripts/ci-dynamic-server.ts [--dry-run]   (run it every few minutes, TICK_MIN)
- * ENV     HCLOUD_TOKEN, HCLOUD_LOCATION, HCLOUD_SERVER_TYPES ("type:price,type:price", tried in order:
+ * PRICES come from Hetzner (GET /pricing, gross, the IPv4 address included), never from the environment.
+ *
+ * USAGE   bun run scripts/ci-dynamic-server.ts [--dry-run | --print-timer]   (a systemd timer on an always-on
+ *         machine runs it every CI_DYNAMIC_TICK_MIN minutes: deploy/dynamic-ci/install-scheduler.sh)
+ * ENV     HCLOUD_TOKEN, HCLOUD_LOCATION, HCLOUD_SERVER_TYPES ("type,type", tried in order:
  *         the first one that Hetzner can place wins), HCLOUD_IMAGE (default ubuntu-24.04),
+ *         CI_DYNAMIC_BOOT_MIN (30: no runner online by then, the server is deleted),
  *         CI_DYNAMIC_BUDGET (currency per month, default 31.51), CI_DYNAMIC_THRESHOLD_MIN (45),
  *         CI_DYNAMIC_TICK_MIN (5), CI_DYNAMIC_RUNNER_PREFIX (ci-dynamic), CI_DYNAMIC_ALERT_URL (optional
  *         webhook for failures), CI_REPO (owner/name), CI_RAW_BASE (optional), GH_TOKEN (admin)
@@ -36,7 +40,11 @@ export type ServerType = { name: string; hourly: number };
 export type Config = {
   token: string;
   location: string;
+  /** Names in order of preference, from the environment. */
+  typeNames: string[];
+  /** The same types with the hourly price read from Hetzner (filled by `tick`). */
   types: ServerType[];
+  bootMin: number;
   image: string;
   budget: number;
   thresholdMin: number;
@@ -49,8 +57,13 @@ export type Config = {
 
 export type HServer = { id: number; name: string; created: string; status: string; labels: Record<string, string> };
 export type QueueEntry = { enqueuedAt: string };
-/** Spent so far by CLOSED servers, in thousandths of the currency. `closed` = the last server already folded in. */
-export type Ledger = { month: string; spent: number; day: string; daySpent: number; closed: number };
+/** A delete that was started: the server stays counted until Hetzner confirms it is gone. */
+export type Closing = { id: number; created: number; at: number; price: number };
+/**
+ * Spent so far by CLOSED servers, in thousandths of the currency. `closed` = the last server already folded in.
+ * `lastTick` = when the previous run happened (the real rhythm of the scheduler), `closing` = a delete in flight.
+ */
+export type Ledger = { month: string; spent: number; day: string; daySpent: number; closed: number; lastTick?: number; closing?: Closing | null };
 
 export type Action =
   | { kind: "create"; types: ServerType[] }
@@ -89,13 +102,22 @@ export function serverPriceThousandths(s: HServer, fallback: number): number {
   return Number.isFinite(v) && v > 0 ? v : fallback;
 }
 
-/** What a still-open server has cost, split into the part that belongs to this month and to today. */
-export function openCost(s: HServer, price: number, now: number): { month: number; day: number } {
-  const created = Date.parse(s.created);
-  const total = billedHours(created, now);
-  const month = (total - hoursBefore(created, now, monthStartOf(now))) * price;
-  const day = (total - hoursBefore(created, now, dayStartOf(now))) * price;
+/** What a server has cost until `until`, split into the part that belongs to that month and that day. */
+export function costBetween(created: number, until: number, price: number): { month: number; day: number } {
+  const total = billedHours(created, until);
+  const month = (total - hoursBefore(created, until, monthStartOf(until))) * price;
+  const day = (total - hoursBefore(created, until, dayStartOf(until))) * price;
   return { month, day };
+}
+export function openCost(s: HServer, price: number, now: number): { month: number; day: number } {
+  return costBetween(Date.parse(s.created), now, price);
+}
+
+/** Folds a server whose delete is confirmed into the ledger, in the month and day it ended. */
+export function foldClosing(ledger: Ledger, c: Closing): Ledger {
+  const l = normalizeLedger(ledger, c.at);
+  const cost = costBetween(c.created, c.at, c.price);
+  return { ...l, spent: l.spent + cost.month, daySpent: l.daySpent + cost.day, closed: c.id, closing: null };
 }
 
 /** The ledger as it reads today: a past month or day counts for nothing. */
@@ -131,7 +153,7 @@ export function maxWaitMin(queue: QueueEntry[], now: number): number {
   return max;
 }
 
-export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Ledger; now: number; cfg: Pick<Config, "thresholdMin" | "budget" | "types" | "tickMin"> }): Action {
+export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Ledger; now: number; onlineRunners?: number; cfg: Pick<Config, "thresholdMin" | "budget" | "types" | "tickMin" | "bootMin"> }): Action {
   const { queue, servers, ledger, now, cfg } = i;
   const ours = servers.filter((s) => s.labels?.[SERVER_LABEL] === "1");
   // The project limit leaves room for one extra server: never two.
@@ -142,8 +164,15 @@ export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Led
     const price = serverPriceThousandths(s, thousandths(cfg.types[0]?.hourly ?? 0));
     const intoHour = (now - Date.parse(s.created)) % HOUR;
     const leftMin = (HOUR - intoHour) / MIN;
-    // The next started hour is billed whole: delete just before it if it would not fit the month or the day.
-    if (leftMin <= 2 * cfg.tickMin && (price > spend.monthLeft || price > spend.dayLeft)) {
+    const noRoom = price > spend.monthLeft || price > spend.dayLeft;
+    // A delete that failed earlier: the server is still billing, so try again as soon as the budget does not hold it.
+    if (ledger.closing?.id === s.id && noRoom) return { kind: "delete", id: s.id, reason: "retry of a failed delete: budget spent" };
+    // Booted and never joined: the hours it bills are wasted.
+    if (i.onlineRunners === 0 && now - Date.parse(s.created) >= cfg.bootMin * MIN) return { kind: "delete", id: s.id, reason: `no runner online ${cfg.bootMin} minutes after creation` };
+    // The next started hour is billed whole: delete just before it if it would not fit the month or the day. The window
+    // is the longest of the configured rhythm and the gap the scheduler really kept since its previous run.
+    const realGapMin = ledger.lastTick ? (now - ledger.lastTick) / MIN : 0;
+    if (leftMin <= Math.max(2 * cfg.tickMin, realGapMin) && noRoom) {
       return { kind: "delete", id: s.id, reason: price > spend.monthLeft ? "monthly budget spent" : "daily quota spent" };
     }
     return { kind: "none", reason: "server already exists" };
@@ -182,17 +211,17 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     return v;
   };
   const repo = need("CI_REPO");
-  const types = need("HCLOUD_SERVER_TYPES")
+  const typeNames = need("HCLOUD_SERVER_TYPES")
     .split(",")
-    .map((p) => {
-      const [name, price] = p.trim().split(":");
-      if (!name || !(Number(price) > 0)) throw new Error(`bad HCLOUD_SERVER_TYPES entry: ${p}`);
-      return { name, hourly: Number(price) };
-    });
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!typeNames.length) throw new Error("HCLOUD_SERVER_TYPES is empty");
   return {
     token: need("HCLOUD_TOKEN"),
     location: need("HCLOUD_LOCATION"),
-    types,
+    typeNames,
+    types: [],
+    bootMin: Number(env.CI_DYNAMIC_BOOT_MIN || 30),
     image: env.HCLOUD_IMAGE || "ubuntu-24.04",
     budget: Number(env.CI_DYNAMIC_BUDGET || 31.51),
     thresholdMin: Number(env.CI_DYNAMIC_THRESHOLD_MIN || 45),
@@ -231,10 +260,13 @@ export async function listServers(cfg: Config, f: Fetch = fetch): Promise<HServe
 type LedgerBox = { id: number; labels: Record<string, string> };
 
 function ledgerFromLabels(l: Record<string, string>): Ledger {
-  return { month: l.month ?? "", spent: Number(l.spent ?? 0), day: l.day ?? "", daySpent: Number(l.day_spent ?? 0), closed: Number(l.closed ?? 0) };
+  const closing = l.closing_id ? { id: Number(l.closing_id), created: Number(l.closing_created) * 1000, at: Number(l.closing_at) * 1000, price: Number(l.closing_price) } : null;
+  return { month: l.month ?? "", spent: Number(l.spent ?? 0), day: l.day ?? "", daySpent: Number(l.day_spent ?? 0), closed: Number(l.closed ?? 0), lastTick: Number(l.last_tick ?? 0) * 1000, closing };
 }
 function labelsFromLedger(l: Ledger): Record<string, string> {
-  return { [LEDGER_LABEL]: "1", month: l.month, spent: String(l.spent), day: l.day, day_spent: String(l.daySpent), closed: String(l.closed) };
+  const out: Record<string, string> = { [LEDGER_LABEL]: "1", month: l.month, spent: String(l.spent), day: l.day, day_spent: String(l.daySpent), closed: String(l.closed), last_tick: String(Math.floor((l.lastTick ?? 0) / 1000)) };
+  if (l.closing) Object.assign(out, { closing_id: String(l.closing.id), closing_created: String(Math.floor(l.closing.created / 1000)), closing_at: String(Math.floor(l.closing.at / 1000)), closing_price: String(l.closing.price) });
+  return out;
 }
 
 /** The Hetzner object that holds the ledger; `create` makes it (a firewall: ssh in, nothing else). */
@@ -295,17 +327,56 @@ export async function registrationToken(cfg: Config, ghToken: string, f: Fetch =
   return ((await r.json()) as { token: string }).token;
 }
 
-/** Removes the runners the deleted server registered (the ones named with our prefix), through the admin token. */
-export async function removeRunners(cfg: Config, ghToken: string, f: Fetch = fetch): Promise<number> {
-  const h = { Authorization: `Bearer ${ghToken}` };
-  const r = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners?per_page=100`, { headers: h });
+export type GhRunner = { id: number; name: string; status: string };
+
+export async function listRunners(cfg: Config, ghToken: string, f: Fetch = fetch): Promise<GhRunner[]> {
+  const r = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners?per_page=100`, { headers: { Authorization: `Bearer ${ghToken}` } });
   if (!r.ok) throw new Error(`github runners list ${r.status}`);
-  const runners = ((await r.json()) as { runners: { id: number; name: string }[] }).runners.filter((x) => x.name.startsWith(`${cfg.runnerPrefix}-`));
-  for (const x of runners) {
-    const d = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners/${x.id}`, { method: "DELETE", headers: h });
+  return ((await r.json()) as { runners: GhRunner[] }).runners.filter((x) => x.name.startsWith(`${cfg.runnerPrefix}-`));
+}
+
+/** Removes the runners of the deleted server: our prefix AND offline, so a runner that is still working is never touched. */
+export async function removeRunners(cfg: Config, ghToken: string, f: Fetch = fetch): Promise<number> {
+  const offline = (await listRunners(cfg, ghToken, f)).filter((x) => x.status === "offline");
+  for (const x of offline) {
+    const d = await f(`https://api.github.com/repos/${cfg.repo}/actions/runners/${x.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${ghToken}` } });
     if (!d.ok && d.status !== 404) throw new Error(`github runner delete ${d.status}`);
   }
-  return runners.length;
+  return offline.length;
+}
+
+type Gross = { price_hourly: { net: string; gross: string }; location: string };
+type Pricing = { pricing: { server_types: { name: string; prices: Gross[] }[]; primary_ips: { type: string; prices: Gross[] }[] } };
+
+/** Hourly price per type at our location, gross and with the IPv4 address (the one we keep) included. Types Hetzner does not price here are dropped. */
+export async function resolveTypes(cfg: Config, f: Fetch = fetch): Promise<ServerType[]> {
+  const r = await f(`${HETZNER_API}/pricing`, { headers: authHeaders(cfg) });
+  if (!r.ok) throw await failure(r, "pricing");
+  const p = ((await r.json()) as Pricing).pricing;
+  const ipv4 = Number(p.primary_ips.find((x) => x.type === "ipv4")?.prices.find((x) => x.location === cfg.location)?.price_hourly.gross);
+  if (!Number.isFinite(ipv4)) throw new Error(`no IPv4 price at ${cfg.location}`);
+  const out: ServerType[] = [];
+  for (const name of cfg.typeNames) {
+    const gross = Number(p.server_types.find((x) => x.name === name)?.prices.find((x) => x.location === cfg.location)?.price_hourly.gross);
+    if (Number.isFinite(gross)) out.push({ name, hourly: gross + ipv4 });
+  }
+  if (!out.length) throw new Error(`none of ${cfg.typeNames.join(",")} is priced at ${cfg.location}`);
+  return out;
+}
+
+/** The systemd timer that runs this script: its interval IS the configured tick, so the two never disagree. */
+export function timerUnit(tickMin: number): string {
+  return `[Unit]
+Description=On-demand CI server: one decision round
+
+[Timer]
+OnBootSec=${tickMin}min
+OnUnitActiveSec=${tickMin}min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+`;
 }
 
 /** A failure must not be silent: stderr always, the webhook when one is configured. */
@@ -315,20 +386,39 @@ export async function alert(cfg: Config, message: string, f: Fetch = fetch): Pro
   await f(cfg.alertUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: `ci-dynamic-server: ${message}` }) }).catch(() => undefined);
 }
 
-export async function tick(cfg: Config, ghToken: string, now = Date.now(), dryRun = false, f: Fetch = fetch): Promise<Action> {
+export async function tick(base: Config, ghToken: string, now = Date.now(), dryRun = false, f: Fetch = fetch): Promise<Action> {
+  const cfg: Config = { ...base, types: await resolveTypes(base, f) };
   const servers = await listServers(cfg, f);
   const box = await ledgerBox(cfg, false, f);
-  const ledger = box ? ledgerFromLabels(box.labels) : { month: "", spent: 0, day: "", daySpent: 0, closed: 0 };
-  const action = decide({ queue: await mergeQueue(cfg, ghToken, f), servers, ledger, now, cfg });
+  let ledger: Ledger = box ? ledgerFromLabels(box.labels) : { month: "", spent: 0, day: "", daySpent: 0, closed: 0, lastTick: 0, closing: null };
+  // A delete that went through but whose ledger write did not: Hetzner no longer lists the server, fold it now.
+  if (ledger.closing && !servers.some((s) => s.id === ledger.closing?.id)) {
+    ledger = foldClosing(ledger, ledger.closing);
+    if (box && !dryRun) await writeLedger(cfg, box, ledger, f);
+  }
+  const ours = servers.filter((s) => s.labels?.[SERVER_LABEL] === "1");
+  let onlineRunners: number | undefined;
+  if (ours.length) {
+    try {
+      onlineRunners = (await listRunners(cfg, ghToken, f)).filter((x) => x.status === "online").length;
+    } catch (e) {
+      await alert(cfg, `cannot read the runners: ${String(e)}`, f);
+    }
+  }
+  const action = decide({ queue: await mergeQueue(cfg, ghToken, f), servers, ledger, now, onlineRunners, cfg });
   if (dryRun) return action;
+  const fw = box ?? (action.kind === "create" || action.kind === "delete" ? await ledgerBox(cfg, true, f) : null);
+  const stamp = async (l: Ledger) => {
+    if (fw) await writeLedger(cfg, fw, { ...l, lastTick: now }, f);
+  };
   if (action.kind === "create") {
-    const fw = box ?? (await ledgerBox(cfg, true, f));
     if (!fw) throw new Error("ledger box missing");
     const ud = cloudInit(cfg, await registrationToken(cfg, ghToken, f));
     let last: unknown;
     for (const t of action.types) {
       try {
         await createServer(cfg, t, fw.id, ud, `ci-dynamic-${now}`, f);
+        await stamp(ledger);
         return action;
       } catch (e) {
         last = e;
@@ -341,33 +431,38 @@ export async function tick(cfg: Config, ghToken: string, now = Date.now(), dryRu
   }
   if (action.kind === "delete") {
     const s = servers.find((x) => x.id === action.id);
-    const fw = box ?? (await ledgerBox(cfg, true, f));
-    if (s && fw) {
-      // Fold the cost into the ledger BEFORE the delete: a crash in between leaves the id in `closed`, so it is not counted twice.
-      const l = normalizeLedger(ledger, now);
-      if (s.id !== l.closed) {
-        const c = openCost(s, serverPriceThousandths(s, thousandths(cfg.types[0]?.hourly ?? 0)), now);
-        await writeLedger(cfg, fw, { ...l, spent: l.spent + c.month, daySpent: l.daySpent + c.day, closed: s.id }, f);
-      }
-    }
+    if (!s) return action;
+    const fallback = thousandths(cfg.types[0]?.hourly ?? 0);
+    const closing: Closing = { id: s.id, created: Date.parse(s.created), at: now, price: serverPriceThousandths(s, fallback) };
+    // The server stays in the count until Hetzner says it is gone: only the intent is written now.
+    ledger = { ...normalizeLedger(ledger, now), closing };
+    await stamp(ledger);
     try {
       await deleteServer(cfg, action.id, f);
     } catch (e) {
-      await alert(cfg, `delete of server ${action.id} FAILED (${action.reason}), it keeps billing: ${String(e)}`, f);
+      await alert(cfg, `delete of server ${action.id} FAILED (${action.reason}), it keeps billing and stays in the count: ${String(e)}`, f);
       throw e;
     }
+    await stamp(foldClosing(ledger, closing));
+    if (action.reason.startsWith("no runner online")) await alert(cfg, `server ${action.id} deleted: ${action.reason}`, f);
     try {
       await removeRunners(cfg, ghToken, f);
     } catch (e) {
       await alert(cfg, `server ${action.id} deleted but its runners stay registered: ${String(e)}`, f);
     }
+    return action;
   }
+  await stamp(ledger);
   return action;
 }
 
 if (import.meta.main) {
-  const ghToken = process.env.GH_TOKEN;
-  if (!ghToken) throw new Error("missing GH_TOKEN");
-  const a = await tick(configFromEnv(), ghToken, Date.now(), process.argv.includes("--dry-run"));
-  console.log(JSON.stringify(a));
+  if (process.argv.includes("--print-timer")) {
+    process.stdout.write(timerUnit(Number(process.env.CI_DYNAMIC_TICK_MIN || 5)));
+  } else {
+    const ghToken = process.env.GH_TOKEN;
+    if (!ghToken) throw new Error("missing GH_TOKEN");
+    const a = await tick(configFromEnv(), ghToken, Date.now(), process.argv.includes("--dry-run"));
+    console.log(JSON.stringify(a));
+  }
 }

@@ -320,3 +320,7 @@ Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga i
 #### Scenario: ripiego e cancellazione
 - **WHEN** il tipo preferito non è disponibile, poi la coda si svuota
 - **THEN** si usa il tipo successivo col suo prezzo, e alla cancellazione si registra la spesa prima e si deregistrano i runner
+
+#### Scenario: finestra di spegnimento, cancellazione fallita, runner e prezzi
+- **WHEN** il giro dello scheduler è più lento del previsto, una cancellazione fallisce, un runner col prefisso è online, o nessun runner entra entro 30 minuti
+- **THEN** la finestra segue il ritmo reale dei giri; il server resta nel conto finché Hetzner non lo conferma cancellato e si riprova; si deregistrano solo i runner offline col prefisso; senza runner online il server si cancella e si avvisa; i prezzi sono lordi con IPv4 da GET /pricing e lo scheduler vive su una macchina sempre accesa
