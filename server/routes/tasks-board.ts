@@ -30,7 +30,8 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
-import { canonicalProjectIdentity } from "../lib/project-identity";
+import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
+import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
@@ -171,6 +172,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     checksRedGate,
     boardOfSession,
   } = deps;
+  const repoPathOfProject = (projectId: string) => projectPathOfAnyId(ctx.db, (id) => ctx.projectStore?.get(id)?.path, projectId);
+  const deliveryProbe = opts?.deliveryProbe ?? createGitDeliveryProbe(repoPathOfProject);
+  const priorWorkProbe = opts?.priorWorkProbe ?? createGitPriorWorkProbe(repoPathOfProject);
 
   const requestCardProcessStop = (cardId: string): void => {
     try {
@@ -971,6 +975,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
           cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
         }
+        // A card that names a delivery branch closes or lands only over a delivery that exists (card
+        // 09047c0e, 18/12: branch absent on origin, no commit, approved and closed `done` with the work
+        // orphaned elsewhere). `superseded` and a land already witnessed on main are the exceptions; `force`
+        // is not one (it overrides red checks, never a missing delivery). A null commit alone is not a missing
+        // delivery (a reply-only or measure-only card closes as before): it is refused only over earlier code
+        // of the card that main lacks (an earlier branch, `prior_commit`, a PR of its branches, even closed).
+        if (cur && cur.status === "review" && cur.deliveryBranch && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
+          const reread = () => svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur!;
+          const guard = await approveDeliveryGuard(cur, async () => (await capturaConsegna(bReview.taskId)) ? reread() : null, deliveryProbe, priorWorkProbe);
+          cur = guard.task;
+          if (guard.refusal) return json(guard.refusal, 409);
+        }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
@@ -1019,30 +1035,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             try { svc.addComment({ taskId: bReview.taskId, author: signer, content: said, projectId: bReview.projectId, origin: actionOrigin }); }
             catch { /* the phase is what matters */ }
           }
-          // A branch with no commit ever captured for it (the periodic backfill has
-          // not run yet) used to fall through `enterCiPhase`'s `!deliveryCommit`
-          // guard straight into the plain approve below, closing the card `done`
-          // with nothing measured and nothing landed (e73d7a2d, 16/11). Capture it
-          // NOW instead of waiting for the next pass.
-          let curForCi = cur;
-          if (!curForCi.deliveryCommit) {
-            let captured = false;
-            try { captured = await capturaConsegna(bReview.taskId); } catch { captured = false; }
-            curForCi = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi;
-            // `captured` false ⇒ git could not say ANYTHING about this branch
-            // (no worktree, branch pruned): not accountable, so the approve must
-            // not guess and must not silently close `done` either. `captured`
-            // true with `deliveryCommit` still null is the OTHER, legitimate
-            // reading — verified, this card produced no commit of its own — and
-            // falls through below exactly as before: `enterCiPhase` declines on
-            // its own `!deliveryCommit` guard, so the plain approve closes it.
-            if (!captured) {
-              return json({
-                error: "this card's branch could not be read (no worktree, no branch to ask git): capture it again, or approve with `superseded` if the branch is to be discarded",
-                code: "delivery_commit_missing",
-              }, 409);
-            }
-          }
+          // The guard above captured the commit and refused a missing delivery: what reaches here has a
+          // commit, or a null commit with no earlier code of the card off main (a reply-only card), which
+          // `enterCiPhase` declines on its own `!deliveryCommit` guard and `holdForLand` lets close.
+          const curForCi = cur;
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
@@ -1773,6 +1769,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // for a blocker that is not going anywhere (review feedback, 26/11).
           const takesChildrenDown = new URL(req.url).searchParams.get("withChildren") === "1";
           const cause = stopCauseOf(req, req.headers.get(STOP_CAUSE_HEADER));
+          const keepRemote = new URL(req.url).searchParams.get("keepRemote") === "1";
           try {
             svc.assertArchivable({ taskId, projectId, detachingOpenChildren: !takesChildrenDown });
           } catch (e) {
@@ -1827,9 +1824,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // origin branches too: nothing will ever land them, and nobody will
           // ever look at them again. No `landed` here - not one of these
           // branches is on its way into main, so every draft gets closed.
-          void sweepRemoteDelivery(projectId, taskId,
-            "Closed by the Topics board: the card was archived, this branch will not land.",
-            { extra: [deliveryBranch] })
+          // Not for a node archiving its OWN old run (`?keepRemote=1`): PR and branch are the origin card's (84514a12).
+          if (!keepRemote) void sweepRemoteDelivery(projectId, taskId, "Closed by the Topics board: the card was archived, this branch will not land.", { extra: [deliveryBranch] })
             .catch((err) => console.warn(`[land] remote cleanup after an archive failed for ${taskId}:`, err));
           // Le tab del task se ne vanno con lui: un task archiviato è fuori
           // dalla board e la sua evidenza durevole è l'anteprima, non la tab
