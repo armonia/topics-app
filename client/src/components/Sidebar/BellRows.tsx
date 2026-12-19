@@ -36,6 +36,7 @@ import { useSharedNow } from '../../state/useSharedNow';
 import { Spinner } from '../Shared/Spinner';
 import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry, type ObjectMenuOptions } from '../Shared/ObjectMenu';
 import { openExternalOnce } from '../../lib/openExternal';
+import { errorSentence } from '../../lib/errorSentence';
 
 /** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
 type RowVerbs = ObjectMenuOptions['items'];
@@ -244,7 +245,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     if (reason === null) setDone(true);
     else setFailure(reason);
   };
-  const error = failure && <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{failure}</span>;
+  const error = failure && <span className={`truncate ${DANGER_TEXT}`} data-testid="bell-row-error">{errorSentence(failure, tr)}</span>;
   // The menu's copies of the row's buttons: same handlers, same labels.
   const openVerb = (go: () => void): ObjectMenuEntry => ({ id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => { onNavigate?.(); go(); } });
   const utilityVerb = (type: 'processes' | 'accounts'): ObjectMenuEntry => ({

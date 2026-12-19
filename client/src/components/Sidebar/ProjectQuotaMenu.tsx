@@ -14,6 +14,7 @@ import { refreshProjectQuota } from '../../hooks/useProjectQuota';
 import { apiFetch } from '../../lib/shell/net';
 import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
+import { errorSentence, reasonOf } from '../../lib/errorSentence';
 import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
 
 /** How a step of a unit is written: a share, points, or money (stored in cents). */
@@ -67,7 +68,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: projectPath, limit: next, unit: nextUnit }),
       });
       const body = (await r.json().catch(() => null)) as { value?: number | null; unit?: QuotaLimitUnit; error?: unknown } | null;
-      if (!r.ok) { setFailed(typeof body?.error === 'string' ? body.error : `HTTP ${r.status}`); return; }
+      if (!r.ok) { setFailed(reasonOf(body) ?? `HTTP ${r.status}`); return; }
       setLimit(body?.value ?? null);
       setProposal(null);
       if (body?.unit) setUnit(body.unit);
@@ -117,7 +118,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       )}
       {failed && (
         <div data-testid="project-quota-failed" className={`text-mini ${DANGER_TEXT}`}>
-          {tr('projectQuota.failed', { why: failed })}
+          {tr('projectQuota.failed', { why: errorSentence(failed, tr) })}
         </div>
       )}
     </div>

@@ -7,6 +7,12 @@ import type { ResumablePage } from '../../../shared/resumable-sessions';
 import type { SEND_NOW_STOP_CAUSE } from '../../../shared/types';
 import { API_BASE, ApiError, readErrorBody, request } from './apiBase';
 
+/** Throws an ApiError whose message is one readable sentence, never the raw JSON body. */
+async function throwResponseError(response: Response): Promise<never> {
+  const { message, extra } = readErrorBody(await response.text(), response.statusText);
+  throw new ApiError(response.status, message, extra);
+}
+
 // Topics API
 export const topicsApi = {
   /** The LIVE topics plus the workspace projects: the boot payload. */
@@ -158,8 +164,7 @@ export const chatApi = {
       // stored, so this throw IS the verdict the chat shows: the raw body used
       // to land in the banner with its quotes escaped. `extra` carries `code`,
       // which `useChat` reads to tell `duplicate_message` from `stream_in_flight`.
-      const { message, extra } = readErrorBody(await response.text(), response.statusText);
-      throw new ApiError(response.status, message, extra);
+      await throwResponseError(response);
     }
 
     return response.body;
@@ -303,8 +308,7 @@ export const chatApi = {
       signal,
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      await throwResponseError(response);
     }
     return response.body;
   },
@@ -316,8 +320,7 @@ export const chatApi = {
       signal,
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      await throwResponseError(response);
     }
     return response.body;
   },
@@ -384,8 +387,7 @@ export const uploadApi = {
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      await throwResponseError(response);
     }
 
     return response.json();
@@ -402,8 +404,7 @@ export const uploadApi = {
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      await throwResponseError(response);
     }
 
     return response.json();
