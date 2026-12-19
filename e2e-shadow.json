@@ -684,6 +684,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50461265860",
       "shard": "8",
       "at": "2026-12-19T08:00:33.686Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "2",
+      "at": "2026-12-19T08:19:02.676Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-01 ipad: la barra in alto non scorre in verticale",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('kanban-board')",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "3",
+      "at": "2026-12-19T08:27:42.200Z"
+    },
+    {
+      "file": "project-chat-live-turn.spec.ts",
+      "title": "the focus leaves the chat mid-turn: the bubble still ends whole",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-chat-topic-id=\"135130d4-9761-41cc-aca5-0f100ea39fcc\"]').first()\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 20000ms\n  - waiting for locator('[data-chat-topic-id=\"135130d4-9761-41cc-aca5-0f100ea39fcc\"]').first()",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "3",
+      "at": "2026-12-19T08:27:42.200Z"
+    },
+    {
+      "file": "browser-pane-attach.spec.ts",
+      "title": "the owning project window never mounted in this session: force-open shows the tab and it attaches",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: a pane socket attaches within the route's wait after force-open\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\nCall Log:\n- Timeout 7250ms exceeded while waiting on the predicate",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "4",
+      "at": "2026-12-19T08:30:52.695Z"
+    },
+    {
+      "file": "message-queue.spec.ts",
+      "title": "riprendendo, la coda riparte dalla TESTA: nessun sorpasso",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[aria-label=\"Topics sidebar\"]:visible, [data-testid=\"mobile-chrome-bar\"]:visible').first() to be visible",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "4",
+      "at": "2026-12-19T08:30:52.695Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "4",
+      "at": "2026-12-19T08:30:52.695Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"9fbb4a34-b72a-46f4-8032-bedb2f544d56\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797667936387\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "6",
+      "at": "2026-12-19T08:23:25.026Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"b33e2a6e-9988-4ec5-867a-7a4c0d6459fc\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"b33e2a6e-9988-4ec5-867a-7a4c0d6459fc\"]')",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "6",
+      "at": "2026-12-19T08:23:25.026Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "6",
+      "at": "2026-12-19T08:23:25.026Z"
+    },
+    {
+      "file": "window-chrome-inset.spec.ts",
+      "title": "the content's top bar never crosses the lights while the sidebar slides",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: collapse: a frame was dropped at the end (gap 67ms), and the final step 7.4 is larger than the one before it 6.6: that is a snap, not an ease; frames: 262.0@0ms 262.0@17ms 262.0@33ms 262.0@50ms 262.0@67ms 262.0@83ms 262.0@100ms 262.0@117ms 221.0@150ms 154.8@183ms 99.5@233ms 90.0@250ms 83.4@267ms 76.0@333ms 76.0@383ms 76.0@400ms 76.0@450ms 76.0@467ms 76.0@517ms 76.0@533ms 76.0@550ms 76.0@567ms 76.0@583ms 76.0@600ms 76.0@617ms 76.0@633ms 76.0@650ms 76.0@667ms 76.0@683ms 76.0@700ms 76.0@717ms 76.0@733ms 76.0@750ms 76.0@767ms 76.0@783ms 76.0@800ms 76.0@817ms 76.0@833ms 76.0@850ms 76.0@867ms…",
+      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
+      "shard": "7",
+      "at": "2026-12-19T08:24:39.259Z"
     }
   ]
 }
