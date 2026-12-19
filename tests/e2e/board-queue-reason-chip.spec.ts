@@ -377,6 +377,44 @@ test.describe("Il chip della coda porta la sua ragione", () => {
   });
 
   /**
+   * CLOUD REFUSED BY EVERY ACCOUNT. A card whose repository the GitHub app refuses to all cloud
+   * accounts says so in its chip, with the hour the refusal expires. Shot at phone and desktop widths.
+   * The hold is the one the overflow round writes, seeded through the suite's setup verb.
+   */
+  test("cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440", async ({ page, request }) => {
+    const until = new Date(Date.now() + 6 * 3600_000).toISOString();
+    const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
+    const refused = await createTask(request, { text: "Card col cloud rifiutato", status: "todo" });
+    await setGlobalCap(request, 1);
+    await bindTopic(request, busy.id, projectTopicId!, "working");
+    await setAutoDispatch(request, true);
+    // The overflow round rewrites this hold on every tick (it clears it when it finds no refusal
+    // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
+    const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
+    expect(noOverflow.ok(), await noOverflow.text()).toBe(true);
+    await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
+
+    await page.goto("/");
+    await openProjectBoard(page);
+    await openWaitingGroup(page);
+    await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
+    const chip = chipOf(page, refused.id);
+    await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
+    await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
+
+    for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.locator(`[data-task-card="${refused.id}"]`).scrollIntoViewIfNeeded();
+      await expect(chip).toBeVisible();
+      // The text stays readable and inside the card border.
+      const box = await chip.boundingBox();
+      const cardBox = await page.locator(`[data-task-card="${refused.id}"]`).boundingBox();
+      expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
+      await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
+    }
+  });
+
+  /**
    * THE MAC OUT OF MEMORY, SAID ON THE CARD. On 18/12/2026 at 16:40 the swap
    * stood at 4.7 GB of 6, grown by more than a gigabyte in a quarter of an
    * hour, with 110 MB free, and the dispatcher kept admitting cards. The gate
