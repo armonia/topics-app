@@ -1,3 +1,8 @@
+/**
+ * The hot quota badge names its provider.
+ *
+ * @covers HUBBR-10
+ */
 import { describe, expect, test } from 'bun:test';
 import { highestQuota } from './hotQuota';
 import IT from '../../lib/i18n-it';
