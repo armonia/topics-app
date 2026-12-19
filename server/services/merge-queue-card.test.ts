@@ -26,7 +26,7 @@ const MAIN_COMMIT = "0ca07234f8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5";
 
 const QUEUED = `{"mergeCommit":null,"mergeQueueEntry":{"position":2,"state":"QUEUED"},"mergedAt":null,"number":4007,"state":"OPEN"}`;
 const OPEN = `{"mergeCommit":null,"mergeQueueEntry":null,"mergedAt":null,"number":4007,"state":"OPEN"}`;
-const MERGED = `{"mergeCommit":{"oid":"${MAIN_COMMIT}"},"mergeQueueEntry":null,"mergedAt":"2026-12-18T22:48:11Z","number":4097,"state":"MERGED"}`;
+const MERGED = `{"mergeCommit":{"oid":"${MAIN_COMMIT}"},"mergeQueueEntry":null,"mergedAt":"2026-12-18T22:48:11Z","number":4097,"state":"MERGED","headRefOid":"abc4097"}`;
 const github = (json: string): CardPullRequestReader => async () => ({ ok: true, value: parseCardPullRequest(JSON.parse(json)) });
 
 const created: string[] = [];
@@ -66,7 +66,7 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const db = freshDb(); const svc = createTaskService(db);
     const id = svc.create({ projectId: "pX", text: "Banner della chiave" }).id;
     db.prepare("UPDATE tasks SET status = 'in_progress', dispatch_state = 'queued', landing_state = 'unlanded', delivery_branch = ? WHERE id = ?").run("topics/ruby-kingdom", id);
-    const card = { id, status: "in_progress", landingState: "unlanded", branch: "topics/ruby-kingdom", repoPath: "/nowhere" };
+    const card = { id, status: "in_progress", landingState: "unlanded", branch: "topics/ruby-kingdom", repoPath: "/nowhere", deliveryCommit: "abc4097" };
 
     const out = await settleMergedPullRequests({
       cards: [card], readPullRequest: github(MERGED), onMerged: (c, pr) => closeCardMergedOnGithub(svc, c, pr),
@@ -89,6 +89,31 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     });
     expect(still).toEqual({ merged: 0, open: 1, unknown: 1 });
     expect(svc.get(other)!.task.status).toBe("in_progress");
+  });
+
+  test("(1b) a merged PR of an older round does not close a reopened card, and a card kept open gets no comment", async () => {
+    const db = freshDb(); const svc = createTaskService(db);
+    const id = svc.create({ projectId: "pX", text: "Riaperta" }).id;
+    db.prepare("UPDATE tasks SET status = 'review', delivery_branch = ? WHERE id = ?").run("topics/old", id);
+    const card = { id, status: "review", landingState: null, branch: "topics/old", repoPath: "/nowhere", deliveryCommit: "newhead", reopenedAt: "2026-12-19T00:00:00Z" };
+    const run = (c: typeof card) => settleMergedPullRequests({ cards: [c], readPullRequest: github(MERGED), onMerged: (x, pr) => closeCardMergedOnGithub(svc, x, pr) });
+
+    // PR merged 18/12 22:48, before the reopening, with another head: not this card's work.
+    expect(await run(card)).toEqual({ merged: 0, open: 1, unknown: 0 });
+    expect(svc.get(id)!.task.status).toBe("review");
+    expect(svc.get(id)!.comments.length).toBe(0);
+
+    // Merged after the reopening: it is the work done since.
+    expect(await run({ ...card, reopenedAt: "2026-12-18T20:00:00Z" })).toEqual({ merged: 1, open: 0, unknown: 0 });
+    expect(svc.get(id)!.task.status).toBe("done");
+
+    // An open step keeps the card where it is: no "closes as done" comment that would be false.
+    const parent = svc.create({ projectId: "pX", text: "Con passo aperto" }).id;
+    svc.create({ projectId: "pX", text: "passo", parentTaskId: parent });
+    db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(parent);
+    await run({ ...card, id: parent, deliveryCommit: "abc4097" });
+    expect(svc.get(parent)!.task.status).toBe("review");
+    expect(svc.get(parent)!.comments.some((c) => c.content.includes("si chiude come fatta"))).toBe(false);
   });
 
   test("(2) bringing main into the branch does not move, so does not push, a branch whose PR has a mergeQueueEntry", async () => {

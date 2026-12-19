@@ -230,13 +230,14 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     const repoOf = new Map<string, string>();
     try { for (const d of listSelectableProjectDirs()) repoOf.set(projectIdForPath(d), d); } catch { /* best-effort */ }
     const rows = ctx.db.prepare(
-      `SELECT id, project_id, status, landing_state, COALESCE(NULLIF(TRIM(delivery_branch), ''), NULLIF(TRIM(prior_branch), '')) AS branch
+      `SELECT id, project_id, status, landing_state, COALESCE(NULLIF(TRIM(delivery_branch), ''), NULLIF(TRIM(prior_branch), '')) AS branch,
+              COALESCE(NULLIF(TRIM(delivery_commit), ''), NULLIF(TRIM(prior_commit), '')) AS commit_sha, reopened_at
          FROM tasks WHERE archived = 0 AND (status != 'done' OR landing_state = 'unlanded')
           AND COALESCE(NULLIF(TRIM(delivery_branch), ''), NULLIF(TRIM(prior_branch), '')) IS NOT NULL`,
-    ).all() as Array<{ id: string; project_id: string; status: string; landing_state: string | null; branch: string }>;
+    ).all() as Array<{ id: string; project_id: string; status: string; landing_state: string | null; branch: string; commit_sha: string | null; reopened_at: string | null }>;
     const cards = rows.flatMap((r) => {
       const repoPath = repoOf.get(r.project_id);
-      return repoPath ? [{ id: r.id, status: r.status, landingState: r.landing_state, branch: r.branch, repoPath, projectId: r.project_id }] : [];
+      return repoPath ? [{ id: r.id, status: r.status, landingState: r.landing_state, branch: r.branch, repoPath, projectId: r.project_id, deliveryCommit: r.commit_sha, reopenedAt: r.reopened_at }] : [];
     });
     if (!cards.length) return;
     await settleMergedPullRequests({
