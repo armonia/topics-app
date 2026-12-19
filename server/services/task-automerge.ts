@@ -567,7 +567,7 @@ function defaultRunBuild(cwd: string): Promise<GitRunResult> {
  * whole turn under load for a file the script rewrites in seconds. Nothing
  * else is resolved this way: a conflict in code still goes back to the agent.
  */
-const GENERATED_BASELINES: Record<string, string> = {
+export const GENERATED_BASELINES: Record<string, string> = {
   "scripts/bloat-baseline.json": "scripts/check-bloat.ts",
   "scripts/identifier-language-baseline.json": "scripts/check-identifier-language.ts",
   "scripts/comment-language-baseline.json": "scripts/check-comment-language.ts",

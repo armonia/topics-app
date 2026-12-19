@@ -2,9 +2,9 @@
  * @covers KANBAN-11
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { conflictRefusalForBranch } from "./delivery-conflict-gate";
 
@@ -16,7 +16,7 @@ const git = (cwd: string, ...args: string[]): string => {
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
   return r.stdout.toString().trim();
 };
-const commit = (dir: string, file: string, text: string) => { writeFileSync(join(dir, file), text); git(dir, "add", file); git(dir, "commit", "-q", "-m", file); };
+const commit = (dir: string, file: string, text: string) => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), text); git(dir, "add", file); git(dir, "commit", "-q", "-m", file); };
 
 function repo(): string {
   const remote = join(root, `r-${Math.random().toString(36).slice(2)}`);
@@ -46,5 +46,26 @@ describe("a delivery in conflict with main goes back to the agent", () => {
     const dir = repo();
     commit(dir, "own.txt", "mine\n");
     expect(await conflictRefusalForBranch(dir, "topics/x")).toBeNull();
+  });
+
+  test("a conflict on a generated baseline alone passes: the land regenerates it", async () => {
+    const dir = repo();
+    commit(dir, "scripts/bloat-baseline.json", "{\"a\":2}\n");
+    git(dir, "checkout", "-q", "main");
+    commit(dir, "scripts/bloat-baseline.json", "{\"a\":1}\n");
+    git(dir, "push", "-q", "origin", "main");
+    expect(await conflictRefusalForBranch(dir, "topics/x")).toBeNull();
+  });
+
+  test("a baseline plus a code file still goes back", async () => {
+    const dir = repo();
+    commit(dir, "scripts/bloat-baseline.json", "{\"a\":2}\n");
+    commit(dir, "shared.txt", "branch\n");
+    git(dir, "checkout", "-q", "main");
+    commit(dir, "scripts/bloat-baseline.json", "{\"a\":1}\n");
+    commit(dir, "shared.txt", "main\n");
+    git(dir, "push", "-q", "origin", "main");
+    const msg = await conflictRefusalForBranch(dir, "topics/x");
+    expect(msg).toContain("- shared.txt");
   });
 });

@@ -47,6 +47,8 @@ export interface NodeDeliveryCheckout {
 export interface MeasureBeforeReviewOpts {
   /** The measure got its slot and starts working now (it may have waited in the queue for it). */
   onSlot?: () => void;
+  /** Longest wait for a measure of the same card already running: past it the answer is undefined (not measured). */
+  waitCeilingMs?: number;
 }
 
 interface NodeDeliveryMeterDeps {
@@ -214,9 +216,18 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   async function measureBeforeReview(taskId: string, opts?: MeasureBeforeReviewOpts): Promise<string | null | undefined> {
     // A measure of this card is running: the delivery waits for its end and then measures its own commit,
     // it never enters review unmeasured (19/12: three deliveries went in that way).
+    const deadline = opts?.waitCeilingMs === undefined ? undefined : Date.now() + opts.waitCeilingMs;
     while (measuring.has(taskId)) {
       log(`[node-meter] ${taskId.slice(0, 8)}: misura già in corso, la consegna ne aspetta l'esito`);
-      await (running.get(taskId) ?? Promise.resolve());
+      const left = deadline === undefined ? undefined : deadline - Date.now();
+      if (left !== undefined && left <= 0) return undefined;
+      // A hung checkout never ends the running measure: the wait has its own ceiling.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const ended = (running.get(taskId) ?? Promise.resolve()).then(() => true);
+      const expired = left === undefined ? new Promise<boolean>(() => undefined) : new Promise<boolean>((r) => { timer = setTimeout(() => r(false), left); });
+      const inTime = await Promise.race([ended, expired]);
+      if (timer) clearTimeout(timer);
+      if (!inTime) return undefined;
       if (measuring.has(taskId) && !running.has(taskId)) await new Promise((r) => setTimeout(r, 10));
     }
     const first = deps.readTask(taskId);

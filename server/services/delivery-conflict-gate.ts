@@ -11,6 +11,7 @@
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { conflictedFiles } from "./scheduled-review-inspect";
+import { GENERATED_BASELINES } from "./task-automerge";
 
 export type ConflictGit = (cwd: string, args: string[], timeoutMs: number) => Promise<{ code: number | null; stdout: string }>;
 
@@ -24,5 +25,7 @@ export async function conflictRefusalForBranch(repoPath: string, branch: string,
   // A spawn that failed answers 1 too (see `runGit`): only a tree line on stdout is a real conflict.
   if (!merge || merge.code !== 1 || !/^[0-9a-f]{40,64}/.test(merge.stdout)) return null;
   const files = conflictedFiles(merge.stdout);
+  // The land regenerates these baselines by itself: a conflict on them alone is no reason to bounce the card.
+  if (files.length > 0 && files.every((f) => Object.hasOwn(GENERATED_BASELINES, f))) return null;
   return `Unisci main e risolvi il conflitto: il ramo consegnato non si unisce a origin/main.${files.length ? ` File in conflitto:\n${files.map((f) => `- ${f}`).join("\n")}` : ""}\nEsegui git fetch origin main && git merge origin/main, risolvi, committa e riconsegna.`;
 }
