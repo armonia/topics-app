@@ -2328,6 +2328,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50513533732",
       "shard": "8",
       "at": "2026-12-19T17:08:50.985Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "3024d9b072d8a78b912a5a429d0a0c4b59989004",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50515501919",
+      "shard": "3",
+      "at": "2026-12-19T17:29:20.088Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "3024d9b072d8a78b912a5a429d0a0c4b59989004",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50515501919",
+      "shard": "1",
+      "at": "2026-12-19T17:23:56.840Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "3024d9b072d8a78b912a5a429d0a0c4b59989004",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50515501919",
+      "shard": "1",
+      "at": "2026-12-19T17:23:56.840Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"4341d0e7-e76c-48aa-a010-74dc9e1a0d14\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797700752398\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "3024d9b072d8a78b912a5a429d0a0c4b59989004",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50515501919",
+      "shard": "5",
+      "at": "2026-12-19T17:27:27.885Z"
+    },
+    {
+      "file": "connection-row-phone.spec.ts",
+      "title": "una caduta e il ritorno restano una riga sola, alta uguale in ogni fase",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  getByTestId('mobile-transport-band').getByTestId('ws-connection-status')\nExpected: \"reconnecting\"\nReceived: \"connecting\"\nTimeout:  20000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 20000ms\n  - waiting for getByTestId('mobile-transport-band').getByTestId('ws-connection-status')\n    14 × locator resolved to <div role=\"status\" aria-live=\"polite\" data-phase=\"connecting\" data-testid=\"ws-connection-status\" title=\"Stato connessione realtime al server Topics\" class=\"connection-row flex w-full min-w-0 flex-col gap-1 rounded-l…",
+      "sha": "3024d9b072d8a78b912a5a429d0a0c4b59989004",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50515501919",
+      "shard": "6",
+      "at": "2026-12-19T17:25:45.665Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "3024d9b072d8a78b912a5a429d0a0c4b59989004",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50515501919",
+      "shard": "6",
+      "at": "2026-12-19T17:25:45.665Z"
     }
   ]
 }
