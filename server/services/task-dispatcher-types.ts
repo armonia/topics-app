@@ -396,6 +396,8 @@ export interface DispatcherDeps {
   /** Same coding-provider resolution as createTopic, including the live default
    *  and the Topics switch (with ON every selection runs on the native engine). */
   resolveTaskProvider?: (model?: string | null, topicsRouting?: boolean) => string;
+  /** True when the runtime's discovered catalog no longer offers the model a card pinned. Unwired or an undiscovered catalog = false (the card waits instead). */
+  pinnedModelMissing?: (provider: string, model: string) => boolean;
   /**
    * Il lavoro che questa card ha consegnato è già DENTRO il ramo d'integrazione
    * del suo repo?
