@@ -59,8 +59,8 @@ function FigureChip({ figure, testId, icon: Icon, labelled, yields = false }: {
 }
 
 /** A figure that yields to the quota badge: hidden on a card narrower than
- *  300 px, a flex row from there up. */
-const YIELDS = 'hidden @min-[300px]:flex';
+ *  20rem (`@xs`), a flex row from there up. */
+const YIELDS = 'hidden @xs:flex';
 
 /** Memory and CPU of Topics, app and server. `yieldsToBadge`: both chips
  *  step aside on a narrow card, so the quota badge keeps its words whole. */
