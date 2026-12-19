@@ -6,6 +6,8 @@
  * The `statfs` answers here are the real `StatsFs` of this machine with only the
  * size fields changed, and the heartbeat body is the one `GET /api/version`
  * answers (`buildNodeVersionReport`), parsed by the primary's real client.
+ *
+ * @covers MACHINE-36
  */
 import { describe, expect, test } from "bun:test";
 import { statfsSync } from "node:fs";
