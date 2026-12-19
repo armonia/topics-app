@@ -506,7 +506,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * `svc.get` loads every comment of the thread, which is what held the event loop for seconds on a board with many
    * review cards; a card whose row did not change since (`addComment` bumps `updated_at`) is not read again.
    */
-  const unbounceable = new Map<string, string>();
+  const readWithoutBounce = new Map<string, string>();
   const askFingerprint = (t: Task): string => [t.updatedAt, t.reviewAt, t.humanAsk, t.humanAskClass].join("\u0001");
   /** Hand the turn back to the event loop (a resolved await is a microtask and never lets timers or I/O run). */
   const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -518,11 +518,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   async function bounceTechnicalAsk(t: Task): Promise<boolean> {
     if (cardTurnIsLive(t)) return false;
     const fingerprint = askFingerprint(t);
-    if (unbounceable.get(t.id) === fingerprint) return false;
+    if (readWithoutBounce.get(t.id) === fingerprint) return false;
     const got = svc.get(t.id, { projectId: t.projectId });
     if (!got) return false;
     // Every early return below depends only on the row and its thread, which the fingerprint covers.
-    unbounceable.set(t.id, fingerprint);
+    readWithoutBounce.set(t.id, fingerprint);
     const lastAgent = [...got.comments].reverse().find((c) => isAgentAuthor(c.author) && c.kind === "comment");
     const question = openQuestionOf(t.humanAsk, lastAgent?.content);
     if (!question || sortedAsks.get(t.id) === question) return false;
@@ -535,7 +535,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     sortedAsks.set(t.id, question);
     if (got.comments.filter((c) => c.content.startsWith(TECHNICAL_ASK_NOTE)).length >= MAX_TECHNICAL_BOUNCES) return false;
     if ((await classifyAsk(question, t.humanAskClass)) !== "agent") return false;
-    unbounceable.delete(t.id);
+    readWithoutBounce.delete(t.id);
     console.warn(`[review-sweep] ${t.id.slice(0, 8)}: domanda tecnica, torna all'agente`);
     return ciPhase.bounceWithReason(t.projectId, t.id, technicalAskNote(question), { as: "answer" });
   }
@@ -549,7 +549,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     autoLander.forgetExcept(inReview);
     // Same as the stale-base streak: a card back in review after hours starts a fresh wait, not one past the cap.
     waitStall.keepOnly(inReview);
-    for (const id of unbounceable.keys()) if (!inReview.has(id)) unbounceable.delete(id);
+    for (const id of readWithoutBounce.keys()) if (!inReview.has(id)) readWithoutBounce.delete(id);
     // Arrival order, not `svc.list`'s own `updated_at DESC` (reviewer
     // feedback 27/11): a person who already said "land it" still goes first
     // within that stable order, ahead of cards nobody has looked at yet.
