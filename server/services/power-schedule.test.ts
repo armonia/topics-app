@@ -101,7 +101,12 @@ describe("hold before a job", () => {
   test("the boot wires the lead time and the wake scheduler into the keep-awake timer", () => {
     const src = readFileSync(join(import.meta.dir, "../boot/timers-shutdown.ts"), "utf8");
     expect(src).toMatch(/dueSoon: \(\) => \{[\s\S]*shouldHoldForJob\(nextDueInstant\(ctx\.db, now\), now, lead\)/);
-    expect(src).toMatch(/void keepAwake\.tick\(\); void wakeScheduler\.tick\(\);/);
+    expect(src).toMatch(/void keepAwake\.tick\(\); void wakeScheduler\?\.tick\(\);/);
+  });
+
+  test("quiet mode keeps the pmset wake off: a copy of the DB never touches the power schedule", () => {
+    const src = readFileSync(join(import.meta.dir, "../boot/timers-shutdown.ts"), "utf8");
+    expect(src).toMatch(/const wakeScheduler = quietSkip\("[^"]+"\) \? null : createWakeScheduler\(/);
   });
 });
 

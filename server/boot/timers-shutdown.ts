@@ -20,6 +20,7 @@ import { stopAllProviders } from "../providers";
 import { closeGateway } from "../mcp/gateway";
 import type { AfterRelay } from "./scope";
 import { late } from "./late";
+import { quietSkip } from "../lib/quiet-mode";
 
 export function bootTimersShutdown(scope: AfterRelay) {
   const { activeStreams, browserService, budgetGovernor, ctx, dispatchTimer, heartbeatTimer, macBridge, landingAuditBoot, landingAuditTimer, openBrokerChatTurns, previewBrowser, relayLicenzaTimer, scheduleEngine, stopUiStateBackup, swapFreezer, taskDispatcher, webrtcBridge, whatIsStillWorking, worktreeGcBoot, worktreeGcTimer, wsHeartbeatTimer } = scope;
@@ -110,7 +111,8 @@ export function bootTimersShutdown(scope: AfterRelay) {
     log: (line) => console.log(line),
   });
   // Opt-in one-shot pmset wake before the next scheduled job (macOS, sudo -n only).
-  const wakeScheduler = createWakeScheduler({
+  // It changes the machine's power schedule, so quiet mode keeps it off.
+  const wakeScheduler = quietSkip("pmset wake before scheduled jobs") ? null : createWakeScheduler({
     enabled: () => resolveScheduleWakeEnabled(),
     leadMinutes: () => resolvePreJobAwakeMinutes(),
     nextDue: (now) => nextDueInstant(ctx.db, now),
@@ -119,7 +121,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
   // Every 30 s, not 5: each tick runs the whole `whatIsStillWorking` census
   // (profiled 2026-12-04 at ~7% of a core on an idle server at 5 s), and the
   // Mac's idle sleep is measured in minutes, so 30 s of lag costs nothing.
-  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); void wakeScheduler.tick(); }, 30_000);
+  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); void wakeScheduler?.tick(); }, 30_000);
   keepAwakeTimer.unref?.();
 
 
