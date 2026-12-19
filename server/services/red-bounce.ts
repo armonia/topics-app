@@ -124,11 +124,12 @@ export function mainShowsCheckRed(check: string, mainFailed: readonly string[]):
  * the window (`otherCardsRed` counts the OTHER cards).
  */
 export function inheritedRed(failedChecks: readonly string[], mainFailed: readonly string[], otherCardsRed: (check: string) => number): string | null {
+  // The card is inherited only when EVERY measured red is: one red of its own keeps it the card's fault.
+  if (failedChecks.length === 0) return null;
   for (const name of failedChecks) {
-    if (mainShowsCheckRed(name, mainFailed)) return name;
-    if (otherCardsRed(name) + 1 >= INHERITED_RED_CARDS) return name;
+    if (!mainShowsCheckRed(name, mainFailed) && otherCardsRed(name) + 1 < INHERITED_RED_CARDS) return null;
   }
-  return null;
+  return failedChecks[0];
 }
 
 export interface RedBounceCard {
