@@ -6312,6 +6312,15 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
 
+### Requirement: KANBAN-LAND-NODE-QUEUE-01 — A node delivery waiting for a meter slot is queued, not measuring
+
+The node delivery meter SHALL count as measuring only the cards that hold one of its slots. A card waiting for a slot SHALL be queued, apart: `isMeasuring` SHALL be false for it, and it SHALL be measured on the commit delivered when its slot frees up, so the card gets its checks state on that commit. A second request for a card already queued SHALL join the first one and leave a note on the card, never return mute.
+
+#### Scenario: a fourth delivery with three measures running
+- **GIVEN** three node deliveries being measured with three slots
+- **WHEN** a fourth node delivery asks to be measured
+- **THEN** it SHALL be queued and not measuring, a second request for it SHALL join the first with a note on the card, and when a slot frees up it SHALL be measured and carry a checks state on its delivered commit
+
 ### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 
 In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
@@ -6562,6 +6571,23 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
 
+### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
+
+La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`
+(typecheck, lint, static guard rails). Un passo fuori da quella lista, come il
+controllo `Req:` del work-ref di spec-flow, può far fallire il job senza comparire
+nel referto: il commento diceva «success, success, success» e la card leggeva un
+guasto del runner, perdendo un giro. Quindi il referto di un rosso SHALL nominare
+ogni passo del job `gates` concluso con `failure`, anche se non è fra i tre fissi.
+I tre fissi restano elencati con il loro esito.
+
+#### Scenario: a red step outside the fixed three is named
+- **GIVEN** the job `gates` finished `failure`, with the three fixed steps `success` and a step `spec-flow check-work-ref` concluded `failure`
+- **WHEN** the delivery reads the gates row
+- **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
+
+> Tests: `server/services/ci-evidence-gates.test.ts`.
+
 ### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
 
 Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
@@ -6590,7 +6616,7 @@ sulla card; NON SHALL essere parcheggiata in backlog.
 
 > Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
 
-### Requirement: KANBAN-159 — get_task accetta l'id breve che gli agenti citano
+### Requirement: KANBAN-160 — get_task accetta l'id breve che gli agenti citano
 
 Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `get_task` (e `resolve_tab` sul link di una card) riceve un riferimento di almeno 8 caratteri che è prefisso di UN solo id della board, SHALL restituire quella card. Quando il prefisso ne colpisce più d'una, SHALL rispondere 409 con l'elenco dei candidati, senza indovinare. Un riferimento più corto di 8 caratteri non è un id breve e SHALL restare 404.
 
