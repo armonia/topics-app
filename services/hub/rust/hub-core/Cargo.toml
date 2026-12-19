@@ -1,0 +1,17 @@
+[package]
+name = "hub-core"
+version = "0.1.0"
+edition = "2024"
+description = "Nucleo dell'hub in Rust: ritmo, delega e «Ti aspetta» (porting di usage-hub, traccia R)"
+
+[dependencies]
+# un thread solo e HTTP/1: il servizio deve stare sotto i 60 MB insieme a switchboard
+tokio = { version = "1", features = ["rt", "net", "macros", "signal", "io-util", "time"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+# preserve_order: l'ordine delle chiavi dei budget decide i pareggi, come Object.entries in JS
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+chrono = "0.4"
+# fuso del dispositivo riletto a ogni uso: setenv, tzset, localtime_r
+libc = "0.2"
+form_urlencoded = "1"

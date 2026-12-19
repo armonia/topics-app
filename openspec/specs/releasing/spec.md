@@ -510,6 +510,11 @@ Il server di produzione SHALL girare dalla cartella a cui punta `~/.topics/relea
 - **GIVEN** un processo di test figlio del server di produzione, con `TOPICS_STATE_ROOT` nell'ambiente
 - **THEN** la sua radice di stato SHALL ignorarla
 
+#### Scenario: lo smoke non eredita le porte della produzione
+- **GIVEN** `release.sh` lanciato dal server di produzione, con `TOPICS_TUNNEL_PORT` e `TOPICS_TUNNEL_HTTP_PORT` nell'ambiente su porte già occupate
+- **WHEN** gira lo smoke di avvio (`release.sh smoke <dir>`, lo stesso di `build`)
+- **THEN** il server di prova SHALL partire senza aprire quelle porte né quelle dei proxy (`TOPICS_MODEL_PROXY_PORT`, `TOPICS_EXTERNAL_PROXY_PORT`), senza relay e in modalità quieta, e lo smoke SHALL uscire 0
+
 #### Scenario: riavvio rinviato dagli agenti al lavoro
 - **GIVEN** il server che rinvia `restart-when-idle` oltre la finestra di avvio (180 s) perché ci sono turni vivi
 - **WHEN** gira `release.sh switch <sha>`
@@ -531,6 +536,12 @@ Il server di produzione SHALL girare dalla cartella a cui punta `~/.topics/relea
 - **GIVEN** la modalità release accesa e l'app desktop che serve la finestra dal `public/` del checkout
 - **WHEN** una release risponde a healthz sul suo commit al riavvio vero
 - **THEN** `public/` del checkout SHALL ricevere il bundle di quella release (chunk nuovi aggiunti, quelli vecchi tenuti, `index.html` per ultimo), così un ricarico della finestra porta al bundle che il server annuncia e l'avviso «Build più recente pronta» non torna
+
+#### Scenario: land unita dalla merge queue
+- **GIVEN** la modalità release accesa e una card la cui pull request è stata unita dalla merge queue di GitHub
+- **WHEN** il land la trova già su main e la chiude
+- **THEN** SHALL partire `release.sh deploy` del main più recente di origin, come dopo un land in locale
+- **AND** più card unite insieme SHALL produrre un solo rilascio, sul main più recente, e un main già nella release `current` nessuno
 
 #### Scenario: supervisore fuori dal checkout
 - **GIVEN** la modalità release accesa
