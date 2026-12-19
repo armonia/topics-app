@@ -67,8 +67,14 @@ guardando l'elenco.
 `haiku`}. The route SHALL resolve one model in this order: the call's `model`,
 then the `model:` of the chosen profile (SUBAGENT-09), then, with no profile
 either, plain Sonnet by its concrete id (`claude-sonnet-5-5`, never the `[1m]`
-variant) under a Claude parent. Opus is reached only by `model: "opus"` or
-`"inherit"` written in the call, or by a profile that names it.
+variant) under a Claude parent. An explicit `model: "inherit"` with no profile
+counts as that default, not as a choice. Opus is reached only by `model:
+"opus"` written in the call, by a profile that names it, or by taste work (what
+a person looks at and judges: graphics, UI, copy for customers): a prompt that
+reads as taste work SHALL start on Opus, never below, in a chat as in a card,
+whatever the call or the profile says. Outside a card a single word is not
+enough ("layout migration", "newsletter cron job", "designated owners" are
+mechanical): the prompt needs at least two different taste clues.
 
 `inherit` SHALL resolve to the parent's model: for a `topic:` parent,
 `topics.model` as stored, `[1m]` suffix included; for a Claude PTY parent, the
@@ -1154,7 +1160,7 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 ### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
 Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
-- (c) person only: granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the confirmation of a mail or a Google write (panel or card thread); the approval of a card named in a question panel's answer.
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the confirmation of a mail or a Google write (panel or card thread); the approval of a card named in a question panel's answer.
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
 
@@ -1223,6 +1229,32 @@ Revoking a move grant, switching off a job or card or the delegated ok, Annulla 
 - **GIVEN** a running scheduled job
 - **WHEN** an agent PATCHes `enabled:false`
 - **THEN** it passes
+
+### Requirement: PERSON-SIG-08 — Loosening an agent guard in the settings is the person's
+
+A `PUT /api/app-settings` that moves `claudeCodePermissionMode` or `codexApprovalMode` toward less control than what is in force (clearing an override counts through the value it falls back to) SHALL answer 403 without the person's signature and leave the value as it was. Tightening and every other setting SHALL pass without it.
+
+#### Scenario: An agent loosens its own permission mode
+- **GIVEN** a registered key and `claudeCodePermissionMode` set to `plan`
+- **WHEN** a PUT sets `bypassPermissions` with no signature
+- **THEN** it answers 403 and the value stays `plan`, while the signed request passes
+
+#### Scenario: Tightening and neutral keys stay free
+- **WHEN** an unsigned PUT sets `plan`, or changes `claudeModel`
+- **THEN** it passes
+
+### Requirement: PERSON-SIG-09 — Widening what the agents may do, on a chat or a grant, is the person's
+
+A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` < `auto-apply` < `yolo`), a `POST /api/tool-grants`, and a permission response of `allow_always` or `allow_free` SHALL answer 403 without the person's signature and change nothing; the request stays pending. Tightening, revoking a grant and a plain `allow` or `deny` SHALL pass without it.
+
+#### Scenario: An agent frees its own chat
+- **GIVEN** a registered key and a chat at `ask`
+- **WHEN** a PATCH sets `yolo` with no signature
+- **THEN** it answers 403 and the level stays `ask`, while the signed request passes
+
+#### Scenario: A standing permission is asked unsigned
+- **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
+- **THEN** it answers 403 and a plain `allow` of the same request still passes
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 

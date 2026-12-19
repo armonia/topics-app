@@ -117,7 +117,7 @@ import { useReconnectCatchUp } from './useReconnectCatchUp';
 import { shouldFillFromBroadcast } from './liveTurn';
 import { tabAckReleasesIntent } from '../lib/tabLink';
 import { focusBrowserContextLive } from '../lib/focusBrowserContext';
-import { handleLoginRequestLive } from '../lib/loginRequest';
+import { handleLoginDoneLive, handleLoginRequestLive } from '../lib/loginRequest';
 import {
   armFocusIntent,
   liveFocusIntent,
@@ -2007,6 +2007,22 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       });
     });
   }, [onWSMessage]);
+
+  // The wait on a detached login ended: the detached window holding the topic
+  // brings it back to the main window (card 92de2897). Once the main window
+  // shows it, the tab leaves this window's own list, NOT through the close
+  // funnel (that archives a closed topic); the window that held only it is
+  // then empty and closes itself (§20).
+  useEffect(() => {
+    if (!isDetached) return;
+    return onWSMessage((msg) => {
+      if (msg.type !== 'browser:login-done' || !msg.topicId) return;
+      void handleLoginDoneLive({ contextId: msg.contextId, topicId: msg.topicId }, {
+        holdsTopic: (topicId) => openPanelsRef.current.includes(topicId),
+        release: (topicId) => setOpenPanels((prev) => prev.filter((id) => id !== topicId)),
+      });
+    });
+  }, [onWSMessage, isDetached, openPanelsRef]);
 
   const handleProjectClick = useCallback((projectPath: string) => {
     // Aprire un progetto dalla sidebar è una navigazione VOLUTA quanto un click

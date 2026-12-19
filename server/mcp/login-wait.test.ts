@@ -65,6 +65,50 @@ describe("callRequestLogin", () => {
     expect(calls[0]).toContain('"name":"Login x.test"');
     expect(calls[1]).toContain('"loginRequest":true');
     expect(calls[1]).toContain('"detached":true');
+    // The wait ended: the server is told, so a popped-out window goes back to main.
+    expect(calls.at(-1)).toBe('login-done {"contextId":"ctx1","reason":"logged_in"}');
+  });
+
+  it("tells the server the wait ran out after 30 minutes", async () => {
+    const { callRequestLogin } = await import("./browser-pane-tools");
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push(`${url.split("/browser/")[1]} ${init?.body ?? ""}`);
+      if (url.endsWith("/status")) return Response.json({ url: "https://x.test/login" });
+      return Response.json({ ok: true });
+    }) as unknown as typeof fetch;
+    const out = await callRequestLogin(
+      { baseUrl: "http://127.0.0.1:1", sessionKey: "s" } as never,
+      { resume: { contextId: "ctx1", startUrl: "https://x.test/login", deadline: Date.now() - 1 } },
+      fetchImpl,
+      async () => {},
+    );
+    expect(out).toContain("needs_input");
+    expect(calls.at(-1)).toBe('login-done {"contextId":"ctx1","reason":"timeout"}');
+  });
+
+  it("does not announce the end of a wait that is still going on", async () => {
+    const { callRequestLogin } = await import("./browser-pane-tools");
+    const calls: string[] = [];
+    let t = Date.now();
+    const realNow = Date.now;
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push(`${url.split("/browser/")[1]} ${init?.body ?? ""}`);
+      return Response.json({ url: "https://x.test/login" });
+    }) as unknown as typeof fetch;
+    Date.now = () => t;
+    try {
+      const out = await callRequestLogin(
+        { baseUrl: "http://127.0.0.1:1", sessionKey: "s" } as never,
+        { resume: { contextId: "ctx1", startUrl: "https://x.test/login", deadline: t + 30 * 60_000 } },
+        fetchImpl,
+        async (ms) => { t += ms; },
+      );
+      expect(out).toContain("waiting");
+    } finally {
+      Date.now = realNow;
+    }
+    expect(calls.some((c) => c.startsWith("login-done"))).toBe(false);
   });
 });
 

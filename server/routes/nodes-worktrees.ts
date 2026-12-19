@@ -29,6 +29,14 @@ export const NODE_WORKTREES_PATH = "/api/nodes/worktrees";
 export const NODE_WORKTREE_POLICY_PATH = "/api/nodes/worktree-policy";
 export const NODE_WORKTREES_GC_PATH = "/api/nodes/worktrees/gc";
 
+/**
+ * A cleanup pass on a full disk can take minutes (18/12: two calls from the
+ * primary cut at 15 s as «unreachable», the disk unchanged). The route waits
+ * this long for the result; past it, it answers `started` and the pass goes on
+ * in the background, well inside the primary's call deadline.
+ */
+export const NODE_GC_ANSWER_WAIT_MS = 5_000;
+
 /** What the node side needs from the server; built in the boot so the routes stay testable. */
 export interface NodeWorktreesDeps {
   summary: WorktreeSummarySource;
@@ -36,6 +44,11 @@ export interface NodeWorktreesDeps {
   plan: () => Promise<WorktreePlanPayload | null>;
   /** One cleanup pass, now. */
   runGc: () => Promise<unknown>;
+  /**
+   * How long the route waits for the pass before it answers `started` and lets
+   * the pass finish in the background. Default `NODE_GC_ANSWER_WAIT_MS`.
+   */
+  gcAnswerWaitMs?: number;
   /** This machine's settings as stored. */
   settings: () => Partial<AppSettings>;
   /** The `PUT /api/app-settings` validation, with this machine's projects. */
@@ -99,9 +112,19 @@ export function createNodeWorktreesRouter(ctx: AppContext, deps: () => NodeWorkt
         const plan = await d.plan();
         return plan ? json({ dryRun: true, plan }) : json({ error: "the preview could not be built", code: "internal" }, 500);
       }
-      const result = await d.runGc();
-      d.summary.invalidate();
-      return json({ ok: true, result });
+      const pass = Promise.resolve()
+        .then(() => d.runGc())
+        .then((result) => ({ done: true as const, result }))
+        .finally(() => d.summary.invalidate());
+      // A failure after the answer has nobody left to hear it: it goes to the log.
+      pass.catch((err) => console.warn("[worktree-gc] pass asked by the primary failed", err));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<{ done: false }>((resolve) => {
+        timer = setTimeout(() => resolve({ done: false }), d.gcAnswerWaitMs ?? NODE_GC_ANSWER_WAIT_MS);
+      });
+      const first = await Promise.race([pass, waited]).finally(() => clearTimeout(timer));
+      if (first.done) return json({ ok: true, result: first.result });
+      return json({ ok: true, started: true, result: null }, 202);
     }
 
     if (method !== "PUT") return json({ error: "method not allowed" }, 405);

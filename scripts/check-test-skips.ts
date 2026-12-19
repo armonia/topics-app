@@ -163,8 +163,15 @@ const SKIP_DIRS = new Set(["node_modules", "test-results"]);
  * which comes from the socket. WebKit on the Windows runner has no socket with
  * the test server (`socketOn`), so that one test skips there only: it still
  * runs on `chromium` everywhere and on `webkit` on the Mac and in CI (Linux).
+ *
+ * 31, on 18/12: `user-bar.spec.ts` gains the delivery shots of the user
+ * bar (foot of the column and open menu, light and dark), the same shape as
+ * the `CHIP_SHOT=1` shot of `board-task-id-chip.spec.ts`: not an acceptance
+ * criterion, a photo for the review. They run only with `USER_BAR_SHOTS_DIR`
+ * set; the bar's criteria (STATUSLINE-04) are the other tests of that file and
+ * always run.
  */
-const BASELINE = 30;
+const BASELINE = 31;
 
 /** `test.skip(` e `test.fixme(` — non `test.describe.skip`, che disattiva un blocco intero. */
 const SKIP_CALL = /\btest\.(skip|fixme)\s*\(/g;
