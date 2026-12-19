@@ -1,4 +1,4 @@
 # Screens a PR changes on purpose, one baseline png per line, relative to
 # __screenshots__ (e.g. visual-phone/board.png). The CI regenerates only these;
 # a changed png outside this list leaves screens red and the baselines untouched.
-# Empty on main: each PR adds its lines and the next one clears them.
+# Empty on main: the CI bot clears the lines in the same commit that rewrites the baselines.
