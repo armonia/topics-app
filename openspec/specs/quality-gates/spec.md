@@ -1561,10 +1561,12 @@ Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-pl
 che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
 in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
-SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice),
-salvo le differenze che la PR dichiara riga per riga in `.github/ci-queue-changes.txt`: la dichiarazione sta nel diff,
-cosi' la review vede che il cancello cambia di proposito. Contano solo le righe che la PR aggiunge rispetto a
-`origin/main`: una riga lasciata da una PR vecchia non dichiara niente.
+SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
+storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
+stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in
+`.github/ci-queue-changes.txt`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
+Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lasciata da una PR vecchia non dichiara niente.
+Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
 #### Scenario: PR stretta
 - **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
@@ -1573,13 +1575,17 @@ cosi' la review vede che il cancello cambia di proposito. Contano solo le righe 
 - **THEN** i test toccati girano solo negli `unit-shard`
 
 #### Scenario: merge_group e push
-- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`, salvo quelle dichiarate
+- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto alla base con `origin/main`, salvo quelle dichiarate
+
+#### Scenario: un ramo indietro che non tocca la coda
+- **GIVEN** un ramo nato prima che main cambiasse un passo di `merge_group`, che non tocca `ci.yml`
+- **THEN** il test SHALL passare senza che il ramo unisca main
 
 #### Scenario: una PR che cambia la coda di proposito
 - **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
 - **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
 
-> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con `origin/main`).
+> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con la base su `origin/main`).
 
 #### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso
