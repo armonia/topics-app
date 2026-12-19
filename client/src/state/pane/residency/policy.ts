@@ -79,9 +79,10 @@ export interface ResidencyDecision {
  * comportamento di prima (tutto ciò che è stato visitato resta montato).
  */
 export const RESIDENCY_BUDGET: Readonly<Record<ResidencyClass, number>> = {
-  // `native` = a pane that owns a WKWebView. The count stays infinite: only
-  // the memory rule in `computeResident` lets one go (B11, IDLE native pane
-  // under sustained swap). The old finite cap was tuned when wry kept the view.
+  // `native` = a pane that owns a WKWebView. It has a finite count cap again
+  // (see the end of this note) next to the memory rule in `computeResident`
+  // (B11, IDLE native pane under sustained swap). The old finite cap was
+  // dropped when wry kept the view alive on close.
   //
   // COM'ERA. wry non distrugge la webview quando la chiudi. In `wry-0.55.1`,
   // `impl Drop for InnerWebView` chiama `self.webview.retain()`: INCREMENTA il
@@ -112,7 +113,16 @@ export const RESIDENCY_BUDGET: Readonly<Record<ResidencyClass, number>> = {
   // Una pane browser nascosta non e' comunque a costo pieno: il guscio le
   // consegna `isVisible=false` e `useTauriBrowser` spegne la WKWebView
   // (`setNativeVisible(false)`), quindi smette di comporre e di ridisegnare.
-  native: Infinity,
+  //
+  // A COUNT CAP AFTER ALL (card 7a61541d). The time rule alone let every pane
+  // the user cycled through inside ten minutes stay alive, and a hidden
+  // WKWebView still keeps its WebContent process and its heap: measured on
+  // 18/12, 16 WebKit processes and 6.2 GB, one pane alone 446 -> 1031 MB in
+  // five minutes. Beyond this many hidden panes the least recently
+  // seen are unloaded (`browser_close` frees the process, see above) and a pane
+  // that becomes visible again is admitted at once and reloads its page. The
+  // user's switch (`evictIdleNative`) still turns every native eviction off.
+  native: 4,
   heavy: 3,
   light: 12,
 };
@@ -157,8 +167,10 @@ export function residencyClassOf(paneType: string): ResidencyClass {
  *
  *  1. VISIBILE  — sempre residente. L'invariante testata è
  *                 `evicted ∩ visible = ∅`, e non ha eccezioni.
- *  2. TRATTENUTA — un agente sta guidando quella pane browser, o c'è un upload
- *                 in volo in quella chat. Sfrattarla perde lavoro.
+ *  2. HELD      — an agent is driving that browser pane, that browser pane
+ *                 holds a login typed halfway, or an upload is in flight in
+ *                 that chat. Evicting it loses work. It holds against the
+ *                 native cap too, and does not take one of its slots.
  *  3. DWELL     — smessa di essere visibile da meno di `minDwellMs`. Antithrash:
  *                 A→B→A→B non deve smontare niente.
  *  4. MAI VISTA — chi non è mai stato visibile non entra, punto. Il tetto può
@@ -240,7 +252,8 @@ export function computeResident(input: ResidencyInput): ResidencyDecision {
   contested.sort((a, b) => (b.touched - a.touched) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
   const left: Record<ResidencyClass, number> = {
-    native: budget.native,
+    // The switch off means "keep my browser panes": no count cap either.
+    native: evictIdleNative ? budget.native : Infinity,
     heavy: budget.heavy,
     light: budget.light,
   };
@@ -251,6 +264,8 @@ export function computeResident(input: ResidencyInput): ResidencyDecision {
       resident.add(c.key);
     } else {
       evicted.add(c.key);
+      // Over the native cap the pane goes for its process: it says so on return.
+      if (c.cls === 'native') memoryEvicted.add(c.key);
     }
   }
 
