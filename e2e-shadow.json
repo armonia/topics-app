@@ -1632,6 +1632,18 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50469770824",
       "shard": "6",
       "at": "2026-12-19T09:38:19.057Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1280: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=760\nat rest the right edge should fade and the left not: {\"s\":true,\"e\":false,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at rest the right edge should fade and the left not: {\\\"s\\\":true,\\\"e\\\":false,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "bc9df9ba7f4e235313566cc8447d385fa55b7f02",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50489964817",
+      "shard": "8",
+      "at": "2026-12-19T13:14:35.222Z"
     }
   ]
 }
