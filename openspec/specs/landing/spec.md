@@ -836,6 +836,13 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **THEN** la card SHALL chiudersi come fatta col land `landed`, e nella sua cronaca SHALL esserci il commit di main
 - **AND** una PR aperta, chiusa o una risposta mancante di GitHub NON SHALL cambiare la card
 
+#### Scenario: PR espulsa dalla coda per failed_checks, decide il job rosso
+- **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita per failed_checks e la testa della PR è la punta del ramo
+- **WHEN** il land o i check prima della review ripartono
+- **THEN** i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card, e il ramo NON SHALL essere riallineato, spinto né rimesso in coda; la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log
+- **AND** un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale: lo stesso commit SHALL tornare in coda una volta sola, senza riallineamento né push; una seconda espulsione sulla stessa testa NON SHALL essere riarmata e la card SHALL andare in review
+- **AND** con i job illeggibili il land SHALL restare in attesa senza riallineare né riarmare; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
+
 ### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no
 
 Una domanda in chat (`ask_user_question`) SHALL poter nominare, su un'opzione,

@@ -1,7 +1,8 @@
 /**
  * A card whose pull request is in GitHub's merge queue, or already merged by it (18/12, cards
  * 5f72fa4e and 7a60e80e): the merge group decides, and a merge on main closes the card.
- * GitHub's answers below have the shape of `gh pr view --json state,mergedAt,mergeQueueEntry,mergeCommit,number`.
+ * GitHub's answers below have the shape of `gh pr view --json state,mergedAt,mergeQueueEntry,mergeCommit,number,headRefOid`;
+ * the queue events (`timelineItems`) are the GraphQL field the reader asks next to them, which `gh pr view` has no name for.
  * @covers LAND-23
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -11,6 +12,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { createTaskAutoMerge, landFallout, type AutoMergeDeps } from "./task-automerge";
 import { parseCardPullRequest, type CardPullRequestReader } from "./card-pull-request";
+import type { EjectionEvidence } from "./merge-queue-ejection";
+import type { GithubJob } from "./ci-evidence";
 import { closeCardMergedOnGithub, settleMergedPullRequests } from "./merged-pr-settle";
 import { createTaskService } from "./tasks";
 import { freshDb } from "./tasks-test-db";
@@ -120,5 +123,67 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const bounced = await landOn(dir, { cardPullRequest: github(OPEN), staticGates: red }).tryMerge("t-key", "Banner della chiave");
     expect(bounced).toMatchObject({ status: "skipped", code: "realign-gates-red" });
     expect(landFallout(bounced.status === "skipped" ? bounced.code : undefined).resume).toBeDefined();
+  }, WITH_REAL_GIT);
+
+  test("(c) after an ejection for failed_checks the board neither realigns, pushes nor re-arms a red of the card's own: back to the agent with job and log", async () => {
+    const { dir, origin } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    const removed = (n: number) => Array.from({ length: n }, () => [
+      { __typename: "AddedToMergeQueueEvent" }, { __typename: "RemovedFromMergeQueueEvent", reason: "failed_checks", createdAt: "2026-12-19T00:27:40Z" },
+    ]).flat();
+    // The shape of #4143 at 00:27: open, out of the queue, its head the branch's tip.
+    const ejected = (head: string, times = 1) => JSON.stringify({
+      mergeCommit: null, mergeQueueEntry: null, mergedAt: null, number: 4143, state: "OPEN", headRefOid: head,
+      timelineItems: { nodes: [{ __typename: "PullRequestCommit" }, ...removed(times)] },
+    });
+    const step = (name: string, conclusion: string | null, status = "completed") => ({ name, status, conclusion });
+    const demoRed: GithubJob = { id: 9101, name: "check:demo", status: "completed", conclusion: "failure", html_url: "https://github.com/o/r/actions/runs/1/job/9101",
+      steps: [step("Set up job", "success"), step("Setup Node", "success"), step("Run bun run check:demo", "failure")] };
+    // #4327 and #4218: the same reason, for a Setup Node that hung on the runner.
+    const nodeHung: GithubJob = { id: 9102, name: "check", status: "completed", conclusion: "cancelled",
+      steps: [step("Set up job", "success"), step("Setup Node", null, "in_progress")] };
+    const evidenceOf = (jobs: GithubJob[]) => ({
+      repo: async () => ({ ok: true as const, value: "o/r" }),
+      evidence: async (): Promise<{ ok: true; value: EjectionEvidence }> => ({ ok: true, value: {
+        run: { id: 1, html_url: "https://github.com/o/r/actions/runs/1" }, jobs,
+        log: async (id: number) => (id === 9101 ? "landing demo: hero section missing\nerror: check:demo failed" : null) } }),
+    });
+    const rearmed: number[] = [];
+    const rearmPullRequest = async (_cwd: string, pr: number) => { rearmed.push(pr); return { ok: true as const, value: "enabled" as const }; };
+    const board = (json: string, jobs: GithubJob[]) =>
+      landOn(dir, { cardPullRequest: github(json), ejection: evidenceOf(jobs), rearmPullRequest, staticGates: async () => null });
+
+    // The card's own red: nothing realigned, nothing pushed, nothing re-armed, the agent gets job and log.
+    const red = await board(ejected(tip), [nodeHung, demoRed]).tryMerge("t-demo", "Demo della landing");
+    expect(red).toMatchObject({ status: "skipped", code: "merge-queue-ejected-red" });
+    const reason = red.status === "skipped" ? red.reason : "";
+    expect(reason).toContain("check:demo");
+    expect(reason).toContain("gh run view --job 9101 --log-failed -R o/r");
+    expect(reason).toContain("error: check:demo failed");
+    expect(git(dir, "rev-parse", BRANCH)).toBe(tip);
+    expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
+    expect(rearmed).toEqual([]);
+    const fall = landFallout("merge-queue-ejected-red", { reason });
+    expect(fall.status).toBe("in_progress");
+    expect(fall.resume).toContain("error: check:demo failed");
+    // The pre-review realign holds the same line.
+    expect(await board(ejected(tip), [demoRed]).realign("t-demo")).toMatchObject({ ok: false, reason: expect.stringContaining("check:demo") });
+    expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
+
+    // Environmental: the same commit goes back in the queue once, with no realign and no push.
+    const env = await board(ejected(tip), [nodeHung]).tryMerge("t-demo", "Demo della landing");
+    expect(env).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", reason: expect.stringContaining("Setup Node") });
+    expect(rearmed).toEqual([4143]);
+    expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
+    // ...and only once per commit: thrown out again on the same head, it is not re-armed.
+    const again = await board(ejected(tip, 2), [nodeHung]).tryMerge("t-demo", "Demo della landing");
+    expect(again).toMatchObject({ status: "skipped", code: "merge-queue-ejected-again" });
+    expect(rearmed).toEqual([4143]);
+    expect(landFallout("merge-queue-ejected-again").resume).toBeUndefined();
+
+    // Control: once the agent commits a fix the tip is past the ejected head, and the branch is realigned as before.
+    git(dir, "switch", "-q", BRANCH); commit(dir, "demo-fix.txt"); git(dir, "switch", "-q", "main");
+    const fixed = await board(ejected(tip), [demoRed]).realign("t-demo");
+    expect(fixed).toMatchObject({ ok: true, commit: expect.any(String) });
   }, WITH_REAL_GIT);
 });

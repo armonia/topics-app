@@ -11,13 +11,20 @@
  *   - in the merge queue (`mergeQueueEntry` not null): the merge group decides. No realign, no push,
  *     no local gate, and the land waits;
  *   - MERGED into the default branch: the card is done, whatever column it sits in, and its thread
- *     names the commit on main.
+ *     names the commit on main;
+ *   - thrown out of the queue for failed checks with the branch's tip as its head: the merge group's
+ *     jobs say whose red it is (`merge-queue-ejection.ts`). The card's own red goes back to its agent
+ *     with no realign, push or re-arm (card 468346c5, PR #4143); the environment's is re-armed once.
  *
  * The answer has the shape of `gh pr view --json state,mergedAt,mergeQueueEntry,mergeCommit`. The
  * reader asks GraphQL for the same fields of the branch's newest pull request, because a `gh` older
  * than the field (2.89 lists no `mergeQueueEntry`) refuses the `--json` form outright.
  */
 import { githubPort, spawnCapped, type Got } from "./ci-evidence";
+import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader } from "./merge-queue-ejection";
+
+/** One queue event of the timeline, GraphQL names (`RemovedFromMergeQueueEvent` carries `reason`). */
+export interface QueueTimelineJson { __typename?: string; reason?: string | null; createdAt?: string | null }
 
 /** One pull request in the shape `gh pr view --json` prints (GraphQL field names). */
 export interface CardPullRequestJson {
@@ -28,6 +35,17 @@ export interface CardPullRequestJson {
   mergeCommit?: { oid?: string } | null;
   /** Present when the GraphQL reader asked it; `gh pr view` without it leaves the base unknown. */
   baseRefName?: string;
+  headRefOid?: string | null;
+  /** GraphQL only: the queue events, oldest first (added, removed, a new commit, a force push). */
+  timelineItems?: { nodes?: QueueTimelineJson[] } | null;
+}
+
+/** The pull request's last queue event is a removal for failed checks. */
+export interface QueueEjection {
+  reason: string;
+  at: string | null;
+  /** Removals for failed checks since the head's last push, this one included. */
+  onHead: number;
 }
 
 export interface CardPullRequest {
@@ -40,6 +58,24 @@ export interface CardPullRequest {
   mergeCommit: string | null;
   /** The base is the repository's default branch; `null` when the answer did not say. */
   intoDefault: boolean | null;
+  headRefOid: string | null;
+  /** Open, out of the queue, and the last queue event a removal for failed checks; `null` otherwise. */
+  ejected: QueueEjection | null;
+}
+
+const FAILED_CHECKS = /failed[\s_-]*checks?/i;
+
+/** The last queue event, when it is a removal for failed checks, with the removals since the last push. */
+function ejectionOf(nodes: readonly QueueTimelineJson[] | undefined): QueueEjection | null {
+  const last = nodes?.at(-1);
+  if (!nodes || last?.__typename !== "RemovedFromMergeQueueEvent" || !FAILED_CHECKS.test(last.reason ?? "")) return null;
+  let onHead = 0;
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const t = nodes[i]!.__typename;
+    if (t === "PullRequestCommit" || t === "HeadRefForcePushedEvent") break;
+    if (t === "RemovedFromMergeQueueEvent" && FAILED_CHECKS.test(nodes[i]!.reason ?? "")) onHead += 1;
+  }
+  return { reason: last.reason ?? "", at: last.createdAt ?? null, onHead };
 }
 
 /** Normalizes one answer. `null` = not a pull request (no `state`). */
@@ -54,6 +90,8 @@ export function parseCardPullRequest(raw: CardPullRequestJson | null | undefined
     inMergeQueue: state === "OPEN" && raw.mergeQueueEntry != null,
     mergeCommit: raw.mergeCommit?.oid?.trim() || null,
     intoDefault: raw.baseRefName && defaultBranch ? raw.baseRefName === defaultBranch : null,
+    headRefOid: raw.headRefOid?.trim() || null,
+    ejected: state === "OPEN" && raw.mergeQueueEntry == null ? ejectionOf(raw.timelineItems?.nodes) : null,
   };
 }
 
@@ -69,20 +107,37 @@ export function mergedOnGithub(pr: Got<CardPullRequest | null> | null | undefine
 
 export type CardPullRequestReader = (cwd: string, branch: string) => Promise<Got<CardPullRequest | null>>;
 
+/** What the land needs to judge an ejection: the jobs of the merge group, and the repository slug. */
+export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd: string) => Promise<Got<string>> }
+
 /**
- * Why the land waits, when GitHub's merge queue holds the branch's pull request; `null` otherwise
- * (no pull request, not queued, or GitHub silent: the land goes on as before). Queued, the merge
- * group decides: no realign merge, whose push would take the PR out of the queue (card 7a60e80e),
- * and no local gate that could send the card back to its agent (card 5f72fa4e, merged anyway).
+ * Why the land stops before any realign, push or local gate; `null` = it goes on as before (no pull
+ * request, GitHub silent, or a branch that moved past what the queue saw). Queued, the merge group
+ * decides: a realign's push would take the PR out of the queue (card 7a60e80e), and a local gate could
+ * send the card back to its agent (card 5f72fa4e, merged anyway). Ejected for failed checks with the
+ * branch's tip as its head, the merge group's jobs decide (`decideEjection`): never a realign and a
+ * re-arm on the board's own say (card 468346c5, PR #4143).
  */
-export async function mergeQueueHold(ask: CardPullRequestReader, repoPath: string, branch: string): Promise<string | null> {
+export async function mergeQueueHold(
+  ask: CardPullRequestReader, repoPath: string, branch: string, localTip: string | null = null, ports: EjectionPorts = {},
+): Promise<EjectionDecision | null> {
   const pr = await ask(repoPath, branch).catch((e: unknown): Got<CardPullRequest | null> => ({ ok: false, error: String(e) }));
-  if (!queuedOnGithub(pr)) return null;
-  const which = pr.value.number ? `#${pr.value.number}` : `di '${branch}'`;
-  return `PR ${which} nella merge queue di GitHub: decide il gruppo di merge. Niente riallineamento, niente push e nessun cancello locale finché è in coda`;
+  if (queuedOnGithub(pr)) {
+    const which = pr.value.number ? `#${pr.value.number}` : `di '${branch}'`;
+    return { code: "pull-request-waiting-ci", reason: `PR ${which} nella merge queue di GitHub: decide il gruppo di merge. Niente riallineamento, niente push e nessun cancello locale finché è in coda` };
+  }
+  if (!pr.ok || !pr.value?.ejected || !pr.value.number || !pr.value.headRefOid) return null;
+  // A tip past the ejected head is new work (the agent's fix): the land judges it as any other.
+  if (!localTip || localTip !== pr.value.headRefOid) return null;
+  const slug = await (ports.repo ?? ((cwd: string) => githubPort().repo(cwd)))(repoPath).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
+  const evidence = slug.ok
+    ? await (ports.evidence ?? ghEjectionEvidence(spawnCapped))(repoPath, slug.value, pr.value.number, pr.value.ejected.at)
+      .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+    : slug;
+  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, pr.value.ejected.onHead, slug.ok ? slug.value : "<owner>/<repo>");
 }
 
-const QUERY = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName mergeQueueEntry{state position} mergeCommit{oid}}}}}";
+const QUERY = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName headRefOid mergeQueueEntry{state position} mergeCommit{oid} timelineItems(last:20,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}}}}}}";
 
 /** The newest pull request of `branch` on the checkout's origin. A lookup that fails is `ok: false`, never "no pull request". */
 export async function readCardPullRequest(cwd: string, branch: string, run: typeof spawnCapped = spawnCapped): Promise<Got<CardPullRequest | null>> {
