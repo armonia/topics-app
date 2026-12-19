@@ -334,7 +334,12 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   dock_count TEXT,
   finished_seen_after_hours INTEGER,
   production_checkout TEXT,
-  finished_session_phrases TEXT
+  finished_session_phrases TEXT,
+  mem_gate_compressor_pct INTEGER,
+  mem_gate_pressure_level INTEGER,
+  mem_gate_free_mb INTEGER,
+  mem_gate_swap_growth_mb INTEGER,
+  mem_gate_swap_growth_min INTEGER
 );
 INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 0);`;
 

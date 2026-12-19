@@ -128,8 +128,16 @@ export function createLaunch(ctx: DispatcherCtx) {
         resolveProvider: (value) => deps.resolveTaskProvider?.(value, false),
       });
       if (free.note) log(`task ${taskId}: ${free.note}`);
-      const requestedSelection = free.selection;
-      const requested = taskModelSelection(requestedSelection);
+      let requestedSelection = free.selection;
+      let requested = taskModelSelection(requestedSelection);
+      // A pinned model the runtime's discovered catalog no longer offers never
+      // parks the card: it runs on the board's automatic model and says so.
+      let pinFallbackNote: string | null = null;
+      if (!reuseTopicId && requested.provider && requested.model && deps.pinnedModelMissing?.(requested.provider, requested.model)) {
+        pinFallbackNote = `Il modello fissato ${requested.model} non è offerto da ${requested.provider}: la card parte sul modello automatico della board.`;
+        requestedSelection = undefined;
+        requested = {};
+      }
       let chosenModel: string | undefined = requested.model;
       let chosenProvider: string | undefined = requested.provider;
       const reusedSession = reuseTopicId ? deps.topicModelSelection?.(reuseTopicId) : null;
@@ -236,6 +244,14 @@ export function createLaunch(ctx: DispatcherCtx) {
         }
       }
 
+      // Saved only once no deferral is left (both checks above, the worktree
+      // one included), so a postponed launch never repeats it; it names the
+      // model that really started.
+      if (pinFallbackNote) {
+        const started = chosenProvider && chosenModel ? taskModelValue(chosenProvider, chosenModel) : chosenModel ?? "automatico";
+        try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
+      }
+
       let kickoff = ctx.kickoff.buildKickoff(task);
       if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
       if (carriedBranch && carriedConflict.length) kickoff = mergeConflictNote(carriedBranch, task.baseBranch || "main", carriedConflict) + "\n\n" + kickoff;
@@ -340,6 +356,9 @@ export function createLaunch(ctx: DispatcherCtx) {
       // quattro (misurato il 18/08 su `eef64e32`: tre dispatch, tre topic, e al
       // terzo la sessione aveva due messaggi).
       deps.svc.bindTopic({ taskId, topicId, freshSession: !reuseTopicId, ownChat: !reuseTopicId });
+      // The automatic pick is saved so a retry keeps its paired effort, but the
+      // next launch checks it against the catalog like any pin: when the model
+      // left it, the launch falls back to Auto again (pinnedModelMissing above).
       if (chosenModel && !reuseTopicId) {
         deps.svc.setModel({
           taskId,
