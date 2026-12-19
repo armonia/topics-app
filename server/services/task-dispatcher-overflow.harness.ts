@@ -134,6 +134,8 @@ export function harness(opts: {
   localFilesVerdict?: () => boolean | null;
   /** MACHINE-20: what the PC reported. */
   pcCaps?: MachineCapabilities;
+  /** MACHINE-45: the coding runtimes the PC reported ready (absent = not reported). */
+  pcRuntimes?: string[];
   /** The card's project checkout on this machine (`repoPathOfTask`). */
   repoPath?: string;
   /** The Mac bridge's verdict (absent = bridge off, the default). */
@@ -154,7 +156,7 @@ export function harness(opts: {
   const runCard = new Map<string, string>();
   const machines = (): OverflowMachine[] => [
     { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true, capabilities: { os: "linux", tools: [], secrets: [] } },
-    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcResources ? { resourceReport: true as const, ...opts.pcResources() } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) },
+    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcResources ? { resourceReport: true as const, ...opts.pcResources() } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) , ...(opts.pcRuntimes ? { runtimes: opts.pcRuntimes } : {}) },
   ];
 
   const deps: DispatcherDeps = {
