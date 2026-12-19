@@ -201,6 +201,9 @@ fn table() -> Vec<Case> {
             lands: Lands::NewThread,
             ..base()
         },
+        // a wake-up of the owner beat and a promise reminder are system lines of the chat: they stay in the channel
+        Case { name: "owner beat wake-up stays in the channel", origin: "battito proprietario {turn}", lands: Lands::Channel, ..base() },
+        Case { name: "promise reminder stays in the channel", origin: "promessa:1 domani", lands: Lands::Channel, ..base() },
         // a work that already has a thread in the chat is continued by its next line, never a second thread
         Case {
             name: "a job outcome lands in the thread of the job, not in the channel",
@@ -251,7 +254,13 @@ async fn every_message_lands_where_the_routing_table_says() {
         }
         for (thread, title) in case.rowless {
             db.lock().unwrap().execute(
-                "INSERT INTO outbox (channel, chat, thread, text, origin, status, next_at, created) VALUES ('discord', ?1, ?2, ?3, 'cron:1', 'sent', 990000, 990000)",
+                "INSERT INTO outbox (channel, chat, thread, text, origin, status, next_at, created) VALUES ('discord', ?1, ?2, '', 'cron:1', 'sent', 990000, 990000)",
+                (case.chat, thread),
+            )
+            .unwrap();
+            // the outbox blanks the text of a sent line (production shape): the title lives in the chat log
+            db.lock().unwrap().execute(
+                "INSERT INTO chat_log (channel, chat, thread, t, who, text) VALUES ('discord', ?1, ?2, 990000, 'Jarvis', ?3)",
                 (case.chat, thread, title),
             )
             .unwrap();

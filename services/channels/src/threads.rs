@@ -240,11 +240,13 @@ pub fn spanned(db: &Db, channel: &str, chat: &str, text: &str, now: i64) -> Vec<
         q.query_map((channel, chat, now - RECAP_WINDOW_MS), |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
     };
     // threads that were written to in the window but have no row of their own (opened by a person, or by an older
-    // version): their title is the first line of the first message sent there (18/12: the live thread had no row)
+    // version): their title is the first line of the first message sent there. The outbox empties the text once a line
+    // is sent, so the line comes from `chat_log` (same chat and thread, twin channels included) when the row has none
+    // (18/12: the live thread had no row and a blank outbox text)
     let orphans: Vec<(String, String)> = {
         let c = db.lock().unwrap();
         let Ok(mut q) = c.prepare(&format!(
-            "SELECT o.thread, o.text FROM outbox o WHERE o.channel = ?1 AND o.chat = ?2 AND o.thread IS NOT NULL AND o.thread <> '' AND o.thread NOT LIKE '{PREFIX}%' AND o.created >= ?3 AND o.status NOT IN {DEAD}
+            "SELECT o.thread, COALESCE(NULLIF(o.text, ''), (SELECT l.text FROM chat_log l WHERE (l.channel = o.channel OR l.channel LIKE o.channel || ':%') AND l.chat = o.chat AND l.thread = o.thread ORDER BY l.t LIMIT 1), '') FROM outbox o WHERE o.channel = ?1 AND o.chat = ?2 AND o.thread IS NOT NULL AND o.thread <> '' AND o.thread NOT LIKE '{PREFIX}%' AND o.created >= ?3 AND o.status NOT IN {DEAD}
              AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.channel = o.channel AND t.thread = o.thread) ORDER BY o.id"
         )) else {
             return vec![];
@@ -254,8 +256,9 @@ pub fn spanned(db: &Db, channel: &str, chat: &str, text: &str, now: i64) -> Vec<
     let known: std::collections::HashSet<String> = rows.iter().map(|(t, _)| t.clone()).collect();
     let mut first_of: std::collections::HashSet<String> = Default::default();
     for (t, body) in orphans {
-        if !known.contains(&t) && first_of.insert(t.clone()) {
-            rows.push((t, crate::outbox::headline(&body)));
+        let title = crate::outbox::headline(&body);
+        if !known.contains(&t) && !title.is_empty() && first_of.insert(t.clone()) {
+            rows.push((t, title));
         }
     }
     let said = words(text);
