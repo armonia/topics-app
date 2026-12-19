@@ -1107,9 +1107,21 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // "nothing" = the branch has no commits main lacks BY ANCESTRY. That is
         // the exact claim that cost us the `watching` phase — verify it against
         // the repo (content, not ancestry) before destroying anything.
-        const verifiedEmpty = await nothingToLand.branchHasNoOwnCommits(taskId);
+        // The delivered commit is on main by CONTENT (another pull request squashed
+        // the same files): `onMain` is the main commit that proves it, and that proof
+        // is stronger than "the branch has no commits of its own".
+        const onMain = res.onMain ?? null;
+        const verifiedEmpty = onMain ? true : await nothingToLand.branchHasNoOwnCommits(taskId);
         await reapAfterLand(taskId, "nothing");
-        nothingToLand.settle(projectId, taskId, "il ramo non porta commit che main non abbia", { recheck: landOpts?.recheck, verifiedEmpty, signer: landOpts?.signer });
+        nothingToLand.settle(projectId, taskId, onMain ? "il commit consegnato ha sui suoi file lo stesso contenuto di main" : "il ramo non porta commit che main non abbia", {
+          recheck: landOpts?.recheck, verifiedEmpty, signer: landOpts?.signer, landedOn: onMain?.commit,
+        });
+        if (onMain && svc.get(taskId, { projectId })?.task.status === "done") {
+          // The twin pull request of a delivery that is already on main will not land: close it.
+          void sweepRemoteDelivery(projectId, taskId, `Closed by the Topics board: the card's work is already on main as ${onMain.commit.slice(0, 10)}, this delivery is a duplicate.`,
+            { cwd: onMain.repoPath })
+            .catch((err) => console.warn(`[land] remote cleanup after a land failed for ${taskId}:`, err));
+        }
       } else if (res.status === "conflict") {
         // La card ESCE da `done`, e la riga di storico deve dire perché. Prima
         // diceva "user → In corso": la stessa riga che scrive un umano quando
