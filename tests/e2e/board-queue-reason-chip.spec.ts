@@ -390,11 +390,12 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       await deleteTask(request, pid, tid);
     }
     createdTasks.length = 0;
-    // The memory floor outranks the cloud refusal in the chip, and the server of the suite holds it
-    // ("memory_warmup") for the first 120 s of its life, whatever this spec does. So the scene waits
-    // for the floor to lift (long timeout below) instead of racing it. A reading staged by the memory
-    // scene (an earlier attempt of this file) would close it too: hand the probe back first.
-    test.setTimeout(240_000);
+    // The memory floor outranks the cloud refusal in the chip. It holds only while our work runs on
+    // the machine and the memory window is still filling (the first 120 s of the server's life), and
+    // this spec creates that work itself (the "working" card below). So the scene reads the admission
+    // verdict, records whether the floor held, and polls until it lets go, BEFORE it opens the page.
+    // A reading staged by the memory scene (an earlier attempt of this file) would close it too: hand
+    // the probe back first.
     await stageMacReading(request, null);
     const until = new Date(Date.now() + 6 * 3600_000).toISOString();
     const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
@@ -402,6 +403,16 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     await setGlobalCap(request, 1);
     await bindTopic(request, busy.id, projectTopicId!, "working");
     await setAutoDispatch(request, true);
+    const floorHolds = async () => {
+      const res = await request.get(`${BASE}/api/system/dispatch-capacity`);
+      expect(res.ok(), await res.text()).toBe(true);
+      const body = (await res.json()) as { admission?: { blockedBy?: string | null; reason?: string } | null };
+      return body.admission?.blockedBy === "floor" ? (body.admission.reason ?? "floor") : null;
+    };
+    // The case with the floor active is covered here: what it was is recorded, then it must be gone.
+    const floorBefore = await floorHolds();
+    test.info().annotations.push({ type: "memory-floor-before-seed", description: floorBefore ?? "not holding" });
+    await expect.poll(floorHolds, { timeout: 100_000, intervals: [1000, 2000, 5000] }).toBeNull();
     // The overflow round rewrites this hold on every tick (it clears it when it finds no refusal
     // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
     const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
@@ -414,7 +425,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       await openWaitingGroup(page);
       await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
       const chip = chipOf(page, refused.id);
-      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 150_000 });
+      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
       await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
 
       for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
