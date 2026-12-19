@@ -13,7 +13,7 @@ import { join } from "path";
 import { createTaskAutoMerge, landFallout, type AutoMergeDeps } from "./task-automerge";
 import { parseCardPullRequest, type CardPullRequestReader } from "./card-pull-request";
 import type { EjectionEvidence } from "./merge-queue-ejection";
-import type { GithubJob } from "./ci-evidence";
+import type { GithubJob, GithubPort } from "./ci-evidence";
 import { closeCardMergedOnGithub, settleMergedPullRequests } from "./merged-pr-settle";
 import { createTaskService } from "./tasks";
 import { freshDb } from "./tasks-test-db";
@@ -148,8 +148,11 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
         run: { id: 1, html_url: "https://github.com/o/r/actions/runs/1" }, jobs,
         log: async (id: number) => (id === 9101 ? "landing demo: hero section missing\nerror: check:demo failed" : null) } }),
     });
+    // Every call the board makes to GitHub through its port (enableAutoMerge, markReady, ...) lands here.
+    const calls: string[] = [];
+    const spy = new Proxy({}, { get: (_t, name) => (...args: unknown[]) => { calls.push(`${String(name)}(${args.slice(1).join(", ")})`); return Promise.resolve({ ok: false, error: "spy" }); } }) as GithubPort;
     const board = (json: string, jobs: GithubJob[]) =>
-      landOn(dir, { cardPullRequest: github(json), ejection: evidenceOf(jobs), staticGates: async () => null });
+      landOn(dir, { cardPullRequest: github(json), ejection: evidenceOf(jobs), staticGates: async () => null, githubPort: () => spy });
 
     // The card's own red: nothing realigned, nothing pushed, the agent gets job and log.
     const red = await board(ejected(tip), [nodeHung, demoRed]).tryMerge("t-demo", "Demo della landing");
@@ -180,6 +183,8 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
 
     // Control: once the agent commits a fix the tip is past the ejected head, and the branch is realigned as before.
     git(dir, "switch", "-q", BRANCH); commit(dir, "demo-fix.txt"); git(dir, "switch", "-q", "main");
+    // Nothing above, the red case and the four waiting cases included, reached GitHub to re-arm or change the PR.
+    expect(calls).toEqual([]);
     const fixed = await board(ejected(tip), [demoRed]).realign("t-demo");
     expect(fixed).toMatchObject({ ok: true, commit: expect.any(String) });
   }, WITH_REAL_GIT);

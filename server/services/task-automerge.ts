@@ -44,7 +44,7 @@ import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
-import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
+import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
 import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts } from "./card-pull-request";
 import { landViaPullRequest } from "./land-via-pull-request";
@@ -537,6 +537,8 @@ export interface AutoMergeDeps {
    * `"head-differs"` and `"main-ahead"` fall back to the local merge unchanged.
    */
   landViaPullRequest?: typeof landViaPullRequest;
+  /** Injected for tests: every call the board makes to GitHub through the port. Default: `githubPort()`. */
+  githubPort?: () => GithubPort;
   /**
    * Injected for tests. Default: the newest pull request GitHub has for `branch`
    * (`githubPort().queueState`). Asked by `notOnMain` only, as its last witness.
@@ -643,6 +645,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const staticGates = deps.staticGates ?? defaultStaticGates;
   const verifyBundle = deps.verifyBundle ?? bundleBreakageReason;
   const log = deps.log ?? (() => {});
+  const gh = deps.githubPort ?? githubPort;
   /** A waiting land while GitHub's merge queue holds the branch's pull request (`card-pull-request.ts`). */
   const heldByMergeQueue = async (repoPath: string, branch: string): Promise<AutoMergeResult | null> => {
     const tip = (await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).catch(() => null))?.stdout.trim() || null;
@@ -1227,7 +1230,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           return one.ok ? { ok: true, value: one.value ? [one.value] : [] } : one;
         }
         : async (cwd: string, b: string): Promise<Got<QueuedPullRequest[]>> => {
-          const slug = await githubPort().repo(cwd);
+          const slug = await gh().repo(cwd);
           return slug.ok ? fetchMergedPullRequests(cwd, slug.value, b) : slug;
         });
     const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<QueuedPullRequest[]> => ({ ok: false, error: String(e) }));
@@ -1976,7 +1979,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
             const refused = await mergeMessageRefused(cwd, tip, mergeMsg).catch(() => true);
             const mergeMessage = refused ? `merge task ${taskId}` : mergeMsg;
-            const viaPr = await landViaPr({ cwd, branch, mergeMessage, expectedHead: tip }, githubPort());
+            const viaPr = await landViaPr({ cwd, branch, mergeMessage, expectedHead: tip }, gh());
             if (viaPr.status === "merged") {
               if (viaPr.baseMoved) {
                 // Said in the thread: the tree is not the one the pull request tested, so main will rerun the CI.
