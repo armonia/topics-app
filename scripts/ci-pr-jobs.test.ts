@@ -259,7 +259,7 @@ const STUB_BUN = 'bun() { echo "bun $*"; }';
 
 /** The guard commands the PR step of gates runs after its diff check, one per line. */
 export function ciScriptGuards(doc: Doc): string[] {
-  const run = step(doc, "pr-unit", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const run = step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
   const tail = run.slice(run.indexOf("\nfi\n") + 4);
   return tail.split("\n").map((l) => l.trim()).filter(Boolean);
 }
@@ -299,7 +299,7 @@ export function queueDrift(baseText: string, mineText: string): string[] {
   const base = parse(baseText);
   const mine = parse(mineText);
   const drift: string[] = [];
-  const NEW_JOBS = new Set(["pr-e2e-plan", "pr-unit"]);
+  const NEW_JOBS = new Set(["pr-e2e-plan", "pr-unit", "pr-guards"]);
   const keyOf = (st: Step) => st.id ?? st.name ?? st.uses ?? "";
   for (const event of ["merge_group", "push"] as const) {
     const c = ctx(event);
@@ -464,9 +464,9 @@ export function pullRequestGaps(text: string): string[] {
   const browsers = step(doc, "gates", "browsers");
   if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
   if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
-  if (!step(doc, "pr-unit", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
+  if (!step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
   // The guard step run with git diff failing: every guard must run, never an early exit 0.
-  const guardStep = step(doc, "pr-unit", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const guardStep = step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
   const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }\nbun() { echo "ran $*"; }';
   const failed = runShell(guardStep, c, stubs);
   if (failed.code !== 0 || failed.out.split("\n").filter((l) => l.startsWith("ran ")).length !== ciScriptGuards(doc).length) gaps.push("gates skips the CI script guards when git diff fails");
@@ -815,7 +815,7 @@ describe("fast gates on a pull request, everything in the queue", () => {
   });
 
   it("mutation: the whole lint back on the PR, red", () => {
-    const m = TEXT.replace('bun run scripts/lint.ts touched "origin/${{ github.base_ref }}"', "bun run lint");
+    const m = TEXT.replace('bun run scripts/lint.ts touched "$base"', "bun run lint");
     expect(pullRequestGaps(m)).toContain("gates lints the whole tree on a PR");
   });
 });
@@ -840,7 +840,7 @@ describe("the queue holes the evergreen verifier found (M1, M3, M4, failed diff)
   });
 
   it("M3 mutation: the lint shortcut on every event but push, red on merge_group", () => {
-    const m = TEXT.replace('if [ "${{ github.event_name }}" = "pull_request" ]; then\n            bun run scripts/lint.ts', 'if [ "${{ github.event_name }}" != "push" ]; then\n            bun run scripts/lint.ts');
+    const m = TEXT.replace('if [ "${{ github.event_name }}" = "pull_request" ]; then\n            # The checkout', 'if [ "${{ github.event_name }}" != "push" ]; then\n            # The checkout');
     expect(m).not.toBe(TEXT);
     const g = mergeGroupGaps(m);
     expect(g.some((x) => x.startsWith("merge_group: gates does not lint the whole tree"))).toBe(true);

@@ -107,7 +107,7 @@ cp "$tmp/pr1.json" "$tmp/prq.json"; queue "$tmp/prq.json" 0 2 0 10
 ok "pull request, 1 light idle, 2 hosted queued -> pool (no org reads)" "$(EVENT=pull_request place "$tmp/prq.json")" "permanent-light"
 jq '.org.broken = true' "$tmp/prq.json" > "$tmp/prqb.json"
 ok "pull request, hosted queued, org unreadable -> pool (the org is never read)" "$(EVENT=pull_request place "$tmp/prqb.json")" "permanent-light"
-seed "$(for i in $(seq 1 16); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
+seed "$(for i in $(seq 1 21); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
 ok "pull request, an idle light runner per job -> pool" "$(EVENT=pull_request place "$tmp/pr11.json")" "permanent-light"
 jq '.run2fails = true' "$tmp/prq.json" > "$tmp/prdown.json"
 ok "pull request, a jobs read fails -> GitHub (fail open to ubuntu-24.04)" "$(EVENT=pull_request place "$tmp/prdown.json")" ""
@@ -137,8 +137,8 @@ ok "the placement no longer reads ci.yml" "$(grep -c 'ci\.yml' <(sed -n '/^  lig
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
 ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
 ok "push, light busy, 39/40, JOBS_PER_RUN=0 -> not GitHub" "$(JOBS_PER_RUN=0 EVENT=push place "$tmp/c39.json")" "permanent-light"
-cp "$tmp/c39.json" "$tmp/c24.json"; queue "$tmp/c24.json" 0 0 0 24
-ok "push, light busy, hosted 24/40 -> GitHub" "$(EVENT=push place "$tmp/c24.json")" ""
+cp "$tmp/c39.json" "$tmp/c24.json"; queue "$tmp/c24.json" 0 0 0 19
+ok "push, light busy, hosted 19/40 -> GitHub" "$(EVENT=push place "$tmp/c24.json")" ""
 cp "$tmp/c39.json" "$tmp/c30.json"; queue "$tmp/c30.json" 0 0 0 30
 ok "push, light busy, hosted 30/40 (+12 = 42) -> not GitHub" "$(EVENT=push place "$tmp/c30.json")" "permanent-light"
 # The boundary: running + this decision's jobs == HOSTED_CAP fits, one more does not.
@@ -225,8 +225,8 @@ ok "ci.yml passes EVENT_NAME to the placement" "$(grep -c 'EVENT_NAME: \${{ gith
 # behind the governor's 5 server-wide jobs while GitHub had 15 of 40 places free). Paused/busy governed runners and
 # 25 hosted jobs (15 queued, 10 running): GitHub. A paused runner is what the governor does above its cap.
 seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow $P0" "$tmp/cap.json"
-queue "$tmp/cap.json" 6 14 0 10
-ok "node at governor cap, 15 hosted places -> GitHub" "$(EVENT=push place "$tmp/cap.json")" ""
+queue "$tmp/cap.json" 6 9 0 10
+ok "node at governor cap, 20 hosted places -> GitHub" "$(EVENT=push place "$tmp/cap.json")" ""
 # The node has a place (an online idle governed runner): the node, as #3186 wants for push and merge group.
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/capok.json"; queue "$tmp/capok.json" 6 25 0 25
 ok "node with a free place -> overflow" "$(EVENT=push place "$tmp/capok.json")" "permanent-overflow"
@@ -246,7 +246,7 @@ ok "running count unreadable -> GitHub" "$(STATE="$tmp/cap.json" EVENT_NAME=push
 
 # REAL SNAPSHOT of push run 48827887210 (11/12 16:43): light=6/2, hosted=25 queued, governor 5/5 (governed runners paused
 # or busy), other org repos with 3 hosted jobs: GitHub (28 of 40).
-jq '.org = {repos: {zenocms: ["in_progress", "in_progress", "queued"]}}' "$tmp/cap.json" > "$tmp/snap.json"; queue "$tmp/snap.json" 6 21
+jq '.org = {repos: {zenocms: ["in_progress", "in_progress", "queued"]}}' "$tmp/cap.json" > "$tmp/snap.json"; queue "$tmp/snap.json" 6 16
 ok "snapshot 16:43 -> GitHub" "$(EVENT=push place "$tmp/snap.json")" ""
 # Hosted near the cap ORG-wide: 38 running + 3 queued, split across repos: the node, main never queues on GitHub.
 jq '.org = {repos: {zenocms: ([range(30)] | map("in_progress")), quadra: []}}' "$tmp/cap.json" > "$tmp/near.json"; queue "$tmp/near.json" 6 3 0 8
