@@ -1,11 +1,12 @@
 /**
- * @covers MACHINE-35
+ * @covers MACHINE-35 MACHINE-45
  */
 import { describe, expect, it } from "bun:test";
 import {
   cpuGateClosed, createSentLedger, effectiveSlots, overflowMachinesFrom, NODE_CARD_PRICE_MB, NODE_READING_MAX_AGE_MS, NODE_SAFETY_CEILING, NODE_STEP_PER_READING,
   type OverflowMachine,
 } from "./dispatch-overflow";
+import { WORK_KIND_MB } from "./dispatch-fleet-plan";
 
 const NOW = 1_800_000_000_000;
 const GiB = 1024;
@@ -38,6 +39,13 @@ describe("a node grows by a step on a fresh reading of RAM and CPU, and fails cl
   it("the RAM bounds the step at the card price (4 GB until the measured weight), over the 4 GB reserve", () => {
     expect(effectiveSlots(pc({ freeMemoryMb: 4096 + NODE_CARD_PRICE_MB }), 0, NOW)).toBe(1);
     expect(effectiveSlots(pc({ freeMemoryMb: 4096 + NODE_CARD_PRICE_MB - 1 }), 3, NOW)).toBe(3);
+  });
+  // @covers MACHINE-45
+  it("the RAM is priced at the card's predicted weight: a native card fits where a CLI card does not", () => {
+    const free = 4096 + NODE_CARD_PRICE_MB + 2 * WORK_KIND_MB.native;
+    expect(effectiveSlots(pc({ freeMemoryMb: free }), 0, NOW, WORK_KIND_MB.cli)).toBe(1);
+    expect(effectiveSlots(pc({ freeMemoryMb: free }), 0, NOW, WORK_KIND_MB.native)).toBe(2);
+    expect(effectiveSlots(pc({ freeMemoryMb: 4096 + WORK_KIND_MB.native }), 0, NOW, WORK_KIND_MB.heavy)).toBe(0);
   });
   it("declared 80: never past the cap", () => {
     expect(effectiveSlots(pc({ slots: 80 }), NODE_SAFETY_CEILING - 1, NOW)).toBe(NODE_SAFETY_CEILING);

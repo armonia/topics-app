@@ -112,3 +112,31 @@ export async function callUpdateGoalSteps(
   const doing = saved.find((s) => s.status === "in_progress");
   return `Plan updated: ${done}/${saved.length} done${doing ? `, now: ${doing.content}` : ""}.`;
 }
+
+/**
+ * Pin a question above the chat without stopping the turn. The answer comes back
+ * as an ordinary message from the person, whenever they click.
+ */
+export async function callAskOpenQuestion(
+  args: ParsedArgs,
+  toolArgs: { question?: unknown; options?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const question = typeof toolArgs?.question === "string" ? toolArgs.question.trim() : "";
+  if (!question) throw new Error("ask_open_question: 'question' (string) is required");
+  const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/open-questions`;
+  const res = await httpJson<{ question: { id: string } }>(args, "POST", path, { question, options: toolArgs?.options }, fetchImpl);
+  return `Question pinned above the chat (id=${res?.question?.id}). Your turn is NOT blocked: keep working. The person's answer arrives later as a normal message. Withdraw it with withdraw_open_question if it stops being needed.`;
+}
+
+export async function callWithdrawOpenQuestion(
+  args: ParsedArgs,
+  toolArgs: { id?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const id = typeof toolArgs?.id === "string" ? toolArgs.id.trim() : "";
+  if (!id) throw new Error("withdraw_open_question: 'id' (string) is required");
+  const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/open-questions/${encodeURIComponent(id)}`;
+  await httpJson(args, "DELETE", path, undefined, fetchImpl);
+  return `Question ${id} withdrawn.`;
+}
