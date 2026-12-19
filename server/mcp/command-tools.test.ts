@@ -13,7 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { topicsAgentSystemPrompt } from "../lib/topics-agent-prompt";
-import { COMMAND_TOOLS, RUN_COMMAND_BOARD_DESCRIPTION, callRunCommand } from "./command-tools";
+import { COMMAND_TOOLS, RUN_COMMAND_BOARD_DESCRIPTION, SUBAGENT_SERVER_NOTE, callRunCommand } from "./command-tools";
 import { toolsForProfile } from "./topics-mcp-server";
 
 describe("every way of starting a server asks for one on the loopback", () => {
@@ -45,6 +45,15 @@ describe("every way of starting a server asks for one on the loopback", () => {
       topicsAgentSystemPrompt("auto", "win32"),
     ];
     for (const text of texts) expect(text).toContain(BIND_LOOPBACK_NOTE);
+  });
+});
+
+describe("run_command warns a sub-agent that its wake=false servers die with its turn", () => {
+  test("the chat and the card description both carry the note, which names the stop and the way out", () => {
+    expect(SUBAGENT_SERVER_NOTE).toContain("sub-agent");
+    expect(SUBAGENT_SERVER_NOTE).toContain("wake=false");
+    expect(SUBAGENT_SERVER_NOTE).toContain("parent chat");
+    for (const text of [COMMAND_TOOLS[0]!.description, RUN_COMMAND_BOARD_DESCRIPTION]) expect(text).toContain(SUBAGENT_SERVER_NOTE);
   });
 });
 
