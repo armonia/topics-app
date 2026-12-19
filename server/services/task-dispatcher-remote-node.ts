@@ -1122,7 +1122,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     settings: { effort: string; model?: string; timeoutMin: number },
   ): Promise<void> | null {
     const claimedTask = svc.get(taskId)?.task;
-    if (!claimedTask?.machineId || claimedTask.machineId === localMachineId()) return null;
+    // A card naming a registry agent runs in that agent's workspace on THIS machine (SCHED-14), whatever machine the board defaults to.
+    if (!claimedTask?.machineId || claimedTask.agentId || claimedTask.machineId === localMachineId()) return null;
     // Its run is over and its visual proof is being written: launching it now would start the work over.
     if (proving.has(taskId)) return Promise.resolve();
     if (!host.client) {
