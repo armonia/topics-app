@@ -76,6 +76,8 @@ import { TopicsMenuPortal } from './app/TopicsMenuPortal';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
+import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
+import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
 
 const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
@@ -342,6 +344,17 @@ function App() {
 
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
+  // The bell lists every chat's open questions and answers them through the same sender as the chat.
+  // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.
+  const openQuestionSendRef = useRefMirror(sendMessage);
+  useEffect(() => {
+    registerOpenQuestionSender((...args: Parameters<typeof sendMessage>) => openQuestionSendRef.current(...args));
+    loadAllOpenQuestions();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'open-questions:updated') setChatOpenQuestions(msg.topicId, msg.questions);
+    });
+    return () => { off(); registerOpenQuestionSender(null); };
+  }, [onWSMessage, openQuestionSendRef]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -751,6 +764,9 @@ function App() {
         // it as it does behind the buttons (01/10).
         paddingBottom: bandOwned ? 0 : 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
         [BAND_OWN_PROPERTY]: bandOwned ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))' : '0px',
+        // The signing-key alarm banner (personKeyAlarm.ts) publishes its height here:
+        // the app starts below it instead of sitting under it.
+        paddingTop: 'var(--person-key-alarm-h, 0px)',
         position: 'fixed',
         top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
         bottom: viewportHeight != null ? undefined : 0,
@@ -806,9 +822,6 @@ function App() {
         boardInFront={boardInFront}
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
-        systemOpen={openPanels.includes('__system-page__')}
-        systemFocused={focusedPanelId === '__system-page__'}
-        onCloseSystem={() => handleClosePanelDeferred('__system-page__')}
       >
           {/* THE GROUPS are cards inside the tree (TopicTree): each one holds
               its own tabs and opens and closes by itself. There is no

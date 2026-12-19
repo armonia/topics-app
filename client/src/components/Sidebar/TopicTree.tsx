@@ -60,7 +60,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -88,7 +88,7 @@ import { useHandOrder } from './useHandOrder';
 import { TabStateRail, TabStateRing } from './TabStateRing';
 import { ROW_EXIT_ATTR } from '../../lib/rowExit';
 import type { ClosedTabRecord } from '@/state/pane/adapters/closedTabRecord';
-import { buildSidebarItems, filterSidebarItems, groupSidebarItemsByState, groupSidebarItemsBySpace, sidebarItemPaneId, sidebarItemSpace, type SidebarItem, type SidebarStateBucket, type BrowserContextInfo } from '@/lib/buildSidebarItems';
+import { buildSidebarItems, closedAppRowsLast, filterSidebarItems, groupSidebarItemsByState, groupSidebarItemsBySpace, sidebarItemPaneId, sidebarItemSpace, type SidebarItem, type SidebarStateBucket, type BrowserContextInfo } from '@/lib/buildSidebarItems';
 import { nextWaiting, waitingQueue } from '@/lib/waitingQueue';
 import { NEXT_WAITING_EVENT, useWaitingQueueStore, waitingQueueActions } from '@/state/waitingQueue';
 import { SpaceGroupCard } from './SpaceGroups';
@@ -907,10 +907,12 @@ export function TopicTree({
       return item && !stripPaneIds?.has(sidebarItemPaneId(item)) ? [item] : [];
     });
   }, [filteredItems, pinnedItems, boardTaskCount, showBoardRow, searchQuery, stripPaneIds]);
-  const unpinnedItems = useMemo(
-    () => filteredItems.filter(i => !i.pinned && !stripPaneIds?.has(sidebarItemPaneId(i))),
-    [filteredItems, stripPaneIds]
-  );
+  // The closed rows of no project close the list as one block of their own,
+  // so none of them lands under a project row it has nothing to do with.
+  const unpinnedItems = useMemo(() => {
+    const { rows, closedAppRows } = closedAppRowsLast(filteredItems.filter(i => !i.pinned && !stripPaneIds?.has(sidebarItemPaneId(i))));
+    return [...rows, ...closedAppRows];
+  }, [filteredItems, stripPaneIds]);
 
   /**
    * Sfissare, con la rete quando serve.
@@ -954,6 +956,7 @@ export function TopicTree({
     if (!spaceScoped) return { bySpace: new Map<string, SidebarItem[]>(), loose: [] as SidebarItem[] };
     return groupSidebarItemsBySpace(unpinnedItems, paneSpaceById ?? new Map<string, string>());
   }, [unpinnedItems, spaceScoped, paneSpaceById]);
+  const { rows: looseRows, closedAppRows: looseClosedApp } = useMemo(() => closedAppRowsLast(loose), [loose]);
 
   // Vista per STATO: attende te / al lavoro / il resto. I Set arrivano dallo
   // store dei segnali — la stessa fonte che dipinge i fill delle righe, quindi la
@@ -1074,10 +1077,9 @@ export function TopicTree({
         style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
       >
         <button type="button" onClick={open} className="flex items-center gap-2 flex-1 min-w-0 h-full text-left">
-          {/* The accordion column, empty: a utility row has nothing to expand,
-              but it stands in the column of rows that do (see ROW_CHEVRON_SLOT),
-              so its glyph starts where their glyph starts. */}
-          <span aria-hidden="true" data-row-chevron-slot="empty" className={ROW_CHEVRON_SLOT} />
+          {/* No accordion box: a utility row has nothing to expand, and its
+              glyph starts at the row inset like the nav tiles and the project
+              names (LAYOUT-26). */}
           {/* Glifo NEUTRO: nella sidebar il colore dice uno STATO (attenzione,
               selezione), non un'identità. */}
           <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
@@ -2478,9 +2480,15 @@ export function TopicTree({
             una categoria — è semplicemente roba che non è la tab di nessuno
             (un non letto, un "attende te", un fissato a tab chiusa). Aprirne
             una la fa entrare nel gruppo attivo, e da lì in poi vive lì. */}
-        {spaceScoped && loose.length > 0 && (
+        {spaceScoped && looseRows.length > 0 && (
           <div data-testid="sidebar-loose" className="mt-1">
-            {pagedRows('space:loose', loose, withUnpinPreview)}
+            {pagedRows('space:loose', looseRows, withUnpinPreview)}
+          </div>
+        )}
+        {/* The closed tabs of no project: their own block, after the rest. */}
+        {spaceScoped && looseClosedApp.length > 0 && (
+          <div data-testid="sidebar-closed-app" className="mt-1.5">
+            {pagedRows('space:closed-app', looseClosedApp, items => items.map(orderRow))}
           </div>
         )}
 
@@ -2788,13 +2796,9 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
     >
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
-      {/* The accordion column, only at the top of the tree where the project
-          rows open: there a terminal without the box would put its glyph where
-          their CHEVRON sits. Below, nothing opens, and the box was 16px of air
-          on every nested row (card 058ea722). */}
-      {subagents
-        ? <SubagentsToggle state={subagents} />
-        : depth === 0 && <span aria-hidden="true" data-row-chevron-slot="empty" className={ROW_CHEVRON_SLOT} />}
+      {/* The accordion box only when the row opens (LAYOUT-26): an empty one
+          pushed a terminal 16px right of the project names above it. */}
+      {subagents && <SubagentsToggle state={subagents} />}
       <button
         onClick={() => onTerminalClick?.(s.id, s.name)}
         className="flex items-center gap-2 flex-1 min-w-0 h-full text-left"
@@ -3248,9 +3252,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
     >
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
-      {/* The accordion column, same rule as the terminal row: reserved only
-          at the top of the tree, where the project rows open. */}
-      {depth === 0 && <span aria-hidden="true" data-row-chevron-slot="empty" className={ROW_CHEVRON_SLOT} />}
+      {/* No accordion box: a browser row never opens (LAYOUT-26). */}
       {/* Lo slot NON porta più `mr-2`: la riga ha ora il `gap` condiviso
           (`ROW_GAP`, 8px) come ogni altra, quindi lo spazio verso il nome è
           quello di tutti. Il margine a mano c'era perché i comandi in coda

@@ -41,8 +41,9 @@ import { ScheduledCardsError, type ScheduledCardsService } from "../schedule/car
 import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
-import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
+import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
+import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
@@ -631,6 +632,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // THE CEILING ON AUTOMATIC CARDS: a repeat of an open card becomes a
           // quiet comment on it, and a card that blocks nothing is refused.
           const createdBy = resolveCreatedBy(req, body);
+          // Same refusal as the session route: a node run's agent cannot open a top-level card here.
+          if (!body?.parentTaskId && isAutomationCreator(createdBy) && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) return json(NODE_RUN_CREATE_REFUSAL, 409);
           const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
           // A step of a checklist is the agent's own plan, not a new card.
           const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
@@ -700,10 +703,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const blocksId = typeof body?.blocks === "string" ? body.blocks.trim() : "";
           if (blocksId && isAutomationCreator(createdBy)) {
             try {
-              svc.addComment({
-                taskId: blocksId, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId,
-                content: `Card ${task.id} was opened because it blocks this one.`,
-              });
+              const wired = noteAndWireBlocker(svc, { blockedId: blocksId, blockerId: task.id, projectId: effectiveProjectId, by: createdBy });
+              if (wired) broadcastToAll({ type: "task:updated", projectId: effectiveProjectId, task: wired });
             } catch (err) { console.warn(`[Tasks] blocks note failed for ${task.id}:`, err); }
           }
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
@@ -1769,6 +1770,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // for a blocker that is not going anywhere (review feedback, 26/11).
           const takesChildrenDown = new URL(req.url).searchParams.get("withChildren") === "1";
           const cause = stopCauseOf(req, req.headers.get(STOP_CAUSE_HEADER));
+          const keepRemote = new URL(req.url).searchParams.get("keepRemote") === "1";
           try {
             svc.assertArchivable({ taskId, projectId, detachingOpenChildren: !takesChildrenDown });
           } catch (e) {
@@ -1823,9 +1825,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // origin branches too: nothing will ever land them, and nobody will
           // ever look at them again. No `landed` here - not one of these
           // branches is on its way into main, so every draft gets closed.
-          void sweepRemoteDelivery(projectId, taskId,
-            "Closed by the Topics board: the card was archived, this branch will not land.",
-            { extra: [deliveryBranch] })
+          // Not for a node archiving its OWN old run (`?keepRemote=1`): PR and branch are the origin card's (84514a12).
+          if (!keepRemote) void sweepRemoteDelivery(projectId, taskId, "Closed by the Topics board: the card was archived, this branch will not land.", { extra: [deliveryBranch] })
             .catch((err) => console.warn(`[land] remote cleanup after an archive failed for ${taskId}:`, err));
           // Le tab del task se ne vanno con lui: un task archiviato è fuori
           // dalla board e la sua evidenza durevole è l'anteprima, non la tab

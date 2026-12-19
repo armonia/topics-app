@@ -47,6 +47,6 @@ describe("discardWorktree", () => {
     // Git records the real path; the caller holds the symlinked one.
     git(repo2, "worktree", "add", "-q", "--detach", join(real, "wt"), "main");
     await discardWorktree(async (cwd, args) => ({ code: git(cwd, ...args).code }), repo2, join(link, "wt"));
-    expect(git(repo2, "worktree", "list", "--porcelain").out).not.toContain("wt");
+    expect(git(repo2, "worktree", "list", "--porcelain").out).not.toMatch(/\/wt$/m);
   });
 });
