@@ -337,7 +337,8 @@ export function findRoleReads(file: string, source: string): Hit[] {
 
 function listSources(): string[] {
   const out: string[] = [];
-  for (const rel of new Glob("{server,scripts,shared}/**/*.ts").scanSync({ cwd: ROOT })) {
+  // Glob answers with backslashes on Windows; the allow lists are written with forward slashes
+  for (const rel of Array.from(new Glob("{server,scripts,shared}/**/*.ts").scanSync({ cwd: ROOT })).map((p) => p.replaceAll("\\", "/"))) {
     if (!isOutOfScope(rel)) out.push(rel);
   }
   return out.sort();
@@ -346,7 +347,7 @@ function listSources(): string[] {
 export function main(): number {
   const args = process.argv.slice(2);
   const files = args.length
-    ? args.map((p) => relative(ROOT, resolve(process.cwd(), p))).filter((rel) => !isOutOfScope(rel))
+    ? args.map((p) => relative(ROOT, resolve(process.cwd(), p)).replaceAll("\\", "/")).filter((rel) => !isOutOfScope(rel))
     : listSources();
   const hits: Hit[] = [];
   for (const rel of files) {
