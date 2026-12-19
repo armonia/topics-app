@@ -39,6 +39,17 @@ export interface MemSample {
    * from a calm one when the debt has stopped growing (see `swapVerdict`).
    */
   swapTotalMB: number | null;
+  /**
+   * `sysctl -n kern.memorystatus_vm_pressure_level` (1 normal, 2 warn, 4
+   * critical), read by the macOS pressure gate (`mac-memory-pressure-gate.ts`).
+   * Optional: samples parked on disk by an older server do not carry it.
+   */
+  pressureLevel?: number | null;
+  /**
+   * `vm_stat` "Pages free" in MB, read by the macOS pressure gate to back its
+   * compressor check. Optional for the same reason as `pressureLevel`.
+   */
+  freeMB?: number | null;
   load1: number;
 }
 
