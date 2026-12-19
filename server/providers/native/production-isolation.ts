@@ -13,11 +13,12 @@
  * remote branch, and the next turn makes it again here.
  *
  * Written size: the checkout is SPARSE. A chat works on the app's code, not on
- * the design records, desktop shell, landing site, deploy files or browser
- * suites, which were over 40% of the bytes written for every new chat (13-19
- * checkouts an hour of 157 MB each on 19/12). The folders left out are still in
+ * the desktop shell, landing site, deploy files or visual suites, bytes written
+ * for every new chat (13-19 checkouts an hour of 157 MB each on 19/12). The folders left out are still in
  * git: `git sparse-checkout disable` in the checkout materializes everything, and
- * local files are never touched (sparse only skips tracked paths).
+ * local files are never touched (sparse only skips tracked paths). `openspec/`,
+ * `tests/e2e/` and `.github/` stay written: a chat adds files there (specs, E2E)
+ * and `git add` refuses a new path outside a sparse definition.
  */
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -35,9 +36,9 @@ const defaultGit: IsolationGit = async (cwd, args) => {
 
 /** Tracked paths a native chat does not need written to disk; gitignore-style, after the leading "/*". */
 export const NATIVE_CHAT_SPARSE_EXCLUDES = [
-  "/openspec/", "/desktop-tauri/", "/landing/", "/services/", "/deploy/", "/tools/", "/bench/",
-  "/spike/", "/performance/", "/.github/",
-  "/tests/e2e/", "/tests/visual/", "/tests/tauri-shell/", "/tests/voice/",
+  "/desktop-tauri/", "/landing/", "/services/", "/deploy/", "/tools/", "/bench/",
+  "/spike/", "/performance/",
+  "/tests/visual/", "/tests/tauri-shell/", "/tests/voice/",
   "/client/public-ui/", "/client/public/changelog.json", "/CHANGELOG.md",
 ] as const;
 

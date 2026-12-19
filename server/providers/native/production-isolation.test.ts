@@ -41,20 +41,27 @@ describe("native chat in the production checkout", () => {
     expect(existsSync(join(ws!, ".git"))).toBe(true);
   });
 
-  test("the checkout is sparse: records and suites a chat never reads are not written, the rest is", async () => {
-    mkdirSync(join(prod, "openspec"), { recursive: true });
-    mkdirSync(join(prod, "server"), { recursive: true });
-    writeFileSync(join(prod, "openspec", "big.md"), "x".repeat(1000));
+  test("the checkout is sparse: folders a chat never reads are not written, specs and E2E are", async () => {
+    for (const d of ["landing", "openspec", "tests/e2e", "server"]) mkdirSync(join(prod, d), { recursive: true });
+    writeFileSync(join(prod, "landing", "big.md"), "x".repeat(1000));
+    writeFileSync(join(prod, "openspec", "spec.md"), "spec\n");
+    writeFileSync(join(prod, "tests", "e2e", "a.spec.ts"), "export {};\n");
     writeFileSync(join(prod, "server", "app.ts"), "export {};\n");
     git(prod, "add", "-A");
     git(prod, "commit", "-q", "-m", "files");
     const ws = (await ensureIsolatedWorkspace(prod, "topic:sparse", prod, { root }))!;
     expect(existsSync(join(ws, "server", "app.ts"))).toBe(true);
-    expect(existsSync(join(ws, "openspec"))).toBe(false);
+    expect(existsSync(join(ws, "openspec", "spec.md"))).toBe(true);
+    expect(existsSync(join(ws, "tests", "e2e", "a.spec.ts"))).toBe(true);
+    expect(existsSync(join(ws, "landing"))).toBe(false);
     // The tracked file is still there for git: status is clean, and disabling sparse materializes it.
     expect(new TextDecoder().decode(git(ws, "status", "--porcelain").stdout).trim()).toBe("");
+    // A chat can add a new spec and a new E2E file (git add refuses paths outside a sparse definition).
+    writeFileSync(join(ws, "openspec", "new.md"), "n\n");
+    writeFileSync(join(ws, "tests", "e2e", "new.spec.ts"), "n\n");
+    expect(git(ws, "add", "-A").exitCode).toBe(0);
     git(ws, "sparse-checkout", "disable");
-    expect(existsSync(join(ws, "openspec", "big.md"))).toBe(true);
+    expect(existsSync(join(ws, "landing", "big.md"))).toBe(true);
   });
 
   test("another folder is untouched", async () => {
