@@ -17,6 +17,7 @@ import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
 import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
+import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
 import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
@@ -52,6 +53,7 @@ import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
 import { workRefRefusalForBranch } from "../services/work-ref-gate";
+import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -128,7 +130,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     workRefBeforeReview: async (taskId, branch) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       const repo = projectId ? projectPathForNode(projectId) : null;
-      return repo ? workRefRefusalForBranch(repo, branch) : null;
+      if (!repo) return null;
+      return (await workRefRefusalForBranch(repo, branch)) ?? (await conflictRefusalForBranch(repo, branch));
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
@@ -377,6 +380,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // turns in flight, and whether any of our work is on the machine.
     resourceBlock: createDispatchResourceBlockFromInputs({
       worktreesPath: () => ctx.worktreeManager.worktreesDir(),
+      // The fullest volume among the node's worktree roots, not a bare statfs of the current root
+      // (null while that folder does not exist yet): the same figure the heartbeat reports.
+      readFreeGB: () => nodeWorktreeFreeGb(ctx),
       inputs: dispatchMemoryInputs,
       memoryOwners: () => memoryOwners.latest(),
       memoryPressure: macMemoryPressure,
