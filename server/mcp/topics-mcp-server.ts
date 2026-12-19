@@ -38,7 +38,7 @@ import { TOOLS, runScriptDescription } from "./tool-catalog";
 import {
   callBrowserBridge, callCloseBrowserPane, callFocusBrowserTab, callImportChrome, callListBrowserTabs, callOpenBrowserPane, callRequestLogin,
 } from "./browser-pane-tools";
-import { callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
+import { callAskOpenQuestion, callWithdrawOpenQuestion, callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
 import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
 import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callStopAgent } from "./agent-tools";
@@ -124,6 +124,8 @@ const DISPATCH_EXCLUDED_TOOLS = new Set([
   "close_goal",
   "set_goal",
   "update_goal_steps",
+  "ask_open_question",
+  "withdraw_open_question",
   "list_agents",
   "send_chat_message",
   "new_topic",
@@ -375,6 +377,8 @@ export const TOOL_HANDLERS: Record<
   close_goal: (a, t) => callCloseGoal(a, t as { status?: unknown; summary?: unknown }),
   set_goal: (a, t) => callSetGoal(a, t as { content?: unknown }),
   update_goal_steps: (a, t) => callUpdateGoalSteps(a, t as { steps?: unknown }),
+  ask_open_question: (a, t) => callAskOpenQuestion(a, t as { question?: unknown; options?: unknown }),
+  withdraw_open_question: (a, t) => callWithdrawOpenQuestion(a, t as { id?: unknown }),
   // `onProgress` come per le domande all'umano, e per lo stesso motivo: una
   // consegna fa girare i check pre-review, che durano minuti, e un client MCP
   // che non sente niente dichiara piantata la chiamata.

@@ -535,13 +535,42 @@ fn only_a_bare_yes_or_no_answers_a_confirmation() {
 }
 
 #[test]
-fn progress_shows_the_last_eight_tools() {
+fn progress_fuses_equal_steps_and_keeps_the_last_four() {
     use jarvis_channels::turn::progress_text;
-    let tools: Vec<String> = (1..=10).map(|i| format!("bash: passo {i}")).collect();
+    let mut tools: Vec<String> = (1..=10).map(|i| format!("bash: ./step{i}.sh")).collect();
+    tools.extend(["Read: a.rs", "Read: b.rs", "Grep: fn x", "Edit: a.rs", "bash: cargo test"].map(String::from));
     let t = progress_text(&tools);
-    assert!(t.starts_with("⏳ Al lavoro…\n• bash: passo 3\n"));
-    assert!(t.ends_with("• bash: passo 10"));
-    assert_eq!(t.lines().count(), 9);
+    assert_eq!(t, "⏳ Al lavoro…\n• legge 2 file\n• cerca nel codice\n• modifica un file\n• esegue i test");
+    assert_eq!(progress_text(&tools[..10]), "⏳ Al lavoro…\n• esegue 10 comandi");
+}
+
+/// Tool lines as they reached Discord (chat_log of the live service, 18-19/12): the progress line must tell the step in
+/// words, without the tool's name, its command, a path, a backtick or a hash.
+/// @covers CHANNELS-PROGRESS-01
+#[test]
+fn progress_tells_real_tool_lines_in_words() {
+    use jarvis_channels::turn::progress_text;
+    let real = [
+        (r#"bash: ~/.claude/jarvis/scripts/stime/stime correggi "6h" 2>&1 | tail -3"#, "esegue un comando"),
+        (r#"bash: cd ~/Projects 2>/dev/null; d=$(git -C ~ worktree list 2>/dev/null | head -0); /usr/bin/grep -rln "9 flussi" ~/Proj"#, "cerca nei file"),
+        ("read_file: /Users/u/Library/Application Support/jarvis-channels/media/in/1797619732174-44882-56.png", "guarda un'immagine"),
+        ("bash:", "esegue un comando"),
+        ("bash: ls ~/Projects | grep -i quadra; cd ~/Projects/*uadra* 2>/dev/null && git remote -v | head -2", "controlla il repository"),
+        ("bash: cd ~/Projects/quadra 2>/dev/null || cd ~/Projects/quadra-brand-kit/quadra; gh pr merge 323 -R armonia/quadra --squ", "unisce una PR"),
+        ("bash: gh pr view 323 -R armonia/quadra --json body,createdAt --jq '.createdAt, .body' | head -40; gh api repos/armonia/q", "controlla GitHub"),
+        ("bash: cd ~/Projects 2>/dev/null; for r in $(ls -d */quadra* quadra* 2>/dev/null); do echo $r; done; gh search prs --head", "controlla GitHub"),
+        ("bash: git log --oneline -3 a1b2c3d4e5f6 && echo `date`", "controlla il repository"),
+    ];
+    let hex = |w: &str| w.len() >= 7 && w.chars().all(|c| c.is_ascii_hexdigit()) && w.chars().any(|c| c.is_ascii_digit());
+    for (line, want) in real {
+        let t = progress_text(&[line.to_string()]);
+        assert!(t.starts_with("⏳ Al lavoro…\n"), "{t:?}");
+        for bad in ["~/", "/Users/", "bash", "`", "http", "read_file", "gh ", "git "] {
+            assert!(!t.contains(bad), "{bad:?} in {t:?} (from {line:?})");
+        }
+        assert!(!t.split(|c: char| !c.is_ascii_alphanumeric()).any(hex), "hash in {t:?}");
+        assert_eq!(t, format!("⏳ Al lavoro…\n• {want}"), "from {line:?}");
+    }
 }
 
 /// Il «sì» del proprietario chiude la conferma in Topics senza entrare in coda dietro il turno che la aspetta.
