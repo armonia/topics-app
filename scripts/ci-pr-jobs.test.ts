@@ -12,8 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { judgeEvent } from "./ci-changes.ts";
-import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
-import { gitEnv } from "../tests/setup/bun-test-preload";
+import { declaredQueueChanges, queueBase, showAt, undeclaredDrift } from "./ci-queue-changes.ts";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string };
 type Job = { if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
@@ -773,13 +772,12 @@ describe("the evaluator reads expressions like GitHub", () => {
 });
 
 describe("merge_group and push are the same as on main", () => {
-  const baseText = (() => {
-    const r = Bun.spawnSync(["git", "show", "origin/main:.github/workflows/ci.yml"], { cwd: new URL("..", import.meta.url).pathname, env: gitEnv() });
-    return r.exitCode === 0 ? r.stdout.toString() : TEXT;
-  })();
+  // Against the merge base, not the tip: a branch cut before main changed the queue did not change it (ci-queue-changes.ts).
+  const base = queueBase();
+  const baseText = showAt(base, ".github/workflows/ci.yml") ?? TEXT;
 
-  it("every job and step that runs on the queue and on push is what origin/main runs, or is declared", () => {
-    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges())).toEqual([]);
+  it("every job and step that runs on the queue and on push is what its merge base with origin/main runs, or is declared", () => {
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges(undefined, base))).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {
