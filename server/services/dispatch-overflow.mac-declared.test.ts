@@ -1,4 +1,7 @@
-/** A card that says in its text it needs macOS is held on the Mac: no Linux or Windows node takes it. */
+/**
+ * A card that says in its text it needs macOS is held on the Mac: no Linux or Windows node takes it.
+ * @covers MACHINE-33
+ */
 import { describe, expect, it } from "bun:test";
 import { namesMacOnlyPaths } from "./dispatch-overflow";
 

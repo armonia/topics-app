@@ -632,12 +632,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // THE CEILING ON AUTOMATIC CARDS: a repeat of an open card becomes a
           // quiet comment on it, and a card that blocks nothing is refused.
           const createdBy = resolveCreatedBy(req, body);
-          // The same refusal as the session route: an agent run on a node that names its topic
-          // here must not open a top-level card in the node's own database either.
-          if (!body?.parentTaskId && isAutomationCreator(createdBy)
-            && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) {
-            return json(NODE_RUN_CREATE_REFUSAL, 409);
-          }
+          // Same refusal as the session route: a node run's agent cannot open a top-level card here.
+          if (!body?.parentTaskId && isAutomationCreator(createdBy) && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) return json(NODE_RUN_CREATE_REFUSAL, 409);
           const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
           // A step of a checklist is the agent's own plan, not a new card.
           const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
