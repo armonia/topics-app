@@ -200,3 +200,24 @@ describe("the tasks.requires migration", () => {
     expect(db.query("SELECT requires FROM tasks WHERE id = 't1'").get()).toEqual({ requires: null });
   });
 });
+
+describe("a card whose bar calls gh is not given to a node without it", () => {
+  function ghCard(h: ReturnType<typeof harness>, id: string) {
+    h.seed(id);
+    h.db.run("UPDATE tasks SET text = ?, description = NULL, bar = ? WHERE id = ?", ["report the CI runs", "bun run ci-queue-report --bar && gh run list", id]);
+  }
+
+  it("the node lacking tool:gh is skipped, the card stays on this machine", async () => {
+    const h = harness({ floor: false, localCaps: MACOS, pcCaps: WINDOWS, cloudOnline: false });
+    ghCard(h, "gh-bar");
+    await settleTwoRounds(h);
+    expect(h.created).toEqual([]);
+  });
+
+  it("the same card goes to a node that reports tool:gh", async () => {
+    const h = harness({ floor: false, localCaps: MACOS, pcCaps: { ...WINDOWS, tools: ["git", "gh"] }, cloudOnline: false });
+    ghCard(h, "gh-bar-ok");
+    await settleTwoRounds(h);
+    expect(h.created.map((c) => c.originTaskId)).toEqual(["gh-bar-ok"]);
+  });
+});
