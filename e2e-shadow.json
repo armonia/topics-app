@@ -2880,6 +2880,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50519274326",
       "shard": "8",
       "at": "2026-12-19T18:12:16.537Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "2",
+      "at": "2026-12-19T18:25:20.994Z"
+    },
+    {
+      "file": "sheet-finger-follow.spec.ts",
+      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "2",
+      "at": "2026-12-19T18:25:20.994Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1280: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=760\nat rest the right edge should fade and the left not: {\"s\":true,\"e\":false,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at rest the right edge should fade and the left not: {\\\"s\\\":true,\\\"e\\\":false,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "8",
+      "at": "2026-12-19T18:27:43.253Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "4",
+      "at": "2026-12-19T18:28:21.064Z"
+    },
+    {
+      "file": "chat-transcript-motion.spec.ts",
+      "title": "F02: a running tool opens and closes its live body without a one-frame lurch",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: no one-frame lurch when the body opens or closes\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"f25: body opening 31.7px over f24-f27, the row changed 22.3px in one frame\",\n+   \"f25: body opening 31.7px over f24-f27, the conversation moved -22.0px in one frame\",\n+ ]",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "7",
+      "at": "2026-12-19T18:28:57.933Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "3",
+      "at": "2026-12-19T18:28:30.747Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "3",
+      "at": "2026-12-19T18:28:30.747Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-18: the palette keeps one size while typing, and the selected row stays in view",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[role=\"option\"][aria-selected=\"true\"]')\nExpected: \"20\"\nReceived: \"19\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[role=\"option\"][aria-selected=\"true\"]')\n    14 × locator resolved to <button role=\"option\" data-cmd-idx=\"19\" aria-selected=\"true\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors bg-primary/10 text-primary dark:text-primary-dark\">…</bu…",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "1",
+      "at": "2026-12-19T18:26:04.262Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"b0d07af4-4c60-413c-bfa5-e62b2b87efce\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797704384863\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "5",
+      "at": "2026-12-19T18:27:30.764Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"/localhost:13910/api/hub/contesto due to access control checks.\",\n+   \"/localhost:13910/api/hub/hub-config due to access control checks.\",\n+ ]",
+      "sha": "4d087dfe0673f5716083c17aa0801824fa987c90",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50520311199",
+      "shard": "5",
+      "at": "2026-12-19T18:27:30.764Z"
     }
   ]
 }
