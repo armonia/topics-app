@@ -159,7 +159,8 @@ async function runNetworkGit(
   // credential helper) and closes the streams. With a bare `proc.kill()` on git,
   // an `ssh` left holding the pipe kept the request hanging past the declared
   // timeout.
-  await githubGate().acquire();
+  try { await githubGate().acquire(); }
+  catch (e) { return { ok: false, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false }; }
   const proc = spawnBounded(args, {
     cwd,
     stdout: "pipe",

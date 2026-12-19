@@ -22,7 +22,9 @@ export interface ClaudeCloudProviderConfig {
 }
 
 async function gitOut(args: string[], cwd: string): Promise<string | null> {
-  if (isGithubCall(["git", ...args])) await githubGate().acquire();
+  if (isGithubCall(["git", ...args])) {
+    try { await githubGate().acquire(); } catch { return null; } // queue full: same as an unanswered call
+  }
   const r = await runBounded(["git", ...args], { cwd, stdout: "pipe", stderr: "ignore", timeoutMs: 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   return r.exitCode === 0 ? r.stdout.trim() : null;
 }

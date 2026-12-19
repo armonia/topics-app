@@ -112,7 +112,10 @@ export async function probeResumeGit(input: {
 }): Promise<ResumeFacts> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   const git = async (cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.query) => {
-    if (isGithubCall(["git", ...args])) await githubGate().acquire();
+    if (isGithubCall(["git", ...args])) {
+      try { await githubGate().acquire(); }
+      catch (e) { return { code: -1, out: e instanceof Error ? e.message : String(e) }; }
+    }
     const r = await runBounded(["git", ...args], { cwd, env, timeoutMs });
     if (r.spawnFailed || r.timedOut || r.exitCode === null) return { code: -1, out: r.spawnError ?? r.stderr };
     return { code: r.exitCode, out: r.stdout };
