@@ -2,6 +2,7 @@
  * Clock, ids, row lookups, comment mapping and the small guards every other task-service module leans on.
  */
 
+import { humanTextViolations } from "../../../shared/person-copy";
 import { asksSightOk } from "../visual-ok-gate";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
@@ -73,6 +74,8 @@ const writeDeliverySheet = opts.writeDeliverySheet;
    * e a ogni commento con allegati, e la stessa nota non va ripetuta.
    */
   function reviewNote(taskId: string, content: string): void {
+    const leaks = humanTextViolations(content);
+    if (leaks.length) console.warn(`[review-note] testo per persone con ${leaks.join(", ")}: riscrivilo in parole`);
     try {
       const dupe = db.prepare(
         "SELECT id FROM task_comments WHERE task_id = ? AND kind = 'review-note' AND content = ? LIMIT 1",
