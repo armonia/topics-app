@@ -1,4 +1,6 @@
 /**
+ * @covers UPDATER-04
+ *
  * A refusal reaches the sidebar as a sentence, never as JSON.
  */
 import { describe, expect, test } from 'bun:test';
