@@ -390,8 +390,11 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       await deleteTask(request, pid, tid);
     }
     createdTasks.length = 0;
-    // A reading staged by the memory scene (an earlier attempt of this file) would close the resource
-    // floor and turn the chip into "resource_floor": hand the probe back before seeding anything.
+    // The memory floor outranks the cloud refusal in the chip, and the server of the suite holds it
+    // ("memory_warmup") for the first 120 s of its life, whatever this spec does. So the scene waits
+    // for the floor to lift (long timeout below) instead of racing it. A reading staged by the memory
+    // scene (an earlier attempt of this file) would close it too: hand the probe back first.
+    test.setTimeout(240_000);
     await stageMacReading(request, null);
     const until = new Date(Date.now() + 6 * 3600_000).toISOString();
     const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
@@ -411,7 +414,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       await openWaitingGroup(page);
       await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
       const chip = chipOf(page, refused.id);
-      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
+      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 150_000 });
       await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
 
       for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
