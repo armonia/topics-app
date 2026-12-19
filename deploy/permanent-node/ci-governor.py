@@ -73,6 +73,11 @@ LOAD_MARGIN = float(os.environ.get("CI_LOAD_MARGIN", "3"))
 MEM_MIN_GB = float(os.environ.get("CI_MEM_MIN_GB", "4"))
 SWAP_MAX_GB = float(os.environ.get("CI_SWAP_MAX_GB", "6"))
 MEM_MARGIN_GB = float(os.environ.get("CI_MEM_MARGIN_GB", "2"))
+# Memory pressure gate (20/12): at 00:47Z load hit 230 with MemAvailable/swap not tight enough to trip the gate above, but
+# /proc/pressure/memory said some avg10 97.5 and full 79 (thrashing: 6 heavy jobs at once). Ordinary admissions stop while
+# some avg10 > PSI_MAX and resume only at or below PSI_MAX - PSI_MARGIN. Missing PSI file = gate off.
+PSI_MAX = float(os.environ.get("CI_PSI_MAX", "40"))
+PSI_MARGIN = float(os.environ.get("CI_PSI_MARGIN", "20"))
 URGENT_HOLD_S = int(os.environ.get("CI_URGENT_HOLD_S", "120"))
 STATE = os.environ.get("CI_GOV_STATE", "/var/lib/ci-governor-served.json")
 TICK = float(os.environ.get("CI_TICK", "2"))
@@ -155,11 +160,26 @@ def meminfo_gb():
     return m["MemAvailable"], m["SwapTotal"] - m["SwapFree"]
 
 
-def mem_gate(avail_gb, swap_gb, state, min_gb=MEM_MIN_GB, swap_max=SWAP_MAX_GB, margin=MEM_MARGIN_GB):
-    """True = memory tight, no ordinary admissions. Hysteresis kept in `state` (dict modified here)."""
-    if avail_gb < min_gb or swap_gb > swap_max:
+def psi_memory_some(path="/proc/pressure/memory"):
+    """some avg10 of the memory PSI, or None when the kernel does not expose it."""
+    try:
+        for line in open(path):
+            if line.startswith("some "):
+                return float(dict(kv.split("=") for kv in line.split()[1:])["avg10"])
+    except (OSError, KeyError, ValueError):
+        pass
+    return None
+
+
+def mem_gate(avail_gb, swap_gb, state, min_gb=MEM_MIN_GB, swap_max=SWAP_MAX_GB, margin=MEM_MARGIN_GB,
+             psi=None, psi_max=PSI_MAX, psi_margin=PSI_MARGIN):
+    """True = memory tight, no ordinary admissions. Hysteresis kept in `state` (dict modified here).
+    `psi` is memory PSI some avg10 (None = unknown, ignored): it catches thrashing the GB thresholds miss."""
+    psi_hot = psi is not None and psi > psi_max
+    psi_cool = psi is None or psi <= psi_max - psi_margin
+    if avail_gb < min_gb or swap_gb > swap_max or psi_hot:
         state["tight"] = True
-    elif avail_gb >= min_gb + margin and swap_gb <= swap_max - margin:
+    elif avail_gb >= min_gb + margin and swap_gb <= swap_max - margin and psi_cool:
         state["tight"] = False
     return state.get("tight", False)
 
@@ -643,6 +663,12 @@ def selftest():
     assert mem_gate(10, 1, st) is False and mem_gate(3.5, 1, st) is True and mem_gate(5, 1, st) is True
     assert mem_gate(6.5, 1, st) is False and mem_gate(10, 6.5, st) is True and mem_gate(10, 4.5, st) is True
     assert mem_gate(10, 3.9, st) is False
+    # 20/12 00:47Z: RAM and swap look fine-ish but PSI some avg10 97.5 (thrashing) must close the gate, and reopen only with margin
+    st = {}
+    assert mem_gate(10, 3.9, st, psi=97.5) is True
+    assert mem_gate(10, 3.9, st, psi=30.0) is True       # inside the hysteresis band (> 40 - 20)
+    assert mem_gate(10, 3.9, st, psi=15.0) is False
+    assert mem_gate(10, 3.9, {}, psi=None) is False       # no PSI file: gate behaves as before
     rs = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": False, "stopped": False}}
     stop, cont = decide(rs, 1.0, 1000.0, {"a@2": 0}, max_jobs=5, load_cap=16, mem_tight=True, cap_state={})
     assert "a@2" in stop, (stop, cont)
@@ -1526,9 +1552,10 @@ def main():
         except (OSError, KeyError, ValueError):
             avail_gb, swap_gb = 99.0, 0.0
         was_tight = mem_state.get("tight", False)
-        mem_tight = mem_gate(avail_gb, swap_gb, mem_state)
+        psi = psi_memory_some()
+        mem_tight = mem_gate(avail_gb, swap_gb, mem_state, psi=psi)
         if mem_tight != was_tight:
-            log(f"memoria {'stretta: niente job nuovi' if mem_tight else 'tornata libera'} (MemAvailable {avail_gb:.1f} GB, swap usato {swap_gb:.1f} GB)")
+            log(f"memoria {'stretta: niente job nuovi' if mem_tight else 'tornata libera'} (MemAvailable {avail_gb:.1f} GB, swap usato {swap_gb:.1f} GB, PSI some {psi})")
         gov = {u: r for u, r in rs.items() if u not in EXEMPT and r["listener"]}
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
