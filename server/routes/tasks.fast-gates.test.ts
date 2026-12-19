@@ -11,7 +11,8 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
@@ -74,6 +75,27 @@ describe("a delivery runs the fast static guards before it asks for the CI", () 
     expect(d.runs[0]!.tail).toContain("untraced test: a.test.ts");
     expect(d.ciCalls()).toBe(0);
   }, 40_000);
+
+  test("a long dash, a guard moved out of the CI step, stops the delivery with the CI's own message", async () => {
+    const cwd = worktree("// @covers KANBAN-15\n");
+    const root = join(import.meta.dir, "../..");
+    mkdirSync(join(cwd, "scripts", "lib"), { recursive: true });
+    mkdirSync(join(cwd, "server"));
+    copyFileSync(join(root, "scripts/check-emdash.ts"), join(cwd, "scripts/check-emdash.ts"));
+    copyFileSync(join(root, "scripts/lib/regex-literal.ts"), join(cwd, "scripts/lib/regex-literal.ts"));
+    writeFileSync(join(cwd, "server", "note.ts"), 'export const NOTE = "fatto \u2014 ora";\n');
+    // The very command the CI step used to run, now reached through gates:fast.
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ scripts: { "check:emdash": "bun run scripts/check-emdash.ts", "gates:fast": "bun run check:emdash" } }));
+    const ci = spawnSync("bun", ["run", "check:emdash"], { cwd, encoding: "utf-8" });
+    expect(ci.status).not.toBe(0);
+    const ciMessage = (ci.stdout + ci.stderr).split("\n").find((l) => l.includes("note.ts"));
+    expect(ciMessage).toBeTruthy();
+    const d = await deliver(cwd);
+    expect(d.resp.status).toBe(409);
+    expect(d.runs.map((r) => r.cmd)).toEqual(["bun run gates:fast"]);
+    expect(d.runs[0]!.tail).toContain(ciMessage!);
+    expect(d.ciCalls()).toBe(0);
+  }, 60_000);
 
   test("a clean checkout passes the guards and goes on to the CI", async () => {
     const d = await deliver(worktree("// @covers KANBAN-15\n"));
