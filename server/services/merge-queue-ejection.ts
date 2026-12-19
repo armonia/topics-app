@@ -10,8 +10,8 @@
  * for a `Setup Node` step that hung on the runner. So the jobs of the merge group run decide:
  *   - a job that failed at a step of its own (not the runner's set-up) is the card's red: no realign,
  *     no push, no re-arm, and the card goes back to its agent with the job and its log;
- *   - a red that only the set-up steps carry (or nothing names) is the environment's: the same commit
- *     goes back in the queue, once per commit. A second ejection of the same head is not retried.
+ *   - a red that only the set-up steps carry (or nothing names) is the environment's: nothing points at the
+ *     card: the board does not touch the branch and does not re-arm either (`requeueDequeued` does).
  */
 import type { GithubJob, Got } from "./ci-evidence";
 
@@ -87,22 +87,18 @@ export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise
   };
 }
 
-/** What the board does with an ejected pull request whose head is still the branch's tip. */
+/** What the board does with an ejected pull request whose head is still the branch's tip: never a re-arm. */
 export type EjectionDecision =
   | { code: "merge-queue-ejected-red"; reason: string }
-  | { code: "merge-queue-ejected-again"; reason: string }
-  | { code: "pull-request-waiting-ci"; reason: string; rearm?: number };
+  | { code: "pull-request-waiting-ci"; reason: string };
 
-/**
- * From an ejection to a decision. `ejectionsOnHead` counts the removals for failed checks since the
- * head's last push: the second one means the single re-arm this commit gets is spent.
- */
+/** From a failed_checks ejection to a decision. Re-queueing is `requeueDequeued`'s, never this board's. */
 export async function decideEjection(
-  evidence: Got<EjectionEvidence>, pr: number, head: string, ejectionsOnHead: number, repo: string,
+  evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string,
 ): Promise<EjectionDecision> {
   const commit = head.slice(0, 10);
   if (!evidence.ok) {
-    return { code: "pull-request-waiting-ci", reason: `PR #${pr} uscita dalla merge queue, ma i job del gruppo di merge non si leggono (${evidence.error.slice(0, 160)}): niente riallineamento né riarmo, si riprova al giro successivo` };
+    return { code: "pull-request-waiting-ci", reason: `PR #${pr} uscita dalla merge queue, ma i job del gruppo di merge non si leggono (${evidence.error.slice(0, 160)}): niente riallineamento, push né riarmo, si riprova al giro successivo` };
   }
   const verdict = classifyEjection(evidence.value.jobs);
   const runUrl = evidence.value.run ? `\nrun: ${evidence.value.run.html_url}` : "";
@@ -118,14 +114,8 @@ export async function decideEjection(
         (log ? `\n--- ultime righe del log di ${job.name} ---\n${log}` : ""),
     };
   }
-  if (ejectionsOnHead >= 2) {
-    return {
-      code: "merge-queue-ejected-again",
-      reason: `PR #${pr} tolta dalla merge queue di nuovo sullo stesso commit ${commit}, per un rosso ambientale (${verdict.why}): il riarmo di questo commit è già stato speso, decide una persona${runUrl}`,
-    };
-  }
   return {
-    code: "pull-request-waiting-ci", rearm: pr,
-    reason: `PR #${pr} tolta dalla merge queue per un rosso ambientale (${verdict.why}): lo stesso commit ${commit} torna in coda una volta, senza riallineamento né push${runUrl}`,
+    code: "pull-request-waiting-ci",
+    reason: `PR #${pr} tolta dalla merge queue per un rosso ambientale (${verdict.why}): niente riallineamento, push né riarmo da parte della board${runUrl}`,
   };
 }
