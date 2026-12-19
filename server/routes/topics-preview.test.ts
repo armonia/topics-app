@@ -117,3 +117,10 @@ describe("createTopicPreviews — cache validator", () => {
     expect(after.a).toBeUndefined();
   });
 });
+
+describe("error JSON in the last message (card 3b1f876c)", () => {
+  test("the row shows the sentence, never the raw body", () => {
+    const out = topicPreviewText('⚠️ API 429: {"type":"error","error":{"message":"All 6 accounts rate limited"}} (retried 27 times)');
+    expect(out).toBe("⚠️ API 429: All 6 accounts rate limited (retried 27 times)");
+  });
+});
