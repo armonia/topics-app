@@ -639,6 +639,7 @@ describe("handleMessage", () => {
       "delete_scheduled_job",
       "ask_user_question",
       "show_view", // GENUI-01: a designed view in the chat
+      "phone_test",
       // Il canale di permesso: pubblicato sempre. Lo designa
       // `--permission-prompt-tool`, e la CLI lo toglie da sé dall'elenco che
       // il modello vede — quindi non costa contesto, e non esiste una
@@ -720,6 +721,7 @@ describe("handleMessage", () => {
       // topic, progetti, chat. `browser_focus_tab` è qui di proposito: portare
       // una tab in primo piano cambia ciò che la persona ha davanti.
       "open_browser_pane", "request_login", "close_browser_pane", "browser_focus_tab", "import_chrome",
+      "phone_test",
       "browser_act", "browser_eval", "browser_save_state", "browser_load_state",
       "browser_upload",
       // It reloads or navigates the page before it reads it.

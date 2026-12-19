@@ -9,6 +9,7 @@ import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
+import { PHONE_TEST_TOOL } from "./phone-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -617,6 +618,7 @@ export const TOOLS = [
     annotations: { ...SOLA_LETTURA, title: "Chiedi all'umano (pannello in chat)" },
   },
   SHOW_VIEW_TOOL,
+  PHONE_TEST_TOOL,
   {
     // IL CANALE DI PERMESSO. Non lo chiama il modello: lo chiama la CLI, al
     // posto del prompt interattivo, perché lo spawn passa
