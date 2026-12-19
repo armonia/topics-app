@@ -16,9 +16,9 @@ const SENTENCE_KEYS = ['error', 'message', 'detail', 'reason'] as const;
 function sentenceIn(value: unknown, depth = 0): string | null {
   if (typeof value === 'string') return value.trim() || null;
   if (!value || typeof value !== 'object' || depth > 2) return null;
-  const obj = value as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
   for (const key of SENTENCE_KEYS) {
-    const found = sentenceIn(obj[key], depth + 1);
+    const found = sentenceIn(record[key], depth + 1);
     if (found) return found;
   }
   return null;
