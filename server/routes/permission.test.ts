@@ -1,29 +1,16 @@
 /**
- * Copertura di rotta per il CANALE UMANO (server/routes/permission.ts): le
- * gambe di `ask-user` e `permission`, il click di `permission-response` e le
- * regole di `/api/tool-grants`.
- *
- * I due bridge (ask-user-bridge, permission-bridge) girano VERI: sono mappe in
- * memoria, senza DB né rete, e mockarli avrebbe tolto proprio ciò che qui si
- * vuole provare — che le tre uscite del rendez-vous (deciso / in attesa /
- * annullato) siano quelle giuste e che una decisione arrivi alla richiesta
- * GIUSTA. Finto c'è solo il contesto: `ctx` minimo, con un `db.prepare().get()`
- * che restituisce la riga di chat che il test ha deciso.
- *
- * Le regressioni che sorveglia:
- *   - `mcp__topics__*` che chiede il permesso di mostrare un pannello (7 agosto):
- *     la regola incorporata deve tagliare corto PRIMA di aprire un rendez-vous;
- *   - il click che torna con l'id della RIGA mentre la richiesta è indicizzata
- *     con quello della CLI: senza l'alias scritto dalla gamba, la decisione
- *     cadeva nel vuoto (409) e il turno restava fermo;
- *   - una `decision` non riconosciuta che diventa un sì per inerzia.
+ * Route coverage for the human channel (server/routes/permission.ts): the
+ * `ask-user` and `permission` legs, the `permission-response` click and the
+ * `/api/tool-grants` rules. The two bridges run for real (in-memory maps);
+ * only the `ctx` is faked.
  * @covers PERM-06
  * @covers SUBAGENT-23
  */
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { createPermissionRouter, permissionLabel } from "./permission";
 import { beginAsk, deliverAnswer, hasPendingAsk, cancelAsk, waitForAnswer } from "../lib/ask-user-bridge";
-import { cancelPermission, hasPendingPermission, sessionHasPendingPermission } from "../lib/permission-bridge";
+import { beginPermission, cancelPermission, hasPendingPermission, sessionHasPendingPermission } from "../lib/permission-bridge";
 import { _resetRoutedAsks, pendingRoutedAsk, routeAskToTaskThread } from "../services/board-ask-routing";
 import { confirmOutbound, confirmQuestion, CONFIRM_LABEL, _resetOutboundHolds, type OutboundGateDeps } from "../lib/outbound-gate";
 
@@ -113,13 +100,10 @@ function makeHarness(row: Row = undefined, options: { rawGlobalSessions?: Iterab
   } as any;
 
   const router = createPermissionRouter(ctx, options.card ? { comment: (a) => { threadComments.push({ taskId: a.taskId, content: a.content }); return `c-${threadComments.length}`; } } : {});
-  const call = (method: string, path: string, body?: unknown) => {
-    const url = new URL(`http://topics.test${path}`);
-    const req = new Request(url.toString(), {
-      method,
-      headers: { "content-type": "application/json" },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
+  // The mark the app puts on its own calls: without it the request is not the person's at all.
+  const call = async (method: string, path: string, body?: unknown, opts: { key?: import("node:crypto").KeyObject } = {}) => {
+    const req = await personRequest(method, path, { body, headers: INTERFACE_MARK, ...(opts.key ? { key: opts.key } : {}) });
+    const url = new URL(req.url);
     return router(req, url, url.pathname, method) as Promise<Response | null>;
   };
   return { call, broadcasts, toolCallWrites, topicFor, threadComments, db: ctx.db as never };
@@ -770,5 +754,42 @@ describe("/api/tool-grants", () => {
     const h = makeHarness();
     expect(await h.call("GET", "/api/topics")).toBeNull();
     expect(await h.call("POST", "/api/sessions/x/switch-topic", { topicId: "y" })).toBeNull();
+  });
+});
+
+/** @covers PERSON-SIG-09 */
+describe("widening what the agents may do is the person's (card 3d385474)", () => {
+  let key: import("node:crypto").KeyObject;
+  beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
+  afterEach(() => { clearTestKey(); });
+
+  const freeRow = { tool_calls: JSON.stringify([{ id: "tu_g", name: "Bash" }]) };
+
+  test("POST /api/tool-grants: unsigned is 403, signed gets past the gate", async () => {
+    const h = makeHarness();
+    expect((await h.call("POST", "/api/tool-grants", { pattern: "ZzGrantProbe" }))!.status).toBe(403);
+    // No database in this harness, so a write that passes the gate ends in a 400, never in a 403.
+    expect((await h.call("POST", "/api/tool-grants", { pattern: "ZzGrantProbe" }, { key }))!.status).not.toBe(403);
+  });
+
+  test("allow_free unsigned is 403, leaves the chat as it was and the request pending", async () => {
+    const h = makeHarness(freeRow);
+    const sk = "topic:grant-free";
+    beginPermission(sk, "tu_g");
+    const resp = (await h.call("POST", `/api/sessions/${sk}/permission-response`, { toolCallId: "tu_g", decision: "allow_free" }))!;
+    expect(resp.status).toBe(403);
+    expect(h.topicFor(sk).autonomyLevel).toBe("auto-apply");
+    expect(hasPendingPermission(sk, "tu_g")).toBe(true);
+    cancelPermission(sk, "tu_g");
+  });
+
+  test("allow_always unsigned is 403, while a plain allow stays open", async () => {
+    const h = makeHarness(freeRow);
+    const sk = "topic:grant-always";
+    beginPermission(sk, "tu_g");
+    const refused = (await h.call("POST", `/api/sessions/${sk}/permission-response`, { toolCallId: "tu_g", decision: "allow_always" }))!;
+    expect(refused.status).toBe(403);
+    const plain = (await h.call("POST", `/api/sessions/${sk}/permission-response`, { toolCallId: "tu_g", decision: "allow" }))!;
+    expect(plain.status).toBe(200);
   });
 });
