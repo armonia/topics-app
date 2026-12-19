@@ -41,6 +41,7 @@ pub mod instance;
 pub mod secrets;
 pub mod launch;
 pub mod tick;
+pub mod tool_words;
 pub mod wake;
 pub mod store;
 pub mod tags;
