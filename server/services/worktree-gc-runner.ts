@@ -144,6 +144,8 @@ export interface WorktreeGcDeps {
    * Closure deliberata (nasce dopo: lo stesso schema di previewList).
    */
   listOwnedScripts?: () => Array<{ processId: string; pid: number | null; projectPath: string; source?: string; status: string }>;
+  /** The clock of the failed-pass rest (tests only). Default `Date.now`. */
+  now?: () => number;
 }
 
 /** What a pass reports: the sweep's summary plus what the root pass and the cap did. */
@@ -335,15 +337,26 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /**
    * Rows whose removal failed MAX_FAILED_PASSES passes running are left alone
-   * until the next restart instead of being retried forever; said once, in the log.
+   * for FAILED_PASS_REST_MS, said once in the log, then retried: a node never restarts.
    */
   const MAX_FAILED_PASSES = 3;
-  const failedPasses = new Map<string, number>();
+  const FAILED_PASS_REST_MS = 6 * 3600_000;
+  const failedPasses = new Map<string, { n: number; lastAt: number }>();
+  const now = deps.now ?? Date.now;
+  /** The row is resting after MAX_FAILED_PASSES failures; a rest that is over clears it. */
+  const resting = (id: string): boolean => {
+    const f = failedPasses.get(id);
+    if (!f || f.n < MAX_FAILED_PASSES) return false;
+    if (now() - f.lastAt < FAILED_PASS_REST_MS) return true;
+    failedPasses.delete(id);
+    return false;
+  };
 
   async function collectPopulation(opts: { repair?: boolean } = {}): Promise<GcRow[]> {
     const out: GcRow[] = [];
     for (const w of deps.worktreeStore.list() as GcRow[]) {
-      if ((failedPasses.get(w.id) ?? 0) >= MAX_FAILED_PASSES) continue;
+      if (w.archivedCheckoutRef) continue;
+      if (resting(w.id)) continue;
       // An `error` row is judged too (the folder a failed `worktree add` left,
       // or the row alone), but only once it is a day old: until then its message
       // is what the person looking at the UI is reading.
@@ -496,9 +509,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   const tracked = (id: string, ok: boolean): boolean => {
     if (ok) failedPasses.delete(id);
     else {
-      const n = (failedPasses.get(id) ?? 0) + 1;
-      failedPasses.set(id, n);
-      if (n === MAX_FAILED_PASSES) console.warn(`[worktree-gc] ${id}: ${n} passes failed in a row, left alone until the next restart`);
+      const n = (failedPasses.get(id)?.n ?? 0) + 1;
+      failedPasses.set(id, { n, lastAt: now() });
+      if (n === MAX_FAILED_PASSES) console.warn(`[worktree-gc] ${id}: ${n} passes failed in a row, left alone for ${FAILED_PASS_REST_MS / 3600_000} h`);
     }
     return ok;
   };
@@ -720,7 +733,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** What the extra passes (cap, foreign, preview) read from this host. */
   const passesCtx: PassesCtx = {
     readSettings,
-    rows: () => deps.worktreeStore.list() as GcRow[],
+    rows: () => (deps.worktreeStore.list() as GcRow[]).filter((w) => !w.archivedCheckoutRef),
     isOurs,
     folderPresent: (absPath) => existsSync(absPath),
     taskOf: resolveTaskOf,

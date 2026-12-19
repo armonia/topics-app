@@ -358,6 +358,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **AND** con GitHub muto, una PR aperta o una testa estranea la card SHALL restare
   in review, mai `landed`
 
+#### Scenario: approvare una consegna mancante non chiude la card
+- **GIVEN** una card in review con `delivery_commit` vuoto e codice proprio fuori da
+  `main` (un ramo precedente con commit sopra `main`, o una PR chiusa senza merge),
+  oppure con un commit consegnato che non è su `main` e il cui ramo di consegna su
+  origin non esiste, oppure che né il ramo né `main` contengono
+- **WHEN** una persona la approva
+- **THEN** la risposta SHALL essere 409 «consegna mancante: <motivo>», e il motivo
+  SHALL nominare dove sta il lavoro
+- **AND** la card SHALL restare in review, mai `done`
+- **AND** una consegna vera SHALL avviare il land come prima
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo
@@ -812,6 +823,25 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **WHEN** il land decide se la card è unita
 - **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
 - **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova
+
+#### Scenario: PR della card nella coda di merge, il ramo non si tocca
+- **GIVEN** la PR del ramo di una card ha `mergeQueueEntry` non nullo e main è avanti rispetto al ramo
+- **WHEN** il land o i check prima della review vorrebbero riportare main nel ramo
+- **THEN** il ramo NON SHALL muoversi né essere spinto: decide il gruppo di merge
+- **AND** il land SHALL restare in attesa senza far girare i cancelli locali, e un loro rosso NON SHALL rimandare la card all'agente
+
+#### Scenario: PR della card entrata su main, la card si chiude
+- **GIVEN** la PR del ramo di una card è MERGED su main mentre la card è in lavorazione, in review in coda o col land «unlanded»
+- **WHEN** passa la spazzata delle PR unite
+- **THEN** la card SHALL chiudersi come fatta col land `landed`, e nella sua cronaca SHALL esserci il commit di main
+- **AND** una PR aperta, chiusa o una risposta mancante di GitHub NON SHALL cambiare la card
+
+#### Scenario: PR espulsa dalla coda, la board non tocca il ramo
+- **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita, qualunque ne sia il motivo (`failed_checks`, `manual`), e la testa della PR è la punta del ramo
+- **WHEN** il land o i check prima della review ripartono
+- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`
+- **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale e il land SHALL restare in attesa
+- **AND** con i job illeggibili il land SHALL restare in attesa; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
 
 ### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no
 

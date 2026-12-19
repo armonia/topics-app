@@ -12,7 +12,7 @@ import type { Database } from "bun:sqlite";
 import { hangBreaker, WAKE_FAIL_THRESHOLD } from "./wake-breaker";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
-import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
+import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, hasRecordedTodoWait, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 import { homedir } from "node:os";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB, freeDiskGB } from "./dispatch-capacity";
@@ -41,10 +41,7 @@ export interface CureDeps {
   emit: (task: Task) => void;
   breaker?: Pick<typeof hangBreaker, "failure" | "isOpen">;
   now?: () => number;
-  /**
-   * Is a disk or RAM floor holding the queue RIGHT NOW? A card that once waited on a floor and today waits for
-   * something else (an npm package, say) must not open the `resources` investigation again. Absent = assume active.
-   */
+  /** Is a disk or RAM floor active at the time of the cure? Absent = assume active. */
   resourceFloorActive?: () => boolean;
 }
 
@@ -73,12 +70,14 @@ export function cureDepsOf(
   db: Database,
   svc: CureDeps["svc"] & { getBoardSettings(projectId: string): { dispatchModel?: string | null } },
   dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void },
+  /** Folder the dispatcher measures its disk floor on; absent = the home folder. */
+  worktreesPath?: () => string,
 ): CureDeps {
   return {
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
-    resourceFloorActive: () => resourceFloorActiveNow(),
+    resourceFloorActive: () => resourceFloorActiveNow(worktreesPath ? { diskGB: () => freeDiskGB(worktreesPath()) } : {}),
   };
 }
 
@@ -86,7 +85,9 @@ export function cureDepsOf(
  * Is a machine floor holding cards right now? The memory floor is the one the
  * dispatcher applies for the runtime in force: 12 GB when agents are CLI
  * processes, 6 GB native. A fixed 12 read "floor active" on a native machine with
- * 8 GB free, where the dispatcher was admitting.
+ * 8 GB free, where the dispatcher was admitting. The disk is read where the
+ * dispatcher reads it (the worktrees folder): the home folder can sit on another
+ * volume, and a full one there kept the self-check red while the queue ran.
  */
 export function resourceFloorActiveNow(read: {
   diskGB?: () => number | null; memGB?: () => number | null; diskFloorGB?: () => number; runtime?: () => string;
@@ -358,6 +359,8 @@ export function createCures(deps: CureDeps) {
         const read0 = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
+        // The round runs its proofs between sampling and curing. The card may have recorded its own wait since.
+        if (raw.cause === "resources" && hasRecordedTodoWait(read0.task.status, read0.task.dispatchState, read0.task.dispatchError)) continue;
         // A machine the system's own last move chose is not a person's pin: the bounce cure may take it back.
         const state = raw.cause === "bounce" && read0.personPin && systemPlaced(read0.task) ? { ...read0, personPin: false } : read0;
         // A hung node is one problem for the node, however many cards sit on it.

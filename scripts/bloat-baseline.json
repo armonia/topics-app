@@ -636,7 +636,7 @@
 
     "server/services/ci-evidence.test.ts": 821,
 
-    "server/services/ci-evidence.ts": 1215,
+    "server/services/ci-evidence.ts": 1340,
 
     "server/services/dispatch-capacity.ts": 1248,
 
@@ -654,7 +654,7 @@
 
     "server/services/task-automerge.test.ts": 1103,
 
-    "server/services/task-automerge.ts": 2246,
+    "server/services/task-automerge.ts": 2398,
 
     "server/services/task-dispatcher-admission.test.ts": 812,
 
@@ -684,8 +684,9 @@
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 2286,
+      "lines": 2409,
       "why": [
+        "2026-12-18, a node rerun keeps its pull request and origin branch (card 09047c0e): 2286 on the baseline -> 2409, +123 of which this card adds the delegated pre-node push and a failed push that requeues the card with the reason; the rest is main growth since the baseline.",
         "2026-12-10, a delivery that is not on origin never reaches review (card 175d67c2): 2270 on main -> 2286, +16 the publish check in conclude() that parks the card with the reason.",
         "2026-12-06, lossless restart (PR 2438): 1986 -> 2152, +166 a silent node keeps its run instead of a cancel and a rerun, a delivery cut in its measure resumes the measure, and the boot tells reattached runs apart from untouched cards.",
         "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
@@ -811,7 +812,7 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. 2366 -> 2398 by card 2cca858b: a branch whose pull request is in the merge queue is neither realigned nor judged by a local gate, and one the queue threw out for a red of its own is neither realigned nor pushed, and the board never re-arms (the logic lives in card-pull-request.ts and merge-queue-ejection.ts, only the call sites and the two land codes stay here).",
       "expires": "2026-12-22"
     },
 
