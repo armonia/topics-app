@@ -88,6 +88,8 @@ struct Case {
     text: &'static str,
     /// threads already opened in the target chat tonight: (thread, title)
     works: &'static [(&'static str, &'static str)],
+    /// Threads written to in the chat that have no `threads` row (the live thread of 18/12 had none)
+    rowless: &'static [(&'static str, &'static str)],
     lands: Lands,
 }
 
@@ -107,6 +109,7 @@ fn base() -> Case {
         origin: "turno:{turn}",
         text: "Risposta sul lavoro",
         works: &[],
+        rowless: &[],
         lands: Lands::Channel,
     }
 }
@@ -165,12 +168,36 @@ fn table() -> Vec<Case> {
         },
         // the same recap shape about ONE work of the chat is not a recap to split: it opens its own thread as before
         Case {
-            name: "a send-to touching one work thread of the chat still opens its thread",
+            name: "a send-to about one work that has its thread goes into that thread",
             turn_meta: OWNER_MSG,
             chat: "200",
             origin: "manda:{turn}",
             text: "Riepilogo della notte: migrazione database completata",
             works: &[("t21", "Slide del preventivo"), ("t22", "Migrazione database clienti")],
+            lands: Lands::In("t22"),
+            ..base()
+        },
+        // 18/12 real database: the only live thread of the chat had no `threads` row, and the other works had none at
+        // all; a recap naming two works with a thread (one rowless) is still split
+        Case {
+            name: "18/12 real data: a thread with no row still counts as a work thread",
+            turn_meta: OWNER_MSG,
+            chat: "200",
+            origin: "manda:{turn}",
+            text: "Riepilogo della notte: migrazione database completata, landing aggiornata",
+            works: &[("t22", "Migrazione database clienti")],
+            rowless: &[("t23", "Landing nuova pronta")],
+            lands: Lands::Split,
+            ..base()
+        },
+        // connecting words («della», «nella») share no topic with a title
+        Case {
+            name: "function words of a recap do not match a thread title",
+            turn_meta: OWNER_MSG,
+            chat: "200",
+            origin: "manda:{turn}",
+            text: "Riepilogo della notte nella chat: tutto tranquillo",
+            works: &[("t21", "Slide della riunione nella sede"), ("t22", "Telefonate della sera nella zona")],
             lands: Lands::NewThread,
             ..base()
         },
@@ -222,6 +249,13 @@ async fn every_message_lands_where_the_routing_table_says() {
             .unwrap();
             job_id = c.last_insert_rowid();
         }
+        for (thread, title) in case.rowless {
+            db.lock().unwrap().execute(
+                "INSERT INTO outbox (channel, chat, thread, text, origin, status, next_at, created) VALUES ('discord', ?1, ?2, ?3, 'cron:1', 'sent', 990000, 990000)",
+                (case.chat, thread, title),
+            )
+            .unwrap();
+        }
         for (thread, title) in case.works {
             let c = db.lock().unwrap();
             c.execute(
@@ -239,7 +273,7 @@ async fn every_message_lands_where_the_routing_table_says() {
         let outcome = ob.enqueue_checked(msg(case.chat, case.thread, case.text, &origin), None);
         if case.lands == Lands::Split {
             let Outcome::Refused(why) = outcome else { panic!("{}: not refused: {outcome:?}", case.name) };
-            for (thread, _) in case.works {
+            for (thread, _) in case.works.iter().chain(case.rowless) {
                 assert!(why.contains(thread), "{}: {thread} missing from {why}", case.name);
             }
             ob.tick().await;

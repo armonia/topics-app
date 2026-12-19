@@ -157,8 +157,11 @@ pub fn link_of(db: &Db, thread: &str) -> Option<String> {
     db.lock().unwrap().query_row("SELECT link FROM threads WHERE thread = ?1 LIMIT 1", [thread], |r| r.get(0)).ok()
 }
 
+/// Italian function words long enough to pass the length filter: they say nothing about a topic.
+const FILLER: &[&str] = &["della", "delle", "dello", "degli", "nella", "nelle", "nello", "negli", "sulla", "sulle", "sullo", "sugli", "dalla", "dalle", "dallo", "dagli", "alla", "alle"];
+
 fn words(s: &str) -> std::collections::HashSet<String> {
-    s.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 5).map(str::to_lowercase).collect()
+    s.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 5).map(str::to_lowercase).filter(|w| !FILLER.contains(&w.as_str())).collect()
 }
 
 /// The open thread a message written in the main channel continues, with its title. A thread is taken only when the
@@ -227,15 +230,34 @@ pub const RECAP_WINDOW_MS: i64 = 24 * 3_600_000;
 /// The opened threads of this chat, active within `RECAP_WINDOW_MS` and not closed, whose title shares a topic word with
 /// the text, with their titles. Two or more: the text sums up several works that each already have their thread.
 pub fn spanned(db: &Db, channel: &str, chat: &str, text: &str, now: i64) -> Vec<(String, String)> {
-    let rows: Vec<(String, String)> = {
+    let mut rows: Vec<(String, String)> = {
         let c = db.lock().unwrap();
         let Ok(mut q) = c.prepare(&format!(
-            "SELECT t.thread, t.title FROM threads t WHERE t.channel = ?1 AND t.chat = ?2 AND EXISTS (SELECT 1 FROM outbox o              WHERE o.channel = t.channel AND o.chat = t.chat AND o.thread = t.thread AND o.created >= ?3 AND o.status NOT IN {DEAD}) ORDER BY t.created"
+            "SELECT t.thread, t.title FROM threads t WHERE t.channel = ?1 AND t.chat = ?2 AND EXISTS (SELECT 1 FROM outbox o WHERE o.channel = t.channel AND o.chat = t.chat AND o.thread = t.thread AND o.created >= ?3 AND o.status NOT IN {DEAD}) ORDER BY t.created"
         )) else {
             return vec![];
         };
         q.query_map((channel, chat, now - RECAP_WINDOW_MS), |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
     };
+    // threads that were written to in the window but have no row of their own (opened by a person, or by an older
+    // version): their title is the first line of the first message sent there (18/12: the live thread had no row)
+    let orphans: Vec<(String, String)> = {
+        let c = db.lock().unwrap();
+        let Ok(mut q) = c.prepare(&format!(
+            "SELECT o.thread, o.text FROM outbox o WHERE o.channel = ?1 AND o.chat = ?2 AND o.thread IS NOT NULL AND o.thread <> '' AND o.thread NOT LIKE '{PREFIX}%' AND o.created >= ?3 AND o.status NOT IN {DEAD}
+             AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.channel = o.channel AND t.thread = o.thread) ORDER BY o.id"
+        )) else {
+            return vec![];
+        };
+        q.query_map((channel, chat, now - RECAP_WINDOW_MS), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    };
+    let known: std::collections::HashSet<String> = rows.iter().map(|(t, _)| t.clone()).collect();
+    let mut first_of: std::collections::HashSet<String> = Default::default();
+    for (t, body) in orphans {
+        if !known.contains(&t) && first_of.insert(t.clone()) {
+            rows.push((t, crate::outbox::headline(&body)));
+        }
+    }
     let said = words(text);
     let mut seen = std::collections::HashSet::new();
     rows.into_iter().filter(|(t, title)| seen.insert(t.clone()) && !said.is_disjoint(&words(title)) && !closed(db, t)).collect()

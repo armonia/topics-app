@@ -829,6 +829,13 @@ impl Outbox {
                 let list = spanned.iter().map(|(t, title)| format!("--thread {t} ({title})")).collect::<Vec<_>>().join(", ");
                 return Err(format!("il testo parla di {} lavori che hanno già un thread in questa chat: manda ogni parte nel suo thread: {list}", spanned.len()));
             }
+            // a recap of ONE work that already has its thread belongs there, not in a thread of its own
+            if let [(thread, _)] = spanned.as_slice() {
+                if let Some(t) = turn {
+                    self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND chat = ?3 AND (thread IS NULL OR thread = '')", (t, thread, m.chat));
+                }
+                return Ok(Some(thread.clone()));
+            }
         }
         let thread = if title.is_empty() {
             // senza parole proprie non c'è un discorso da aprire: segue l'ultimo messaggio, o resta nella chat
