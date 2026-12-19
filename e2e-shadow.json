@@ -1908,6 +1908,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
       "shard": "8",
       "at": "2026-12-19T15:38:11.698Z"
+    },
+    {
+      "file": "command-palette.spec.ts",
+      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    14 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
+      "sha": "f5720289e54b75e54c760e26a59f9b88fa245b30",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50505201952",
+      "shard": "2",
+      "at": "2026-12-19T15:44:42.881Z"
+    },
+    {
+      "file": "chat-generative-view-kinds.spec.ts",
+      "title": "both views are blocks of the chat, with their marks",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "f5720289e54b75e54c760e26a59f9b88fa245b30",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50505201952",
+      "shard": "8",
+      "at": "2026-12-19T15:49:21.701Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "f5720289e54b75e54c760e26a59f9b88fa245b30",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50505201952",
+      "shard": "1",
+      "at": "2026-12-19T15:45:07.458Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "f5720289e54b75e54c760e26a59f9b88fa245b30",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50505201952",
+      "shard": "1",
+      "at": "2026-12-19T15:45:07.458Z"
     }
   ]
 }
