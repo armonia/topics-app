@@ -39,6 +39,7 @@
  * the remote run starts FROM that branch, pushed to origin first. A branch that
  * cannot reach origin keeps the card here (`overflowBranchReady`).
  */
+import { citedCardAttachments } from "./mac-bridge";
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
@@ -453,6 +454,7 @@ export function namesMacOnlyPaths(
   return macOnlyMatch(task, repo) != null;
 }
 
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -474,7 +476,10 @@ export function macOnlyMatch(
   const declared = MAC_ONLY_DECLARED.exec(text);
   const m = MAC_ONLY_PATH.exec(text);
   if (!m && declared) return declared[0];
-  if (!m) return null;
+  if (!m) {
+    // Another card's attachments live under this machine's media folder, which a node never receives.
+    return citedCardAttachments(text);
+  }
   const at = m.index + (m[1]?.length ?? 0);
   return text.slice(at).split(/[\s`'")]/)[0] || m[0].trim();
 }

@@ -32,3 +32,10 @@ An existing `agent` job SHALL be converted to a `card` job only when a person na
 #### Scenario: No confirmed board
 - **WHEN** a conversion is asked without a board, or with a board that does not exist
 - **THEN** it is refused and the job is unchanged
+
+### Requirement: SCHED-13 — The Automations panel converts an agent job on a board the person picks
+On an `agent` job that does not run as a registry agent, the Automations panel SHALL offer an action that asks for the destination board and converts the job only after the person confirms it. Afterwards the row SHALL show the job as a recurring card. Other jobs SHALL NOT offer the action.
+
+#### Scenario: Converting from the panel
+- **WHEN** a person picks a board on an agent job's row and confirms
+- **THEN** the row shows the job as a recurring card and offers no further conversion

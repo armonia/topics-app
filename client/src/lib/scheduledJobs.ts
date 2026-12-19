@@ -11,7 +11,7 @@ export type { JobSchedule } from '../../../shared/schedule';
 
 export type JobAction =
   | { kind: 'command'; argv: string[]; cwd?: string | null; stdin?: string | null; env?: Record<string, string>; timeoutSec?: number }
-  | { kind: 'card'; text: string }
+  | { kind: 'card'; text: string; prompt?: string; model?: string | null }
   | { kind: 'agent'; agentId?: string | null; model?: string | null };
 
 export interface JobRun {
@@ -76,6 +76,7 @@ export const scheduledJobsApi = {
   update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
   remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   runNow: (id: string) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+  convertToCard: (id: string, projectId: string) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', body: JSON.stringify({ projectId }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),
 };
 
