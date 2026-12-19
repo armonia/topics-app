@@ -1,5 +1,5 @@
 /**
- * @covers LAND-15
+ * @covers LAND-15, LOOPLAG-01
  * THE AUTO-LAND SWEEP DOES NOT HOLD THE EVENT LOOP.
  *
  * Measured on the live node: `sweepAutoLand` -> `bounceTechnicalAsk` read every review card with all its comments
