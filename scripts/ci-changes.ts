@@ -122,7 +122,7 @@ const TEST_RUNTIME: readonly RegExp[] = [
 /** The four test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit)\.ts$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib)\.ts$/,
   /^scripts\/claude-hooks\//,
 ];
 
@@ -134,7 +134,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core)\.(ts|sh)$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,

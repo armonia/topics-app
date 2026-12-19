@@ -1407,6 +1407,19 @@ Lo stesso SHALL valere per `prepare-e2e`, che le shard e `verdict` aspettano: l'
 `LANE_WAIT_S` secondi la mappa SHALL dire `"prep": "ubuntu-24.04"` (GitHub) e una prenotazione `-prep` del nodo
 permanente SHALL essere restituita; un'API illeggibile o un errore del passo SHALL lasciare la mappa della prenotazione.
 
+Le scelte qui sopra valgono solo nel momento in cui sono fatte: il `runs-on` di un job e' fissato alla sua creazione e
+il suo `timeout-minutes` conta solo dopo l'avvio. Il 18/12/2026 fra le 18:57 e le 20:27 il gruppo in testa alla coda
+ha avuto due shard in coda 90 minuti sulla sua etichetta di prenotazione, con i runner presi dal gruppo dietro e poi
+messi in pausa. Per questo `ci-stranded-booking.yml` SHALL girare ogni 5 minuti su un runner di GitHub (mai su un
+runner prenotabile) e `scripts/ci-stranded-booking.sh` SHALL annullare una run di gruppo di merge con un job in coda da
+`STRANDED_MIN` minuti (10) o piu' su un'etichetta `BOOKING_PREFIX*` (`pn-`) che nessun runner online porta da libero o
+mentre esegue un job della stessa run, e SHALL scriverlo nel log. Runner illeggibili, o una lista di runner o di job
+letta solo in parte (`total_count` oltre la pagina letta), NON SHALL annullare niente.
+
+#### Scenario: gruppo di merge bloccato su una prenotazione
+- **GIVEN** un job di un gruppo di merge in coda da 12 minuti su `pn-X` e nessun runner di `pn-X` online e libero
+- **THEN** la run SHALL essere annullata; con un runner di `pn-X` online e libero, o un'attesa di 3 minuti, nessuna azione
+
 #### Scenario: prepare-e2e su una corsia in pausa
 - **GIVEN** il runner `-prep` prenotato offline (in pausa) o occupato per `LANE_WAIT_S` secondi
 - **THEN** `prepare-e2e` SHALL andare su GitHub, e le shard e `verdict` NON SHALL restare ad aspettarlo
@@ -1513,6 +1526,14 @@ uscire 0 anche quando non c'è niente da togliere.
 #### Scenario: nessuna sorgente Microsoft
 - **THEN** lo script SHALL uscire 0 e lasciare le sorgenti Ubuntu
 
+Lo stesso vale per il download di Node: ogni passo `actions/setup-node` di `ci.yml` SHALL avere
+`timeout-minutes` non oltre 5 e `continue-on-error`, seguito da un secondo tentativo che parte solo se il primo
+è fallito. Il 18-19/12 il download appeso di node 20 tenne fermo il passo fino al tetto di 20 minuti del job in
+due gruppi della merge queue (#4327, #4218): la PR uscì dalla coda e i gruppi dietro ripartirono.
+
+#### Scenario: un passo setup-node senza tempo massimo o senza secondo tentativo
+- **THEN** `scripts/ci-setup-node-retry.test.ts` SHALL essere rosso
+
 ### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
 
 I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul
@@ -1550,12 +1571,15 @@ shard sull'albero esatto che main ricevera' (18/12/2026: con 20 job insieme sul 
 fermavano la coda per ore). Su `merge_group` il job `e2e (0)` SHALL far girare, accanto alle otto shard, le spec e2e
 legate ai file che il diff del gruppo tocca, anche fuori dal tier PR (`check:e2e-touched --base` = `merge_group.base_sha`),
 che fino al 18/12/2026 giravano sulla PR: senza, un cambio a una superficie solo-nightly arriverebbe su main non misurato.
-I test unit dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+`unit-scope` NON SHALL dipendere da `changes`: parte con la run, accanto a `changes`, cosi' le shard unit di un diff largo
+aspettano il piu' lento dei due e non la loro somma. I test unit dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
-SHALL essere uguale a `origin/main` (confronto semantico: stesso `if`, stesse dipendenze, stesso testo, stessa matrice),
-salvo le differenze che la PR dichiara riga per riga in `.github/ci-queue-changes.txt`: la dichiarazione sta nel diff,
-cosi' la review vede che il cancello cambia di proposito. Contano solo le righe che la PR aggiunge rispetto a
-`origin/main`: una riga lasciata da una PR vecchia non dichiara niente.
+SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
+storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
+stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in
+`.github/ci-queue-changes.txt`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
+Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lasciata da una PR vecchia non dichiara niente.
+Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
 #### Scenario: PR stretta
 - **THEN** nessun job e2e parte, e i test toccati girano solo in `gates`
@@ -1567,13 +1591,17 @@ cosi' la review vede che il cancello cambia di proposito. Contano solo le righe 
 - **THEN** girano le otto shard e `e2e (0)` con le spec toccate dal diff del gruppo; il push su main non ha `e2e (0)`
 
 #### Scenario: merge_group e push
-- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto a `origin/main`, salvo quelle dichiarate
+- **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto alla base con `origin/main`, salvo quelle dichiarate
+
+#### Scenario: un ramo indietro che non tocca la coda
+- **GIVEN** un ramo nato prima che main cambiasse un passo di `merge_group`, che non tocca `ci.yml`
+- **THEN** il test SHALL passare senza che il ramo unisca main
 
 #### Scenario: una PR che cambia la coda di proposito
 - **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
 - **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
 
-> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con `origin/main`).
+> Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con la base su `origin/main`).
 
 #### Scenario: un job e2e torna sulla PR, o le spec toccate escono dalla coda, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso
@@ -1623,3 +1651,14 @@ A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ri
 #### Scenario: Due change con lo stesso id
 - **WHEN** due change attive aggiungono MOBILE-CHROME-14
 - **THEN** `check:req-ids` esce 1 e nomina entrambe
+
+### Requirement: QG-E2E-SHADOW-01 - La quarantina e2e per 48 ore registra soltanto, in ombra
+Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi passa sullo stesso commit di main (nella forma dei risultati di Playwright, `flaky`), il file, il titolo, il progetto, i tentativi, il primo errore, lo sha e la run, in `e2e-shadow.json` sul ramo `ci-state`. La registrazione SHALL NOT cambiare nessun esito della CI: né il codice d'uscita degli shard, né `quarantine.json`, né quali test girano; un rapporto illeggibile significa «nulla visto». Attivare una quarantena e2e vera SHALL essere deciso dalla regia sui numeri registrati.
+
+#### Scenario: un test e2e fallisce e poi passa sullo stesso commit
+- **WHEN** un rapporto Playwright ha un test con un risultato rosso seguito da uno verde
+- **THEN** il test è registrato con file, titolo, tentativi e primo errore
+
+#### Scenario: in ombra nessun esito cambia
+- **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
+- **THEN** esce 0 e non scrive `quarantine.json`

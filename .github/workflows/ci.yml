@@ -319,10 +319,13 @@ jobs:
   # much for one job: run 48854730888 ran 2917 files in one process under load and hit the
   # 25 min cap. Then `wide` is true, the four unit shards run as before this cut, and
   # `gates` leaves the selection to them (`--no-full`, same 40-file cap). Any error: wide.
+  # STARTS WITH THE RUN, NEXT TO `changes`, NOT AFTER IT (card e76100eb). It only read
+  # `changes` for `proven`, and `proven` is never true on a pull request (only push steps set
+  # it). Measured over 6 h of PR runs (17/12): changes ended at 1.4 min, unit-scope at 2.6,
+  # and the wide unit shards waited for both; now they wait for the later of the two.
   unit-scope:
     timeout-minutes: 5
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     outputs:
       wide: ${{ steps.scope.outputs.wide }}
@@ -366,7 +369,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -533,6 +547,35 @@ jobs:
           echo "unit-shard: $UNIT_RESULT, gates: $GATES_RESULT"
           scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
+  # THE SHADOW OF E2E: appends what the shards saw to `e2e-shadow.json` on `ci-state`, a file of its
+  # own (quarantine.json is not touched). Never a verdict: continue-on-error, on a push and in the merge
+  # queue (where main's real e2e runs), and no job waits for it. Whether to turn a real e2e quarantine on is decided on these numbers, after 48 h.
+  e2e-shadow:
+    needs: [e2e]
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && needs.e2e.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-shadow-*
+          merge-multiple: true
+          path: e2e-shadow
+      - name: Append the events to the ci-state branch
+        env:
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+        run: scripts/e2e-shadow-commit.sh e2e-shadow
+
   # THE CAP HURTS: more than 10 entries, or one older than 14 days, and main is red. A card alone
   # gets ignored; a red main is what makes somebody repair the hidden reds.
   quarantine-cap:
@@ -640,8 +683,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by route imports)
-        timeout-minutes: 5
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by route imports) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -705,7 +758,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -845,6 +909,7 @@ jobs:
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
+          bash scripts/ci-stranded-booking.test.sh
           bash scripts/bot-push-main.queue.test.sh
           bash scripts/light-placement.test.sh
           bun test scripts/light-placement.jobs.test.ts
@@ -972,64 +1037,17 @@ jobs:
       - name: Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          bun run check:any
-          # Il fratello del ratchet: quello difende lo ZERO sui sei file gia'
-          # puliti, questo impedisce agli altri 276 di crescere. Servono
-          # entrambi — con 370 di budget un file ratchettato potrebbe
-          # riprendersi dieci `any` senza che il totale se ne accorga.
-          bun run check:any-budget
-          # La forma che ha rotto la pane della chat il 16/08 (React #185):
-          # callback ref inline + setState. Il crash non si riproduce in una
-          # spec — dipende dal carico — ma la sua CAUSA si legge nel JSX.
-          bun run check:ref-callbacks
-          bun run check:nul
-          bun run check:eol
-          # Every `/api` request of the client goes through `apiFetch`
-          # (client/src/lib/shell/net.ts), which owns the server origin and the
-          # identity refusal. This rejects a literal `fetch('/api...')` outside
-          # it: the form 173 calls had, and the reason a 401 met by any of them
-          # never reached the pairing screen.
-          bun run check:api-door
-          bun run check:deadcode
-          bun run check:deadcode-prod
-          bun run check:eslint-disable
-          bun run check:test-skips
-          bun run check:emdash
-          # The fast static guards (untraced tests, sleeps, bloat, comment
-          # language, git env in tests): ONE list, in package.json, which the
-          # delivery gate also runs before it opens the pull request.
-          bun run gates:fast
           # Depth 2, not 1: on a push origin/main IS HEAD, and a depth-1 fetch moves
           # the shallow boundary onto HEAD, dropping HEAD^1 that check-names
           # --base HEAD^1 needs below (main red on eb978fad7, run 48867280335).
           git fetch --no-tags --depth=2 origin +main:refs/remotes/origin/main
-          bun run check:backup-residue
-          bun run check:route-shadowing
-          # La scala tipografica e' UNA, e sta nel blocco `@theme` di
-          # index.css. Questo rifiuta le due strade per uscirne: una misura
-          # assoluta scritta a mano nel componente (`text-[12.5px]`, cioe' il
-          # modo in cui le dimensioni erano diventate 24, sei delle quali a
-          # mezzo pixel) e una classe della scala di Tailwind, che il reset
-          # `--text-*: initial` ha spento — quella e' la meta' che non si vede
-          # leggendo il diff: la classe resta nel DOM e non genera niente.
-          bun run check:typography
-          bun run check:ui-fixtures
-          bun run check:ui-isolation
-          bun run check:ui-language
-          # Lo stesso standard, applicato ai commenti (deciso il 21/08).
-          # Ratchet su `scripts/comment-language-baseline.json`: nasce
-          # verde su ~95k righe di debito e le lascia solo scendere, che e
-          # l unico modo perche un cancello del genere sopravviva a una
-          # settimana. Scappatoia per riga: `allow-italian: <perche>`.
-          # E lo stesso standard applicato ai NOMI, che i due cancelli sopra non
-          # vedono nemmeno: quattro identificatori italiani sono passati in una
-          # sera attraverso tutto. Chiede se una parola e INGLESE (dizionario di
-          # sistema, 235.976 voci) invece di indovinare se e italiana, perche la
-          # lista di 85 stopword del cancello dei commenti ne riconosceva due su
-          # otto. Baseline a NOMI, non a conteggi: dice quale nome e nuovo.
-          # Senza dizionario ADESSO ESCE 2: il passo qui sopra lo installa, e
-          # una misura impossibile e' un rosso, non un «skipping» verde.
-          bun run check:identifier-language
+          # Every static guard that measures under 60 seconds (ratchets on any,
+          # NUL, EOL, API door, dead code, eslint-disable, test skips, long dash,
+          # typography, UI and identifier language, spec coverage, untraced tests,
+          # sleeps, bloat, comment language, git env in tests...): ONE list, in
+          # package.json, which the delivery gate also runs before it opens the
+          # pull request. Each guard explains itself in the header of its script.
+          bun run gates:fast
           # spec-flow D22, diff-based: a NEW name with Italian-shaped words blocks, acronyms and
           # jargon only warn. Unlike the ratchet above it also reads directory names and keeps no
           # baseline file. On the last 30 merged PRs it blocked 1 (an Italian change directory the
@@ -1042,26 +1060,6 @@ jobs:
           else
             bun run check:names
           fi
-          # Su questo runner `/tmp` e' una cartella vera, quindi il difetto che
-          # questo cancello ferma qui NON si vede girando la suite: e' statico
-          # apposta. Uno spec che indirizza una board con `/tmp/...` letterale
-          # semina le card su un id diverso da quello che la finestra apre, e il
-          # rosso esce solo su macOS, dove `/tmp` e' un link a `/private/tmp`.
-          bun run check:tmp-canonical
-          # A mock.module left un-restored hands every later file in the shard
-          # the fake. `mock.restore()` does NOT fix it -- that only undoes spies.
-          # On 2026-09-12 this cost three CI rounds: the red pointed at the code
-          # under test, not at the file that left the mock behind. The worst
-          # outcome is the file AFTER the leak staying GREEN for the wrong reason,
-          # believing it is talking to the real module. Static scan catches the
-          # gap before the runner does -- shard order determines who the victim
-          # is, so it is invisible until the unlucky grouping shows up.
-          bun run check:module-mock-restore
-          bun run check:spec-coverage
-          # Il linter delle spec del pacchetto spec-flow: un requisito senza
-          # scenario non ha niente da provare, e la living-doc lo pubblicherebbe
-          # come «coperto». Rigenera la mappa (ignorata da git) e poi la legge.
-          bun run lint:openspec
           # spec-flow D19, "intrecci": every `**Intersects:**` line in `openspec/specs/` needs ONE
           # executed unit (one Playwright annotation, or one `@covers A+B`) that names both sides,
           # read from the `joint` key of the map `lint:openspec` just wrote, so it runs right after it
@@ -1095,19 +1093,6 @@ jobs:
               node_modules/.bin/spec-flow check-design-system --changed ""
             fi
           fi
-          # `check:untraced-tests` guarda nella direzione OPPOSTA a
-          # `check:spec-coverage`: quello parte dalle spec e cerca i test, questo
-          # parte dai test e cerca il requisito. La direzione mancante e' quella
-          # in cui si perde una funzionalita': in una sola notte tre superfici
-          # vive e coperte da test (la fascia della sidebar, la resa dei tool, il
-          # banco sui leak) non avevano nessun requisito che le nominasse, e
-          # nessun cancello poteva accorgersene. Cricchetto, perche' alla prima
-          # misura 1.043 file su 1.166 non dichiarano niente: nasce assoluto e
-          # nasce rosso, cioe' spento. Risponde a una domanda sola — un test
-          # NUOVO dichiara cosa copre?
-          # Stampa i `check:*` che nessun workflow esegue, col motivo scritto in
-          # `scripts/check-gates-orfani.ts`; esce non-zero se uno e' senza motivo.
-          bun run check:gates-orfani
 
       # `check:spec-coverage` chiude la fila e misura il legame fra i requisiti di
       # `openspec/specs/` e i test che dicono di provarli. Non l'ha inventato:
@@ -1479,7 +1464,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1590,6 +1586,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-rerun-starved.test.sh
 
+      # The cancel of a merge group stranded on a booking label no runner serves
+      # (ci-stranded-booking.yml). The failure it guards: the head group queued 90 minutes on
+      # its booking label (18/12), or a group cancelled that was only waiting its turn. No network.
+      - name: Gruppi di merge bloccati su una prenotazione (ci-stranded-booking)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-stranded-booking.test.sh
+
       # The wait for an empty merge queue before the release bump push. The failure it
       # guards: a bump pushed under a full queue restarts every group. No network.
       - name: Wait for an empty merge queue before the release bump (bot-push-main)
@@ -1653,7 +1656,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1818,8 +1832,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by the server)
+        id: setup-node
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by the server) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2227,8 +2252,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by the server)
+        id: setup-node
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by the server) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2520,6 +2556,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
           # A re-run of a failed job uploads the same name again: without this, 409 and red.
+          overwrite: true
+
+      # THE SHADOW QUARANTINE OF E2E (scripts/e2e-shadow.ts): it only RECORDS the tests that failed and
+      # then passed on the same commit. Never a verdict: it is a continue-on-error step, it reads the
+      # reports the step above wrote and changes nothing in them, and the quarantine state is not read.
+      - name: Record the e2e tests that failed and then passed (shadow)
+        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        run: bun run scripts/e2e-shadow.ts record --reports test-results/sub --sha "${{ github.sha }}" --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --shard "${{ matrix.shard }}" --out "e2e-shadow/e2e-${{ matrix.shard }}.json"
+
+      - name: Upload what the e2e shadow saw
+        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shadow-${{ matrix.shard }}
+          path: e2e-shadow/
+          if-no-files-found: ignore
+          retention-days: 1
           overwrite: true
 
       # THE SHOTS AND CLIPS OF EVERY SPEC, FOR THE REVIEW OF A UI CARD. The specs already
@@ -2878,7 +2933,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (the spec-flow CLI runs on node)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (the spec-flow CLI runs on node) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2983,7 +3049,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20

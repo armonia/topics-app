@@ -71,7 +71,13 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
+import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "./github-gate";
+import { slimBody, splitIncluded } from "./github-etag";
+export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
+import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
+import type { MergeGroupRun } from "./merge-group-verdict";
+import { redLogRows } from "./ci-fail-log";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -488,17 +494,17 @@ export function ciDeferredToQueue(check: ReviewCheck, reason: string, ctx: RunCo
 }
 
 /** The CheckRun of a settled outcome (a pending one is not a row). */
-export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}): CheckRun {
+export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}, failRows: readonly string[] = []): CheckRun {
   if (outcome.kind === "notMeasured") return ciNotMeasured(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   if (outcome.kind === "deferred") return ciDeferredToQueue(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   const unit = isUnitRow(check);
   const gates = isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
   const label = unit ? "unit tests" : gates ? "typecheck, lint and static guard rails" : genericJob ? `job ${genericJob}` : "e2e";
-  const gateSteps = gates ? Object.values(GATES_STEPS).map((name) => {
-    const step = outcome.jobs.find((job) => job.name === GATES_JOB)?.steps?.find((candidate) => candidate.name === name);
-    return `${name} ${step?.conclusion ?? "without a conclusion"}`;
-  }) : [];
+  const gateSteps = gates ? [
+    ...Object.values(GATES_STEPS).map((name) => `${name} ${outcome.jobs[0]?.steps?.find((candidate) => candidate.name === name)?.conclusion ?? "without a conclusion"}`),
+    ...(outcome.jobs[0]?.steps ?? []).filter((extra) => extra.conclusion === "failure" && !(Object.values(GATES_STEPS) as string[]).includes(extra.name)).map((extra) => `${extra.name} failure`), // a red step outside GATES_STEPS, e.g. a spec-flow check
+  ] : [];
   const jobList = unit
     ? `step "${UNIT_STEP}" of job ${UNIT_JOB}: ${outcome.kind === "pass" ? "success" : "failure"}`
     : gates
@@ -526,6 +532,7 @@ export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { ki
       ...contextLines(outcome.run, ctx),
       jobList,
       ...failureDetails,
+      ...failRows,
     ].join("\n"),
   };
 }
@@ -570,6 +577,14 @@ export interface GithubPort {
   mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
   /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
   queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
+  /** What a re-enqueue needs to know about an open pull request: node id, head, mergeability and the required checks red on its head. Optional: older fakes keep compiling. */
+  requeueState?(cwd: string, repo: string, pr: number): Promise<Got<RequeueState>>;
+  /** Puts the pull request back in the merge queue (GraphQL `enqueuePullRequest`), only if its head is still `expectedHead`. Never `gh pr merge`. */
+  enqueuePullRequest?(cwd: string, pullRequestId: string, expectedHead: string): Promise<Got<"enqueued">>;
+  /** The jobs of the pull request's latest `merge_group` run, or null when the queue never ran one: why the queue threw it out. */
+  mergeGroupRun?(cwd: string, repo: string, pr: number): Promise<Got<MergeGroupRun | null>>;
+  /** The last lines of a job's log, for the card the red goes back to. */
+  jobLogTail?(cwd: string, repo: string, jobId: number): Promise<Got<string>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -586,6 +601,9 @@ export interface GithubPort {
   /** The pull request runs of one branch, any status. */
   branchRuns(repo: string, branch: string): Promise<Got<GithubRun[]>>;
   cancelRun(repo: string, runId: number): Promise<Got<void>>;
+  /** Many cancellations as ONE bulk operation (github-gate.ts: paced, or sent from a node); one answer per id. */
+  cancelRuns?(repo: string, runIds: readonly number[]): Promise<Array<Got<void>>>;
+  failedLog?(repo: string, jobId: number): Promise<Got<string>>;
 }
 
 export type PullRequestRef = { number: number; url: string; /** The commit the pull request currently points at, when the lookup asked for it. */ headRefOid?: string; /** The tip of the base branch the pull request is measured against, when the lookup asked for it. */ baseRefOid?: string };
@@ -596,7 +614,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
@@ -612,7 +630,12 @@ type Spawned = { code: number; out: string; err: string };
 /** How long the output of an exited call may keep draining through a lingering child. */
 const EXIT_DRAIN_MS = 2_000;
 
-export function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
+export async function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
+  if (isGithubCall(argv)) {
+    // The server's one GitHub queue, BEFORE the cap starts. A full queue answers like a failed call (never a throw).
+    try { await githubGate().acquire(githubLane(argv)); }
+    catch (e) { return { code: GITHUB_QUEUE_FULL_CODE, out: "", err: e instanceof Error ? e.message : String(e) }; }
+  }
   return new Promise((resolve) => {
     const ownGroup = process.platform !== "win32";
     let out = "";
@@ -679,46 +702,6 @@ async function call<T>(argv: string[], cwd: string, parse: (out: string) => T): 
  */
 const ETAG_CACHE = new Map<string, { etag: string; body: string }>();
 export const ETAG_CACHE_MAX = 500;
-
-/** Splits `gh api -i` output into status line, headers and body. */
-export function splitIncluded(out: string): { status: number; etag: string | null; body: string } {
-  const text = out.replace(/\r\n/g, "\n");
-  const cut = text.indexOf("\n\n");
-  const head = cut < 0 ? text : text.slice(0, cut);
-  const body = cut < 0 ? "" : text.slice(cut + 2);
-  const status = Number(head.match(/^HTTP\/\S+\s+(\d{3})/)?.[1] ?? 0);
-  const etag = head.match(/^etag:\s*(.+)$/im)?.[1]?.trim() ?? null;
-  return { status, etag, body };
-}
-
-/**
- * The cached copy keeps only what the readers look at. A runs page carries a
- * `repository` and `head_repository` object per run (most of its ~100 KB) and a
- * jobs page a full record per step: nested objects of each listed item are
- * dropped and steps keep name, status and conclusion. Same answer for every
- * reader (GithubRun, GithubJob, main-ci-watch), a fraction of the memory.
- */
-export function slimBody(body: string): string {
-  let parsed: unknown;
-  try { parsed = JSON.parse(body); } catch { return body; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
-  const page = parsed as Record<string, unknown>;
-  for (const field of ["workflow_runs", "jobs"]) {
-    const list = page[field];
-    if (!Array.isArray(list)) continue;
-    page[field] = list.map((item) => {
-      if (!item || typeof item !== "object") return item;
-      const kept: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
-        if (k === "steps" && Array.isArray(v)) {
-          kept.steps = v.map((st: Record<string, unknown>) => ({ name: st?.name, status: st?.status, conclusion: st?.conclusion }));
-        } else if (!v || typeof v !== "object" || Array.isArray(v)) kept[k] = v;
-      }
-      return kept;
-    });
-  }
-  return JSON.stringify(page);
-}
 
 /** `gh api <path>` with If-None-Match: a 304 returns the cached body for free. */
 export async function conditionalApi(path: string, cwd: string, run: typeof spawnCapped = spawnCapped): Promise<Spawned> {
@@ -813,21 +796,7 @@ export function githubPort(): GithubPort {
       const { mergeQueueOn } = await import("./merge-queue");
       return mergeQueueOn(cwd, repo);
     },
-    queueState: (cwd, repo, branch) => {
-      const [owner, name] = repo.split("/");
-      return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state baseRefName headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
-        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
-        type Node = { number: number; state: string; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
-        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
-        const nodes = parsed.data?.repository?.pullRequests?.nodes;
-        if (!nodes) throw new Error("no pull requests in the answer");
-        const p = nodes[0]; if (!p) return null;
-        const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
-        const last = p.timelineItems?.nodes?.at(-1)?.__typename;
-        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
-      });
-    },
+    ...mergeQueuePort(call),
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(
@@ -873,6 +842,9 @@ export function githubPort(): GithubPort {
     branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
+    cancelRuns: async (repo, runIds) => (await cancelRunsInBulk(repo, runIds, process.cwd(), spawnCapped))
+      .map((r): Got<void> => (r.code === 0 ? { ok: true, value: undefined } : failed(r.argv, r))),
+    failedLog: (repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], process.cwd(), (o) => o),
   };
 }
 
@@ -1166,7 +1138,8 @@ export async function awaitCiEvidence(
           noRun ||= !outcome.run;
           continue;
         }
-        settled.set(check, ciCheckRun(check, deadEnd(check, outcome), elapsed(), ctx));
+        const verdict = deadEnd(check, outcome);
+        settled.set(check, ciCheckRun(check, verdict, elapsed(), ctx, isUnitRow(check) ? await redLogRows(port, repo.value, verdict) : []));
       }
       // ONE RED ENDS THE ROUND, like the local commands (`review-checks.ts`:
       // sequential, stop at the first red). An actionable red used to be

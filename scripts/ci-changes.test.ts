@@ -425,6 +425,9 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     if (path === "needs.prepare-e2e.outputs.shards") return ctx.shards ?? "";
     const step = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
+    // A step's outcome: the first try of `Setup Node` succeeds, so its retry stays out of the plan.
+    const outcome = /^steps\.([\w-]+)\.outcome$/.exec(path);
+    if (outcome) return ctx.steps?.[outcome[1]!]?.outcome ?? "success";
     if (path === "github.event_name") return ctx.event;
     if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
@@ -634,7 +637,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a push to main whose tree a pull request run already judged: no suite, no heavy step", () => {
     const judged = changesOutputs(answerOf(["server/index.ts"]), "true");
     const run = plan(judged, "push");
-    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "growth", "inherit-verdict", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "e2e-shadow", "growth", "inherit-verdict", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 

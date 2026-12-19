@@ -12,7 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { classify, judgeEvent } from "./ci-changes.ts";
-import { declaredQueueChanges, undeclaredDrift } from "./ci-queue-changes.ts";
+import { declaredQueueChanges, queueBase, showAt, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown> };
@@ -375,12 +375,13 @@ export function mergeGroupGaps(text: string): string[] {
     };
     if (!planFrom("true") || planFrom("false")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
-    // gates and gates-2 walked step by step: every step runs here (setup included, so no
-    // measure is skipped behind it), except the PR share of gates and, on push, D24 (no unit of work).
+    // gates and gates-2 walked step by step: every step runs here (setup included), except the PR share of gates,
+    // D24 on push (no unit of work) and retry steps (if: steps.X.outcome == 'failure'), skipped on a green walk by design.
     for (const job of ["gates", "gates-2"]) {
+      const retries = new Set((doc.jobs[job]?.steps ?? []).filter((st: Step) => /^\$\{\{\s*steps\.[\w-]+\.outcome == 'failure'\s*\}\}$/.test(String(st.if ?? ""))).map((st: Step) => st.id ?? st.name ?? ""));
       for (const [name, go] of walkSteps(doc, job, c)) {
         if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
-        if (!go) gaps.push(`${event}: ${job} skips ${name}`);
+        if (!go && !retries.has(name)) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
     for (const name of [...QUEUE_ONLY_GATES, "browsers", "setup", LINT_STEP]) if (!step(doc, "gates", name)) gaps.push(`${event}: gates has no step ${name}`);
@@ -445,10 +446,10 @@ export function pullRequestGaps(text: string): string[] {
   const wide = ctx("pull_request", { wide: "true" });
   for (const job of ["unit-shard", "unit"]) if (!runs(doc, job, wide)) gaps.push(`${job} skipped on a wide PR`);
   if (!runs(doc, "unit-scope", c)) gaps.push("unit-scope does not run on a PR");
+  if (needsClosure(doc, "unit-scope").has("changes")) gaps.push("unit-scope waits for changes");
   if (!step(doc, "gates", "pr-unit")?.run?.includes("--budget=600 --no-full")) gaps.push("gates: runs a wide selection in one job");
   if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
-  const prUnit = step(doc, "gates", "pr-unit");
-  if (!prUnit?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
+  if (!step(doc, "gates", "pr-unit")?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
   // The fast gates: the queue-only steps and the browser install do not run on a PR.
   const prepared = { ...c, steps: { setup: { outcome: "success" } } };
   for (const name of QUEUE_ONLY_GATES) {
@@ -653,6 +654,11 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m)).toContain("changes marks the tree of a PR run as judged");
   });
 
+  for (const [needs, what] of [["changes", "changes"]]) it(`mutation: unit-scope waits for ${what} again, red`, () => {
+    const m = TEXT.replace("  unit-scope:\n    timeout-minutes: 5\n", `  unit-scope:\n    timeout-minutes: 5\n    needs: [${needs}]\n`);
+    expect(pullRequestGaps(m)).toContain(`unit-scope waits for ${what}`);
+  });
+
   it("mutation: gates runs the wide selection too (no --no-full), the touched tests run twice, red", () => {
     const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
@@ -707,7 +713,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(15);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(16);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -866,13 +872,12 @@ describe("the evaluator reads expressions like GitHub", () => {
 });
 
 describe("merge_group and push are the same as on main", () => {
-  const baseText = (() => {
-    const r = Bun.spawnSync(["git", "show", "origin/main:.github/workflows/ci.yml"], { cwd: new URL("..", import.meta.url).pathname, env: gitEnv() });
-    return r.exitCode === 0 ? r.stdout.toString() : TEXT;
-  })();
+  // Against the merge base, not the tip: a branch cut before main changed the queue did not change it (ci-queue-changes.ts).
+  const base = queueBase();
+  const baseText = showAt(base, ".github/workflows/ci.yml") ?? TEXT;
 
-  it("every job and step that runs on the queue and on push is what origin/main runs, or is declared", () => {
-    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges())).toEqual([]);
+  it("every job and step that runs on the queue and on push is what its merge base with origin/main runs, or is declared", () => {
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges(undefined, base))).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {

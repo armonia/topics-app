@@ -22,7 +22,7 @@
  *
  * Pure: no db, no git, no timers. The router reads the card and executes.
  */
-import { HUMAN_AUTHOR } from "../../shared/board";
+import { HUMAN_AUTHOR, parseStatusEvent } from "../../shared/board";
 
 export const MAX_AUTO_BOUNCES = 3;
 
@@ -35,9 +35,39 @@ export const SCHEDULED_BOUNCE_NOTE = "Rimandata dal ripasso a orario";
 /** First words of the reply the scheduled review gives to an agent's own question (sent as is, no round used). */
 export const REVIEWER_ANSWER_NOTE = "Risposta del revisore alla tua domanda"; // allow-italian: the agent-facing wording is the data
 
-/** Is this `system` comment a send-back the agent must read (red bar, scheduled review, reviewer's answer)? */
+/**
+ * Is this `system` comment a send-back the agent must read (red bar, a node delivery refused before review,
+ * scheduled review, reviewer's answer)? The node refusal was missing: on 18/12 eight node cards were refused
+ * three times each by the work-ref check and every rerun started blind, two minutes later, with the same work.
+ */
 export function isSystemSendBack(content: string): boolean {
-  return content.startsWith(RED_BOUNCE_NOTE) || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE);
+  return content.startsWith(RED_BOUNCE_NOTE) || content.startsWith(NODE_PRE_REVIEW_RED_NOTE)
+    || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE);
+}
+
+/** What the agent reads when its node delivery is refused before review: the round and the check's own text. */
+export function nodePreReviewRedMessage(round: number, red: string): string {
+  return `${NODE_PRE_REVIEW_RED_NOTE} (${round} di ${MAX_AUTO_BOUNCES}).\n\n${red.trim()}\n\nSistema il rosso nel tuo ramo e riconsegna.`;
+}
+
+/** The one-line reason a node card is parked with when the refusals ran out and the check is still red. */
+export function nodePreReviewExhaustedReason(name: string, red: string): string {
+  const first = red.trim().split("\n")[0]!.trim().slice(0, 200);
+  return `La consegna del nodo «${name}» non entra in review: rifiutata ${MAX_AUTO_BOUNCES} volte di fila e il controllo è ancora rosso (${first}); serve una persona.`;
+}
+
+/**
+ * Refusals before review of the delivery in course: the `NODE_PRE_REVIEW_RED_NOTE` notes since the card last
+ * came back from review (a reviewer's send-back), or since a person last spoke or moved it. Counting the whole
+ * life of the card spent the cap once and for all: every later delivery went to review unchecked.
+ */
+export function nodePreReviewBounces(comments: readonly RedBounceComment[]): number {
+  return countBackTo(comments, (c) => {
+    if (isPersonWord(c)) return true;
+    if (c.kind !== "status") return false;
+    const ev = parseStatusEvent(c.content);
+    return (!!ev && ev.from === "review" && ev.to !== "review") || (c.author === HUMAN_AUTHOR && c.origin !== "api" && c.origin !== "mcp");
+  }, (c) => c.kind !== "status" && c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE));
 }
 
 /**
@@ -94,11 +124,12 @@ export function mainShowsCheckRed(check: string, mainFailed: readonly string[]):
  * the window (`otherCardsRed` counts the OTHER cards).
  */
 export function inheritedRed(failedChecks: readonly string[], mainFailed: readonly string[], otherCardsRed: (check: string) => number): string | null {
+  // The card is inherited only when EVERY measured red is: one red of its own keeps it the card's fault.
+  if (failedChecks.length === 0) return null;
   for (const name of failedChecks) {
-    if (mainShowsCheckRed(name, mainFailed)) return name;
-    if (otherCardsRed(name) + 1 >= INHERITED_RED_CARDS) return name;
+    if (!mainShowsCheckRed(name, mainFailed) && otherCardsRed(name) + 1 < INHERITED_RED_CARDS) return null;
   }
-  return null;
+  return failedChecks[0];
 }
 
 export interface RedBounceCard {
@@ -141,12 +172,13 @@ export function isPersonWord(c: Omit<RedBounceComment, "content">): boolean {
 
 /** Bounces since the last word a person wrote on the card. */
 export function bouncesSinceHuman(comments: readonly RedBounceComment[]): number {
+  return countBackTo(comments, isPersonWord, (c) => c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE)));
+}
+
+/** The comments that `counts`, read from the newest back to the first one that `stops` (excluded). */
+function countBackTo(comments: readonly RedBounceComment[], stops: (c: RedBounceComment) => boolean, counts: (c: RedBounceComment) => boolean): number {
   let n = 0;
-  for (let i = comments.length - 1; i >= 0; i--) {
-    const c = comments[i]!;
-    if (isPersonWord(c)) break;
-    if (c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE))) n += 1;
-  }
+  for (let i = comments.length - 1; i >= 0 && !stops(comments[i]!); i--) if (counts(comments[i]!)) n += 1;
   return n;
 }
 
@@ -198,10 +230,12 @@ export function noOutcomeMessage(commit: string, tries: number): string {
 }
 
 /** What the agent reads when its card comes back: the round and the failing output. */
-export function redBounceMessage(round: number, checksComment: string): string {
+export function redBounceMessage(round: number, checksComment: string, failLines: readonly string[] = []): string {
   return [
     `${RED_BOUNCE_NOTE} (giro ${round} di ${MAX_AUTO_BOUNCES}). Nessuno deve guardarla finché sono rossi.`,
     checksComment,
+    // The log rows that name the failing tests: a card that came back saw "unit-ci red" and measured another gate.
+    ...(failLines.length ? [["Righe `(fail)` del log (il rosso è nel tuo codice, un merge di main non lo cura):", ...failLines.map((l) => `  ${l}`)].join("\n")] : []),
     "Sistema il rosso nel tuo ramo, committa e rimetti in review con update_task(status=\"review\"). " +
       "Se per uscirne serve una decisione di una persona, dillo con human_ask: solo allora la card aspetta qualcuno.",
   ].join("\n\n");
