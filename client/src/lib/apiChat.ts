@@ -214,7 +214,14 @@ export const chatApi = {
     try {
       return await request<{ ok: boolean; decidedAt: string }>(
         `/sessions/${encodeURIComponent(sessionKey)}/permission-response`,
-        { method: 'POST', body: JSON.stringify({ toolCallId, decision }), signal: ac.signal },
+        {
+          method: 'POST',
+          // allow_always and allow_free loosen a guard: the server takes
+          // them only from the person's interface (PERSON-SIG-09).
+          headers: { 'X-Topics-Action-Origin': 'interface' },
+          body: JSON.stringify({ toolCallId, decision }),
+          signal: ac.signal,
+        },
       );
     } finally {
       clearTimeout(timer);
