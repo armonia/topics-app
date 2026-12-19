@@ -462,6 +462,22 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
   return Array.isArray(task.requires) ? task.requires : null;
 }
 
+/** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
+const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
+
+/**
+ * What a card needs from a machine (MACHINE-20): its declared list, or, when it
+ * declared none, `tool:gh` if its title, description or bar call `gh` or read the CI.
+ * A node with no GitHub credentials would deliver «no change» every time.
+ */
+export function effectiveRequires(
+  task: { requires?: readonly string[] | null; text?: string | null; description?: string | null; bar?: string | null },
+): readonly string[] | null {
+  const declared = declaredRequires(task);
+  if (declared != null) return declared;
+  return GH_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`) ? ["tool:gh"] : null;
+}
+
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
 const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
 
