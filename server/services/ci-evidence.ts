@@ -75,6 +75,8 @@ import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGit
 import { slimBody, splitIncluded } from "./github-etag";
 export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
+import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
+import type { MergeGroupRun } from "./merge-group-verdict";
 import { redLogRows } from "./ci-fail-log";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
@@ -128,6 +130,19 @@ const NO_OWN_COMMIT =
   `Either the work of this card is already in ${CI_BASE_BRANCH}, or it never touched the repo at all.`;
 const E2E_JOB = /^e2e( \(\d+\))?$/;
 const PREPARE_JOB = "prepare-e2e";
+/** The first job of ci.yml: the e2e shards of a run can only be skipped on purpose once it answered. */
+const CHANGES_JOB = "changes";
+/**
+ * THE E2E OF A PULL REQUEST RUN IN THE MERGE GROUP (18/12/2026). Every card paid two
+ * full CI runs, ~28 jobs each, on an organisation that may run 20 at once: the merge
+ * queue sat still for hours. The pull request now runs only the fast checks (gates,
+ * the unit tests it touches) and ci.yml skips its e2e jobs; the merge group still runs
+ * the whole suite before main moves. So a pull request run whose `changes` job is green
+ * and whose e2e jobs are all `skipped` is not a run without a verdict: the row says the
+ * e2e is the queue's, as a skipped row (`ok`, never a claimed pass).
+ */
+export const E2E_DEFERRED_TO_QUEUE =
+  "the pull request CI runs no e2e: the merge group runs the whole e2e suite before main moves";
 /** The jobs whose red stops the e2e shards of a pull request (scripts/e2e-stop-on-red.sh). */
 const SHARD_STOPPERS = new Set(["unit", "gates"]);
 /** The job and step of ci.yml whose conclusion is the unit verdict. */
@@ -171,7 +186,9 @@ export type CiEvidence =
   | { kind: "pending"; run: GithubRun | null }
   | { kind: "pass"; run: GithubRun; jobs: GithubJob[] }
   | { kind: "fail"; run: GithubRun; jobs: GithubJob[]; failed: GithubJob[]; redElsewhere?: string }
-  | { kind: "notMeasured"; run: GithubRun | null; reason: string };
+  | { kind: "notMeasured"; run: GithubRun | null; reason: string }
+  /** The pull request run left every e2e job to the merge group on purpose: nothing to read here, nothing missing either. */
+  | { kind: "deferred"; run: GithubRun; reason: string };
 
 /** `git@github.com:owner/name.git` or `https://github.com/owner/name(.git)` to `owner/name`. */
 export function repoFromRemote(url: string): string | null {
@@ -197,6 +214,20 @@ export function latestCiRun(sha: string, runs: GithubRun[], workflowFile?: strin
   return mine.reduce<GithubRun | null>((best, r) => (!best || r.id > best.id ? r : best), null);
 }
 
+/** The job of ci.yml that runs the specs a pull request touched, for the screens. Its red step is a warning, never the job's verdict. */
+export const PR_SCREENS_JOB = "e2e screens (pull request)";
+const TOUCHED_STEP = "E2E dei file toccati (pull request, per gli scatti)";
+const TOUCHED_WARN_STEP = "Warn on a red touched spec";
+
+/** The screens job when `check:e2e-touched` ended red on it (the warn step only runs then), else null. */
+function redTouchedSpecs(jobs: GithubJob[]): GithubJob | null {
+  const screens = jobs.find((j) => j.name === PR_SCREENS_JOB);
+  const steps = screens?.steps ?? [];
+  const red = steps.some((s) => s.name === TOUCHED_STEP && s.status === "completed" && s.conclusion === "failure")
+    || steps.some((s) => s.name === TOUCHED_WARN_STEP && s.status === "completed" && s.conclusion === "success");
+  return screens && red ? screens : null;
+}
+
 /** The e2e outcome of `sha`, given the runs listed for it and the jobs of its latest run. */
 export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[]): CiEvidence {
   const run = latestCiRun(sha, runs);
@@ -211,6 +242,18 @@ export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[
     return { kind: "notMeasured", run, reason: `${PREPARE_JOB} concluded ${prepare.conclusion ?? "without a conclusion"}: the e2e shards did not run` };
   }
   const e2e = jobs.filter((j) => E2E_JOB.test(j.name));
+  const changes = jobs.find((j) => j.name === CHANGES_JOB);
+  if (e2e.length > 0 && changes?.conclusion === "success"
+    && e2e.every((j) => j.status === "completed" && j.conclusion === "skipped")) {
+    // The full e2e is the queue's, but the touched specs of the card ran in
+    // PR_SCREENS_JOB and its red step is only a warning there (the job is green):
+    // a red touched spec stops the delivery here, not one merge-queue round later.
+    const screens = jobs.find((j) => j.name === PR_SCREENS_JOB);
+    if (screens && screens.status !== "completed") return { kind: "pending", run };
+    const red = redTouchedSpecs(jobs);
+    if (red) return { kind: "fail", run, jobs: [red], failed: [red] };
+    return { kind: "deferred", run, reason: E2E_DEFERRED_TO_QUEUE };
+  }
   if (e2e.length === 0) {
     return run.status === "completed"
       ? { kind: "notMeasured", run, reason: "the CI run finished without any e2e job" }
@@ -463,9 +506,18 @@ export function ciSkipped(check: ReviewCheck, reason: string): CheckRun {
   return { name: check.name, cmd: check.cmd, ok: true, code: 0, ms: 0, timedOut: false, skipped: true, tail: `SKIPPED: ${reason}` };
 }
 
+/** A row the pull request CI left to the merge group: skipped like `ciSkipped`, and it says why. */
+export function ciDeferredToQueue(check: ReviewCheck, reason: string, ctx: RunContext & { ms?: number; run: GithubRun }): CheckRun {
+  return {
+    ...ciSkipped(check, reason), ms: ctx.ms ?? 0, deferredToQueue: true, ciCommit: ctx.run.head_sha,
+    tail: [`SKIPPED: ${reason}`, ...contextLines(ctx.run, ctx)].join("\n"),
+  };
+}
+
 /** The CheckRun of a settled outcome (a pending one is not a row). */
 export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}, failRows: readonly string[] = []): CheckRun {
   if (outcome.kind === "notMeasured") return ciNotMeasured(check, outcome.reason, { ...ctx, ms, run: outcome.run });
+  if (outcome.kind === "deferred") return ciDeferredToQueue(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   const unit = isUnitRow(check);
   const gates = isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
@@ -546,6 +598,14 @@ export interface GithubPort {
   mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
   /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
   queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
+  /** What a re-enqueue needs to know about an open pull request: node id, head, mergeability and the required checks red on its head. Optional: older fakes keep compiling. */
+  requeueState?(cwd: string, repo: string, pr: number): Promise<Got<RequeueState>>;
+  /** Puts the pull request back in the merge queue (GraphQL `enqueuePullRequest`), only if its head is still `expectedHead`. Never `gh pr merge`. */
+  enqueuePullRequest?(cwd: string, pullRequestId: string, expectedHead: string): Promise<Got<"enqueued">>;
+  /** The jobs of the pull request's latest `merge_group` run, or null when the queue never ran one: why the queue threw it out. */
+  mergeGroupRun?(cwd: string, repo: string, pr: number): Promise<Got<MergeGroupRun | null>>;
+  /** The last lines of a job's log, for the card the red goes back to. */
+  jobLogTail?(cwd: string, repo: string, jobId: number): Promise<Got<string>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -575,7 +635,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
@@ -757,21 +817,7 @@ export function githubPort(): GithubPort {
       const { mergeQueueOn } = await import("./merge-queue");
       return mergeQueueOn(cwd, repo);
     },
-    queueState: (cwd, repo, branch) => {
-      const [owner, name] = repo.split("/");
-      return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state baseRefName headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
-        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
-        type Node = { number: number; state: string; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
-        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
-        const nodes = parsed.data?.repository?.pullRequests?.nodes;
-        if (!nodes) throw new Error("no pull requests in the answer");
-        const p = nodes[0]; if (!p) return null;
-        const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
-        const last = p.timelineItems?.nodes?.at(-1)?.__typename;
-        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
-      });
-    },
+    ...mergeQueuePort(call),
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(
