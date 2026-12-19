@@ -635,11 +635,11 @@ jobs:
           scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   # THE SHADOW OF E2E: appends what the shards saw to `e2e-shadow.json` on `ci-state`, a file of its
-  # own (quarantine.json is not touched). Never a verdict: continue-on-error, on a push only, and no
-  # job waits for it. Whether to turn a real e2e quarantine on is decided on these numbers, after 48 h.
+  # own (quarantine.json is not touched). Never a verdict: continue-on-error, on a push and in the merge
+  # queue (where main's real e2e runs), and no job waits for it. Whether to turn a real e2e quarantine on is decided on these numbers, after 48 h.
   e2e-shadow:
     needs: [e2e]
-    if: ${{ always() && github.event_name == 'push' }}
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && needs.e2e.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     continue-on-error: true
@@ -2655,12 +2655,12 @@ jobs:
       # then passed on the same commit. Never a verdict: it is a continue-on-error step, it reads the
       # reports the step above wrote and changes nothing in them, and the quarantine state is not read.
       - name: Record the e2e tests that failed and then passed (shadow)
-        if: ${{ always() && github.event_name == 'push' && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
+        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
         continue-on-error: true
         run: bun run scripts/e2e-shadow.ts record --reports test-results/sub --sha "${{ github.sha }}" --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --shard "${{ matrix.shard }}" --out "e2e-shadow/e2e-${{ matrix.shard }}.json"
 
       - name: Upload what the e2e shadow saw
-        if: ${{ always() && github.event_name == 'push' && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
+        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

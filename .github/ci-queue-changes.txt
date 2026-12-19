@@ -73,3 +73,5 @@ merge_group: job e2e-shadow added or removed
 push: e2e step Record the e2e tests that failed and then passed (shadow) runs differently
 push: e2e step Upload what the e2e shadow saw runs differently
 push: job e2e-shadow added or removed
+merge_group: e2e step Record the e2e tests that failed and then passed (shadow) runs differently
+merge_group: e2e step Upload what the e2e shadow saw runs differently

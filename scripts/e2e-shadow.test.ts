@@ -91,16 +91,20 @@ describe("in the shadow no outcome of CI changes", () => {
     expect(JSON.parse(readFileSync(state, "utf8")).flakes).toHaveLength(1);
   });
 
-  test("ci.yml: the recording steps never fail a job, the new job is a push-only continue-on-error that nothing waits for", () => {
-    const yml = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
-    const step = yml.slice(yml.indexOf("- name: Record the e2e tests that failed"), yml.indexOf("- name: Upload what the e2e shadow saw"));
+  test("ci.yml: the recording steps never fail a job, the new job is a push and merge_group continue-on-error that nothing waits for", () => {
+    const workflow = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
+    const step = workflow.slice(workflow.indexOf("- name: Record the e2e tests that failed"), workflow.indexOf("- name: Upload what the e2e shadow saw"));
     expect(step).toContain("continue-on-error: true");
-    const up = yml.slice(yml.indexOf("- name: Upload what the e2e shadow saw"), yml.indexOf("IL TIER PR NON E' TUTTA LA SUITE"));
+    const up = workflow.slice(workflow.indexOf("- name: Upload what the e2e shadow saw"), workflow.indexOf("IL TIER PR NON E' TUTTA LA SUITE"));
     expect(up).toContain("continue-on-error: true");
-    const job = yml.slice(yml.indexOf("\n  e2e-shadow:\n"), yml.indexOf("\n  quarantine-cap:\n"));
+    const job = workflow.slice(workflow.indexOf("\n  e2e-shadow:\n"), workflow.indexOf("\n  quarantine-cap:\n"));
     expect(job).toContain("continue-on-error: true");
     expect(job).toContain("github.event_name == 'push'");
+    expect(job).toContain("github.event_name == 'merge_group'");
+    expect(job).toContain("needs.e2e.result");
+    expect(step).toContain("github.event_name == 'merge_group'");
+    expect(up).toContain("github.event_name == 'merge_group'");
     expect(job).not.toContain("quarantine.json");
-    expect(yml.match(/needs: \[[^\]]*e2e-shadow[^\]]*\]/g)).toBeNull();
+    expect(workflow.match(/needs: \[[^\]]*e2e-shadow[^\]]*\]/g)).toBeNull();
   });
 });

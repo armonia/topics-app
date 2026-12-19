@@ -40,11 +40,12 @@ export const SHADOW_MAX_FLAKES = 2000;
 export const SHADOW_KEEP_DAYS = 14;
 const ERROR_MAX = 600;
 
-interface PwResult { status?: string; retry?: number; error?: { message?: string }; errors?: Array<{ message?: string }> }
-interface PwTest { projectName?: string; status?: string; results?: PwResult[] }
-interface PwSpec { title?: string; file?: string; tests?: PwTest[] }
-interface PwSuite { title?: string; file?: string; specs?: PwSpec[]; suites?: PwSuite[] }
-export interface PwReport { suites?: PwSuite[] }
+// Only the fields read are named; the index signature lets the real report carry all the others.
+interface PwResult { status?: string; retry?: number; error?: { message?: string }; errors?: Array<{ message?: string }>; [k: string]: unknown }
+interface PwTest { projectName?: string; status?: string; results?: PwResult[]; [k: string]: unknown }
+interface PwSpec { title?: string; file?: string; tests?: PwTest[]; [k: string]: unknown }
+interface PwSuite { title?: string; file?: string; specs?: PwSpec[]; suites?: PwSuite[]; [k: string]: unknown }
+export interface PwReport { suites?: PwSuite[]; [k: string]: unknown }
 
 const RED = new Set(["failed", "timedOut", "interrupted"]);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: strips the ANSI colour codes Playwright puts in messages
