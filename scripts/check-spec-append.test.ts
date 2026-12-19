@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { appendedToSharedSpec } from "./pr-overlap-lib";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 
 const SPEC = "openspec/specs/kanban/spec.md";
 const reqText = (id: string) => `\n### Requirement: ${id} — titolo di ${id}\n\nIl sistema SHALL fare ${id}.\n\n#### Scenario: ${id}\n- **THEN** ok ${id}\n`;
@@ -17,7 +18,7 @@ const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 function git(cwd: string, ...args: string[]) {
-  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", env: gitEnv() });
   return { code: r.status ?? -1, out: r.stdout, err: r.stderr };
 }
 
