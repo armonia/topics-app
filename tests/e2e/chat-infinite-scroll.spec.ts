@@ -679,16 +679,18 @@ test.describe("Infinite scroll della chat", () => {
   for (const [name, width, height] of [["1440", 1440, 900], ["375", 375, 812]] as const) {
     test(`la barra dei metadati compare solo all'hover (${name})`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
-      await page.setViewportSize({ width, height });
+      // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
       const { list } = await openOnTail(page, request);
-      const text = list.getByText(seededText(SEEDED - 1));
+      await page.setViewportSize({ width, height });
+      await expect(list.getByText(seededText(SEEDED - 1))).toBeVisible();
       const row = list.locator('[data-testid="message-meta-row"]').last();
       await expect(row).toHaveCount(1);
       const opacity = () => row.evaluate((el) => Number(getComputedStyle(el).opacity));
       await page.mouse.move(2, 2);
       await expect.poll(opacity).toBe(0);
       await page.screenshot({ path: test.info().outputPath(`metadati-riposo-${name}.png`) });
-      await text.hover();
+      // Hover the bubble group that owns the reveal, not just the text node inside it.
+      await row.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " group ")][1]').hover();
       await expect.poll(opacity).toBeGreaterThan(0.9);
       await page.screenshot({ path: test.info().outputPath(`metadati-hover-${name}.png`) });
     });
