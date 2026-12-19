@@ -7,6 +7,7 @@
  * that project's git remote (or `DEPENDENCY_AUDIT_REPO`); without either,
  * no call is made.
  */
+import { SYSTEM_ASK_CLASS } from "../../shared/ask-class";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -182,7 +183,9 @@ export function createDependencyAuditRound(deps: AuditBoardDeps) {
       if (seen) return;
       const notRun = NOT_RUN.has(run.conclusion);
       const task = deps.svc.create({
-        projectId, status: "todo", createdBy: "cron:ci-watch", idempotencyKey: keyOf(run.id),
+        projectId, status: "review", createdBy: "cron:ci-watch", idempotencyKey: keyOf(run.id),
+        // A card in review with a system ask is a «Ti aspetta» row (shared/waits-on-person.ts), not a todo nobody reads.
+        humanAsk: notRun ? topic.notRunTitle : topic.redTitle, humanAskClass: SYSTEM_ASK_CLASS,
         text: notRun ? topic.notRunTitle : topic.redTitle,
         description: notRun
           ? `${topic.what} ended as ${run.conclusion} without checking anything: ${run.url}\n\nThe card closes by itself when it is green again.`

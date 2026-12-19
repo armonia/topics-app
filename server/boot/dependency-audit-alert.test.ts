@@ -34,7 +34,7 @@ test("a red run opens one card, the next round adds none, green closes it", asyn
   set(red);
   await tick();
   await tick();
-  expect(cards().map((c) => c.status)).toEqual(["todo"]);
+  expect(cards().map((c) => c.status)).toEqual(["review"]);
   set(green);
   await tick();
   expect(cards().map((c) => c.status)).toEqual(["done"]);
@@ -52,7 +52,7 @@ test("a card closed by hand does not come back for the same red run, a new red r
   expect(cards().map((c) => c.status)).toEqual(["done"]);
   set({ ...red, id: 3 });
   await tick();
-  expect(cards().map((c) => c.status).sort()).toEqual(["done", "todo"]);
+  expect(cards().map((c) => c.status).sort()).toEqual(["done", "review"]);
 });
 
 test("an open card absorbs a new red run: still one card until green", async () => {
@@ -61,7 +61,7 @@ test("an open card absorbs a new red run: still one card until green", async () 
   await tick();
   set({ ...red, id: 3 });
   await tick();
-  expect(cards().map((c) => c.status)).toEqual(["todo"]);
+  expect(cards().map((c) => c.status)).toEqual(["review"]);
 });
 
 test("a run that never started opens a card that says so", async () => {
@@ -99,7 +99,7 @@ test("the channels CI is watched by the same round: red on main opens its own ca
   const cards = () => db.query("SELECT text, status FROM tasks WHERE claude_task_id LIKE 'security:channels-ci%'").all() as Array<{ text: string; status: string }>;
   await round();
   await round();
-  expect(cards()).toEqual([{ text: "Channels CI is red on main", status: "todo" }]);
+  expect(cards()).toEqual([{ text: "Channels CI is red on main", status: "review" }]);
   run = { id: 8, conclusion: "success", url: "https://github.com/x/y/actions/runs/8" };
   await round();
   expect(cards().map((c) => c.status)).toEqual(["done"]);
@@ -157,4 +157,26 @@ test("the board id setting resolves to the project path and the card lands on th
   expect(resolveAlertProject(db, PID)).toEqual({ id: board, path: "/work/topics-app" });
   expect(resolveAlertProject(db, "topics-app")).toBeNull();
   expect(resolveAlertProject(db, null)).toBeNull();
+});
+
+test("a red run on main is a row of «Ti aspetta» and the green run takes it away", async () => {
+  const { collectNeedsYou } = await import("../attention/needs-you");
+  const db = freshDb();
+  db.run("INSERT INTO projects (id) VALUES (?)", [PID]);
+  const svc = createTaskService(db);
+  let run: AuditRun | null = { id: 21, conclusion: "failure", url: "https://github.com/x/y/actions/runs/21" };
+  const round = createDependencyAuditRound({
+    db, svc, broadcast: () => {}, projectId: () => PID, latestRun: async () => run, topic: CHANNELS_CI_TOPIC,
+  });
+  // The same walk as `needsYouList` in routers-first: every open card with a `waitOnPerson`.
+  const rows = () => {
+    const cards = (["review", "backlog", "todo", "in_progress"] as const).flatMap((status) =>
+      svc.list({ scope: "all", status }).filter((t) => t.waitOnPerson).map((t) => ({ id: t.id, text: t.text, waitOnPerson: t.waitOnPerson, humanAskClass: t.humanAskClass ?? null })));
+    return collectNeedsYou({ cards, entries: [], snapshots: [] });
+  };
+  await round();
+  expect(rows().map((r) => r.title)).toEqual(["Channels CI is red on main"]);
+  run = { id: 22, conclusion: "success", url: "https://github.com/x/y/actions/runs/22" };
+  await round();
+  expect(rows()).toEqual([]);
 });

@@ -99,5 +99,5 @@ jobs:
       - name: Cargo test, the wall tests that run only on macOS
         run: >
           cargo test --manifest-path services/channels/Cargo.toml
-          --test wall_reap --test muro_reap --test manifest --test handoff --test riavvio
+          --test wall_reap --test muro_reap --test manifest --test handoff --test riavvio --test engine
           --test tools_layout
