@@ -71,6 +71,9 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
+import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "./github-gate";
+import { slimBody, splitIncluded } from "./github-etag";
+export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
 import { redLogRows } from "./ci-fail-log";
 
@@ -559,6 +562,8 @@ export interface GithubPort {
   /** The pull request runs of one branch, any status. */
   branchRuns(repo: string, branch: string): Promise<Got<GithubRun[]>>;
   cancelRun(repo: string, runId: number): Promise<Got<void>>;
+  /** Many cancellations as ONE bulk operation (github-gate.ts: paced, or sent from a node); one answer per id. */
+  cancelRuns?(repo: string, runIds: readonly number[]): Promise<Array<Got<void>>>;
   failedLog?(repo: string, jobId: number): Promise<Got<string>>;
 }
 
@@ -586,7 +591,12 @@ type Spawned = { code: number; out: string; err: string };
 /** How long the output of an exited call may keep draining through a lingering child. */
 const EXIT_DRAIN_MS = 2_000;
 
-export function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
+export async function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
+  if (isGithubCall(argv)) {
+    // The server's one GitHub queue, BEFORE the cap starts. A full queue answers like a failed call (never a throw).
+    try { await githubGate().acquire(githubLane(argv)); }
+    catch (e) { return { code: GITHUB_QUEUE_FULL_CODE, out: "", err: e instanceof Error ? e.message : String(e) }; }
+  }
   return new Promise((resolve) => {
     const ownGroup = process.platform !== "win32";
     let out = "";
@@ -653,46 +663,6 @@ async function call<T>(argv: string[], cwd: string, parse: (out: string) => T): 
  */
 const ETAG_CACHE = new Map<string, { etag: string; body: string }>();
 export const ETAG_CACHE_MAX = 500;
-
-/** Splits `gh api -i` output into status line, headers and body. */
-export function splitIncluded(out: string): { status: number; etag: string | null; body: string } {
-  const text = out.replace(/\r\n/g, "\n");
-  const cut = text.indexOf("\n\n");
-  const head = cut < 0 ? text : text.slice(0, cut);
-  const body = cut < 0 ? "" : text.slice(cut + 2);
-  const status = Number(head.match(/^HTTP\/\S+\s+(\d{3})/)?.[1] ?? 0);
-  const etag = head.match(/^etag:\s*(.+)$/im)?.[1]?.trim() ?? null;
-  return { status, etag, body };
-}
-
-/**
- * The cached copy keeps only what the readers look at. A runs page carries a
- * `repository` and `head_repository` object per run (most of its ~100 KB) and a
- * jobs page a full record per step: nested objects of each listed item are
- * dropped and steps keep name, status and conclusion. Same answer for every
- * reader (GithubRun, GithubJob, main-ci-watch), a fraction of the memory.
- */
-export function slimBody(body: string): string {
-  let parsed: unknown;
-  try { parsed = JSON.parse(body); } catch { return body; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
-  const page = parsed as Record<string, unknown>;
-  for (const field of ["workflow_runs", "jobs"]) {
-    const list = page[field];
-    if (!Array.isArray(list)) continue;
-    page[field] = list.map((item) => {
-      if (!item || typeof item !== "object") return item;
-      const kept: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
-        if (k === "steps" && Array.isArray(v)) {
-          kept.steps = v.map((st: Record<string, unknown>) => ({ name: st?.name, status: st?.status, conclusion: st?.conclusion }));
-        } else if (!v || typeof v !== "object" || Array.isArray(v)) kept[k] = v;
-      }
-      return kept;
-    });
-  }
-  return JSON.stringify(page);
-}
 
 /** `gh api <path>` with If-None-Match: a 304 returns the cached body for free. */
 export async function conditionalApi(path: string, cwd: string, run: typeof spawnCapped = spawnCapped): Promise<Spawned> {
@@ -847,6 +817,8 @@ export function githubPort(): GithubPort {
     branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
+    cancelRuns: async (repo, runIds) => (await cancelRunsInBulk(repo, runIds, process.cwd(), spawnCapped))
+      .map((r): Got<void> => (r.code === 0 ? { ok: true, value: undefined } : failed(r.argv, r))),
     failedLog: (repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], process.cwd(), (o) => o),
   };
 }
