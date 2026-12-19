@@ -136,6 +136,8 @@ export function goalStepsAsTodo(args: unknown): ToolCallDetail | null {
 
 /** The tools that open a page in the in-app browser, under the names they travel with. */
 const OPEN_PANE_NAMES = new Set(["open_browser_pane", "mcp__topics__open_browser_pane"]);
+/** `phone_test` answers a picture or a video as `[media: path]`: shown as a marker, like a page opening. */
+const PHONE_TEST_NAMES = new Set(["phone_test", "mcp__topics__phone_test"]);
 const BROWSER_OPEN_NAMES = new Set(["browser_open", "mcp__topics__browser_open"]);
 
 /** The outcome line of `open_browser_pane` (`server/mcp/topics-mcp-server.ts`),
@@ -204,6 +206,15 @@ function browserOpenDetail(c: string, a: Record<string, unknown>, result: string
   };
 }
 
+/** A `phone_test` that left a picture or video: the page it shows and the file. Null otherwise. */
+function phoneTestDetail(a: Record<string, unknown>, result: string | undefined): ToolCallDetail | null {
+  if (!result) return null;
+  const media = OPENED_MEDIA.exec(result)?.[1];
+  const url = s(a.url) ?? /^Page: (\S+)$/m.exec(result)?.[1];
+  if (!media || !url) return null;
+  return { type: "browser", url, name: "phone", media, result };
+}
+
 /**
  * Build a `ToolCallDetail` from a tool name + args. Result string optional:
  * the caller passes it on tool_result events to enrich `output`/`content`/
@@ -223,6 +234,11 @@ export function deriveToolDetail(
   if (!opts?.failed && (OPEN_PANE_NAMES.has(c) || BROWSER_OPEN_NAMES.has(c))) {
     const opened = browserOpenDetail(c, a, result);
     if (opened) return opened;
+  }
+
+  if (!opts?.failed && PHONE_TEST_NAMES.has(c)) {
+    const shot = phoneTestDetail(a, result);
+    if (shot) return shot;
   }
 
   if (isGoalStepsTool(name)) {

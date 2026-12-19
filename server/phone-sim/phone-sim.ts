@@ -8,6 +8,7 @@
  * Every non-real backend states what it cannot measure (fps, heat, memory of a real phone).
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { createRequire } from "module";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
 
@@ -15,7 +16,7 @@ export type PhoneBackend = "ios-simulator" | "android-emulator" | "webkit-playwr
 export type PhoneAction = "open" | "screenshot" | "record_start" | "record_stop" | "console" | "close" | "status";
 
 export interface RunResult { code: number; stdout: string; stderr: string }
-export type Runner = (cmd: string[], opts?: { timeoutMs?: number }) => Promise<RunResult>;
+export type Runner = (cmd: string[], opts?: { timeoutMs?: number; stdoutFile?: string }) => Promise<RunResult>;
 /** Spawns a long-lived process and returns its pid (video recording). */
 export type Spawner = (cmd: string[], maxSeconds: number) => number;
 
@@ -28,6 +29,9 @@ export interface PhoneEnv {
   /** State files (recording pid). */
   stateDir: string;
   hasPlaywrightWebkit: () => Promise<boolean>;
+  /** Absolute path of the playwright module the server resolves, so a script run from the temp dir can load it. */
+  playwrightModule: () => string | null;
+  sleep: (seconds: number) => Promise<void>;
   now: () => number;
 }
 
@@ -130,7 +134,7 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     if (!url) throw new Error("open needs a url");
     const r = await env.run(["xcrun", "simctl", "openurl", udid, url]);
     if (!ok(r)) throw new Error(`openurl failed: ${r.stderr.trim()}`);
-    await env.run(["sleep", String(Math.min(seconds ?? 3, 30))]);
+    await env.sleep(Math.min(seconds ?? 3, 30));
     const media = await shot();
     return { text: `Opened ${url} in Safari on the iOS Simulator.`, media };
   }
@@ -158,7 +162,7 @@ async function stopRecording(env: PhoneEnv, backend: string): Promise<Omit<Phone
   const { pid, file } = JSON.parse(readFileSync(f, "utf-8")) as { pid: number; file: string };
   try { process.kill(pid, "SIGINT"); } catch { /* already finished */ }
   rmSync(f, { force: true });
-  await env.run(["sleep", "2"]);
+  await env.sleep(2);
   return { text: "Recording stopped.", media: file };
 }
 
@@ -167,7 +171,7 @@ async function stopRecording(env: PhoneEnv, backend: string): Promise<Omit<Phone
 async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | undefined): Promise<Omit<PhoneResult, "backend">> {
   const shot = async () => {
     const file = join(env.mediaDir, `phone-android-${stamp(env)}.png`);
-    const r = await env.run(["sh", "-c", `adb exec-out screencap -p > '${file}'`]);
+    const r = await env.run(["adb", "exec-out", "screencap", "-p"], { stdoutFile: file });
     if (!ok(r)) throw new Error(`screencap failed: ${r.stderr.trim()}`);
     return file;
   };
@@ -175,7 +179,7 @@ async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | u
     case "open": {
       if (!url) throw new Error("open needs a url");
       await env.run(["adb", "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url]);
-      await env.run(["sleep", "3"]);
+      await env.sleep(3);
       return { text: `Opened ${url} on the Android device.`, media: await shot() };
     }
     case "screenshot": return { text: "Screenshot taken.", media: await shot() };
@@ -203,8 +207,8 @@ async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | u
 // ---------- WebKit (Playwright) ----------
 
 /** One-shot script: load the page with an iPhone profile, capture console and a screenshot. */
-export function webkitScript(url: string, out: string, waitMs: number): string {
-  return `const { webkit, devices } = require("playwright");
+export function webkitScript(url: string, out: string, waitMs: number, playwright: string): string {
+  return `const { webkit, devices } = require(${JSON.stringify(playwright)});
 (async () => {
   const b = await webkit.launch();
   const c = await b.newContext({ ...devices["iPhone 15"] });
@@ -227,9 +231,11 @@ async function webkitAction(env: PhoneEnv, action: PhoneAction, url: string | un
   if (action === "record_start" || action === "record_stop") return { text: "Video is not available on webkit-playwright; use screenshots, or the ios-simulator backend on macOS." };
   if (action === "screenshot" || action === "console") return { text: "This backend is one-shot: call open (it returns the screenshot and the console of that load)." };
   if (!url) throw new Error("open needs a url");
+  const playwright = env.playwrightModule();
+  if (!playwright) throw new Error(webkitMissing());
   const out = join(env.mediaDir, `phone-webkit-${stamp(env)}.png`);
   const script = join(tmpdir(), `phone-webkit-${stamp(env)}.cjs`);
-  writeFileSync(script, webkitScript(url, out, Math.min(seconds ?? 3, 30) * 1000));
+  writeFileSync(script, webkitScript(url, out, Math.min(seconds ?? 3, 30) * 1000, playwright));
   const r = await env.run(["node", script], { timeoutMs: 90_000 });
   rmSync(script, { force: true });
   if (!ok(r)) throw new Error(`webkit run failed: ${r.stderr.trim()}`);
@@ -249,11 +255,20 @@ export async function phoneTest(env: PhoneEnv, p: { action: PhoneAction; url?: s
     const r = picked === "ios-simulator" ? await iosAction(env, p.action, p.url, p.seconds)
       : picked === "android-emulator" ? await androidAction(env, p.action, p.url)
       : await webkitAction(env, p.action, p.url, p.seconds);
-    const media = r.media ? `\n[media: ${r.media}]` : "";
+    const pageFile = join(env.stateDir, "phone-last-url.txt");
+    if (p.action === "open" && p.url) writeFileSync(pageFile, p.url);
+    // The page the picture shows rides in the result, so the chat can name it on a screenshot or a video too.
+    const page = p.action === "open" ? p.url : existsSync(pageFile) ? readFileSync(pageFile, "utf-8") : undefined;
+    const media = r.media ? `${page ? `\nPage: ${page}` : ""}\n[media: ${r.media}]` : "";
     return `${r.text}\n${BACKEND_NOTES[picked]}${media}`;
   } catch (e) {
     return `phone_test (${picked}) failed: ${(e as Error).message}`;
   }
+}
+
+/** The playwright the server itself depends on, by absolute path (a script in the temp dir has no node_modules around it). */
+function playwrightPath(): string | null {
+  try { return createRequire(import.meta.url).resolve("playwright-core"); } catch { return null; }
 }
 
 /** The real environment: Bun processes, files under the app data dir. */
@@ -266,9 +281,16 @@ export function realPhoneEnv(): PhoneEnv {
     now: () => Date.now(),
     run: async (cmd, opts) => {
       const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts?.timeoutMs ?? 30_000 });
+      if (opts?.stdoutFile) {
+        const [bytes, stderr, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text(), proc.exited]);
+        if (code === 0) writeFileSync(opts.stdoutFile, new Uint8Array(bytes));
+        return { code, stdout: "", stderr };
+      }
       const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
       return { code, stdout, stderr };
     },
+    sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
+    playwrightModule: playwrightPath,
     spawn: (cmd, maxSeconds) => {
       // SIGINT at the cap so the recorder can close the video file
       const proc = Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", timeout: (maxSeconds + 5) * 1000, killSignal: "SIGINT" });
@@ -276,9 +298,11 @@ export function realPhoneEnv(): PhoneEnv {
       return proc.pid;
     },
     hasPlaywrightWebkit: async () => {
+      const mod = playwrightPath();
+      if (!mod) return false;
       try {
         // runtime-dep-ok: optional probe for the Playwright fallback, a missing node just means the backend is unavailable
-        const proc = Bun.spawn(["node", "-e", 'const {webkit}=require("playwright");process.exit(require("fs").existsSync(webkit.executablePath())?0:1)'], { stdout: "ignore", stderr: "ignore", timeout: 15_000 });
+        const proc = Bun.spawn(["node", "-e", "const {webkit}=require(process.argv[1]);process.exit(require('fs').existsSync(webkit.executablePath())?0:1)", mod], { stdout: "ignore", stderr: "ignore", timeout: 15_000 });
         return (await proc.exited) === 0;
       } catch { return false; }
     },
