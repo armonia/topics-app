@@ -60,3 +60,38 @@ temporary folder SHALL be refused; the Keychain lookup SHALL be skipped.
 - **GIVEN** a test data folder with no `engine.json` and Topics running on 3333
 - **WHEN** the test resolves the Topics base and calls the production address
 - **THEN** both fail with the guard message and a local probe receives no request
+
+### Requirement: CHANNELS-PROGRESS-01 — A progress line says where the work stands, not the raw log
+
+A progress line of a running job SHALL tell the person waiting where the work
+stands. A new job of the same work (same turn, same agent, a relaunch, or the
+same group within 30 minutes) SHALL inherit the work's start, name and
+estimate, so the clock counts from the work and a higher estimate is told as
+revised. The step SHALL be a readable sentence: no file paths, ISO times, tool
+names or machine load; a provider quota that ran out SHALL be told as what
+stops the work and until when, in local time. Past the estimate the line SHALL
+say so once and then what the work is still doing.
+
+#### Scenario: a second agent continues the same work
+- **GIVEN** a job of a work already announced with a name and an estimate
+- **WHEN** a new job of the same work reaches its first progress line
+- **THEN** the line carries the work's name, the time since the work started and its estimate
+
+#### Scenario: a quota error is the last step
+- **GIVEN** a job whose last step is a provider usage-window error with an ISO reset time
+- **WHEN** its progress line is written
+- **THEN** the line says the work is stopped by the quota and when it resumes, in local time, with no ISO time
+
+### Requirement: CHANNELS-STEER-01 — An answer to a message joined into a running turn rings as a new message
+
+When a message joins a turn that already showed a message in the chat (a
+progress message growing by edits), the turn's final text SHALL leave as a new
+message in the outbox, never as an edit of the message already shown: an edit
+on Discord, WhatsApp or Telegram notifies nobody and stays above, out of view.
+The first progress message counts even after a channel renews it. A turn with
+no joined message keeps streaming its final text into its own progress message.
+
+#### Scenario: the person writes while the turn runs
+- **GIVEN** a turn whose first output is already in the chat
+- **WHEN** a message from the person joins the turn and the turn answers it
+- **THEN** the answer is a new outbox message and no edit of the earlier message carries it
