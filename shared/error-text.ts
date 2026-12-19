@@ -14,9 +14,9 @@ const FALLBACK = "errore del servizio"; // allow-italian: chat text written by t
 function sentenceOf(value: unknown, depth = 0): string | null {
   if (typeof value === "string") return value.trim() || null;
   if (!value || typeof value !== "object" || depth > 3) return null;
-  const rec = value as Record<string, unknown>;
+  const fields = value as Record<string, unknown>;
   for (const key of ["message", "detail", "error", "reason"]) {
-    const found = sentenceOf(rec[key], depth + 1);
+    const found = sentenceOf(fields[key], depth + 1);
     if (found) return found;
   }
   return null;
