@@ -345,14 +345,17 @@ function App() {
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.
+  // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.
+  const openQuestionSendRef = useRef(sendMessage);
+  openQuestionSendRef.current = sendMessage;
   useEffect(() => {
-    registerOpenQuestionSender(sendMessage);
+    registerOpenQuestionSender((...args: Parameters<typeof sendMessage>) => openQuestionSendRef.current(...args));
     loadAllOpenQuestions();
     const off = onWSMessage((msg) => {
       if (msg.type === 'open-questions:updated') setChatOpenQuestions(msg.topicId, msg.questions);
     });
     return () => { off(); registerOpenQuestionSender(null); };
-  }, [onWSMessage, sendMessage]);
+  }, [onWSMessage]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes

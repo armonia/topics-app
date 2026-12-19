@@ -11,6 +11,8 @@ let all: readonly OpenQuestion[] = [];
 const listeners = new Set<() => void>();
 
 function publish(next: readonly OpenQuestion[]): void {
+  // Same list again: no listener wakes, so the app does not re-render for nothing.
+  if (next.length === all.length && next.every((q, i) => q === all[i])) return;
   all = next;
   for (const l of listeners) l();
 }
