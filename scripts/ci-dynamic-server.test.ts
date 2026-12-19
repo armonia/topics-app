@@ -170,7 +170,7 @@ describe("fallback type", () => {
 
 // Answers shaped as Hetzner Cloud and GitHub send them (GET /pricing: gross and net per location, as strings).
 const price = (gross: string, location = "loc") => ({ location, price_hourly: { net: String(Number(gross) / 1.22), gross }, price_monthly: { net: "1", gross: "1" } });
-const PRICING = {
+const PRICE_LIST = {
   pricing: {
     currency: "EUR",
     vat_rate: "22.00",
@@ -193,7 +193,7 @@ function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, url, body });
     const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
-    if (url.endsWith("/pricing")) return json(PRICING);
+    if (url.endsWith("/pricing")) return json(PRICE_LIST);
     if (url.includes("/servers?label_selector")) return json({ servers: opts.servers ?? [], meta: { pagination: { page: 1, per_page: 25, total_entries: (opts.servers ?? []).length } } });
     if (url.endsWith("/firewalls?label_selector=topics-ci-ledger%3D1")) return json({ firewalls: opts.box ? [opts.box] : [] });
     if (url.endsWith("/firewalls") && method === "POST") return json({ firewall: { id: 55, labels: body.labels } }, 201);

@@ -346,13 +346,13 @@ export async function removeRunners(cfg: Config, ghToken: string, f: Fetch = fet
 }
 
 type Gross = { price_hourly: { net: string; gross: string }; location: string };
-type Pricing = { pricing: { server_types: { name: string; prices: Gross[] }[]; primary_ips: { type: string; prices: Gross[] }[] } };
+type PriceList = { pricing: { server_types: { name: string; prices: Gross[] }[]; primary_ips: { type: string; prices: Gross[] }[] } };
 
 /** Hourly price per type at our location, gross and with the IPv4 address (the one we keep) included. Types Hetzner does not price here are dropped. */
 export async function resolveTypes(cfg: Config, f: Fetch = fetch): Promise<ServerType[]> {
   const r = await f(`${HETZNER_API}/pricing`, { headers: authHeaders(cfg) });
   if (!r.ok) throw await failure(r, "pricing");
-  const p = ((await r.json()) as Pricing).pricing;
+  const p = ((await r.json()) as PriceList).pricing;
   const ipv4 = Number(p.primary_ips.find((x) => x.type === "ipv4")?.prices.find((x) => x.location === cfg.location)?.price_hourly.gross);
   if (!Number.isFinite(ipv4)) throw new Error(`no IPv4 price at ${cfg.location}`);
   const out: ServerType[] = [];
