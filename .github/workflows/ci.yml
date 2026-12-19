@@ -335,9 +335,20 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (plan of the PR)
+        id: setup-node
         if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.e2e == 'true' }}
         continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (plan of the PR) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -467,7 +478,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -741,8 +763,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by route imports)
-        timeout-minutes: 5
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by route imports) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -806,7 +838,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -946,6 +989,7 @@ jobs:
           python3 deploy/permanent-node/ci-governor.py --selftest
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
+          bash scripts/ci-stranded-booking.test.sh
           bash scripts/bot-push-main.queue.test.sh
           bash scripts/light-placement.test.sh
           bun test scripts/light-placement.jobs.test.ts
@@ -1580,7 +1624,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1691,6 +1746,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/ci-rerun-starved.test.sh
 
+      # The cancel of a merge group stranded on a booking label no runner serves
+      # (ci-stranded-booking.yml). The failure it guards: the head group queued 90 minutes on
+      # its booking label (18/12), or a group cancelled that was only waiting its turn. No network.
+      - name: Gruppi di merge bloccati su una prenotazione (ci-stranded-booking)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/ci-stranded-booking.test.sh
+
       # The wait for an empty merge queue before the release bump push. The failure it
       # guards: a bump pushed under a full queue restarts every group. No network.
       - name: Wait for an empty merge queue before the release bump (bot-push-main)
@@ -1754,7 +1816,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -1919,8 +1992,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by the server)
+        id: setup-node
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by the server) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2318,8 +2402,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (node-pty native bridge used by the server)
+        id: setup-node
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by the server) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -2906,7 +3001,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node (the spec-flow CLI runs on node)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (the spec-flow CLI runs on node) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -3011,7 +3117,18 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
       - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
         uses: actions/setup-node@v5
         with:
           node-version: 20
