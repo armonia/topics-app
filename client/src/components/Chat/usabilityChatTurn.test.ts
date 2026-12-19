@@ -1,9 +1,11 @@
 /**
  * @covers CHAT-USAB-02
  * @covers CHAT-USAB-04
+ * @covers CHAT-USAB-12
  * @covers CHAT-USAB-13
  */
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { foldFinishedTurn, type FoldableGroup } from './turnFold';
 import { explainCommand } from './shellExplain';
 import { buildToolDisplayLabel, resolveToolDetail } from './toolDetail';
@@ -55,5 +57,14 @@ describe('CHAT-USAB-02: the command leads, the description is secondary', () => 
     const e = explainCommand('FOO=1 frobnicate --x')!;
     expect(e.program).toBe('frobnicate');
     expect(e.summary).toBeUndefined();
+  });
+});
+
+describe('CHAT-USAB-12: the message toolbar stays inside the message', () => {
+  test('the toolbar is anchored at the top edge, not above it', () => {
+    const src = readFileSync(new URL('./MessageBubble.tsx', import.meta.url), 'utf8');
+    const m = src.match(/className=\{`absolute (\S+) right-1 flex flex-wrap/);
+    expect(m).not.toBeNull();
+    expect(m![1]).toBe('top-0');
   });
 });
