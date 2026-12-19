@@ -366,8 +366,12 @@ export function mergeGroupGaps(text: string): string[] {
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
     // gates and gates-2 walked step by step: every step runs here (setup included, so no
     // measure is skipped behind it), except the PR share of gates and, on push, D24 (no unit of work).
+    // A retry step runs only when the step before it failed: skipped on a green walk, by design.
+    const isRetry = (st: Step) => /^\$\{\{\s*steps\.[\w-]+\.outcome == 'failure'\s*\}\}$/.test(String(st.if ?? ""));
     for (const job of ["gates", "gates-2"]) {
+      const retries = new Set((doc.jobs[job]?.steps ?? []).filter(isRetry).map((st) => st.id ?? st.name ?? st.uses ?? ""));
       for (const [name, go] of walkSteps(doc, job, c)) {
+        if (retries.has(name)) continue;
         if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
         if (!go) gaps.push(`${event}: ${job} skips ${name}`);
       }
