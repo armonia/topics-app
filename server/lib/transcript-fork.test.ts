@@ -96,6 +96,17 @@ describe('findForkContinuation', () => {
     expect(found).toBeNull();
   });
 
+  it('non interroga il database per i file più vecchi del nostro (costo a riposo)', async () => {
+    for (let i = 0; i < 20; i++) write(`0000000${i}-vecchio.jsonl`, [user('u1', 'ciao')], 600 + i);
+    const parent = write('11111111-aaaa.jsonl', [user('u1', 'ciao')], 60);
+    const asked: string[] = [];
+    await findForkContinuation({
+      currentPath: parent, consumedBytes: statSync(parent).size,
+      isPathTaken: (p) => { asked.push(p); return false; },
+    });
+    expect(asked).toEqual([]);
+  });
+
   it('non riesamina un candidato già scartato e immutato (cache dei rifiuti)', async () => {
     const parent = write('11111111-aaaa.jsonl', [user('u1', 'ciao')], 60);
     const stranger = write('33333333-cccc.jsonl', [user('z1', 'altro')], 1);

@@ -429,3 +429,13 @@ MISURA: `bun test server/routes/tasks.node-run-create.test.ts` green.
 - **GIVEN** a session with no mirror bound to it
 - **WHEN** it calls `create_task`
 - **THEN** the card SHALL be created
+
+### Requirement: MACHINE-52 - A card citing another card's attachments stays on the Mac that holds them
+
+A card whose text names another card's attachments (an attachment word next to a card id) SHALL NOT be sent to a node or the cloud: those files live in the media folder of the Mac and a node never receives them. Declaring `requires` (even empty) SHALL free it.
+
+MISURA: `bun test server/services/dispatch-overflow.cited-attachments.test.ts` green.
+
+#### Scenario: a patch attached to another card
+- **GIVEN** a card saying to apply the patch attached to another card id
+- **THEN** it SHALL NOT be eligible for overflow

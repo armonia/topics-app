@@ -202,6 +202,14 @@ const CITED_PATH = /(?:^|[\s`'"(])((?:~\/|\/Users\/)[^\s`'")]+)/g;
 /** Work only this machine can do whatever the bridge carries: native apps, Xcode, the Keychain, the real screen. */
 const MAC_ONLY_WORK = /\bxcode\b|\bswiftui\b|\bappkit\b|\bkeychain\b|portachiavi|\blaunchctl\b|\blaunchd\b|LaunchAgents|schermo vero|real screen|\bcliclick\b|\bosascript\b/i; // allow-italian: words a card is written with
 
+/** Another card's attachments live in this Mac's media folder; neither a node nor the bridge pack carries them. */
+const CITED_CARD_ATTACHMENTS = /\b(?:attachments?|attached|allegat[oiae]|allegati)\b[^\n]{0,80}?\b(?=[a-f]*\d)[0-9a-f]{8}\b|\b(?=[a-f]*\d)[0-9a-f]{8}\b[^\n]{0,40}?\b(?:attachments?|allegat[oiae])\b/i; // allow-italian: the words a card is written with
+
+/** The text that cites another card's attachments, or null. */
+export function citedCardAttachments(text: string): string | null {
+  return CITED_CARD_ATTACHMENTS.exec(text)?.[0].trim() ?? null;
+}
+
 /** The Mac paths a card's text names, trailing punctuation trimmed. */
 export function citedMacPaths(text: string): string[] {
   const out = new Set<string>();
@@ -222,6 +230,8 @@ export function bridgeCovers(
   if (!cfg.enabled) return false;
   const text = `${task.text ?? ""}\n${task.description ?? ""}`;
   if (MAC_ONLY_WORK.test(text)) return false;
+  // The pack carries named paths, not another card's media folder: the cloud would not find those files.
+  if (citedCardAttachments(text)) return false;
   return citedMacPaths(text).every((p) => checkBridgePath(cfg, p, extraRoots).ok);
 }
 

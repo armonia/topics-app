@@ -14,8 +14,9 @@ import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/board";
 import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, hasRecordedTodoWait, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
-import { homedir } from "node:os";
-import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB, freeDiskGB } from "./dispatch-capacity";
+import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
+import { fullestWorktreeVolume } from "../lib/worktree-disk";
+import { worktreeRootDir } from "./worktree-root";
 import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
@@ -70,14 +71,14 @@ export function cureDepsOf(
   db: Database,
   svc: CureDeps["svc"] & { getBoardSettings(projectId: string): { dispatchModel?: string | null } },
   dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void },
-  /** Folder the dispatcher measures its disk floor on; absent = the home folder. */
-  worktreesPath?: () => string,
+  /** Free GB of the fullest worktree volume (`nodeWorktreeFreeGb`): the figure the dispatcher's floor reads. */
+  diskGB?: () => number | null,
 ): CureDeps {
   return {
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
-    resourceFloorActive: () => resourceFloorActiveNow(worktreesPath ? { diskGB: () => freeDiskGB(worktreesPath()) } : {}),
+    resourceFloorActive: () => resourceFloorActiveNow({ diskGB }),
   };
 }
 
@@ -85,14 +86,12 @@ export function cureDepsOf(
  * Is a machine floor holding cards right now? The memory floor is the one the
  * dispatcher applies for the runtime in force: 12 GB when agents are CLI
  * processes, 6 GB native. A fixed 12 read "floor active" on a native machine with
- * 8 GB free, where the dispatcher was admitting. The disk is read where the
- * dispatcher reads it (the worktrees folder): the home folder can sit on another
- * volume, and a full one there kept the self-check red while the queue ran.
+ * 8 GB free, where the dispatcher was admitting.
  */
 export function resourceFloorActiveNow(read: {
   diskGB?: () => number | null; memGB?: () => number | null; diskFloorGB?: () => number; runtime?: () => string;
 } = {}): boolean {
-  const disk = (read.diskGB ?? (() => freeDiskGB(homedir())))();
+  const disk = (read.diskGB ?? (() => fullestWorktreeVolume([worktreeRootDir()])?.freeGb ?? null))();
   const mem = (read.memGB ?? (() => availableMemGB()))();
   const memFloor = (read.runtime ?? resolveAgentRuntime)() === "cli" ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB;
   return (disk != null && disk < (read.diskFloorGB ?? resolveWorktreeDiskFloorGb)()) || (mem != null && mem < memFloor);

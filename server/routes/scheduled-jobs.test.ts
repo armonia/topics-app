@@ -16,6 +16,7 @@ import { deviceTimeZone } from "../lib/device-time-zone";
 import type { AppContext } from "../types";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { PID } from "../services/tasks-test-db";
+import { projectIdForPath } from "../../shared/board-base";
 import type { KeyObject } from "node:crypto";
 
 let db: Database;
@@ -295,6 +296,14 @@ describe("SCHED-12: converting an agent job into a card is the person's, on a bo
     expect(data.action).toMatchObject({ kind: "card", prompt: "Summarise the week", model: "model-x", text: "Weekly report" });
     expect(data.projectId).toBe(PID);
     expect(JSON.parse(stored().action_json).kind).toBe("card");
+  });
+
+  test("the board id the picker sends (the hash of the project path) names a registered project", async () => {
+    db.query("INSERT INTO projects (id, path) VALUES ('uuid-row', '/work/hashed')").run();
+    const boardId = projectIdForPath("/work/hashed");
+    const { status, data } = await convert({ projectId: boardId }, { signed: true });
+    expect(status).toBe(200);
+    expect(data.projectId).toBe(boardId);
   });
 
   test("the verified person naming no board, or not a string, gets 400 and the job stays an agent job", async () => {
