@@ -61,7 +61,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
 
   /** An `in_progress` card bound to a topic with no live turn: what a resume finds. */
-  function seedResuming(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: string[]; claudeTaskId?: string; uncommitted?: number } = {}) {
+  function seedResuming(h: ReturnType<typeof harness>, id: string, extra: { stayLocal?: boolean; requires?: readonly string[]; claudeTaskId?: string; uncommitted?: number } = {}) {
     const ts = new Date(h.now()).toISOString();
     h.db.run("INSERT OR IGNORE INTO topics (id) VALUES (?)", [`topic-${id}`]);
     h.db.run(
@@ -70,7 +70,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
        VALUES (?, ?, 'in ripresa', ?, 'in_progress', ?, ?, 1, ?, ?, 'topics/prior-lavoro', ?, ?, ?)`,
       [id, PID, "lavoro da riprendere", ts, ts, extra.stayLocal ? 1 : 0, `topic-${id}`, extra.claudeTaskId ?? null, extra.uncommitted ?? 0, ts],
     );
-    if (extra.requires) h.svc.update({ taskId: id, actor: "human", by: "owner", patch: { requires: extra.requires } });
+    if (extra.requires) h.svc.update({ taskId: id, actor: "human", by: "owner", patch: { requires: [...extra.requires] } });
   }
   /** Resume once to start the clock, wait past the release window, resume again. */
   async function resumeTwice(h: ReturnType<typeof harness>, id: string) {
