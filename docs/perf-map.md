@@ -973,22 +973,23 @@ says what the gate is defending.
 
 ## Avvio a freddo (2026-12-19, card 23c615c6)
 
-Method: quit the Tauri client (`osascript ... to quit`), wait 6 s, `open -a Topics`,
-poll every 0.2 s for (a) the client process and (b) its first ESTABLISHED TCP
-connection to the local server. The server stays up (it is a separate process),
-so this is the cost of the CLIENT cold start, not of the host. 5 runs, Apple
-silicon, v2.x release build, the machine under normal agent load.
+Method: quit the Tauri client (`osascript ... to quit`), wait 6 s, note the clock,
+`open -a Topics`, and stop the clock at the first `POST /api/history/<topic>` in
+the server log (the chat asking for its messages, 20-28 ms to answer). The server
+stays up (it is a separate process), so this is the cost of the CLIENT cold
+start, not of the host. 5 runs, Apple silicon, v2.x release build, the machine
+under normal agent load.
 
-| run | process alive | first connection to server |
-|---|---|---|
-| 1-5 | 0.04-0.05 s | 0.83-0.84 s (spread under 10 ms) |
+| run | launch to first chat request |
+|---|---|
+| 1-5 | 1.50, 1.45, 2.22, 1.83, 1.56 s (median 1.56 s) |
 
-Limit: "first usable chat" is approximated by the first server connection, not by a
-painted frame; WebKit rendering of the chat comes after it and is not in the
-number. The shell itself is ready in under 1 s, which is already native Rust
-(Tauri), so a full native rewrite has nothing left to win on this leg: the
-remaining time is WebKit loading the bundle, which a native UI would replace
-only by dropping the web engine.
+Milestones: client process alive at 0.04 s, first data request of the bundle
+(`/api/hub-live`) at about 1.1 s, chat history request at about 1.5 s. Painting
+adds a frame or two after that and is not in the number. The shell is already
+native Rust (Tauri); the remaining time is WebKit loading the bundle, which a
+native UI would replace only by dropping the web engine, so a native app could
+win at most about 1 s of 1.5 s, once per launch.
 
 ## Energia (card 23c615c6, 2026-12-19)
 
@@ -1000,7 +1001,7 @@ processes. Two windows, back to back, Apple silicon laptop.
 
 | window | mean system power | median | Topics CPU (sum) | all-process CPU |
 |---|---|---|---|---|
-| "rest": no agent of mine, but the machine kept its normal card load | 34.8 W | 36.0 W | 73% of a core | 322% |
+| "rest": no agent of mine, but the machine kept its normal card load | 34.7 W | 34.8 W | 73% of a core | 322% |
 | 3 read-only agents working | 28.4 W | 30.8 W | 60% of a core | 297% |
 
 Verdict on the numbers: the second window is LOWER, so the difference is noise
@@ -1014,16 +1015,6 @@ native UI could only cut the WebKit share of that fifth. Per-process energy
 `sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, to run once if
 ever needed. The earlier `top` run (client 31.8%, `bun` 13.5%, WebKit 2.6%
 CPU) agrees in order of magnitude.
-
-Cold start to first chat (review follow-up, same card): the client was quit,
-`open -a Topics` run, and the clock stopped at the first `POST /api/history/<topic>`
-in the server log (the chat asking for its messages, 20-28 ms to answer), 5 runs:
-1.50, 1.45, 2.22, 1.83, 1.56 s (median 1.56 s). The bundle's first data request
-(`/api/hub-live`) lands at about 1.1 s, so the shell is up at 0.04 s, WebKit has
-loaded the bundle by 1.1 s and the chat asks for its content by 1.5 s. Painting
-adds a frame or two after that. All of it is after the Rust shell: this is the
-WebKit leg that a native UI would replace, so a native app could win at most
-about 1 s of a 1.5 s start, once per launch.
 
 ## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
 
