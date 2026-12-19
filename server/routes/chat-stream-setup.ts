@@ -3,6 +3,7 @@ import type { ContentBlock, ToolCall } from "../types";
 import { cartelloRisveglio, commandWakeBanner } from "../providers/claude/woken-turn";
 import { createTurnBodyPersist } from "../lib/turn-body-persist";
 import { outageCutPickedUp } from "../lib/ripresa-boot";
+import { nativeResultText } from "../lib/final-text-tail";
 import { createLateAnswerLane } from "../lib/late-answer-lane";
 import { patchOpenTool, registerTurnBodyFlush } from "../lib/turn-body-flush";
 import { isAwaitingHuman } from "../../shared/types";
@@ -163,7 +164,7 @@ export function setupTurnStream(turn: ChatTurnScope): void {
     appendTextBlock, appendThinkingBlock, setBlocksBytes: (bytes) => { blocksBytes = bytes; },
     save: (force) => persistTurnBody(true, force),
     broadcast: (frame) => broadcastStreamToTopic(frame, matchedTopic?.id),
-    finalText: (message) => turn.extractFinalText(message),
+    finalText: (message) => turn.extractFinalText(message) ?? nativeResultText(turn.topicProvider.name, message),
     onOpen: () => { releaseLateFlush = registerTurnBodyFlush(sessionKey, () => turnBody.flush(), { patchTool: patchOpenTool(blocks, updateBlockTool) }); },
     onClose: () => { releaseLateFlush?.(); },
   });
