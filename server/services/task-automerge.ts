@@ -46,7 +46,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
-import { landViaPullRequest } from "./land-via-pull-request";
+import { landViaPullRequest, requeueNote } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
@@ -1961,12 +1961,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               return { ok: false, reason: `la CI della PR #${viaPr.pr} non è verde (rossa, annullata o senza check): niente merge, né su GitHub né in locale` };
             }
             if (viaPr.status === "queued") {
-              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards.
-              const reason = `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`;
-              if (!viaPr.requeued) return { ok: false, reason, waiting: true };
-              // Put back after the queue threw it out with a green head: said on the card, once per re-enqueue.
-              const note = `La PR #${viaPr.pr} è uscita dalla merge queue senza essere unita, ma è unibile e nessun controllo obbligatorio è rosso sulla sua testa: rimessa in coda (tentativo ${viaPr.requeued.attempt} di ${viaPr.requeued.max} per questa testa).`;
-              return { ok: false, reason, waiting: true, note };
+              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards. A re-enqueue after a dequeue is said on the card.
+              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true, note: viaPr.requeued && requeueNote(viaPr.pr, viaPr.requeued) };
             }
             if (viaPr.status === "queue-unknown") {
               // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.

@@ -343,6 +343,11 @@ export async function landThroughQueue(
 /** Re-enqueues allowed for the same head: past this the queue's red is taken as the verdict. */
 export const MAX_REQUEUES_PER_HEAD = 2;
 
+/** The card's note when the land put its pull request back in the merge queue. */
+export function requeueNote(pr: number, requeued: { attempt: number; max: number }): string {
+  return `La PR #${pr} è uscita dalla merge queue senza essere unita, ma è unibile e nessun controllo obbligatorio è rosso sulla sua testa: rimessa in coda (tentativo ${requeued.attempt} di ${requeued.max} per questa testa).`;
+}
+
 /**
  * The queue threw the card's pull request out without merging it. A merge group
  * goes red on tests that are not the card's (18/12, PR #4007: an e2e shard red on
