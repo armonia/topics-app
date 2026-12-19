@@ -1,4 +1,4 @@
-import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus } from '../types';
+import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
 import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
@@ -637,6 +637,20 @@ export const goalApi = {
       method: 'PUT',
       body: JSON.stringify({ steps }),
     });
+  },
+};
+
+export const openQuestionApi = {
+  /** Every open question of every chat, for the bell. */
+  async listAll(): Promise<{ questions: OpenQuestion[] }> {
+    return request('/open-questions');
+  },
+  async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
+    return request(`/topics/${topicId}/open-questions`);
+  },
+  /** Closes the question; the answer itself reaches the agent as a chat message. */
+  async resolve(topicId: string, questionId: string): Promise<{ ok: true }> {
+    return request(`/topics/${topicId}/open-questions/${questionId}/answer`, { method: 'POST', body: '{}' });
   },
 };
 

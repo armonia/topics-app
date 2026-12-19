@@ -21,6 +21,7 @@
 import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
+import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
@@ -255,7 +256,7 @@ const NODE_RETRY_MINUTES = 5;
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
 const CLOUD_PACE_LEFT_NOTE = "Tolta dal cloud sopra il ritmo";
 /** Minutes a card may wait on the cloud's pace brake before it leaves the cloud (`TOPICS_CLOUD_PACE_RELEASE_MINUTES`, 0 = at once). */
-function cloudPaceReleaseMs(): number {
+export function cloudPaceReleaseMs(): number {
   const raw = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
   const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
   return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
@@ -355,6 +356,8 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
+  /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
+  seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
   recordDelegatedPhase?: (input: {
@@ -1712,12 +1715,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * and then nothing else happens: re-queueing would hand the same mirror back.
    */
   async function retirePreviousMirror(taskId: string, node: NodeSlot): Promise<boolean> {
-    try {
-      await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
-    } catch (err) {
-      log(`nodo: la copia vecchia ${node.runId} non si è cancellata`, err);
-      return false;
-    }
+    try { await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); }
+    catch (err) { log(`nodo: la copia vecchia ${node.runId} non si è cancellata`, err); return false; }
     lastNodeRun.delete(taskId);
     // The slot goes first, as in `landNodeDelivery`: a card still «in flight» is never dispatched again.
     inFlight.delete(taskId);
@@ -1816,12 +1815,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // that still owns a slot here is always a local stop.
       if (task && (task.status === "todo" || task.status === "backlog" || leftThisNode)) {
         inFlight.delete(taskId);
-        try {
-          await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
-          lastNodeRun.delete(taskId);
-        } catch (err) {
-          log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata dopo il cambio di stato o di nodo`, err);
-        }
+        try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
+        catch (err) { log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata dopo il cambio di stato o di nodo`, err); }
         continue;
       }
       let report: NodeRunReport;
@@ -1929,14 +1924,19 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         launchedAt: task?.inProgressAt ? Date.parse(task.inProgressAt) : null,
       });
       node.stall = observed.watch;
-      if (observed.stalled && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
-        inFlight.delete(taskId);
+      // MACHINE-72, work stealing: an overflow-placed run (a person's pin has no `overflowedAt`) queued on the node too long.
+      const stolen = !!task?.overflowedAt && report.status === "todo" && report.dispatchState === "queued"
+        && (host.now ?? Date.now)() - Date.parse(task.inProgressAt ?? "") >= STEAL_AFTER_MS
+        && host.seatElsewhere?.(task, [...(task.overflowSkipMachines ?? []), node.machineId]) === true;
+      if ((observed.stalled || stolen) && task && task.status === "in_progress" && !svc.isArchived?.(taskId)) {
+        // A queued run that did not cancel would start on the node too: the card stays here until it does.
         try { await client.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation }); lastNodeRun.delete(taskId); }
-        catch (err) { log(`nodo: la corsa ferma ${node.runId} di ${taskId} non si è cancellata, la cancella il prossimo avvio`, err); }
+        catch (err) { log(`nodo: la corsa ${node.runId} di ${taskId} non si è cancellata`, err); if (!observed.stalled) continue; }
+        inFlight.delete(taskId);
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
-        log(`nodo: la corsa ${node.runId} di ${taskId} non si muove da oltre ${NODE_STALL_MS / 3_600_000} h, la rimetto in coda`);
-        requeueOffMachine(taskId,
-          `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
+        requeueOffMachine(taskId, stolen
+          ? `La card era in coda sul nodo «${nodeName(node.machineId)}» da oltre ${STEAL_AFTER_MS / 60_000} minuti mentre un'altra macchina ha posto. La rimetto in coda col tentativo rimborsato: parte dove c'è posto.`
+          : `La corsa sul nodo «${nodeName(node.machineId)}» risponde ma non si muove da oltre ${NODE_STALL_MS / 3_600_000} ore (stato «${report.status}»). ` +
             "La chiudo e rimetto la card in coda col tentativo rimborsato: riparte su un'altra macchina.",
           undefined, node.machineId);
         continue;
