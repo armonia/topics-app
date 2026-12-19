@@ -999,3 +999,11 @@ sweep, squash-landed git rounds, `readDaemonVersion` in the heartbeat. Re-run
 the method above after landing to read the new split; the 5-minute live bar
 (server under 15% CPU, under 800 MB) needs a restart of the live server and is
 NOT measured by this card.
+
+**Before/after on the quiet copy (same method, 60 s warmup, then 240 s).**
+Before the cure 1.1% of a core, 129 MB; after 1.1%, 86 MB. No difference, and
+that is expected: the copy has no dormant sessions, so `findForkContinuation`
+never runs there (it is absent from both profiles). The cure only shows on the
+live server (about 30 dormant sessions, each rescanning its folder every 10 s),
+so the proof of the gain is `scripts/idle-cost.sh 300 5` after landing and a
+restart, not a copy. The copy's 1.1% is the floor of the method.
