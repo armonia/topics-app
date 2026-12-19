@@ -14,7 +14,7 @@ import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
-import { TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
+import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
 import { providerLabel } from '../../../../shared/provider-labels';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
@@ -147,7 +147,13 @@ interface MessageBubbleProps {
  */
 function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; children: ReactNode }) {
   if (!fold) return <>{children}</>;
-  return <TaskWorkAccordion msg={msg}>{children}</TaskWorkAccordion>;
+  // Flat rows inside: the fold already says «N actions», a second «N actions»
+  // group inside it would be the same count twice (CHAT-USAB-13).
+  return (
+    <TaskWorkAccordion msg={msg}>
+      <FlatToolRowsContext.Provider value={true}>{children}</FlatToolRowsContext.Provider>
+    </TaskWorkAccordion>
+  );
 }
 
 
