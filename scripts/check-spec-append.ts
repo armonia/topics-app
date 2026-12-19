@@ -8,7 +8,7 @@ const i = process.argv.indexOf("--base");
 const base = i > 0 ? process.argv[i + 1]! : "origin/main";
 const git = (...a: string[]) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 64 << 20 });
 const show = (rev: string, p: string): string | null => {
-  try { return git("show", `${rev}:${p}`); } catch { return null; }
+  try { return execFileSync("git", ["show", `${rev}:${p}`], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
 };
 
 const mergeBase = git("merge-base", base, "HEAD").trim();
