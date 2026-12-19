@@ -7,7 +7,7 @@ import { describe, expect, test, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTaskService, projectIdForPath } from "../services/tasks";
 import { createTasksRouter } from "./tasks";
-import { call, freshDb, makeCtx } from "./tasks-test-support";
+import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
 
 describe("create_task from a run on a node", () => {
   let db: Database;
@@ -48,5 +48,14 @@ describe("create_task from a run on a node", () => {
   test("on the primary (no mirror bound to the session) the card is created as always", async () => {
     const res = (await call(router, "POST", "/api/sessions/s1/tasks", { text: "Round on the Mac" }))!;
     expect(res.status).toBe(201);
+  });
+
+  test("a caller with no session token is refused too, not let through as unproven", async () => {
+    mirrorBoundToSession();
+    const before = count();
+    const res = (await rawCall(router, "POST", "/api/sessions/s1/tasks", { text: "Round on the Mac" }))!;
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("node_run_cannot_create_card");
+    expect(count()).toBe(before);
   });
 });
