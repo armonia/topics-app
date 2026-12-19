@@ -14,6 +14,7 @@
  * count. No proxy, no extra model call.
  */
 import { createReadStream, readdirSync, statSync } from "fs";
+import { readdir, stat } from "fs/promises";
 import { basename, dirname, join } from "path";
 import {
   STARTUP_GROUPS,
@@ -514,6 +515,49 @@ export function listTranscripts(projectsHome: string): TranscriptFile[] {
       } catch {
         // Removed while listing.
       }
+    }
+  }
+  return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+/** Stats per batch in `listTranscriptsAsync`; between batches the loop gets its turn back. */
+const LIST_BATCH = 64;
+
+/**
+ * The same listing as `listTranscripts`, for a loop that must not stall: the
+ * directory reads and stats go through the thread pool, and the loop is handed
+ * back between batches. On a loaded machine with thousands of transcripts the
+ * synchronous version held the loop for tens of seconds.
+ */
+export async function listTranscriptsAsync(projectsHome: string): Promise<TranscriptFile[]> {
+  const out: TranscriptFile[] = [];
+  let dirs: string[];
+  try {
+    dirs = await readdir(projectsHome);
+  } catch {
+    return out;
+  }
+  for (const dir of dirs) {
+    let names: string[];
+    try {
+      names = await readdir(join(projectsHome, dir));
+    } catch {
+      continue;
+    }
+    const jsonl = names.filter((name) => name.endsWith(".jsonl"));
+    for (let i = 0; i < jsonl.length; i += LIST_BATCH) {
+      await Promise.all(
+        jsonl.slice(i, i + LIST_BATCH).map(async (name) => {
+          const path = join(projectsHome, dir, name);
+          try {
+            const st = await stat(path);
+            if (st.isFile()) out.push({ path, session: name.slice(0, -".jsonl".length), mtimeMs: st.mtimeMs, size: st.size });
+          } catch {
+            // Removed while listing.
+          }
+        }),
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
   return out.sort((a, b) => b.mtimeMs - a.mtimeMs);

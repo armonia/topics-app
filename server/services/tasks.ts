@@ -365,6 +365,17 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
     },
 
+    framingMark(taskId) {
+      const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;
+      if (!row) return null;
+      // Same reading as `rowToComment`: a kind it does not know is a plain comment.
+      const words = db.query(
+        "SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author != 'system' AND kind NOT IN ('status', 'review-note', 'service', 'delivery')",
+      ).get(taskId) as { n: number };
+      const kids = db.query("SELECT COUNT(*) AS n FROM tasks WHERE parent_task_id = ? AND archived = 0").get(taskId) as { n: number };
+      return { text: row.text, priorityAuto: row.priority_auto == null ? true : !!row.priority_auto, marks: words.n + kids.n };
+    },
+
     list(input: ListTasksInput): Task[] {
       const query = listQueries.list(input);
       if (!query) return [];

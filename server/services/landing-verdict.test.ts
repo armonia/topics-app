@@ -1,5 +1,5 @@
 /**
- * @covers LAND-05
+ * @covers LAND-05, LOOPLAG-01
  */
 import { describe, test, expect, afterAll } from "bun:test";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "fs";
@@ -101,6 +101,50 @@ describe("indiceRigheMain", () => {
     expect(indice.has(`export const alfaRiga0 = "impronta lunga e irripetibile numero 0";`)).toBe(true);
     expect(indice.has("let x = 1;")).toBe(false);
   }, TEMPO_GIT);
+
+  /** A line of exactly `n` characters. */
+  const lineOf = (n: number, tag: string) => (tag + "x".repeat(n)).slice(0, n);
+
+  test("sliced walk: keeps every long line across slice boundaries, trims, and honours the length threshold", async () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 12_001; i++) lines.push(lineOf(RIGA_DISTINTIVA_MIN, `L${i}-`));
+    lines.splice(3, 0, "   " + lineOf(RIGA_DISTINTIVA_MIN, "pad-") + "  \r");
+    lines.splice(5, 0, lineOf(RIGA_DISTINTIVA_MIN - 1, "short-"), "", "  ");
+    // No trailing newline: the last line must still be indexed.
+    const stdout = lines.join("\n");
+    const indice = await indiceRigheMain("/unused", "main", async () => ({ code: 0, stdout, stderr: "" }));
+    for (const i of [0, 4_999, 5_000, 5_001, 9_999, 10_000, 12_000]) {
+      expect(indice.has(lineOf(RIGA_DISTINTIVA_MIN, `L${i}-`))).toBe(true);
+    }
+    expect(indice.has(lineOf(RIGA_DISTINTIVA_MIN, "pad-"))).toBe(true);
+    expect(indice.has(lineOf(RIGA_DISTINTIVA_MIN - 1, "short-"))).toBe(false);
+    expect(indice.has("")).toBe(false);
+    expect(indice.size).toBe(12_002);
+  });
+
+  test("yields to the loop once per slice of 5000 lines", async () => {
+    const stdout = Array.from({ length: 20_000 }, (_, i) => lineOf(RIGA_DISTINTIVA_MIN, `Y${i}-`)).join("\n");
+    let ticks = 0;
+    let running = true;
+    const tick = () => {
+      ticks++;
+      if (running) setImmediate(tick);
+    };
+    setImmediate(tick);
+    await indiceRigheMain("/unused", "main", async () => ({ code: 0, stdout, stderr: "" }));
+    running = false;
+    // 20000 lines / 5000 = 4 yields; each lets the ticker run at least once.
+    expect(ticks).toBeGreaterThanOrEqual(4);
+  });
+
+  test("a failed git grep yields an empty index", async () => {
+    const indice = await indiceRigheMain("/unused", "main", async () => ({
+      code: 1,
+      stdout: lineOf(RIGA_DISTINTIVA_MIN, "ignored-"),
+      stderr: "",
+    }));
+    expect(indice.size).toBe(0);
+  });
 });
 
 /**
