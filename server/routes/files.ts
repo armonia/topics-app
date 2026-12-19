@@ -29,6 +29,7 @@ import { computeGitStatus } from "../lib/git-status";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 import { gitEnvFor } from "../lib/git-identity";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { githubGate } from "../services/github-gate";
 
 // Conservative git ref/remote name validation (mirrors worktrees.ts BASE_REF_REGEX)
 const GIT_REF_MAX = 200;
@@ -158,6 +159,8 @@ async function runNetworkGit(
   // credential helper) and closes the streams. With a bare `proc.kill()` on git,
   // an `ssh` left holding the pipe kept the request hanging past the declared
   // timeout.
+  try { await githubGate().acquire(); }
+  catch (e) { return { ok: false, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false }; }
   const proc = spawnBounded(args, {
     cwd,
     stdout: "pipe",

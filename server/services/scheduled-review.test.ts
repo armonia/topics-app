@@ -643,6 +643,13 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
     expect(prompt).toContain("SOLO la risposta");
   });
 
+  test("the prompt asks the whole list of e2e tests touched by replaced texts", () => {
+    const prompt = buildSensePrompt({ title: "t", description: "", thread: "", humanAsk: "", diff: "d", nonce: "n" });
+    expect(prompt).toContain("git grep -n");
+    expect(prompt).toContain("tests/e2e");
+    expect(prompt).toContain("OGNI stringa vecchia");
+  });
+
   test("threadLinesOf tells a person from the card's writer and from the system", () => {
     const lines = threadLinesOf([
       { author: "user", content: "ok?", kind: "comment", createdAt: "2026-11-25T10:00:00Z" },

@@ -38,12 +38,17 @@ const branchResolves = (repo: string, b: string) =>
 
 describe("la decisione pura", () => {
   const base = {
-    taskStatus: "done" as TaskStatus, taskArchived: false, hasRealDirt: true,
+    taskStatus: null as TaskStatus | null, taskArchived: false, hasRealDirt: true,
     mergedIntoMain: false, mode: "branch" as const,
     idleDays: null, abandonAfterDays: 7,
   };
 
-  test("sporco + il mezzo per salvarlo → si salva, non si tiene", () => {
+  test("a done or archived CARD with uncommitted files is kept, even with the means to save it", () => {
+    expect(decideWorktreeReap({ ...base, taskStatus: "done", canCommitResidue: true }).action).toBe("keep");
+    expect(decideWorktreeReap({ ...base, taskStatus: "todo", taskArchived: true, canCommitResidue: true }).action).toBe("keep");
+  });
+
+  test("orfano sporco + il mezzo per salvarlo → si salva, non si tiene", () => {
     expect(decideWorktreeReap({ ...base, canCommitResidue: true }).action).toBe("commit-residue");
   });
 
@@ -205,9 +210,23 @@ describe("il residuo su git vero", () => {
   });
   afterEach(() => { try { rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
-  test("task chiuso + sporco → il testo MAI COMMITTATO si legge dal repo, e la cartella se ne va", async () => {
+  test("card done + sporco → la cartella resta con dentro il suo lavoro, niente commit", async () => {
+    const wt = mountWorktree("donesporco", { dirty: "mai committata\n" });
+    statuses.set("donesporco", "done");
+    const tip = git(repo, "rev-parse", wt.branchName!).out;
+
+    const s = await sweepWorktrees(deps());
+
+    expect(existsSync(wt.absPath)).toBe(true);
+    expect(git(wt.absPath, "status", "--porcelain").out).toContain("donesporco.txt");
+    expect(git(repo, "rev-parse", wt.branchName!).out).toBe(tip);
+    expect(s.residueCommitted).toBe(0);
+    expect(s.kept).toBe(1);
+  });
+
+  test("orfano + sporco → il testo MAI COMMITTATO si legge dal repo, e la cartella se ne va", async () => {
     const wt = mountWorktree("sporco", { dirty: "questa riga non e' mai stata committata\n" });
-    statuses.set("sporco", "done");
+    statuses.set("sporco", null);
 
     const s = await sweepWorktrees(deps());
 
@@ -227,7 +246,7 @@ describe("il residuo su git vero", () => {
 
   test("senza il mezzo per salvare, la cartella resta INTATTA con dentro il suo lavoro", async () => {
     const wt = mountWorktree("nomezzo", { dirty: "roba non committata\n" });
-    statuses.set("nomezzo", "done");
+    statuses.set("nomezzo", null);
 
     const s = await sweepWorktrees(deps({ commitResidue: undefined }));
 
@@ -239,7 +258,7 @@ describe("il residuo su git vero", () => {
 
   test("con un CONFLITTO aperto non si committa niente e la cartella resta", async () => {
     const wt = mountWorktree("conflitto");
-    statuses.set("conflitto", "done");
+    statuses.set("conflitto", null);
     // main e il branch cambiano lo stesso file in modo incompatibile…
     writeFileSync(join(repo, "conflitto.txt"), "versione di main\n");
     git(repo, "add", "-A"); git(repo, "commit", "-m", "main tocca lo stesso file");
