@@ -530,12 +530,7 @@ export interface AutoMergeDeps {
    */
   verifyBundle?: (publicDir: string) => string | null;
   log?: (msg: string, err?: unknown) => void;
-  /**
-   * Injected for tests. Default: `landViaPullRequest` against the real
-   * `githubPort()`. Tried before the local `git merge` whenever this land
-   * finds the commit to land (the pinned sha, or the branch tip): `"no-pr"`,
-   * `"head-differs"` and `"main-ahead"` fall back to the local merge unchanged.
-   */
+  /** Injected for tests. Default: `landViaPullRequest`, tried before the local merge; `"no-pr"`, `"head-differs"`, `"main-ahead"` fall back to it. */
   landViaPullRequest?: typeof landViaPullRequest;
   /** Injected for tests: every call the board makes to GitHub through the port. Default: `githubPort()`. */
   githubPort?: () => GithubPort;
