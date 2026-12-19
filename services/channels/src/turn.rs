@@ -1132,9 +1132,11 @@ pub fn progress_view(l: &crate::engine::Live, stream: bool, channel: &str, outbo
     }
 }
 
-/// Le righe dell'avanzamento: gli ultimi 8 strumenti, come `streaming.progress` di OpenClaw.
+/// The progress lines: the turn's last steps in words (`tool_words::steps`), equal ones fused, at most 4, the most recent
+/// last. Never the tool, its command or a path (20/12: «• bash: cd ~/Projects/… && grep …» reached the chat). The head
+/// stays «⏳ Al lavoro…»: `status_dots::is_progress` recognises the line by it.
 pub fn progress_text(tools: &[String]) -> String {
-    let last: Vec<String> = tools.iter().rev().take(8).rev().map(|t| format!("• {t}")).collect();
+    let last: Vec<String> = crate::tool_words::steps(tools, 4).into_iter().map(|t| format!("• {t}")).collect();
     format!("⏳ Al lavoro…\n{}", last.join("\n"))
 }
 
