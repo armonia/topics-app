@@ -4,13 +4,13 @@
  * @covers GATE-25
  */
 import { describe, expect, test } from "bun:test";
-import { alarmFailures, barFailures, rankValue, report, type Job, type Run } from "./ci-queue-report.ts";
+import { alarmFailures, barFailures, jobKey, rankValue, report, targetLine, type Job, type Run } from "./ci-queue-report.ts";
 
 const M = 60_000;
 const run = (id: number, conclusion: string | null, event = "pull_request"): Run => ({ id, event, branch: `b${id}`, conclusion, status: "completed", created: 0 });
-const job = (r: number, created: number, started: number | null, done: number | null, runner = "gh-1", conclusion: string | null = "success"): Job => ({
+const job = (r: number, created: number, started: number | null, done: number | null, runner = "gh-1", conclusion: string | null = "success", name = "unit"): Job => ({
   run: r,
-  name: "unit",
+  name,
   conclusion,
   created: created * M,
   started: started === null ? null : started * M,
@@ -47,10 +47,33 @@ describe("ci-queue-report", () => {
   });
 
   test("the bar fails on the numbers of 10/12 and passes on a drained queue", () => {
-    const today = report([run(1, "success")], [job(1, 0, 12, 14), job(1, 14, 50, 68)], 1);
-    expect(barFailures(today).length).toBe(3);
-    const drained = report([run(1, "success")], [job(1, 0, 0.5, 3), job(1, 3, 3.5, 11)], 1);
+    const tenTwelve = report([run(1, "success")], [job(1, 0, 12, 14), job(1, 14, 50, 68)], 1);
+    expect(barFailures(tenTwelve).length).toBe(3);
+    const drained = report([run(1, "success")], [job(1, 0, 0.2, 1), job(1, 1, 1.2, 3)], 1);
     expect(barFailures(drained)).toEqual([]);
+  });
+
+  test("the verdict gates at 3 min and the target line prints the gap", () => {
+    // 17/12: wait p50 0.1 min, verdict p50 10.1 min. The jobs running in sequence are the whole verdict.
+    const r = report([run(1, "success")], [job(1, 0, 0.1, 1.3), job(1, 1.3, 1.4, 7.5), job(1, 7.5, 7.5, 10.1)], 1);
+    expect(barFailures(r)).toEqual(["PR verdict p50 10.1 min > 3"]);
+    expect(targetLine(r)).toBe("TARGET: PR verdict p50 10.1 min, target 3 min, 7.1 min over");
+    const met = report([run(1, "success")], [job(1, 0, 0.1, 2.8)], 1);
+    expect(targetLine(met)).toBe("TARGET: PR verdict p50 2.8 min, target 3 min, met");
+    expect(barFailures(met)).toEqual([]);
+  });
+
+  test("the PR path says which job ends last, matrix legs and shards counted as one job", () => {
+    expect(jobKey("e2e (chromium, 2/6)")).toBe("e2e");
+    expect(jobKey("unit 3/8")).toBe("unit");
+    expect(jobKey("verdict")).toBe("verdict");
+    const r = report(
+      [run(1, "success"), run(2, "success", "push")],
+      [job(1, 0, 0, 1, "gh-1", "success", "changes"), job(1, 1, 2, 6, "gh-1", "success", "unit 1/2"), job(1, 1, 1, 8, "gh-1", "success", "unit 2/2"), job(1, 8, 8, 9, "gh-1", "success", "verdict"), job(2, 0, 0, 30, "gh-1", "success", "slow-push-only")],
+      1,
+    );
+    expect(r.prPath.map((p) => p.job)).toEqual(["verdict", "unit", "changes"]);
+    expect(r.prPath[1]).toEqual({ job: "unit", n: 2, endP50: 8, waitP50: 1, execP50: 7 });
   });
 
   test("the alarm trips when the PR verdict p50 passes 15 min", () => {

@@ -407,3 +407,56 @@ describe("node delivery meter, queued is not running", () => {
     await Promise.all(busy);
   });
 });
+
+describe("a delivery waits for a measure of the same card already running", () => {
+  test("measureBeforeReview does not answer until the running measure ends", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let first = true;
+    const events: string[] = [];
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => ({ cwd: "/tmp/wt", head: async () => "abc1234", release: async () => undefined }),
+      runGate: async () => { if (first) { first = false; await gate; } events.push("gate"); return null; },
+      recapture: async () => undefined,
+      tryLand: async () => undefined,
+      redComment: async () => null,
+      note: () => undefined,
+      legMs: 1,
+      existsSync: () => true,
+    });
+    const running = m.measureBeforeReview(TASK);
+    await new Promise((r) => setTimeout(r, 20));
+    let settled = false;
+    const second = m.measureBeforeReview(TASK).then((v) => { settled = true; return v; });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+    release();
+    await running;
+    expect(await second).toBeNull();
+    expect(events.length).toBe(2);
+  });
+
+  test("a running measure on a hung checkout does not hold the delivery past its wait ceiling", async () => {
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => ({ cwd: "/tmp/wt", head: async () => "abc1234", release: async () => undefined }),
+      runGate: () => new Promise(() => undefined),
+      recapture: async () => undefined,
+      tryLand: async () => undefined,
+      redComment: async () => null,
+      note: () => undefined,
+      legMs: 1,
+      existsSync: () => true,
+    });
+    void m.measureBeforeReview(TASK);
+    await new Promise((r) => setTimeout(r, 20));
+    const answer = await Promise.race([
+      m.measureBeforeReview(TASK, { waitCeilingMs: 30 }),
+      new Promise<string>((r) => setTimeout(() => r("hung"), 500)),
+    ]);
+    expect(answer).toBeUndefined();
+  });
+});

@@ -3,6 +3,7 @@ import { pastRootsFromRows } from "./worktree-root-ledger";
 import { topicsHome } from "./daemon-state";
 import { resolveWorktreeRootSetting } from "./app-settings";
 import { WORKTREE_ROOT_FOLDER } from "../../shared/worktree-settings";
+import { fullestWorktreeVolume, type StatFs } from "../lib/worktree-disk";
 
 /**
  * THE WORKTREE ROOT, and why it is not `homedir()`.
@@ -63,6 +64,52 @@ export function ownedWorktreeRoots(
   const root = resolve(worktreeRootDir(env));
   const all = [root, resolve(defaultWorktreeRootDir(env)), ...pastRootsFromRows(rows, projectSlugs).map((r) => resolve(r))];
   return { root, extraRoots: [...new Set(all)].filter((r) => r !== root) };
+}
+
+/**
+ * THE ROOTS WHOSE DISK THE NODE MEASURES: the root new worktrees are born in
+ * (`current`, the node's configured root), plus the past roots that still hold
+ * worktrees of its own (read off its rows, each proven by the sentinel), since
+ * those keep growing while their cards run. Unlike `ownedWorktreeRoots` the
+ * default root is NOT added for free: it sits under the home, and the home is
+ * exactly the volume the reading must stop looking at unless worktrees live there.
+ */
+export function worktreeDiskRoots(
+  current: string,
+  stores: {
+    worktreeStore: { list(): ReadonlyArray<{ absPath: string }> };
+    projectStore: { list(): ReadonlyArray<{ slug: string }> };
+  },
+): string[] {
+  const roots = [resolve(current)];
+  try {
+    const slugs = new Set(stores.projectStore.list().map((p) => p.slug));
+    for (const r of pastRootsFromRows(stores.worktreeStore.list(), slugs)) roots.push(resolve(r));
+  } catch { /* a store that cannot list: the current root alone */ }
+  return [...new Set(roots)];
+}
+
+/** `worktreeDiskRoots` of a running server: its manager's current root (the configured one when it has no manager yet). */
+export function nodeWorktreeDiskRoots(ctx: {
+  worktreeManager?: { worktreesDir(): string } | null;
+  worktreeStore: { list(): ReadonlyArray<{ absPath: string }> };
+  projectStore: { list(): ReadonlyArray<{ slug: string }> };
+}): string[] {
+  let current: string;
+  try { current = ctx.worktreeManager?.worktreesDir() ?? worktreeRootDir(); } catch { current = worktreeRootDir(); }
+  return worktreeDiskRoots(current, ctx);
+}
+
+/**
+ * Free GB the node's OWN disk floor reads (`dispatchResourceVerdict`): the fullest volume among its
+ * worktree roots, the same figure its heartbeat reports, so the node and its primary close on one number.
+ * A root not created yet is read on the volume it will be born on; `null` is "not measured", never zero.
+ */
+export function nodeWorktreeFreeGb(
+  ctx: Parameters<typeof nodeWorktreeDiskRoots>[0],
+  stat?: StatFs,
+): number | null {
+  return fullestWorktreeVolume(nodeWorktreeDiskRoots(ctx), stat)?.freeGb ?? null;
 }
 
 /** `ownedWorktreeRoots` read off the two stores, as one list; a store that cannot list counts as empty. */

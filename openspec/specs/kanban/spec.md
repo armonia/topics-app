@@ -381,6 +381,21 @@ sessione.
 - **WHEN** l'agente chiama `list_tasks` senza `scope`
 - **THEN** riceve solo i task di P
 
+### Requirement: KANBAN-SHORT-TASK-ID-01 — get_task accetta l'id breve che gli agenti citano
+
+Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `get_task` (e `resolve_tab` sul link di una card) riceve un riferimento di almeno 8 caratteri che è prefisso di UN solo id della board, SHALL restituire quella card. Quando il prefisso ne colpisce più d'una, SHALL rispondere 409 con l'elenco dei candidati, senza indovinare. Un riferimento più corto di 8 caratteri non è un id breve e SHALL restare 404.
+
+#### Scenario: id breve univoco
+- **GIVEN** una card il cui id inizia con `b65c8543`
+- **WHEN** l'agente chiama `get_task` con `b65c8543`
+- **THEN** la risposta SHALL essere la card
+
+#### Scenario: prefisso ambiguo
+- **GIVEN** due card della stessa board i cui id iniziano con lo stesso prefisso di 8 caratteri
+- **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
+- **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
+
+
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: the global switch lives on the reserved `project_id='*'` row behind `/api/all-boards/settings` (`server/routes/tasks.ts:1985`), covered by BOARD-06 and BOARD-08.
@@ -6626,6 +6641,23 @@ I tre fissi restano elencati con il loro esito.
 - **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
 
 > Tests: `server/services/ci-evidence-gates.test.ts`.
+
+### Requirement: KANBAN-160 — A delivery that takes a requirement id already taken is refused before the push
+
+When the delivered branch touches `openspec/`, the pre-review realign SHALL apply the same rule as `check:req-ids` to the merged tree (`openspec/specs` plus the active changes in `openspec/changes`, never the archive). A requirement id added by the branch that already exists on main or in another active change SHALL send the card back to its agent with a reason that names the id and where it lives, and nothing SHALL be pushed.
+
+#### Scenario: the id is already in an active change
+- **GIVEN** a branch whose spec adds `KANBAN-143` while `openspec/changes/<name>/specs` on main already adds it
+- **WHEN** the board realigns the branch before review
+- **THEN** the delivery SHALL be refused with a reason containing `KANBAN-143`, and the branch SHALL be left as it was
+
+#### Scenario: no openspec change
+- **GIVEN** a branch whose diff does not touch `openspec/`
+- **WHEN** the board realigns it
+- **THEN** the check SHALL not run
+
+> Born on 18/12/2026: second time (cards fbe1beb5, 92d8d8c6) that the next id was taken looking only at `openspec/specs`, costing a node round and about 25 minutes of CI.
+> Tests: `server/services/realign-collisions.spec-id.test.ts`.
 
 ### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
 
