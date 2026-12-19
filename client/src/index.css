@@ -5246,3 +5246,6 @@ details[open] > :not(summary) {
     background-color: transparent;
   }
 }
+
+/* prova della rigenerazione baseline (f6c69a57): da scartare */
+@media (max-width: 600px) { [data-testid="sidebar-topic-list"] { padding-top: 24px; } }
