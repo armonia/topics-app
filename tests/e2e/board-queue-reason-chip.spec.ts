@@ -367,6 +367,10 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     await setGlobalCap(request, 1);
     await bindTopic(request, busy.id, projectTopicId!, "working");
     await setAutoDispatch(request, true);
+    // The overflow round rewrites this hold on every tick (it clears it when it finds no refusal
+    // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
+    const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
+    expect(noOverflow.ok(), await noOverflow.text()).toBe(true);
     await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
 
     await page.goto("/");
