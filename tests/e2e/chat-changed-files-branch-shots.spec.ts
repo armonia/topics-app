@@ -45,9 +45,9 @@ test.describe("the strip of a chat on a worktree", () => {
     git(REPO, ["add", "-A"]);
     git(REPO, ["commit", "-q", "-m", "init"]);
 
-    const proj = await request.post(`${API}/projects`, { data: { name: `e2e-strip-branch-${Date.now()}`, path: REPO } });
-    expect(proj.ok()).toBe(true);
-    const project = (await proj.json()) as { id: string };
+    const projectRes = await request.post(`${API}/projects`, { data: { name: `e2e-strip-branch-${Date.now()}`, path: REPO } });
+    expect(projectRes.ok()).toBe(true);
+    const project = (await projectRes.json()) as { id: string };
     const created = await request.post(`${API}/worktrees`, { data: { project_id: project.id, mode: "branch", base_ref: "main" } });
     expect(created.status()).toBe(202);
     const wtId = ((await created.json()) as { id: string }).id;
