@@ -45,6 +45,7 @@
  * size, which no attribute can say.
  *
  * @covers KANBAN-79
+ * @covers MACHINE-60
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -514,5 +515,26 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await page.setViewportSize({ width: 1440, height: 800 });
     await expect(page.getByTestId("board-brake-band")).toHaveCount(0);
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
+  });
+  test("GAUGE-CQ: heavy checks waiting show the queue chip beside the gauge, and nothing when none wait", async ({ page }) => {
+    await stubMachine(page, 2);
+    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: 18, load1: 3.2, running: 2,
+          machineCpuPct: 41, machineMemPct: 44, oursCores: 1.2, budgetCores: 6,
+          budgetShare: 0.6, budgetCoreUnits: 7.2, usableCoreUnits: 7.2,
+          usedCoreUnits: 1.2, usedMemGB: 4, otherCoreUnits: 1, frozen: 0,
+          reason: "12 core, base 4",
+          checkQueue: { waiting: 3, running: 1, waitingMemMB: 3072 },
+        }),
+      }));
+    await page.goto("/");
+    await openBoard(page);
+    const chip = column(page).getByTestId("check-queue-weight");
+    await expect(chip).toHaveText("3 checks queued · 3.0 GB");
+    await shoot(page, "11-check-queue.png");
   });
 });
