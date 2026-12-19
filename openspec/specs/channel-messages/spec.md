@@ -81,3 +81,17 @@ say so once and then what the work is still doing.
 - **GIVEN** a job whose last step is a provider usage-window error with an ISO reset time
 - **WHEN** its progress line is written
 - **THEN** the line says the work is stopped by the quota and when it resumes, in local time, with no ISO time
+
+### Requirement: CHANNELS-STEER-01 — An answer to a message joined into a running turn rings as a new message
+
+When a message joins a turn that already showed a message in the chat (a
+progress message growing by edits), the turn's final text SHALL leave as a new
+message in the outbox, never as an edit of the message already shown: an edit
+on Discord, WhatsApp or Telegram notifies nobody and stays above, out of view.
+The first progress message counts even after a channel renews it. A turn with
+no joined message keeps streaming its final text into its own progress message.
+
+#### Scenario: the person writes while the turn runs
+- **GIVEN** a turn whose first output is already in the chat
+- **WHEN** a message from the person joins the turn and the turn answers it
+- **THEN** the answer is a new outbox message and no edit of the earlier message carries it
