@@ -70,6 +70,6 @@ describe("phone_test", () => {
     const { env: e, calls } = env("win32", (c) => (c[0] === "adb" && c[1] === "devices" ? { stdout: "List\nemu\tdevice\n" } : {}));
     await phoneTest(e, { action: "screenshot", device: "android" });
     expect(calls.some((c) => c[0] === "sh")).toBe(false);
-    expect(calls.some((c) => c.join(" ") === "adb exec-out screencap -p")).toBe(true);
+    expect(calls.some((c) => c.join(" ") === "adb -s emu exec-out screencap -p")).toBe(true);
   });
 });

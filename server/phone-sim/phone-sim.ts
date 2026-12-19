@@ -168,7 +168,14 @@ async function stopRecording(env: PhoneEnv, backend: string): Promise<Omit<Phone
 
 // ---------- Android ----------
 
-async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | undefined): Promise<Omit<PhoneResult, "backend">> {
+async function androidAction(env0: PhoneEnv, action: PhoneAction, url: string | undefined): Promise<Omit<PhoneResult, "backend">> {
+  // Pin one device: an emulator is preferred over a physical phone that happens to be plugged in.
+  const listed = await env0.run(["adb", "devices"]);
+  const serials = [...listed.stdout.matchAll(/^(\S+)\tdevice$/gm)].map((m) => m[1]);
+  const serial = serials.find((x) => x.startsWith("emulator-")) ?? serials[0];
+  if (!serial) throw new Error("No Android emulator or device is running.");
+  const pin = (cmd: string[]) => (cmd[0] === "adb" ? ["adb", "-s", serial, ...cmd.slice(1)] : cmd);
+  const env: PhoneEnv = { ...env0, run: (c, o) => env0.run(pin(c), o), spawn: (c, m) => env0.spawn(pin(c), m) };
   const shot = async () => {
     const file = join(env.mediaDir, `phone-android-${stamp(env)}.png`);
     const r = await env.run(["adb", "exec-out", "screencap", "-p"], { stdoutFile: file });
@@ -187,7 +194,7 @@ async function androidAction(env: PhoneEnv, action: PhoneAction, url: string | u
       const r = await env.run(["adb", "logcat", "-d", "-t", "80", "chromium:V", "*:S"]);
       return { text: `Chromium log, last lines:\n${r.stdout}` };
     }
-    case "close": await env.run(["adb", "shell", "input", "keyevent", "KEYCODE_HOME"]); return { text: "Browser sent to background (emulator left running)." };
+    case "close": await env.run(["adb", "shell", "input", "keyevent", "KEYCODE_HOME"]); return { text: "Browser sent to background (the device was not started by this tool, so it is left running)." };
     case "status": return { text: "Android device reachable." };
     case "record_start": {
       // runtime-dep-ok: optional Android SDK tool, reached only when an emulator answered
