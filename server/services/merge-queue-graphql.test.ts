@@ -1,3 +1,7 @@
+/**
+ * Parsing of the GitHub GraphQL answers the merge queue land depends on: queue state, enqueue and requeue.
+ * @covers LAND-23
+ */
 import { describe, expect, test } from "bun:test";
 import { parseEnqueued, parseQueueState, parseRequeueState } from "./merge-queue-graphql";
 
