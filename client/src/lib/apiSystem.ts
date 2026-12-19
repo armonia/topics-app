@@ -254,6 +254,8 @@ export interface AppBehaviorSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. `null` = on. */
   keepAwakeEnabled: boolean | null;
+  preJobAwakeMinutes: number | null; // keep-awake minutes before the next job; `null` = off
+  scheduleWakeEnabled: boolean | null; // macOS one-shot pmset wake before the next job; `null` = off
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
    *  is fetched. */
   calendarEnabled: boolean | null;
