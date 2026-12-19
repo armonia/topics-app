@@ -38,6 +38,9 @@ merge_group: verdict step Red when a blocking job failed or was cancelled change
 push: verdict step Red when a blocking job failed or was cancelled changed
 merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
 push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+# unit-scope no longer waits for changes (card e76100eb): it runs only on pull_request, skipped on the queue and on push before and after.
+merge_group: unit-scope waits for other jobs
+push: unit-scope waits for other jobs
 merge_group: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
 merge_group: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
 merge_group: e2e waits for other jobs
@@ -64,7 +67,10 @@ merge_group: e2e step Upload the e2e screens of this shard runs differently
 merge_group: job screens added or removed
 push: e2e step Upload the e2e screens of this shard runs differently
 push: job screens added or removed
+merge_group: e2e matrix differs
 push: light-placement step lane runs differently
+merge_group: e2e step e2e-screens runs differently
+merge_group: screens runs differently
 merge_group: unit-shard step Setup Node (node-pty native bridge used by server tests) runs differently
 merge_group: unit-shard step setup-node runs differently
 merge_group: process-groups step Setup Node (node-pty native bridge used by route imports) runs differently

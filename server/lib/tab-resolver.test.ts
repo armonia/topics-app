@@ -384,6 +384,18 @@ describe("resolveTabRef — task", () => {
     expect(r.next).toEqual({ tool: "get_task", args: { task_id: "k-1" } });
   });
 
+  test("un prefisso di 8 caratteri risolve la card univoca; ambiguo non indovina", () => {
+    const boardId = projectIdForPath(PROJ);
+    db.run("INSERT INTO tasks (id, text, status, project_id, created_at, updated_at) VALUES ('b65c8543-aaaa-4000-8000-000000000001', 'Card con id lungo', 'todo', ?, '2026-01-01', '2026-01-01')", [boardId]);
+    const one = resolveTabRef("/tab/task/b65c8543", deps())!;
+    expect(one.title).toBe("Card con id lungo");
+    expect(one.key).toBe("b65c8543-aaaa-4000-8000-000000000001");
+    db.run("INSERT INTO tasks (id, text, status, project_id, created_at, updated_at) VALUES ('b65c8543-bbbb-4000-8000-000000000002', 'Altra card stesso prefisso', 'todo', ?, '2026-01-01', '2026-01-01')", [boardId]);
+    const many = resolveTabRef("/tab/task/b65c8543", deps())!;
+    expect(many.state).toBe("unknown");
+    expect(many.next).toEqual({ tool: "get_task", args: { task_id: "b65c8543" } });
+  });
+
   test("la forma legacy (project_id = projects.id) continua a risolvere", () => {
     db.run("INSERT INTO tasks (id, text, status, project_id, created_at, updated_at) VALUES ('k-3', 'Vecchio schema', 'todo', 'p1', '2026-01-01', '2026-01-01')");
     expect(resolveTabRef("/tab/task/k-3", deps())!.pointers.projectPath).toBe(PROJ);
