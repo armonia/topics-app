@@ -24,7 +24,7 @@ const RUNNING_RE = /"status":"(running|pending|waiting_for_input|awaiting_permis
 const INTERRUPTED_RE = /Interrotto/;
 const INTERRUPTED_MARKER = "⚠️ Turno interrotto prima di una risposta finale: la sessione si è chiusa mentre un tool era ancora in corso (probabile comando che non è terminato). Il tool interessato risulta in errore qui sotto. Puoi rilanciarlo o riprendere da qui.";
 
-type OrphanRow = { id: string; session_key: string | null; content: string | null; tool_calls: unknown; blocks: unknown; end_reason: string | null };
+type OrphanRow = { id: string; session_key: string | null; content?: string | null; tool_calls: unknown; blocks: unknown; end_reason: string | null };
 
 /**
  * `liveSessions`: the chat sessions whose child the broker still lists alive at boot.
@@ -97,7 +97,7 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     // zstd-compressed JSON (`shared/message-blob.ts`), so a `LIKE` on those
     // columns would find nothing.
     const rowIter = db.prepare(
-      `SELECT id, session_key, content, tool_calls, blocks, end_reason FROM messages
+      `SELECT id, session_key, tool_calls, blocks, end_reason FROM messages
        WHERE timestamp >= date('now', '-30 days') ${window.sql} AND partial = 0
          AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)
          AND ${NOT_ARCHIVED_SQL}`
@@ -110,6 +110,10 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     }
     tDecoded = performance.now();
     if (rows.length === 0) { tUpdated = tExplained = tDecoded; return owed; }
+    // `content` is not read by the walk (it is the widest column and most rows never need it):
+    // only the rows that will be rewritten fetch it, by primary key.
+    const contentOf = db.prepare(`SELECT content FROM messages WHERE id = ?`);
+    for (const r of rows) r.content = (contentOf.get(r.id) as { content: string | null } | null)?.content ?? null;
     const updateRow = db.prepare(`UPDATE messages SET content = ?, tool_calls = ?, blocks = ? WHERE id = ?`);
     const now = Date.now();
     let msgs = 0, tools = 0;
@@ -214,12 +218,15 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
     // above explain only rows that wrote NOTHING, and an agent's turn nearly
     // always writes something. The walk and its reason live with the function
     // called here, tested on their own.
-    bonificaTurniMuti(db, INTERRUPTED_MARKER.replace(/^⚠️\s*/, ""));
+    bonificaTurniMuti(db, INTERRUPTED_MARKER.replace(/^⚠️\s*/, ""), scan ? window : undefined);
   } catch (e) {
     console.warn(`[boot] finalizeOrphanedRunningTools failed:`, e);
   } finally {
     const end = performance.now();
-    const ms = (a: number, b: number) => Math.round(b - a);
+    // A failure mid-way leaves the later marks unset: they collapse onto the last one reached, never a negative lap.
+    tUpdated = Math.max(tUpdated, tDecoded);
+    tExplained = Math.max(tExplained, tUpdated);
+    const ms = (a: number, b: number) => Math.max(0, Math.round(b - a));
     console.log(`[boot] orphans: ${scanned} rows decoded ${ms(t0, tDecoded)} ms, UPDATE ${ms(tDecoded, tUpdated)} ms, second pass ${ms(tUpdated, tExplained)} ms, third pass ${ms(tExplained, end)} ms`);
   }
   return owed;
