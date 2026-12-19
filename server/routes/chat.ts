@@ -30,6 +30,7 @@ import { runProviderTurn } from "./chat-run";
 import { runHttpFallback } from "./chat-fallback";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
+import { setStrayAnswerSink, writeStrayAnswer } from "../lib/stray-turn-answer";
 import { getProvider, type AIProvider } from "../providers";
 import { hasPendingAsk } from "../lib/ask-user-bridge";
 import { recentActiveRows } from "../lib/ask-answer-routing";
@@ -393,6 +394,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     ...(body.fastMode === true ? { fastMode: true } : {}),
   });
 
+  setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
   setSteerSink({
     taken(sessionKey, item) {
       const key = steerKey(item);

@@ -88,6 +88,7 @@ import {
 } from "./detached-turn";
 import type { TurnSpec } from "./turn-host";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
+import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
 import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
@@ -841,14 +842,21 @@ export class NativeProvider implements AIProvider {
     this.strayWaits.set(sessionKey, wait);
     this.detachedLive.add(sessionKey);
     try {
+      let startedAt: number | undefined;
       const end = await awaitStrayTurn(sessionKey, {
         onUsage: (u, model) => recordTurnUsage(sessionKey, u, model ?? session.model ?? DEFAULT_MODEL),
+        onFound: (store) => { startedAt = store.createdAt; },
       });
       // Adopted even when a Stop ended the wait: the turn's work up to the
       // Stop is in its `end`, and the store is gone once read.
       if (end) {
         const kept = endHistory(end);
         if (kept) session.history = kept;
+        // Its answer goes on its own row too: adopting only the conversation
+        // left the model with a final text the chat never showed (card b0fb391e).
+        // A turn a person stopped is not answered for them.
+        const text = end.stoppedByPerson ? null : finalTextOfHistory(kept);
+        if (text) deliverStrayAnswer({ sessionKey, text, startedAt });
         if (end.calibration) session.calibration = end.calibration as Calibration;
         if (end.delegation) session.delegation = createDelegationTracker(undefined, end.delegation);
       }
