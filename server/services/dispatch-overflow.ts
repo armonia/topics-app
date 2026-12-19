@@ -501,21 +501,24 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
 /** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
 const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
 
+/** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
+const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot|\bprima\s*(?:\/|e)\s*(?:il\s+)?dopo\b|\bbefore\s*(?:\/|and)\s*after\b|\b(?:a|at)\s+1440\b.{0,20}\b375\b|\b(?:foto|immagini|screens?)\s+(?:prima|before)\b/i; // allow-italian: the words a card is written with
+
 /**
  * What a card needs from a machine (MACHINE-20): its declared list, or, when it
  * declared none, `tool:gh` if its title, description or bar call `gh` or read the CI.
- * A node with no GitHub credentials would deliver «no change» every time.
+ * A visual proof asked in the text or the bar adds `tool:browser`, even to a declared
+ * (or empty) list: a node with no browser would deliver «no photo» every time.
  */
 export function effectiveRequires(
   task: { requires?: readonly string[] | null; text?: string | null; description?: string | null; bar?: string | null },
 ): readonly string[] | null {
+  const all = `${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`;
   const declared = declaredRequires(task);
-  if (declared != null) return declared;
-  return GH_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`) ? ["tool:gh"] : null;
+  const base = declared ?? (GH_TEXT.test(all) ? ["tool:gh"] : null);
+  if (!VISUAL_PROOF_TEXT.test(all) || base?.includes("tool:browser")) return base;
+  return declared != null || base != null ? [...(base ?? []), "tool:browser"] : null;
 }
-
-/** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
-const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot|\bprima\s*(?:\/|e)\s*(?:il\s+)?dopo\b|\bbefore\s*(?:\/|and)\s*after\b|\b(?:a|at)\s+1440\b.{0,20}\b375\b|\b(?:foto|immagini|screens?)\s+(?:prima|before)\b/i; // allow-italian: the words a card is written with
 
 /** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */
 export interface MacBridgeCheck { covers: (task: { text?: string | null; description?: string | null }) => boolean }
@@ -526,11 +529,11 @@ export interface MacBridgeCheck { covers: (task: { text?: string | null; descrip
  * so only to the cloud (a paired node has neither those files nor the bridge).
  */
 export function needsMacBridge(
-  task: { text?: string | null; description?: string | null; requires?: readonly string[] | null },
+  task: { text?: string | null; description?: string | null; bar?: string | null; requires?: readonly string[] | null },
   repo?: { root?: string | null; home?: string | null },
 ): boolean {
   const declared = declaredRequires(task);
-  const visual = VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+  const visual = VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`);
   // A declared list replaces the path rule, but not the visual proof: without tool:browser a node cannot take the photo.
   if (declared != null) return visual && !declared.includes("tool:browser");
   return namesMacOnlyPaths(task, repo) || visual;
