@@ -172,6 +172,10 @@ export interface TasksRouterOpts {
   landWaitCapMs?: number;
   /** Tests: the files between two commits of a card (git diff --name-only). */
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
+  /** Tests: replaces the git probe the approve asks whether a card's delivery exists (`approve-delivery-guard.ts`). */
+  deliveryProbe?: import("../services/approve-delivery-guard").DeliveryProbe;
+  /** Tests: replaces the probe that looks for a card's earlier code not on main (earlier branch, `prior_commit`, PR). */
+  priorWorkProbe?: import("../services/approve-delivery-guard").PriorWorkProbe;
   taskDeliveryRef?: (taskId: string) => Promise<{
     branch: string; commit: string | null;
     /** L'entità del lavoro consegnato, quando git ha saputo dirla. */
@@ -218,6 +222,8 @@ export interface TasksRouterOpts {
   ownBranchFiles?: (repoPath: string, branch: string) => Promise<TaskFile[] | null>;
   /** Replaces the git-backed reader of own-commit files (tests). */
   ownCommitFiles?: (cwd: string) => Promise<TaskFile[] | null>;
+  /** The non-merge commits (with their files) made after `since`, or null when git cannot say. Real git by default. */
+  commitsSince?: (cwd: string, since: string) => Promise<{ sha: string; files: string[] }[] | null>;
   /**
    * Called once when the router exists, with the two doors the node lane and the
    * boot sweep need and cannot reach any other way.

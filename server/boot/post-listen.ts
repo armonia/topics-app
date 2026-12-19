@@ -10,6 +10,7 @@ import { startMachineHealth } from "./machine-health";
 import { startTopicsCheck } from "../services/topics-check";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
+import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
 import { startMemoryWatch } from "../services/memory-footprint-watch";
 import { startMediaCleanup } from "../services/media-cleanup-service";
@@ -181,7 +182,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (!quietSkip("machine health and dependency audit")) startMachineHealth(ctx);
 
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
-  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher));
+  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, () => nodeWorktreeFreeGb(ctx)));
   // The cures change real cards: the e2e server keeps them off.
   // Off in quiet mode: the round pings the dead man's switch URL, and a copy pinging it hides a dead primary.
   if (!quietSkip("self-check round (dead man's switch ping)")) startTopicsCheck(ctx.db, (sample, s) => {

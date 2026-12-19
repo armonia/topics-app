@@ -1,9 +1,9 @@
 /** @covers KANBAN-115 */
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { OpenPullRequest } from "./ci-evidence";
 import { fakePort } from "./ci-evidence.testkit";
 import { cardTag } from "./ci-supersede";
-import { openDraftPullRequest } from "./publish-delivery-branch";
+import { openDraftPullRequest, resetPublishCachesForTests } from "./publish-delivery-branch";
 
 const CARD = "5837be63-aaaa";
 const pr = (number: number, headRefName: string, title: string, isDraft = true): OpenPullRequest => ({
@@ -27,6 +27,9 @@ function harness(open: OpenPullRequest[], current = 20, listDelay?: Promise<void
 }
 
 describe("openDraftPullRequest", () => {
+  // The cleanup runs once per (card, draft): every case here reuses the same pair.
+  beforeEach(() => resetPublishCachesForTests());
+
   test("titles the draft with the card tag", async () => {
     const h = harness([pr(20, "topics/new", `board: topics/new ${cardTag(CARD)}`)]);
     const out = await openDraftPullRequest("/tmp", "topics/new", CARD, h.port);
