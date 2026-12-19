@@ -8,7 +8,7 @@
  */
 import type { Database } from "bun:sqlite";
 
-export const MIN_TASK_ID_PREFIX = 8;
+const MIN_TASK_ID_PREFIX = 8;
 
 export interface TaskIdCandidate {
   id: string;
@@ -16,7 +16,7 @@ export interface TaskIdCandidate {
   status: string;
 }
 
-export type TaskIdPrefixMatch =
+type TaskIdPrefixMatch =
   | { kind: "none" }
   | { kind: "one"; id: string }
   | { kind: "ambiguous"; candidates: TaskIdCandidate[] };
@@ -32,25 +32,21 @@ function escapeLike(value: string): string {
  * `projectId` (the tasks' own project id, not projects.id) narrows the search
  * when the caller is scoped to one board.
  */
-export function matchTaskIdPrefix(db: Database, prefix: string, projectId?: string): TaskIdPrefixMatch {
+function matchTaskIdPrefix(db: Database, prefix: string, projectId?: string): TaskIdPrefixMatch {
   if (prefix.length < MIN_TASK_ID_PREFIX) return { kind: "none" };
   const scope = projectId ? " AND project_id = ?" : "";
   const params: unknown[] = [`${escapeLike(prefix)}%`];
   if (projectId) params.push(projectId);
-  // One row more than the ambiguity limit, so "more than 5" is visible.
   const rows = db.query(
-    `SELECT id, text, status FROM tasks WHERE id LIKE ? ESCAPE '\\'${scope} ORDER BY created_at DESC LIMIT 6`,
-  ).all(...(params as never[])) as Array<{ id: string; text: string; status: string }>;
+    `SELECT id, text, status FROM tasks WHERE id LIKE ? ESCAPE '\\'${scope} ORDER BY created_at DESC, id`,
+  ).all(...(params as never[])) as TaskIdCandidate[];
   if (rows.length === 0) return { kind: "none" };
   if (rows.length === 1) return { kind: "one", id: rows[0].id };
-  return {
-    kind: "ambiguous",
-    candidates: rows.slice(0, 5).map((r) => ({ id: r.id, text: r.text, status: r.status })),
-  };
+  return { kind: "ambiguous", candidates: rows };
 }
 
 /** The candidates on one line, for an error message an agent reads. */
-export function describeTaskIdCandidates(candidates: TaskIdCandidate[]): string {
+function describeTaskIdCandidates(candidates: TaskIdCandidate[]): string {
   return candidates.map((c) => `${c.id} [${c.status}] «${c.text}»`).join("; ");
 }
 
@@ -65,9 +61,11 @@ export function readTaskByRef(
   get: (id: string) => unknown,
   json: (body: unknown, status?: number) => Response,
 ): Response {
+  const exact = get(ref);
+  if (exact) return json(exact);
   const found = resolveTaskIdRef(db, ref, projectId);
   if ("conflict" in found) return json(found.conflict, 409);
-  const got = get(found.id);
+  const got = found.id !== ref ? get(found.id) : null;
   if (!got) return json({ error: "task not found", code: "not_found" }, 404);
   return json(got);
 }
@@ -78,11 +76,17 @@ export function readTaskByRef(
  * caller's own not-found path still answers. Ambiguity is the one answer that
  * is not a 404: it comes back as the 409 body, with the candidates.
  */
+export interface TaskIdConflict {
+  error: string;
+  code: "ambiguous_task_id";
+  candidates: TaskIdCandidate[];
+}
+
 export function resolveTaskIdRef(
   db: Database,
   ref: string,
   projectId?: string,
-): { id: string } | { conflict: { error: string; code: string; candidates: TaskIdCandidate[] } } {
+): { id: string } | { conflict: TaskIdConflict } {
   const hit = matchTaskIdPrefix(db, ref, projectId);
   if (hit.kind === "one") return { id: hit.id };
   if (hit.kind === "ambiguous") {

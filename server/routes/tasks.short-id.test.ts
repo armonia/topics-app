@@ -8,6 +8,7 @@
 import { describe, expect, test, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createTasksRouter } from "./tasks";
+import { createTabsRouter } from "./tabs";
 import { call, freshDb, makeCtx } from "./tasks-test-support";
 
 describe("get_task takes the short id an agent quotes", () => {
@@ -48,6 +49,13 @@ describe("get_task takes the short id an agent quotes", () => {
     expect(ids).toEqual([a.id, `${shared}-0000-4000-8000-000000000000`].sort());
     expect(ambiguous.body.error).toContain(a.id);
     expect(ambiguous.body.error).toContain("Rename the onboarding wizard");
+
+    const tabs = createTabsRouter(makeCtx(db, []), null);
+    const tab = (await call(tabs, "GET", `/api/tabs/resolve?ref=/task/${shared}`))!;
+    expect(tab.status).toBe(409);
+    const conflict = await tab.json() as { code: string; candidates: Array<{ id: string }> };
+    expect(conflict.code).toBe("ambiguous_task_id");
+    expect(conflict.candidates.map((candidate) => candidate.id).sort()).toEqual(ids);
   });
 
   test("a prefix shorter than 8 characters is not a short id: 404", async () => {

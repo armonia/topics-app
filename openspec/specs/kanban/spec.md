@@ -6601,5 +6601,5 @@ Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `
 
 #### Scenario: prefisso ambiguo
 - **GIVEN** due card della stessa board i cui id iniziano con lo stesso prefisso di 8 caratteri
-- **WHEN** l'agente chiama `get_task` con quel prefisso
+- **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
 - **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati

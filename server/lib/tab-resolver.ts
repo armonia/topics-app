@@ -92,7 +92,7 @@ import {
 } from "../../shared/tab-link";
 import { projectPanesKey, PROJECT_PANES_PREFIX } from "../../shared/project-keys";
 import { projectIdForPath } from "../services/tasks";
-import { matchTaskIdPrefix } from "./task-id-prefix";
+import { resolveTaskIdRef, type TaskIdConflict } from "./task-id-prefix";
 
 // ── Il contratto della risposta ──────────────────────────────────────────────
 
@@ -149,6 +149,7 @@ export interface ResolvedTab {
   surface: TabSurface;
   pointers: TabPointers;
   next: TabNextStep;
+  conflict?: TaskIdConflict;
 }
 
 export interface TabResolverDeps {
@@ -964,11 +965,9 @@ function resolveTask(target: TabTarget, deps: TabResolverDeps, fallbackTitle: st
   let taskId = target.key;
   let task = readTask(taskId);
   if (!task) {
-    // The short id an agent quotes (8+ characters): resolve it when unique.
-    // Ambiguous, it does not guess: `next` sends the caller to get_task with
-    // the prefix, which answers with the candidates.
-    const hit = matchTaskIdPrefix(db, taskId);
-    if (hit.kind === "ambiguous") {
+    let hit: ReturnType<typeof resolveTaskIdRef> = { id: taskId };
+    try { hit = resolveTaskIdRef(db, taskId); } catch { /* Missing tables resolve as unknown. */ }
+    if ("conflict" in hit) {
       return {
         kind: "task",
         key: target.key,
@@ -977,9 +976,10 @@ function resolveTask(target: TabTarget, deps: TabResolverDeps, fallbackTitle: st
         surface: "app",
         pointers: {},
         next: { tool: "get_task", args: { task_id: target.key } },
+        conflict: hit.conflict,
       };
     }
-    if (hit.kind === "one") {
+    if (hit.id !== taskId) {
       taskId = hit.id;
       task = readTask(taskId);
     }
