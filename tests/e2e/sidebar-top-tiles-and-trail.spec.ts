@@ -19,9 +19,9 @@ test("the Agents tile is always in the nav row, even with no agents", async ({ p
   expect(box?.width ?? 0).toBeGreaterThan(40);
 });
 
-test("a row's time rides the title line, not the middle of the block", async ({ page }) => {
+test("a row's time rides the title line, not the middle of the block", async ({ page, request }) => {
+  await openBaselineChats(request);
   await goToApp(page);
-  await openBaselineChats(page);
   const trail = page.getByTestId("topic-row-trail").first();
   await expect(trail).toBeVisible();
   const row = trail.locator("xpath=ancestor::*[@data-row-name or .//*[@data-row-name]][1]");
