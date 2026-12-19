@@ -5376,6 +5376,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50552796962",
       "shard": "6",
       "at": "2026-12-19T23:37:24.737Z"
+    },
+    {
+      "file": "settings-api-providers.spec.ts",
+      "title": "a GPT choice remains selected and reaches the outgoing chat request",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toMatchObject(expected)\n\nMatcher error: received value must be a non-null object\n\nReceived has value: null\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "2",
+      "at": "2026-12-19T23:33:05.331Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "3",
+      "at": "2026-12-19T23:33:11.349Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "3",
+      "at": "2026-12-19T23:33:11.349Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "asker alive: reload, the panel is still there, the answer is the tool's result",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "5",
+      "at": "2026-12-19T23:34:14.598Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"33492c16-b39d-4f0c-bf2b-0c096dabb6c1\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"33492c16-b39d-4f0c-bf2b-0c096dabb6c1\"]')",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "7",
+      "at": "2026-12-19T23:34:01.553Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"4c379856-807a-4a78-b95d-eafa61ea23b2\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"4c379856-807a-4a78-b95d-eafa61ea23b2\"]').getByTestId('preview-card').locator('img')",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "1",
+      "at": "2026-12-19T23:38:18.363Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/ragged-island` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/ragged-island` (il ramo è intatto).\", \"createdAt\": \"2026-12-19T23:34:58.667Z\", \"id\": \"08a8e1b9-8f67-47c7-99e2-6e7a6a8bc2e1\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"928b989e-0e15-4f0e-…",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "1",
+      "at": "2026-12-19T23:38:18.363Z"
+    },
+    {
+      "file": "context-features.spec.ts",
+      "title": "phone, 390 px: the context opens in System › Harness, nothing wider than the screen",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('menu-system-status-menu').getByTestId('menu-system-context')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('menu-system-status-menu').getByTestId('menu-system-context')",
+      "sha": "493105dc9822edf04a56b36d15ec62315e119266",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50552795133",
+      "shard": "8",
+      "at": "2026-12-19T23:34:12.645Z"
     }
   ]
 }
