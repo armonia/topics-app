@@ -31,6 +31,21 @@ describe("MACHINE-33 node before cloud", () => {
     const candidates = [node, cloud].filter((m) => !cloudOnly || m.kind === "cloud");
     expect(pickOverflowMachine(candidates, opts)?.id).toBe("cloud");
   });
+
+  it("a before/after at given widths is a visual proof: never to a node without a browser", () => {
+    const card = { text: "Header spacing", description: "Acceptance: prima/dopo a 375 e 1440" };
+    expect(needsMacBridge(card)).toBe(true);
+    expect(needsMacBridge({ text: "Header", description: "show before / after at 375" })).toBe(true);
+    expect(needsMacBridge({ text: "Refactor", description: "rename a helper" })).toBe(false);
+  });
+
+  it("a declared list without tool:browser does not hide a visual proof", () => {
+    const description = "prima e dopo a 1440 e 375";
+    expect(needsMacBridge({ text: "Chat", description, requires: [] })).toBe(true);
+    expect(needsMacBridge({ text: "Chat", description, requires: ["os:linux"] })).toBe(true);
+    expect(needsMacBridge({ text: "Chat", description, requires: ["tool:browser"] })).toBe(false);
+    expect(needsMacBridge({ text: "Refactor", description: "rename", requires: [] })).toBe(false);
+  });
 });
 
 // The real fleet: Hetzner (Linux, 50 seats) and the Windows PC (4 seats), in both store orders.
@@ -93,6 +108,6 @@ describe("MACHINE-33 cloud first with a weekly verdict ok", () => {
   });
   it("cloud without credit or with a non-Claude model: the node", () => {
     expect(pickOverflowMachine([node, cloud], { ...first, cloudCredit: false })?.id).toBe("node-1");
-    expect(pickOverflowMachine([{ ...node, runtimes: ["codex"] }, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
+    expect(pickOverflowMachine([node, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
   });
 });
