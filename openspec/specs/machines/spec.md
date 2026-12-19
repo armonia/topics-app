@@ -408,3 +408,24 @@ MISURA: `bun test server/services/task-dispatcher-remote-node-wait.test.ts serve
 #### Scenario: held for less than the limit
 - **GIVEN** the same card before the limit
 - **THEN** it SHALL keep its machine and wait
+
+### Requirement: MACHINE-51 - A run on a node cannot open a top-level card in the node's own database
+
+A node's database is not the primary's board: a top-level card created there is born where nobody reads it. `create_task` from a run on a node (a session with a mirror bound to it) SHALL be refused with HTTP 409 and the code `node_run_cannot_create_card`, and nothing SHALL be written. The same refusal SHALL apply to the board route when an agent caller names the topic of a node run as `originTopicId` for a top-level card. Steps under the run's own card (`parent_task_id`) SHALL stay local. On the primary the card SHALL be created as always.
+
+MISURA: `bun test server/routes/tasks.node-run-create.test.ts` green.
+
+#### Scenario: a top-level card from a node run is refused
+- **GIVEN** a session bound to a mirror card on a node
+- **WHEN** it calls `create_task` for a top-level card
+- **THEN** the answer SHALL be 409 `node_run_cannot_create_card` and the database SHALL be unchanged
+
+#### Scenario: a step of the run's own card stays local
+- **GIVEN** the same session
+- **WHEN** it creates a step under its own card
+- **THEN** the step SHALL be created in the node's database
+
+#### Scenario: the primary creates the card as always
+- **GIVEN** a session with no mirror bound to it
+- **WHEN** it calls `create_task`
+- **THEN** the card SHALL be created

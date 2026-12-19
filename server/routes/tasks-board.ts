@@ -43,6 +43,7 @@ import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
+import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
@@ -631,6 +632,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // THE CEILING ON AUTOMATIC CARDS: a repeat of an open card becomes a
           // quiet comment on it, and a card that blocks nothing is refused.
           const createdBy = resolveCreatedBy(req, body);
+          // Same refusal as the session route: a node run's agent cannot open a top-level card here.
+          if (!body?.parentTaskId && isAutomationCreator(createdBy) && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) return json(NODE_RUN_CREATE_REFUSAL, 409);
           const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
           // A step of a checklist is the agent's own plan, not a new card.
           const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
