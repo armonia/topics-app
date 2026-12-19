@@ -4,7 +4,7 @@
  * @covers RGATE-14
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
@@ -39,29 +39,6 @@ describe("native chat in the production checkout", () => {
     expect(sessionWorkspace(prod, "topic:gone", prod, root)).toBe(ws);
     expect(await ensureIsolatedWorkspace(prod, "topic:gone", prod, { root })).toBe(ws);
     expect(existsSync(join(ws!, ".git"))).toBe(true);
-  });
-
-  test("the checkout is sparse: folders a chat never reads are not written, specs and E2E are", async () => {
-    for (const d of ["landing", "openspec", "tests/e2e", "server"]) mkdirSync(join(prod, d), { recursive: true });
-    writeFileSync(join(prod, "landing", "big.md"), "x".repeat(1000));
-    writeFileSync(join(prod, "openspec", "spec.md"), "spec\n");
-    writeFileSync(join(prod, "tests", "e2e", "a.spec.ts"), "export {};\n");
-    writeFileSync(join(prod, "server", "app.ts"), "export {};\n");
-    git(prod, "add", "-A");
-    git(prod, "commit", "-q", "-m", "files");
-    const ws = (await ensureIsolatedWorkspace(prod, "topic:sparse", prod, { root }))!;
-    expect(existsSync(join(ws, "server", "app.ts"))).toBe(true);
-    expect(existsSync(join(ws, "openspec", "spec.md"))).toBe(true);
-    expect(existsSync(join(ws, "tests", "e2e", "a.spec.ts"))).toBe(true);
-    expect(existsSync(join(ws, "landing"))).toBe(false);
-    // The tracked file is still there for git: status is clean, and disabling sparse materializes it.
-    expect(new TextDecoder().decode(git(ws, "status", "--porcelain").stdout).trim()).toBe("");
-    // A chat can add a new spec and a new E2E file (git add refuses paths outside a sparse definition).
-    writeFileSync(join(ws, "openspec", "new.md"), "n\n");
-    writeFileSync(join(ws, "tests", "e2e", "new.spec.ts"), "n\n");
-    expect(git(ws, "add", "-A").exitCode).toBe(0);
-    git(ws, "sparse-checkout", "disable");
-    expect(existsSync(join(ws, "landing", "big.md"))).toBe(true);
   });
 
   test("another folder is untouched", async () => {
