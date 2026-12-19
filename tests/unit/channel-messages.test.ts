@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -32,4 +32,11 @@ test("the production guard keeps its probe test and stays wired into engine::cal
   expect(guard).toContain("fn a_real_secrets_folder_is_refused");
   expect(guard).toContain("fn lookup_never_reaches_the_keychain_in_tests");
   expect(engine).toContain("crate::prod_guard::check_url(url)?;");
+});
+
+test("the progress lines that say where the work stands keep their Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/tick.rs"), "utf8");
+  expect(file).toContain("fn a_new_job_in_the_same_thread_keeps_the_name_the_clock_and_the_estimate_of_the_work");
+  expect(file).toContain("fn a_quota_error_is_told_as_what_stops_the_work_and_until_when");
+  expect(file).toContain("fn a_step_is_what_a_person_reads");
 });
