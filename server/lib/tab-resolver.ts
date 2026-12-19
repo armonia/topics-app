@@ -92,6 +92,7 @@ import {
 } from "../../shared/tab-link";
 import { projectPanesKey, PROJECT_PANES_PREFIX } from "../../shared/project-keys";
 import { projectIdForPath } from "../services/tasks";
+import { resolveTaskIdRef, type TaskIdConflict } from "./task-id-prefix";
 
 // ── Il contratto della risposta ──────────────────────────────────────────────
 
@@ -148,6 +149,7 @@ export interface ResolvedTab {
   surface: TabSurface;
   pointers: TabPointers;
   next: TabNextStep;
+  conflict?: TaskIdConflict;
 }
 
 export interface TabResolverDeps {
@@ -955,12 +957,33 @@ function resolvePanel(
 
 function resolveTask(target: TabTarget, deps: TabResolverDeps, fallbackTitle: string): ResolvedTab {
   const { db } = deps;
-  const taskId = target.key;
-  const task = safeGet<TaskRow>(
+  const readTask = (id: string) => safeGet<TaskRow>(
     db,
     "SELECT id, text, archived, project_id, assigned_topic_id FROM tasks WHERE id = ?",
-    taskId,
+    id,
   );
+  let taskId = target.key;
+  let task = readTask(taskId);
+  if (!task) {
+    let hit: ReturnType<typeof resolveTaskIdRef> = { id: taskId };
+    try { hit = resolveTaskIdRef(db, taskId); } catch { /* Missing tables resolve as unknown. */ }
+    if ("conflict" in hit) {
+      return {
+        kind: "task",
+        key: target.key,
+        title: fallbackTitle,
+        state: "unknown",
+        surface: "app",
+        pointers: {},
+        next: { tool: "get_task", args: { task_id: target.key } },
+        conflict: hit.conflict,
+      };
+    }
+    if (hit.id !== taskId) {
+      taskId = hit.id;
+      task = readTask(taskId);
+    }
+  }
 
   // Un task non è una pane: si apre nel DRAWER della board. La sua «presenza»
   // è il workspace che gli appartiene (`task-browser-layout:<id>`), se c'è.
