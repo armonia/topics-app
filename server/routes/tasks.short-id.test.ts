@@ -3,7 +3,7 @@
  * quote in their threads: the card when that prefix is unique on the board,
  * 409 with the candidates when it is not, 404 below the 8-character floor.
  *
- * @covers KANBAN-160
+ * @covers KANBAN-SHORT-TASK-ID-01
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import type { Database } from "bun:sqlite";
