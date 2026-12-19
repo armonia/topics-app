@@ -1644,3 +1644,14 @@ A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ri
 #### Scenario: Due change con lo stesso id
 - **WHEN** due change attive aggiungono MOBILE-CHROME-14
 - **THEN** `check:req-ids` esce 1 e nomina entrambe
+
+### Requirement: QG-E2E-SHADOW-01 - La quarantina e2e per 48 ore registra soltanto, in ombra
+Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi passa sullo stesso commit di main (nella forma dei risultati di Playwright, `flaky`), il file, il titolo, il progetto, i tentativi, il primo errore, lo sha e la run, in `e2e-shadow.json` sul ramo `ci-state`. La registrazione SHALL NOT cambiare nessun esito della CI: né il codice d'uscita degli shard, né `quarantine.json`, né quali test girano; un rapporto illeggibile significa «nulla visto». Attivare una quarantena e2e vera SHALL essere deciso dalla regia sui numeri registrati.
+
+#### Scenario: un test e2e fallisce e poi passa sullo stesso commit
+- **WHEN** un rapporto Playwright ha un test con un risultato rosso seguito da uno verde
+- **THEN** il test è registrato con file, titolo, tentativi e primo errore
+
+#### Scenario: in ombra nessun esito cambia
+- **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
+- **THEN** esce 0 e non scrive `quarantine.json`
