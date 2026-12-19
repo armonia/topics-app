@@ -17,6 +17,7 @@ export function createDispatchResourceBlockFromInputs(deps: {
   readFreeGB?: DispatchResourceBlockDeps["readFreeGB"];
   inputs: Pick<DispatchMemoryInputs, "heldMemory" | "isCliRuntime">;
   memoryOwners?(): readonly MemoryFamily[];
+  memoryPressure?: DispatchResourceBlockDeps["memoryPressure"];
 }) {
   return createDispatchResourceBlock({
     worktreesPath: deps.worktreesPath,
@@ -24,6 +25,7 @@ export function createDispatchResourceBlockFromInputs(deps: {
     heldMemory: deps.inputs.heldMemory,
     isCliRuntime: deps.inputs.isCliRuntime,
     memoryOwners: deps.memoryOwners,
+    memoryPressure: deps.memoryPressure,
   });
 }
 
