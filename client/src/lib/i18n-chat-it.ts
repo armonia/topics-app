@@ -297,7 +297,7 @@ const CHAT_IT: Dict = {
   'chat.tool.name.Plan': 'Piano',
   'chat.tool.name.Background': 'In background',
   'chat.tool.name.Wait': 'Attesa',
-  'chat.meta.tokensOut': '{n} token',
+  'chat.meta.tokensOut': '{n} token in uscita',
   'chat.meta.fromCache': '{n} letti dalla cache',
   'chat.meta.fresh': '{n} nuovi',
   'chat.meta.cacheCost': '{cost} per la cache',
