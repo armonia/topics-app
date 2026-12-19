@@ -398,7 +398,7 @@ async function requeueDequeued(
     const tail = port.jobLogTail ? await port.jobLogTail(input.cwd, repo, first.id) : null;
     return { status: "failed", reason: groupRedReport(pr, group.value, verdict.failed, tail?.ok ? tail.value : null), ownRed: true };
   }
-  const enq = await port.enqueuePullRequest(input.cwd, state.id, input.expectedHead);
-  if (!enq.ok) return fail(`rimessa in coda rifiutata da GitHub: ${enq.error.slice(0, 200)}`);
+  const enqueued = await port.enqueuePullRequest(input.cwd, state.id, input.expectedHead);
+  if (!enqueued.ok) return fail(`rimessa in coda rifiutata da GitHub: ${enqueued.error.slice(0, 200)}`);
   return { status: "queued", pr, requeued: { attempt: dequeues, max: MAX_REQUEUES_PER_HEAD, why: verdict.why } };
 }
