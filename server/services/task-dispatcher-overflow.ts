@@ -349,7 +349,7 @@ export function createOverflow(ctx: DispatcherCtx) {
     let candidates: OverflowMachine[] = [];
     try { candidates = deps.overflowMachines().map(withSent); } catch { return false; }
     return candidates.some((m) => m.id !== localId && !skip.includes(m.id) && m.online
-      && (!cloudOnly || m.kind === "cloud") && machineFitsRequires(m, t.requires) && !machineLacksModel(m, wantedModel)
+      && (!cloudOnly || m.kind === "cloud") && machineFitsRequires(m, effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview ?? null })) && !machineLacksModel(m, wantedModel)
       && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id), Date.now(), cardMb));
   }
   /**
