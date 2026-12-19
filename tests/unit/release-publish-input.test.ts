@@ -4,8 +4,8 @@
  *
  * WHY THIS TEST EXISTS. Card 09d4da43 needs 24 hours of trial on the Mac before
  * 2.5.152 reaches users. Three things must hold together: the input exists on
- * both entry points, the publish job honours it (and a tag push still
- * publishes), and the tag is created up front via git/refs so a later manual
+ * both entry points, the Publish step honours it (and a tag push still
+ * publishes) while latest.json and the asset checks still run, and the tag is created up front via git/refs so a later manual
  * `gh release edit --draft=false` neither creates a tag nor re-fires the
  * workflow, which would make a duplicate draft.
  *
@@ -44,12 +44,22 @@ describe("tauri-release publish input", () => {
     });
   }
 
-  it("the publish job is skipped when publish is false, and still runs on a tag push", () => {
+  it("only the Publish step honours publish=false; the job and the checks still run", () => {
     const job = block(/^ {2}publish:/, 2);
-    const cond = /^ {4}if: (.+)$/m.exec(job)?.[1] ?? "";
+    // The job itself must not depend on inputs.publish: latest.json is composed here.
+    const jobIf = /^ {4}if: (.+)$/m.exec(job)?.[1] ?? "";
+    expect(jobIf).not.toContain("inputs.publish");
+    const step = block(/^ {6}- name: Publish the release/, 6, job);
+    const cond = /^ {8}if: (.+)$/m.exec(step)?.[1] ?? "";
     expect(cond).toContain("format('{0}', inputs.publish) != 'false'");
     // `inputs.publish != false` would skip a tag push (null == false).
     expect(cond).not.toMatch(/inputs\.publish\s*!=\s*false/);
+    for (const name of ["Compose and upload the single updater manifest", "Gli asset attesi ci sono tutti?"]) {
+      const s = block(new RegExp(`^ {6}- name: ${name.replace(/[?]/g, "\\?")}`), 6, job);
+      expect(s).not.toMatch(/^ {8}if:/m);
+      expect(s).not.toContain("inputs.publish");
+    }
+    expect(job).toContain("assert-sig");
   });
 
   it("create-release tags the commit now through git/refs, only with publish=false", () => {

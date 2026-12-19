@@ -25,7 +25,8 @@ name: Release (Tauri)
 #   • workflow_dispatch — manual (re-)run from the Actions tab.
 #
 # `publish: false` (dispatch / workflow_call) holds the release back: the publish
-# job is skipped, the release stays a draft with every asset and latest.json, and
+# job still builds latest.json and checks the assets but skips the final step that
+# flips the draft, so the release stays a draft with every asset and latest.json, and
 # create-release makes the tag right away (see the step there). A tag push always
 # publishes. Publish by hand after the trial with `gh release edit <tag> --draft=false`.
 on:
@@ -490,9 +491,10 @@ jobs:
   # sua `release_id` non c'e' niente da misurare ne' da pubblicare.
   publish:
     needs: [create-release, build]
-    # `format` and not `inputs.publish != false`: on a tag push `inputs` is empty
-    # and null == false in an expression, which would skip the publish there.
-    if: ${{ always() && needs.create-release.result == 'success' && format('{0}', inputs.publish) != 'false' }}
+    # The job always runs: with publish=false it still composes latest.json,
+    # checks signatures and the twelve assets on the draft. Only the last step
+    # (the PATCH draft=false) is conditional.
+    if: ${{ always() && needs.create-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -563,7 +565,10 @@ jobs:
           ID: ${{ needs.create-release.outputs.release_id }}
         run: bun run scripts/assert-sig.ts "$ID"
 
+      # `format` and not `inputs.publish != false`: on a tag push `inputs` is empty
+      # and null == false in an expression, which would skip the publish there.
       - name: Publish the release
+        if: ${{ format('{0}', inputs.publish) != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
