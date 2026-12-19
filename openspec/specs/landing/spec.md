@@ -687,6 +687,13 @@ consegnato non c'è in questo checkout (un impianto dal nodo fallito).
 - **THEN** il commit SHALL contare come su main solo se GitHub dice MERGED e la testa della PR è il commit consegnato o discende da lui
 - **AND** se GitHub non risponde, la PR è aperta o la sua testa non porta il commit, il land SHALL rifiutare con `not-on-main`
 
+#### Scenario: consegna doppia di un lavoro già su main per lo squash di un'altra PR
+- **GIVEN** una card riconsegnata, il cui commit consegnato non è su main per discendenza né per copia, mentre un'altra PR ne ha già portato i file su main con uno squash
+- **WHEN** il land non trova niente da portare e ogni file che il commit consegnato aggiunge al main da cui è nato è identico su main
+- **THEN** il land SHALL rispondere «niente da portare» con il commit di main come prova (lo squash che nomina la card, altrimenti la testa di main)
+- **AND** la card approvata SHALL passare a `done` con quel commit registrato come atterraggio, e la PR doppia SHALL essere chiusa
+- **AND** se anche un solo file differisce, o il confronto non si lascia leggere, il land SHALL rifiutare con `not-on-main`
+
 ### Requirement: LAND-19 — Un worktree usa-e-getta tagliato a metà non blocca il land
 
 Il rilascio di un worktree usa-e-getta (check dei nodi, riallineamento, land)
