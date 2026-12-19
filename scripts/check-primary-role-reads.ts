@@ -338,7 +338,7 @@ export function findRoleReads(file: string, source: string): Hit[] {
 function listSources(): string[] {
   const out: string[] = [];
   // Glob answers with backslashes on Windows; the allow lists are written with forward slashes
-  for (const rel of new Glob("{server,scripts,shared}/**/*.ts").scanSync({ cwd: ROOT }).map((p) => p.replaceAll("\\", "/"))) {
+  for (const rel of Array.from(new Glob("{server,scripts,shared}/**/*.ts").scanSync({ cwd: ROOT })).map((p) => p.replaceAll("\\", "/"))) {
     if (!isOutOfScope(rel)) out.push(rel);
   }
   return out.sort();
