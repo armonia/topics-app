@@ -121,3 +121,7 @@ merge_group: e2e step Upload what the e2e shadow saw runs differently
 
 merge_group: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
 push: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
+
+# Unit shards no longer install Chromium: no unit test launches a browser (card a4f0218e).
+merge_group: unit-shard step Install Playwright browsers (Chromium) runs differently
+push: unit-shard step Install Playwright browsers (Chromium) runs differently
