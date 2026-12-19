@@ -3828,6 +3828,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50537377168",
       "shard": "6",
       "at": "2026-12-19T21:01:47.946Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "87c13f8acec090dace2815a4fb5b30336198a2e5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50538499353",
+      "shard": "3",
+      "at": "2026-12-19T21:10:29.306Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "87c13f8acec090dace2815a4fb5b30336198a2e5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50538499353",
+      "shard": "3",
+      "at": "2026-12-19T21:10:29.306Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "87c13f8acec090dace2815a4fb5b30336198a2e5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50538499353",
+      "shard": "1",
+      "at": "2026-12-19T21:10:13.511Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"65fe0f4b-c054-4d7b-aaa6-f09f3bb82100\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797714300949\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "87c13f8acec090dace2815a4fb5b30336198a2e5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50538499353",
+      "shard": "5",
+      "at": "2026-12-19T21:13:46.874Z"
+    },
+    {
+      "file": "user-bar.spec.ts",
+      "title": "USERBAR-07: the menu keeps the version in sight, rows on one line and on one column, at 248, 256 and 400",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: at 256: the first name is cut by 4px\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 0\nReceived:    4",
+      "sha": "87c13f8acec090dace2815a4fb5b30336198a2e5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50538499353",
+      "shard": "5",
+      "at": "2026-12-19T21:13:46.874Z"
     }
   ]
 }
