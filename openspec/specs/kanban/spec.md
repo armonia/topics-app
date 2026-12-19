@@ -6627,6 +6627,23 @@ I tre fissi restano elencati con il loro esito.
 
 > Tests: `server/services/ci-evidence-gates.test.ts`.
 
+### Requirement: KANBAN-160 — A delivery that takes a requirement id already taken is refused before the push
+
+When the delivered branch touches `openspec/`, the pre-review realign SHALL apply the same rule as `check:req-ids` to the merged tree (`openspec/specs` plus the active changes in `openspec/changes`, never the archive). A requirement id added by the branch that already exists on main or in another active change SHALL send the card back to its agent with a reason that names the id and where it lives, and nothing SHALL be pushed.
+
+#### Scenario: the id is already in an active change
+- **GIVEN** a branch whose spec adds `KANBAN-143` while `openspec/changes/<name>/specs` on main already adds it
+- **WHEN** the board realigns the branch before review
+- **THEN** the delivery SHALL be refused with a reason containing `KANBAN-143`, and the branch SHALL be left as it was
+
+#### Scenario: no openspec change
+- **GIVEN** a branch whose diff does not touch `openspec/`
+- **WHEN** the board realigns it
+- **THEN** the check SHALL not run
+
+> Born on 18/12/2026: second time (cards fbe1beb5, 92d8d8c6) that the next id was taken looking only at `openspec/specs`, costing a node round and about 25 minutes of CI.
+> Tests: `server/services/task-automerge.spec-id-collision.test.ts`.
+
 ### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
 
 Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
