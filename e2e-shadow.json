@@ -3780,6 +3780,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50536881664",
       "shard": "5",
       "at": "2026-12-19T21:01:31.940Z"
+    },
+    {
+      "file": "project-archive-layout.spec.ts",
+      "title": "PROJECT-TABS-02d: an archived project reopens without its background preview tab",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: page.waitForResponse: Timeout 15000ms exceeded while waiting for event \"response\"",
+      "sha": "045dd6ccae511703cc523536658d02b5c5e72a82",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50537377168",
+      "shard": "4",
+      "at": "2026-12-19T21:01:49.856Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "045dd6ccae511703cc523536658d02b5c5e72a82",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50537377168",
+      "shard": "3",
+      "at": "2026-12-19T20:58:01.341Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/jubilant-passage` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/jubilant-passage` (il ramo è intatto).\", \"createdAt\": \"2026-12-19T20:47:44.125Z\", \"id\": \"ba3cacd7-e1c6-40e2-8265-5f59bcd5c34c\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"0ca794de-1785…",
+      "sha": "045dd6ccae511703cc523536658d02b5c5e72a82",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50537377168",
+      "shard": "1",
+      "at": "2026-12-19T20:59:13.101Z"
+    },
+    {
+      "file": "muse-provider-picker.spec.ts",
+      "title": "MUSE-04c: choosing a muse model answers on the topic",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "045dd6ccae511703cc523536658d02b5c5e72a82",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50537377168",
+      "shard": "6",
+      "at": "2026-12-19T21:01:47.946Z"
     }
   ]
 }
