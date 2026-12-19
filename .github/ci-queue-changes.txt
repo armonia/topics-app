@@ -71,6 +71,10 @@ merge_group: e2e matrix differs
 push: light-placement step lane runs differently
 merge_group: e2e step Upload card evidence runs differently
 push: e2e step Upload card evidence runs differently
+merge_group: unit-shard matrix differs
+merge_group: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
+push: unit-shard matrix differs
+push: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
 merge_group: e2e step e2e-screens runs differently
 merge_group: screens runs differently
 merge_group: unit-shard step Setup Node (node-pty native bridge used by server tests) runs differently
@@ -122,3 +126,7 @@ merge_group: e2e step Upload what the e2e shadow saw runs differently
 
 merge_group: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
 push: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
+
+# Unit shards no longer install Chromium: no unit test launches a browser (card a4f0218e).
+merge_group: unit-shard step Install Playwright browsers (Chromium) runs differently
+push: unit-shard step Install Playwright browsers (Chromium) runs differently
