@@ -480,6 +480,114 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50459539452",
       "shard": "7",
       "at": "2026-12-19T07:43:44.916Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a long name keeps its letters before the hint keeps its words",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\n    13 × locator resolved to <span data-open=\"\" data-testid=\"project-hub-week\" title=\"4% della settimana↵Nessun agente da oltre 7 giorni\" class=\"project-hub-hint text-…",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "2",
+      "at": "2026-12-19T07:56:36.824Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "2",
+      "at": "2026-12-19T07:56:36.824Z"
+    },
+    {
+      "file": "sheet-finger-follow.spec.ts",
+      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "8",
+      "at": "2026-12-19T07:53:27.467Z"
+    },
+    {
+      "file": "palette-hub.spec.ts",
+      "title": "hub gone, after a reload: none of the eight is offered",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByPlaceholder(/Cerca topic/)\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByPlaceholder(/Cerca topic/)",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "8",
+      "at": "2026-12-19T07:53:27.467Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "4",
+      "at": "2026-12-19T07:53:07.207Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "an answered multi-select with free text reads right across a reload, closed and open",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "7",
+      "at": "2026-12-19T07:53:55.255Z"
+    },
+    {
+      "file": "sub-agent-description-cut.spec.ts",
+      "title": "the same 90-character description at 900 px: the body carries it whole exactly when the row cuts it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "7",
+      "at": "2026-12-19T07:53:55.255Z"
+    },
+    {
+      "file": "command-palette.spec.ts",
+      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    14 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "5",
+      "at": "2026-12-19T07:56:01.547Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"1f8f1f4a-69ba-4d34-9ee5-f6eaf2b305a7\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797666251836\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "04b522e0d4d036931eb73d60446a53ebe92ea760",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50460776034",
+      "shard": "6",
+      "at": "2026-12-19T07:53:11.897Z"
     }
   ]
 }
