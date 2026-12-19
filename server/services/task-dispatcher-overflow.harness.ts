@@ -101,6 +101,8 @@ export function harness(opts: {
   pcWakeable?: boolean;
   /** The PC's declared slots (0 = being drained). */
   pcSlots?: number;
+  /** The PC reports its resources (read on every machines() call, so a test can move the reading). */
+  pcResources?: () => Partial<OverflowMachine>;
   /** What `createRun` throws instead of answering (a cloud account without environments). */
   createRunError?: () => Error | null;
   /** What `readRun` throws instead of answering, while set (a live run's account refused). */
@@ -152,7 +154,7 @@ export function harness(opts: {
   const runCard = new Map<string, string>();
   const machines = (): OverflowMachine[] => [
     { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true, capabilities: { os: "linux", tools: [], secrets: [] } },
-    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) },
+    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcResources ? { resourceReport: true as const, ...opts.pcResources() } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) },
   ];
 
   const deps: DispatcherDeps = {

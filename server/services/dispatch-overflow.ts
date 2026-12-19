@@ -30,7 +30,7 @@
  * after its last heartbeat, and refusing it left the card on the full Mac, the
  * very problem this file exists for. A machine already carrying its share
  * (`OVERFLOW_SLOTS`, counted on every live card that names it, not only on the
- * runs alive here) takes nothing more, and one round moves at most
+ * runs alive here) takes nothing more, and one round sends each machine at most
  * `OVERFLOW_MAX_PER_ROUND` cards: a full Mac must not empty its queue onto a PC
  * that has its own floor.
  *
@@ -50,7 +50,7 @@ import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
  */
 export const OVERFLOW_SLOTS: Readonly<Record<OverflowMachine["kind"], number>> = { cloud: 4, node: 2 };
 
-/** How many cards a single round may move, all machines together. */
+/** How many cards a single round may send to ONE machine (MACHINE-46): a full Mac does not empty its queue onto a node with its own floor, and a cloud with many free seats is not fed one card a round. */
 export const OVERFLOW_MAX_PER_ROUND = 2;
 
 /** A machine the overflow can send a card to: never this one. */
@@ -170,11 +170,12 @@ export function cpuGateClosed(busyPercent: number, wasClosed: boolean): boolean 
  * Cards a machine may run now. Cloud: its declared seats. Node: the cards it
  * runs plus a STEP, and the step opens only on a fresh reading of BOTH its RAM
  * and its CPU: step = min(2 per reading minus the cards already sent on it,
- * cards its free RAM can price, 0 when the CPU gate is closed). No reading, a
- * stale one, or a CPU gate closed: no new card (fail closed). Never above the
- * ceiling, never under what runs (except a drain or a full disk).
+ * cards its free RAM can price at `cardMb`, the predicted weight of the card
+ * being placed (`dispatch-fleet-plan.ts`), 0 when the CPU gate is closed). No
+ * reading, a stale one, or a CPU gate closed: no new card (fail closed). Never
+ * above the ceiling, never under what runs (except a drain or a full disk).
  */
-export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Date.now()): number {
+export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Date.now(), cardMb: number = NODE_CARD_PRICE_MB): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
   // A node whose disk is under the floor takes no new card: a full disk does not reabsorb itself.
   if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
@@ -185,8 +186,10 @@ export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Da
   const runs = Math.min(NODE_SAFETY_CEILING, Math.max(0, running));
   const fresh = m.resourcesAtMs !== undefined && now - m.resourcesAtMs <= NODE_READING_MAX_AGE_MS;
   if (!fresh || m.freeMemoryMb === undefined || m.cpuBusyPercent === undefined || m.cpuClosed !== false) return runs;
-  const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / NODE_CARD_PRICE_MB));
-  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - Math.max(0, m.sentSinceReading ?? 0), byRam));
+  const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / Math.max(1, cardMb)));
+  // The reading is of free memory before the cards sent since: each of them already took its price out of it.
+  const sent = Math.max(0, m.sentSinceReading ?? 0);
+  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - sent, byRam - sent));
   return Math.min(NODE_SAFETY_CEILING, runs + step);
 }
 
@@ -240,6 +243,8 @@ export interface OverflowChoice {
   wakeBlocked?: (machineId: string) => boolean;
   /** What the card declared it needs (`requires`): a machine missing any of it is not chosen when reassigning. */
   requires?: readonly string[] | null;
+  /** The card's predicted weight in MB (`predictCardMb`): a node's free RAM is priced at it. Absent = the list price. */
+  cardMb?: number;
 }
 
 /**
@@ -287,7 +292,7 @@ export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
   opts: OverflowChoice,
 ): OverflowMachine | null {
-  const room = (m: OverflowMachine) => opts.load(m.id) < effectiveSlots(m, opts.load(m.id));
+  const room = (m: OverflowMachine) => opts.load(m.id) < effectiveSlots(m, opts.load(m.id), Date.now(), opts.cardMb);
   // A machine with a breaker open is never chosen, ONLINE included and the cloud
   // included: the heartbeat says the machine answers, not that a run starts there
   // (14/11: a cloud node online with a refusing hook, one card bounced 542 times
