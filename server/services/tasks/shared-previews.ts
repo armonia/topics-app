@@ -3,6 +3,7 @@
  */
 
 import type { Database } from "bun:sqlite";
+import { duplicatePreviewNote } from "../../../shared/person-copy";
 import { readFileSync, statSync } from "node:fs";
 import { PREVIEW_CARD_MAX_RATIO } from "../../../shared/board";
 import { imageShape } from "../image-shape";
@@ -272,16 +273,7 @@ function noteDuplicatePreview(taskId: string, path: string): boolean {
     const other = duplicatePreviewOf(taskId, path);
     if (!other) return false;
     try {
-      const mine = fileDigest(path) ?? "";
-      {
-        const o = other;
-        reviewNote(
-          taskId,
-          `Anteprima IDENTICA (md5 \`${mine.slice(0, 8)}\`) a quella del task \`${o.id}\`, «${o.text.slice(0, 60)}». ` +
-            "Non è un blocco: due task sullo stesso pannello possono avere davvero la stessa immagine. " +
-            "Ma se è una svista, questa consegna non ha ancora un'evidenza sua.",
-        );
-      }
+      reviewNote(taskId, duplicatePreviewNote(other.text));
     } catch { /* best-effort: il segnale è un extra, non un invariante */ }
     return true;
   }

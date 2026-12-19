@@ -1004,3 +1004,52 @@ To close it for real, run on the Mac with sudo:
 stopped (idle) and once with 3 agents at work, and compare the `app`, WebKit and
 `bun` rows. Until then the CPU ceiling (WebKit 95% of client CPU) stays the
 only evidence.
+
+## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
+
+**Memory is not the problem now.** `footprint` of the live server read 486-546 MB
+three times in ten minutes (the 1.2-1.4 GB of the morning was a reading during
+boot churn, 2.2 GB on 12-04 before the idle-GC work); a quiet copy of the same
+database sits at 143-167 MB. Under the 800 MB bar. **CPU was the real gap:**
+live server about 24% of a core over 60 s (`ps -o time=` delta), against 4% for
+the quiet copy, which has no agents, no dispatcher and no polls.
+
+**Method, repeatable without touching the live server.** Clone the data
+(`cp -c` of `topics.db`, `-wal`, `-shm`, instant on APFS), then:
+`TOPICS_QUIET=1 TOPICS_QUIET_KEEP="merged pull requests,production checkout,machine health,quota sampler,provider hold,project quota" TOPICS_DATA_DIR=<clone> PORT=<free> bun --cpu-prof --cpu-prof-md --cpu-prof-dir=<dir> run server.ts`,
+leave it ~5 minutes, stop it with SIGINT: the `.md` profile is written on exit
+and names JS functions (a native `sample` of Bun only shows anonymous JIT frames).
+
+**Where the CPU went (share of 16 s of CPU in 283 s):** SQLite statements 39%,
+git/gh child processes 14%, session transcript tail and import 17%, lag sampler 5%.
+The biggest single cause in that profile (a copy WITH imported sessions, not the quiet copy used for the before/after below): `findForkContinuation` asked the database "is this
+file already followed?" for EVERY transcript in a project folder (hundreds)
+before checking that the file was newer than the session, and each of the 30
+dormant sessions rescans its folder every 10 s. The ownership query now runs
+only on a file that passed the cheap stat filters (test: no query for 20 older
+files). Tail of the list, each 1-3%, not cured here: `whatIsStillWorking`
+(quiescence), `chatsParkedOnQuestion`, `readDefaults` in the project quota
+sweep, squash-landed git rounds, `readDaemonVersion` in the heartbeat. Re-run
+the method above after landing to read the new split; the 5-minute live bar
+(server under 15% CPU, under 800 MB) needs a restart of the live server and is
+NOT measured by this card.
+
+**Before/after on the quiet copy (same method, 60 s warmup, then 240 s).**
+Before the cure 1.1% of a core, 129 MB; after 1.1%, 86 MB. No difference, and
+that is expected: the copy has no dormant sessions, so `findForkContinuation`
+never runs there (it is absent from both profiles). The cure only shows on the
+live server (about 30 dormant sessions, each rescanning its folder every 10 s),
+so the proof of the gain is `scripts/idle-cost.sh 300 5` after landing and a
+restart, not a copy. The copy's 1.1% is the floor of the method.
+
+**Live server read, 2026-12-19 (release in service, WITHOUT the cure).** 30 s
+`ps -o time=` delta: 4.29 s of CPU = 14% of a core; `footprint` 788 MB; 29
+threads. A native `sample` of 8 s: the main thread is in `kevent` (idle) for
+86% of the samples, so the 14% is almost all main-thread JS; of the busy 14%
+the native top frames are SQLite (`sqlite3VdbeExec`, `BtreeTableMoveto`,
+`pread`) and file-system walks (`openat`, `getdirentries64`, `stat`), which
+matches the per-session folder rescan above. The other threads (GC helpers,
+JIT, pool) are idle. So on this reading the live server sits at the edge of the
+bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
+window. The 5-minute bar after the cure needs the cured release in service and
+is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
