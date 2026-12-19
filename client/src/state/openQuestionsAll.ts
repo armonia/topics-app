@@ -21,7 +21,7 @@ export function setChatOpenQuestions(topicId: string, questions: readonly OpenQu
 }
 
 export function loadAllOpenQuestions(): void {
-  openQuestionApi.listAll().then((data) => publish(data.questions)).catch(() => { /* the socket keeps it current */ });
+  openQuestionApi.listAll().then((data) => publish(data?.questions ?? [])).catch(() => { /* the socket keeps it current */ });
 }
 
 export function useAllOpenQuestions(): readonly OpenQuestion[] {

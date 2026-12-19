@@ -20,7 +20,7 @@ export function useOpenQuestions(
     if (!topicId) return;
     let live = true;
     openQuestionApi.list(topicId)
-      .then((data) => { if (live) setEntry({ topicId, questions: data.questions }); })
+      .then((data) => { if (live) setEntry({ topicId, questions: data?.questions ?? [] }); })
       .catch(() => { /* a failed read keeps whatever the socket delivers */ });
     return () => { live = false; };
   }, [topicId]);
