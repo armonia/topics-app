@@ -431,10 +431,13 @@ jobs:
   # much for one job: run 48854730888 ran 2917 files in one process under load and hit the
   # 25 min cap. Then `wide` is true, the four unit shards run as before this cut, and
   # `gates` leaves the selection to them (`--no-full`, same 40-file cap). Any error: wide.
+  # STARTS WITH THE RUN, NEXT TO `changes`, NOT AFTER IT (card e76100eb). It only read
+  # `changes` for `proven`, and `proven` is never true on a pull request (only push steps set
+  # it). Measured over 6 h of PR runs (17/12): changes ended at 1.4 min, unit-scope at 2.6,
+  # and the wide unit shards waited for both; now they wait for the later of the two.
   unit-scope:
     timeout-minutes: 5
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     outputs:
       wide: ${{ steps.scope.outputs.wide }}
@@ -655,6 +658,35 @@ jobs:
         run: |
           echo "unit-shard: $UNIT_RESULT, gates: $GATES_RESULT"
           scripts/ci-quarantine-commit.sh quarantine-events "${{ github.sha }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  # THE SHADOW OF E2E: appends what the shards saw to `e2e-shadow.json` on `ci-state`, a file of its
+  # own (quarantine.json is not touched). Never a verdict: continue-on-error, on a push and in the merge
+  # queue (where main's real e2e runs), and no job waits for it. Whether to turn a real e2e quarantine on is decided on these numbers, after 48 h.
+  e2e-shadow:
+    needs: [e2e]
+    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && needs.e2e.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-shadow-*
+          merge-multiple: true
+          path: e2e-shadow
+      - name: Append the events to the ci-state branch
+        env:
+          QUARANTINE_GIT_NAME: ${{ github.actor }}
+          QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+        run: scripts/e2e-shadow-commit.sh e2e-shadow
 
   # THE CAP HURTS: more than 10 entries, or one older than 14 days, and main is red. A card alone
   # gets ignored; a red main is what makes somebody repair the hidden reds.
@@ -2627,6 +2659,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
           # A re-run of a failed job uploads the same name again: without this, 409 and red.
+          overwrite: true
+
+      # THE SHADOW QUARANTINE OF E2E (scripts/e2e-shadow.ts): it only RECORDS the tests that failed and
+      # then passed on the same commit. Never a verdict: it is a continue-on-error step, it reads the
+      # reports the step above wrote and changes nothing in them, and the quarantine state is not read.
+      - name: Record the e2e tests that failed and then passed (shadow)
+        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        run: bun run scripts/e2e-shadow.ts record --reports test-results/sub --sha "${{ github.sha }}" --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" --shard "${{ matrix.shard }}" --out "e2e-shadow/e2e-${{ matrix.shard }}.json"
+
+      - name: Upload what the e2e shadow saw
+        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group') && matrix.shard != 0 && needs.changes.outputs.e2e != 'false' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shadow-${{ matrix.shard }}
+          path: e2e-shadow/
+          if-no-files-found: ignore
+          retention-days: 1
           overwrite: true
 
       # IL TIER PR NON E' TUTTA LA SUITE, e cio' che salta non ha nessun altro cancello

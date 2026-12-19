@@ -38,6 +38,9 @@ merge_group: verdict step Red when a blocking job failed or was cancelled change
 push: verdict step Red when a blocking job failed or was cancelled changed
 merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
 push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+# unit-scope no longer waits for changes (card e76100eb): it runs only on pull_request, skipped on the queue and on push before and after.
+merge_group: unit-scope waits for other jobs
+push: unit-scope waits for other jobs
 merge_group: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
 merge_group: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
 merge_group: e2e waits for other jobs
@@ -103,5 +106,14 @@ push: tauri step Setup Node runs differently
 push: tauri step setup-node runs differently
 merge_group: gates-2 step Gruppi di merge bloccati su una prenotazione (ci-stranded-booking) runs differently
 push: gates-2 step Gruppi di merge bloccati su una prenotazione (ci-stranded-booking) runs differently
+
+# e2e shadow quarantine (QG-E2E-SHADOW-01): records only, continue-on-error, nothing waits for it.
+merge_group: job e2e-shadow added or removed
+push: e2e step Record the e2e tests that failed and then passed (shadow) runs differently
+push: e2e step Upload what the e2e shadow saw runs differently
+push: job e2e-shadow added or removed
+merge_group: e2e step Record the e2e tests that failed and then passed (shadow) runs differently
+merge_group: e2e step Upload what the e2e shadow saw runs differently
+
 merge_group: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
 push: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
