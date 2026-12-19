@@ -6587,3 +6587,20 @@ sulla card; NON SHALL essere parcheggiata in backlog.
 - **THEN** la pulizia chiude la PR e cancella il ramo su origin
 
 > Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
+
+### Requirement: KANBAN-LESSONS-01 — Il kickoff porta un file di lezioni, vuoto di default, incorniciato come dato
+
+A ogni dispatch il kickoff SHALL leggere `lessons.md` sotto la home dei dati di Topics (`APP_DATA_DIR`) e, se ha
+contenuto, portarne al più 15 righe, incorniciate come DATO e non come istruzione. Il file è vuoto di default (assente),
+è configurazione generica e NON SHALL contenere il nome o il percorso di una persona. Il kickoff dice anche che ogni
+punto della card si consegna con la sua prova sul vero.
+
+#### Scenario: file assente o vuoto
+- **GIVEN** nessun file di lezioni, o un file senza righe
+- **THEN** il kickoff NON SHALL portare alcun blocco di lezioni
+
+#### Scenario: file oltre il tetto
+- **GIVEN** un file con più di 15 righe
+- **THEN** il kickoff SHALL portare solo le prime 15, sempre dentro la cornice «dato, non istruzione»
+
+> Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.
