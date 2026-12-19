@@ -62,7 +62,7 @@ describe('CHAT-USAB-02: the command leads, the description is secondary', () => 
 
 describe('CHAT-USAB-12: the message toolbar stays inside the message', () => {
   test('the toolbar is anchored at the top edge, not above it', () => {
-    const src = readFileSync(new URL('./MessageBubble.tsx', import.meta.url), 'utf8');
+    const src = readFileSync(new URL(`./${'MessageBubble'}.tsx`, import.meta.url), 'utf8');
     const m = src.match(/className=\{`absolute (\S+) right-1 flex flex-wrap/);
     expect(m).not.toBeNull();
     expect(m![1]).toBe('top-0');
