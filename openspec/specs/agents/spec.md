@@ -1385,3 +1385,11 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 - **THEN** the first probe's copy joined the chain, so the second names the wake again and its question is refused, and the free probes add up on one key (bounded by `MAX_FREE_PROBES`)
 
 Rows written before this change carry no `byPerson` and no `tool-budget-resume` mark: a turn that straddles the update may read a person's Retry as the machine's, or a budget resume as a person's, once; accepted, no migration.
+
+### Requirement: PERSONKEY-ALARM-01 — The signing-key alarm is read in full and stays until the key is resolved
+When the shell's verdict on the person's signing key is not `ok`, the app SHALL show a banner (not a toast) with the whole remedy text wrapped on as many lines as it needs, with no ellipsis, and no close button. The banner SHALL stay until the verdict becomes `ok` (after the "replace the key" action or a `person-key:changed` frame with a key).
+
+#### Scenario: Mismatch banner wraps and stays
+- **GIVEN** the registered key does not match the app's (`mismatch`), at 390 and 1440 px
+- **WHEN** the app loads
+- **THEN** the banner text has `scrollWidth <= clientWidth`, the banner offers only the replace action, and after it is pressed the banner is gone (`tests/e2e/person-key-alarm.spec.ts`)
