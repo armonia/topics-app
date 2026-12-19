@@ -174,7 +174,7 @@ export function finalizeOrphanedRunningTools(db: Database, liveSessions: Readonl
         const hasProse = typeof r.content === "string" && r.content.trim().length > 0;
         const content = hasProse || alive || !closedAny || r.end_reason === "cut-by-restart" ? r.content : INTERRUPTED_MARKER;
         db.transaction(() => {
-          updateRow.run(content, tcStr, blStr, r.id);
+          updateRow.run(content ?? null, tcStr, blStr, r.id);
           for (const { owed: o, at } of rowOwed) markAnswerOwed(db, { toolCallId: o.toolCallId, sessionKey: o.sessionKey, rowId: r.id }, at);
         })();
         msgs++;
