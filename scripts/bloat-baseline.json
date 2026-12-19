@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 219,
   "clone_groups": 9,
-  "max_over_files": 158,
+  "max_over_files": 159,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -454,6 +454,8 @@
     "relay/ponte.test.ts": 809,
 
     "relay/src/ponte.ts": 933,
+
+    "scripts/ci-pr-jobs.test.ts": 810,
 
     "scripts/board-arms.ts": 1136,
 
@@ -636,9 +638,9 @@
 
     "server/services/app-settings.ts": 805,
 
-    "server/services/ci-evidence.test.ts": 821,
+    "server/services/ci-evidence.test.ts": 967,
 
-    "server/services/ci-evidence.ts": 1340,
+    "server/services/ci-evidence.ts": 1364,
 
     "server/services/dispatch-capacity.ts": 1248,
 
@@ -723,6 +725,8 @@
 
     "server/utils.ts": 1459,
 
+    "shared/board-contract.ts": 803,
+
     "shared/board.test.ts": 1313,
 
     "shared/relay-protocol.ts": 1098,
@@ -777,6 +781,14 @@
   },
 
   "exceptions": {
+    "scripts/ci-pr-jobs.test.ts": {
+      "why": "810 lines: the PR-light workflow assertions (card 978bcf9b) live next to the existing job-shape tests; they split out with the workflow checks.",
+      "expires": "2026-12-31"
+    },
+    "shared/board-contract.ts": {
+      "why": "803 lines: the deferred-e2e evidence value (card 978bcf9b) on a file at the 800 limit; the contract splits by area when it is next touched.",
+      "expires": "2026-12-31"
+    },
     "server/services/app-settings.ts": {
       "why": "805 lines: one more setting (finishedSessionPhrases, card 5a64817b) on a file already at the 800 limit; the column map moves out when it is next split.",
       "expires": "2026-12-31"
@@ -814,8 +826,12 @@
       "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
       "expires": "2026-12-31"
     },
+    "server/services/ci-evidence.test.ts": {
+      "why": "The deferred-e2e evidence cases (card 978bcf9b) sit with the other awaitCiEvidence cases: 821 -> 967.",
+      "expires": "2026-12-31"
+    },
     "server/services/ci-evidence.ts": {
-      "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215.",
+      "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215. Raised to 1364 by card 978bcf9b: a PR whose e2e jobs are all skipped reads as deferred to the merge group.",
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {

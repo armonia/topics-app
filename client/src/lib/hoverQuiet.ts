@@ -40,9 +40,18 @@ export function installHoverQuiet(doc: Document = document): () => void {
       observer.disconnect();
       row.removeAttribute(QUIET);
       row.removeEventListener('pointerleave', release);
+      doc.removeEventListener('pointermove', onMove, true);
       watched.delete(row);
     };
+    // A closed row can leave the pointer without the pointer leaving it (the
+    // closed rows move to the trailing block, and the browser may not send
+    // `pointerleave` for an element that moved away): any pointer move that
+    // lands outside the row releases it too.
+    const onMove = (e: Event) => {
+      if (!row.contains(e.target as Node | null)) release();
+    };
     row.addEventListener('pointerleave', release);
+    doc.addEventListener('pointermove', onMove, true);
   };
 
   const back = () => html.removeAttribute(AWAY);

@@ -51,7 +51,7 @@ describe("a land intent whose bar is on a different commit than the delivery", (
 
     expect(outcome).toBe("no");
     const { comments } = svc.get(task.id, { projectId: task.projectId })!;
-    const note = comments.find((c) => c.content.includes("aaaaaaaa") && c.content.includes("bbbbbbbb"));
+    const note = comments.find((c) => c.content.includes("L'approvazione aspetta ancora un verdetto"));
     expect(note).toBeDefined();
   });
 
@@ -66,7 +66,7 @@ describe("a land intent whose bar is on a different commit than the delivery", (
     await phase.returnToCiPhase(task.projectId, task.id);
 
     const { comments } = svc.get(task.id, { projectId: task.projectId })!;
-    const notes = comments.filter((c) => c.content.includes("aaaaaaaa") && c.content.includes("bbbbbbbb"));
+    const notes = comments.filter((c) => c.content.includes("L'approvazione aspetta ancora un verdetto"));
     expect(notes.length).toBe(1);
   });
 });
