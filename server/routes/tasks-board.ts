@@ -17,9 +17,10 @@ import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUE
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
-import { answerRoutedAsk, pendingRoutedAsk, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
+import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
+import { isConfirmReply } from "../lib/outbound-gate";
 import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
@@ -29,7 +30,8 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
-import { canonicalProjectIdentity } from "../lib/project-identity";
+import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
+import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
 import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
 import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
@@ -39,10 +41,11 @@ import { ScheduledCardsError, type ScheduledCardsService } from "../schedule/car
 import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
-import { gateAutomationCard, isAutomationCreator } from "../services/card-dedupe";
+import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
@@ -129,6 +132,8 @@ export interface BoardRouteDeps {
   asTaskStatus: (raw: string | null | undefined) => TaskStatus | undefined;
   fail: (e: unknown) => Response;
   checksRedGate: (projectId: string, taskId: string, force: unknown) => Response | null | Promise<Response | null>;
+  /** The board a chat works on, for the cards its questions may approve (card be52a064). */
+  boardOfSession?: (sessionKey: string) => string | null;
 }
 
 export function createBoardRoutes(deps: BoardRouteDeps) {
@@ -165,7 +170,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     asTaskStatus,
     fail,
     checksRedGate,
+    boardOfSession,
   } = deps;
+  const repoPathOfProject = (projectId: string) => projectPathOfAnyId(ctx.db, (id) => ctx.projectStore?.get(id)?.path, projectId);
+  const deliveryProbe = opts?.deliveryProbe ?? createGitDeliveryProbe(repoPathOfProject);
+  const priorWorkProbe = opts?.priorWorkProbe ?? createGitPriorWorkProbe(repoPathOfProject);
 
   const requestCardProcessStop = (cardId: string): void => {
     try {
@@ -208,9 +217,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch { return false; }
   };
 
-  const { landAfterPersonOk, approveCardAsPerson } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll });
-  // A person's answer in a chat that names this card (lib/chat-card-approval.ts).
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
+  // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
+  ctx.approvableCards = approvableCards;
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
     // A recurrence body as sent: wrong types become empty values and the service refuses them.
@@ -231,7 +242,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       if (method === "POST") {
         try {
           const { text, status, labels, cron, timeZone } = await scheduledBody();
-          return json(scheduledCards.create({ projectId, text, status, labels, cron, timeZone }), 201);
+          const enabled = (await isVerifiedPerson(req, ctx.db)) ? undefined : false; // born off unless the person made it
+          return json(scheduledCards.create({ projectId, text, status, labels, cron, timeZone, enabled }), 201);
         } catch (error) { return error instanceof ScheduledCardsError ? json({ error: error.message }, error.status) : fail(error); }
       }
     }
@@ -241,6 +253,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       try {
         if (method === "PATCH") {
           const { onlyEnabled, enabled, text, status, labels, cron, timeZone } = await scheduledBody();
+          if (enabled === true && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled card on"), 403);
           if (onlyEnabled) return json(scheduledCards.setEnabled(scheduleId, projectId, enabled === true));
           return json(scheduledCards.update(scheduleId, projectId, { text, status, labels, cron, timeZone, enabled }));
         }
@@ -418,9 +431,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       }
       if (method === "PATCH") {
         const body = (await readJSON(req)) as any;
-        // Delegating the sight-ok is meant for a person; a local curl with the interface mark still passes (known limit, closed by secure signing).
-        if (body?.delegateSightOk !== undefined && resolveRequestSigner(req, ctx.db).kind !== "human") {
-          return json({ error: "the delegated sight-ok is meant to be switched by a person, not an agent", code: "person_only" }, 403);
+        if (body?.delegateSightOk === true && !(await isVerifiedPerson(req, ctx.db))) {
+          return json(personOnlyBody("switching the delegated sight-ok"), 403);
         }
         // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
         // dichiarato i suoi sei gate, ne sono stati salvati cinque, e il
@@ -688,10 +700,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const blocksId = typeof body?.blocks === "string" ? body.blocks.trim() : "";
           if (blocksId && isAutomationCreator(createdBy)) {
             try {
-              svc.addComment({
-                taskId: blocksId, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId,
-                content: `Card ${task.id} was opened because it blocks this one.`,
-              });
+              const wired = noteAndWireBlocker(svc, { blockedId: blocksId, blockerId: task.id, projectId: effectiveProjectId, by: createdBy });
+              if (wired) broadcastToAll({ type: "task:updated", projectId: effectiveProjectId, task: wired });
             } catch (err) { console.warn(`[Tasks] blocks note failed for ${task.id}:`, err); }
           }
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
@@ -963,6 +973,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
           cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
         }
+        // A card that names a delivery branch closes or lands only over a delivery that exists (card
+        // 09047c0e, 18/12: branch absent on origin, no commit, approved and closed `done` with the work
+        // orphaned elsewhere). `superseded` and a land already witnessed on main are the exceptions; `force`
+        // is not one (it overrides red checks, never a missing delivery). A null commit alone is not a missing
+        // delivery (a reply-only or measure-only card closes as before): it is refused only over earlier code
+        // of the card that main lacks (an earlier branch, `prior_commit`, a PR of its branches, even closed).
+        if (cur && cur.status === "review" && cur.deliveryBranch && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
+          const reread = () => svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur!;
+          const guard = await approveDeliveryGuard(cur, async () => (await capturaConsegna(bReview.taskId)) ? reread() : null, deliveryProbe, priorWorkProbe);
+          cur = guard.task;
+          if (guard.refusal) return json(guard.refusal, 409);
+        }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
@@ -1011,30 +1033,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             try { svc.addComment({ taskId: bReview.taskId, author: signer, content: said, projectId: bReview.projectId, origin: actionOrigin }); }
             catch { /* the phase is what matters */ }
           }
-          // A branch with no commit ever captured for it (the periodic backfill has
-          // not run yet) used to fall through `enterCiPhase`'s `!deliveryCommit`
-          // guard straight into the plain approve below, closing the card `done`
-          // with nothing measured and nothing landed (e73d7a2d, 16/11). Capture it
-          // NOW instead of waiting for the next pass.
-          let curForCi = cur;
-          if (!curForCi.deliveryCommit) {
-            let captured = false;
-            try { captured = await capturaConsegna(bReview.taskId); } catch { captured = false; }
-            curForCi = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi;
-            // `captured` false ⇒ git could not say ANYTHING about this branch
-            // (no worktree, branch pruned): not accountable, so the approve must
-            // not guess and must not silently close `done` either. `captured`
-            // true with `deliveryCommit` still null is the OTHER, legitimate
-            // reading — verified, this card produced no commit of its own — and
-            // falls through below exactly as before: `enterCiPhase` declines on
-            // its own `!deliveryCommit` guard, so the plain approve closes it.
-            if (!captured) {
-              return json({
-                error: "this card's branch could not be read (no worktree, no branch to ask git): capture it again, or approve with `superseded` if the branch is to be discarded",
-                code: "delivery_commit_missing",
-              }, 409);
-            }
-          }
+          // The guard above captured the commit and refused a missing delivery: what reaches here has a
+          // commit, or a null commit with no earlier code of the card off main (a reply-only card), which
+          // `enterCiPhase` declines on its own `!deliveryCommit` guard and `holdForLand` lets close.
+          const curForCi = cur;
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
             return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
@@ -1404,6 +1406,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
+          if (got?.task.status === "review" && !got.task.parentTaskId && !isLandedWork(got.task) && !got.task.archived && !pendingRoutedAsk((dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId) && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("the sight-ok"), 403);
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
           // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
           // person already decided its land: it lands the card instead of rejecting it and resuming the agent.
@@ -1481,20 +1484,21 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
+          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || (await isVerifiedPerson(req, ctx.db));
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
           // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
-          if (!open && answerPendingMailFromThread(answerTo, typeof body?.content === "string" ? body.content : "")) {
+          if (mayConfirm && !open && answerPendingMailFromThread(answerTo, text)) {
             return json({ ...comment, delivery: 'answered' });
           }
           if (!open && answerTo) {
             deadQuestionClick = pressedADeadQuickReply(
               svc.get(bComments.taskId, { projectId: bComments.projectId })?.comments,
               answerTo,
-              typeof body?.content === "string" ? body.content : "",
+              text,
             );
           }
-          if (open) {
+          if (open && (mayConfirm || !routedAskIsConfirmation(target))) {
             const outcome = answerRoutedAsk(askRouting, target, String(body?.content ?? ""), { askId: answerTo });
             if (outcome.delivered) return json({ ...comment, delivery: 'answered' });
             if (outcome.stale) {
@@ -1763,6 +1767,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // for a blocker that is not going anywhere (review feedback, 26/11).
           const takesChildrenDown = new URL(req.url).searchParams.get("withChildren") === "1";
           const cause = stopCauseOf(req, req.headers.get(STOP_CAUSE_HEADER));
+          const keepRemote = new URL(req.url).searchParams.get("keepRemote") === "1";
           try {
             svc.assertArchivable({ taskId, projectId, detachingOpenChildren: !takesChildrenDown });
           } catch (e) {
@@ -1817,9 +1822,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // origin branches too: nothing will ever land them, and nobody will
           // ever look at them again. No `landed` here - not one of these
           // branches is on its way into main, so every draft gets closed.
-          void sweepRemoteDelivery(projectId, taskId,
-            "Closed by the Topics board: the card was archived, this branch will not land.",
-            { extra: [deliveryBranch] })
+          // Not for a node archiving its OWN old run (`?keepRemote=1`): PR and branch are the origin card's (84514a12).
+          if (!keepRemote) void sweepRemoteDelivery(projectId, taskId, "Closed by the Topics board: the card was archived, this branch will not land.", { extra: [deliveryBranch] })
             .catch((err) => console.warn(`[land] remote cleanup after an archive failed for ${taskId}:`, err));
           // Le tab del task se ne vanno con lui: un task archiviato è fuori
           // dalla board e la sua evidenza durevole è l'anteprima, non la tab

@@ -88,6 +88,7 @@ import {
 } from "./detached-turn";
 import type { TurnSpec } from "./turn-host";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
+import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
 import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
@@ -631,10 +632,32 @@ export class NativeProvider implements AIProvider {
     return built;
   }
 
+  /**
+   * The folder a session's tools work in, as the topic says NOW: its ready
+   * worktree, else its project, else the configured root. Never the
+   * production checkout: its own checkout instead, which `sendChat` makes
+   * before every turn (production-isolation.ts).
+   */
+  private resolveWorkspace(sessionKey: string): string | null {
+    const bound = getTopicWorkspaceForSession(sessionKey) || this.config.defaultWorkspace || null;
+    return sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+  }
+
   /** `messageRows`: how many of the thread's last user rows the message about to be sent is made of (see `sendChat`'s options). */
   private sessionFor(sessionKey: string, messageRows = 1): NativeSession {
     const existing = this.sessions.get(sessionKey);
-    if (existing) { existing.lastUsedAt = Date.now(); return existing; }
+    if (existing) {
+      existing.lastUsedAt = Date.now();
+      // THE FOLDER IS READ AGAIN AT EVERY TURN, NOT KEPT FROM THE FIRST ONE.
+      // A topic with a ready worktree works in it, and that worktree can go
+      // (GC, land, discard) while the session lives in memory for days. Kept,
+      // the dead path stayed the cwd of every `bash`: Bun answered
+      // "ENOENT ... posix_spawn '/usr/sbin/taskpolicy'", naming the binary and
+      // not the folder, while `run_command` (which resolves the topic on every
+      // call) kept working from the same chat (18/12, coordinator topic).
+      existing.workspace = this.resolveWorkspace(sessionKey);
+      return existing;
+    }
     contextEpochs.set(sessionKey, (contextEpochs.get(sessionKey) ?? 0) + 1);
     // La radice: il progetto della topic, poi quella dichiarata a config.
     //
@@ -645,13 +668,7 @@ export class NativeProvider implements AIProvider {
     // credendo di essere altrove: ha cercato il file che gli avevo chiesto con
     // un `find /` (osservato il 2026-08-16), e la volta che lo trova lo
     // modifica pure. Meglio un turno che fallisce con un motivo leggibile.
-    const bound =
-      getTopicWorkspaceForSession(sessionKey)
-      || this.config.defaultWorkspace
-      || null;
-    // Never the production checkout: its own checkout instead, which `sendChat`
-    // makes before the first turn (production-isolation.ts).
-    const workspace = sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+    const workspace = this.resolveWorkspace(sessionKey);
     // UNA SESSIONE FRESCA NON È UNA CONVERSAZIONE NUOVA.
     //
     // Questa Map muore col processo, e su una macchina con
@@ -825,14 +842,21 @@ export class NativeProvider implements AIProvider {
     this.strayWaits.set(sessionKey, wait);
     this.detachedLive.add(sessionKey);
     try {
+      let startedAt: number | undefined;
       const end = await awaitStrayTurn(sessionKey, {
         onUsage: (u, model) => recordTurnUsage(sessionKey, u, model ?? session.model ?? DEFAULT_MODEL),
+        onFound: (store) => { startedAt = store.createdAt; },
       });
       // Adopted even when a Stop ended the wait: the turn's work up to the
       // Stop is in its `end`, and the store is gone once read.
       if (end) {
         const kept = endHistory(end);
         if (kept) session.history = kept;
+        // Its answer goes on its own row too: adopting only the conversation
+        // left the model with a final text the chat never showed (card b0fb391e).
+        // A turn a person stopped is not answered for them.
+        const text = end.stoppedByPerson ? null : finalTextOfHistory(kept);
+        if (text) deliverStrayAnswer({ sessionKey, text, startedAt });
         if (end.calibration) session.calibration = end.calibration as Calibration;
         if (end.delegation) session.delegation = createDelegationTracker(undefined, end.delegation);
       }
@@ -1360,6 +1384,8 @@ export class NativeProvider implements AIProvider {
         signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
         history,
         tools: () => [],
+        // Sent once, never continued: no cache write on the last message.
+        cacheMode: "oneShot",
         toolContext: { workspace: this.config.defaultWorkspace ?? "" },
         onRoundUsage: (round) => {
           const usd = apiCallCostUsd(model, round);

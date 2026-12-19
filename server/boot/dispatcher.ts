@@ -20,6 +20,8 @@ import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memo
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
 import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { cardLiveWeights } from "../lib/card-live-weight";
+import { MB_PER_GB } from "../../shared/card-live-weight";
 import { machineCores } from "../lib/machine-cores";
 import { worktreeRealDirt } from "../services/task-automerge";
 import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-status";
@@ -29,6 +31,7 @@ import { worktreeRootDir } from "../services/worktree-manager";
 import { getDefaultProviderName, tryGetProvider, resolveTurnAlive, freeModelsConfigured } from "../providers";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { automaticDispatchHooks } from "../services/task-auto-model";
+import { pinnedModelMissing } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
@@ -47,6 +50,7 @@ import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker, wake
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
+import { workRefRefusalForBranch } from "../services/work-ref-gate";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -57,6 +61,7 @@ const fseventsdSeatBrake = createFseventsdSeatBrake({
 import { isThisServerPrimary } from "../lib/primary-role";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { emptyRunBlocks } from "../services/task-dispatcher-remote-node-empty";
+import { dispatchTopicIsLive } from "../services/dispatch-topic-live";
 import { cloudPaceHoldReason } from "../usage/cloud-pace";
 import { decodeCol } from "../../shared/message-blob";
 
@@ -103,7 +108,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
     proveDelivery: (taskId, branch) => late.proveNodeDelivery ? late.proveNodeDelivery(taskId, branch) : Promise.resolve(null),
-    measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
+    workRefBeforeReview: async (taskId, branch) => {
+      const projectId = dispatcherSvc.get(taskId)?.task.projectId;
+      const repo = projectId ? projectPathForNode(projectId) : null;
+      return repo ? workRefRefusalForBranch(repo, branch) : null;
+    },
+    measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
@@ -121,7 +131,9 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Self-heal dead bindings: a todo task linked to a topic that was reaped
     // (agent tab deleted after a prior run) would never dispatch. tick() clears
     // the dead link so the task runs again.
-    topicExists: (id) => !!ctx.getTopicById(id),
+    topicExists: (id) => dispatchTopicIsLive(ctx.getTopicById(id)),
+    // A card at work keeps its topic archived by design: only a deleted topic is a dead binding at boot.
+    topicPresent: (id) => !!ctx.getTopicById(id),
     // Which runtime a selection resolves to, whether an unconstrained Auto task
     // has a runtime that is not held, and the automatic pick itself (AGPT-01).
     // Built in task-auto-model.ts, where the dispatcher tests drive the same hooks.
@@ -131,6 +143,11 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       getProvider: tryGetProvider,
       log: (message) => console.log(dispatcherLogLine(message)),
     }),
+    pinnedModelMissing: (provider, model) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy like the other snapshot reads of this file
+      const { getSnapshotManager } = require("../providers/snapshot-manager") as typeof import("../providers/snapshot-manager");
+      return pinnedModelMissing(provider, model, getSnapshotManager().getSnapshot());
+    },
     setTopicRouting: (id, topicsRouting) => {
       const topic = ctx.getTopicById(id);
       if (!topic || topic.topicsRouting != null) return;
@@ -208,6 +225,17 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     },
     cardCheckPeakGB: cardMemPeakGB,
     cardLiveTreeGB,
+    // The live weight of the card's session (sampled on the governor's beat):
+    // what it holds now, the most it held, and how many readings stand behind it.
+    cardLiveGB: (taskId) => {
+      const w = cardLiveWeights.get(taskId);
+      return w ? { nowGB: w.memMB / MB_PER_GB, peakGB: w.peakMB / MB_PER_GB, samples: w.samples } : null;
+    },
+    cardLastPeakGB: (taskId) => {
+      const mb = cardLiveWeights.lastPeakMB(taskId);
+      return mb === null ? null : mb / MB_PER_GB;
+    },
+    cardCheckBurstGB: cardMemPeakGB,
     cardObservedPeakGB,
     measuredCardPeaksGB,
     ...dispatchMemoryInputs,

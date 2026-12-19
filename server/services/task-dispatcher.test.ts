@@ -16,6 +16,8 @@ import { commitStatusFromRepo } from "./branch-status";
 import { classifyLanding } from "./landing-audit";
 import { ARCHIVE_PARKED_LABEL, E2E_CI_CHECK, UNIT_CI_CHECK, PARKED_WAITED_OUT, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, PREVIEW_CARD_MAX_RATIO, PREVIEW_RULE, PROMOTE_PARKED_LABEL, PUBLISH_ACTION_LABEL, UNRESOLVED_PROJECT_PARK_REASON, REQUEUE_PARKED_LABEL, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, TAKE_OVER_PARKED_LABEL, WAIT_STREAK_CAP, formatStatusEvent } from "../../shared/board";
 import { toolsForProfile } from "../mcp/topics-mcp-server";
+import { resolveDispatchTopicIdentity } from "./dispatch-topic-identity";
+import { pinnedModelMissing } from "./task-auto-model";
 import { createTaskService, LAND_ACTION_LABEL, type TaskService } from "./tasks";
 import { createTaskDispatcher, summarizeToolInput, type DispatcherDeps } from "./task-dispatcher";
 import { longCommandsRule, rotateFrom } from "./task-dispatcher-support";
@@ -43,7 +45,7 @@ function asFloor(reason: string | null): ResourceFloorVerdict {
 
 import { currentDispatchBlock } from "./dispatch-block-signal";
 import { cancelled, type TurnEndInfo, describeTurnEnd } from "../providers/stop-reason";
-import { BOARD_HOLD_KEY, clearProviderHold, dispatchBrakes, isProviderHeld, providerHold } from "../lib/provider-hold";
+import { BOARD_HOLD_KEY, clearProviderHold, dispatchBrakes, isProviderHeld, providerHold, setProviderHold } from "../lib/provider-hold";
 import { beginAsk, endAsk } from "../lib/ask-user-bridge";
 import { beginPermission, endPermission } from "../lib/permission-bridge";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, APP_SETTINGS_DDL } from "../db/test-schema";
@@ -573,6 +575,31 @@ describe("task-dispatcher", () => {
     const windowMin = (Date.parse(second.dispatchDeferredUntil!) - Date.now()) / 60_000;
     expect(windowMin).toBeGreaterThan(55); // 15 -> 60
     expect(h.events.filter((e) => e.type === "task:parked")).toHaveLength(0);
+  });
+
+  it("a card past its lifetime ceiling is not launched again: it asks a person, and Todo grants a new budget", async () => {
+    // Waits refund `dispatch_attempts` and deliveries reset it, so a card that
+    // cycles (55 launches on the cloud quota pace card) never hits that cap.
+    const h = harness();
+    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 2 });
+    h.svc.setGlobalCap({ auto: false, max: 2 });
+    seedTask(h.db, { id: "t1", status: "todo" });
+    h.db.run("UPDATE tasks SET agent_cost_cents = 4210, dispatch_error = 'In attesa: server non raggiungibile alla consegna' WHERE id = 't1'");
+    const store = createTaskAttemptStore(h.db);
+    for (let i = 1; i <= 8; i++) store.finish(store.create({ taskId: "t1", idx: i }).id, { state: "delivered" });
+
+    await h.dispatcher.tick(PID);
+    await flush();
+    const stopped = h.task("t1")!;
+    expect(h.turns.length).toBe(0);
+    expect(stopped.status).toBe("review");
+    expect(stopped.humanAsk).toContain("8 tentativi, $42.10 spesi");
+    expect(stopped.humanAsk).toContain("server non raggiungibile");
+
+    h.svc.update({ taskId: "t1", actor: "human", by: "user", patch: { status: "todo" } });
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.turns.length).toBe(1);
   });
 
   it("sfondato il tetto delle attese la card resta `waited_out`: onTurnEnd non la azzera", async () => {
@@ -2648,7 +2675,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     for (const gate of ["typecheck", "lint", "check:deadcode", "test:unit"]) expect(kickoff).toContain(gate);
     expect(kickoff).toContain("knip.jsonc");
-    expect(kickoff).toContain("scripts/disk-report.ts!");
+    expect(kickoff).toContain("scripts/x.ts!");
   });
 
   /**
@@ -2668,7 +2695,7 @@ describe("task-dispatcher", () => {
     const kickoff = h.turns[0].content;
     expect(kickoff).toContain("bun run bump");
     expect(kickoff).toContain("bun run bump sync");
-    expect(kickoff).toContain("lockfile");
+    expect(kickoff).toContain("ON A CARD YOU DO NOT BUMP");
   });
 
   /**
@@ -2684,14 +2711,14 @@ describe("task-dispatcher", () => {
     await h.dispatcher.tick(PID);
     await flush();
     const kickoff = h.turns[0].content;
-    expect(kickoff).toContain("first element of `options`");
+    expect(kickoff).toContain("YOUR PICK GOES FIRST in `options`");
     expect(kickoff).toContain("(consigliata)");
     expect(kickoff).toContain("(recommended)");
     // The carve-out ALWAYS travels with the rule, because this very envelope
     // prescribes `options=[LAND_ACTION_LABEL]` at every delivery and the two plan
     // labels in plan-first: the server matches those by value, and the suffix
     // would break them.
-    expect(kickoff).toContain("NEVER MARK A LABEL THE BOARD EXECUTES ITSELF");
+    expect(kickoff).toContain("NEVER mark a label the board executes by value");
   });
 
   it("kickoff carries the OPEN subtasks already on the board (accorpare non fa sparire il lavoro)", async () => {
@@ -3505,7 +3532,7 @@ describe("kickoff: shared ports line", () => {
 });
 
 describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
-  it("il kickoff porta la regola VERBATIM (tre rami, non due)", async () => {
+  it("il kickoff porta UNA riga di rinvio (tre rami), la regola intera sta nel tool e nel resume", async () => {
     const h = harness();
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
     seedTask(h.db, { id: "t1", status: "todo" });
@@ -3513,15 +3540,16 @@ describe("PREVIEW_RULE — una stringa sola, in tutti gli envelope", () => {
     await flush();
 
     const kickoff = h.turns[0].content;
-    // Estratta per STRUTTURA (dalla riga «REVIEW EVIDENCE» a «One single
-    // gate»), non cercando la costante: un test che cerca la stringa che ha
-    // appena interpolato non può fallire.
-    const kickoffPreviewRule = extractPreviewRule(kickoff);
-    expect(kickoffPreviewRule).toBe(PREVIEW_RULE);
-    // E una sola volta: due blocchi nello stesso envelope sarebbero già la
-    // divergenza che ricomincia.
-    expect(kickoff.split(PREVIEW_RULE).length - 1).toBe(1);
-    expect(kickoff).toContain("· DIAGRAM");
+    // D23 level 3: the full rule lives in the `preview_image` description (checked below)
+    // and in the resume; the kickoff keeps one line with the three branches.
+    expect(extractPreviewRule(kickoff)).toBeNull();
+    const line = kickoff.split("\n").filter((l) => l.startsWith("- REVIEW EVIDENCE"));
+    expect(line).toHaveLength(1);
+    expect(line[0]).toContain("preview_image");
+    expect(line[0]).toContain("TWO OR MORE STATES");
+    expect(line[0]).toContain("≤20s");
+    expect(line[0]).toContain("diagram");
+    expect(line[0]).toContain("`preview_image` tool description");
     expect(kickoff).not.toContain("UI STATICA");   // il vecchio ramo a due vie è sparito
     expect(kickoff).not.toContain("· DIAGRAMMA");  // e nemmeno la versione italiana
   });
@@ -4470,7 +4498,7 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff();
     // I rami che devono essere davvero nel testo: senza questa riga il cancello
     // sotto passerebbe anche su un envelope a cui manca metà.
-    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "THE SEVEN CODE GATES", "THE REPO IS ENGLISH", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
+    for (const ramo of ["PLAN FIRST", "AUTOMATIC PRIORITY", "open subtask(s)", "PRE-REVIEW CHECKS", "REVIEW EVIDENCE", "CODE GATES, ALL of them hold before you deliver", "comments and NEW identifiers in English", "A VERSION BUMP IS ONE COMMAND", "THE USER'S CLOCK", "Start now."]) {
       expect(kickoff).toContain(ramo);
     }
     expect(italianRows(kickoff)).toEqual([]);
@@ -4612,7 +4640,7 @@ describe("l'envelope non parla italiano", () => {
     for (const fanOut of [undefined, 2]) {
       const { h, kickoff } = await envelopeDiKickoff(fanOut);
       const rule = kickoff.split("\n").find((r) => r.includes("E2E NEVER RUNS ON THIS MACHINE")) ?? "";
-      for (const word of ["check:e2e-touched", "--list", "playwright test", "client build", "install or launch a browser", "Targeted `bun test <file>` stays allowed"]) {
+      for (const word of ["check:e2e-touched", "--list", "playwright test", "client build", "install or launch a browser", "targeted `bun test <file>` stays allowed"]) {
         expect(rule).toContain(word);
       }
       // The VIDEO branch sends screenshots and clips to the e2e spec and forbids
@@ -5303,5 +5331,93 @@ describe("task-dispatcher: the card nobody owns (f2289637)", () => {
         metadata: expect.objectContaining({ projectId: PID, createdBy: "agent:jarvis", waitedMinutes: 12 }),
       }),
     ]);
+  });
+});
+
+/** @covers MSEL-12 */
+describe("task-dispatcher: pinned model missing from the runtime catalog", () => {
+  const PIN = "claude-code:claude-haiku-5-5";
+  type Snap = import("../../shared/types").ProvidersSnapshot;
+  const snap = (status: "ready" | "loading" | "error", models: string[]) =>
+    ({ defaultProvider: "claude-code", providers: [{ name: "claude-code", label: "Claude Code", status, models, requirements: [] }] }) as unknown as Snap;
+  const notes = (h: ReturnType<typeof harness>, id: string) => h.svc.get(id)!.comments.filter(c => c.content.includes("claude-haiku-5-5") && c.content.includes("claude-sonnet-5-5"));
+  const run = async (h: ReturnType<typeof harness>) => { await h.dispatcher.tick(PID); await flush(); };
+  function pinnedHarness(state: { snapshot: Snap }, pickModel: () => string = () => "claude-sonnet-5-5", extra: Partial<DispatcherDeps> = {}) {
+    const h = harness({
+      ...extra,
+      createTopic: (opts) => {
+        resolveDispatchTopicIdentity(opts as never, state.snapshot);
+        h.topicsCreated.push({ name: opts.name, projectPath: opts.projectPath, model: opts.model, provider: opts.provider });
+        h.db.run("INSERT OR IGNORE INTO topics (id) VALUES ('topic-pin')");
+        return { topicId: "topic-pin", sessionKey: "topic:pin" };
+      },
+      pinnedModelMissing: (provider, model) => pinnedModelMissing(provider, model, state.snapshot),
+      pickAutoModel: async () => ({ model: pickModel(), provider: "claude-code", effort: "medium" }),
+    });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    return h;
+  }
+  it("(a) catalog not discovered: the card stays queued and starts once the catalog is ready", async () => {
+    const state = { snapshot: snap("error", []) };
+    const h = pinnedHarness(state);
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    await run(h);
+    expect(h.task(task.id)).toMatchObject({ status: "todo", dispatchState: "queued", dispatchAttempts: 0 });
+    state.snapshot = snap("ready", ["claude-haiku-5-5"]);
+    await run(h);
+    expect(h.turns).toHaveLength(1);
+    expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
+  });
+  it("(b) catalog ready without the pinned model: the card runs on the automatic model and says so", async () => {
+    const h = pinnedHarness({ snapshot: snap("ready", ["claude-sonnet-5-5"]) });
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    await run(h);
+    expect(h.task(task.id)?.dispatchState).not.toBe("blocked");
+    expect(h.topicsCreated[0]?.model).toBe("claude-sonnet-5-5");
+    expect(h.turns).toHaveLength(1);
+    expect(notes(h, task.id).some(c => c.content.includes("automatico"))).toBe(true);
+  });
+  it("(d) the model the automatic pick saved on the card is checked on the next launch of the SAME card", async () => {
+    const state = { snapshot: snap("ready", ["claude-haiku-5-5", "claude-sonnet-5-5"]) };
+    let pick = "claude-haiku-5-5";
+    const h = pinnedHarness(state, () => pick);
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Auto" }); await run(h);
+    expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
+    expect(h.db.query("SELECT model FROM tasks WHERE id=?").get(task.id)).toEqual({ model: PIN });
+    h.finishTurn(); await flush(); h.finishTurn(); await flush();
+    state.snapshot = snap("ready", ["claude-sonnet-5-5"]); pick = "claude-sonnet-5-5";
+    h.svc.update({ taskId: task.id, actor: "human", by: "user", patch: { status: "todo" } });
+    await run(h);
+    expect(h.task(task.id)?.dispatchState).not.toBe("blocked");
+    expect(h.topicsCreated.map(t => t.model)).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    expect(notes(h, task.id)).toHaveLength(1);
+  });
+  it("(e) a launch postponed after the worktree step does not leave the note, and the real launch leaves it once", async () => {
+    let held = true, worktreeCalls = 0;
+    const h = pinnedHarness({ snapshot: snap("ready", ["claude-sonnet-5-5"]) }, undefined, {
+      createWorktree: async (storeId) => {
+        worktreeCalls++;
+        if (held) setProviderHold({ untilMs: Date.now() + 3_600_000, window: "five_hour", reason: "test" });
+        return `wt-${storeId}`;
+      },
+    });
+    h.svc.updateBoardSettings(PID, { dispatchUseWorktree: true });
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    clearProviderHold(); clearProviderHold(BOARD_HOLD_KEY);
+    try {
+      await run(h);
+      expect([worktreeCalls > 0, h.turns.length, notes(h, task.id).length]).toEqual([true, 0, 0]);
+      held = false; clearProviderHold();
+      await run(h);
+      expect([h.turns.length, notes(h, task.id).length]).toEqual([1, 1]);
+    } finally { clearProviderHold(); }
+  });
+  it("(c) the pinned model is offered: nothing changes", async () => {
+    const h = pinnedHarness({ snapshot: snap("ready", ["claude-haiku-5-5", "claude-sonnet-5-5"]) });
+    const task = h.svc.create({ projectId: PID, status: "todo", text: "Pinned", model: PIN });
+    await run(h);
+    expect(h.topicsCreated[0]?.model).toBe("claude-haiku-5-5");
+    expect(h.turns).toHaveLength(1);
+    expect(h.svc.get(task.id)?.comments.some(c => c.content.includes("automatico"))).toBe(false);
   });
 });

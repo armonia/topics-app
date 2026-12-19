@@ -414,6 +414,9 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     if (path === "needs.prepare-e2e.outputs.shards") return ctx.shards ?? "";
     const step = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
+    // A step's outcome: the first try of `Setup Node` succeeds, so its retry stays out of the plan.
+    const outcome = /^steps\.([\w-]+)\.outcome$/.exec(path);
+    if (outcome) return ctx.steps?.[outcome[1]!]?.outcome ?? "success";
     if (path === "github.event_name") return ctx.event;
     if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
@@ -430,6 +433,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     if (path === "vars.PERMANENT_NODE_CI") return "1";
     if (path === "vars.PC_CI") return "0";
     if (/^needs\.hcloud\.outputs\.\w+$/.test(path)) return "";
+    // `e2e lane check` (GATE-41): skipped here (no node booked), so its map is empty.
+    if (/^needs\.e2e-lane\.outputs\.\w+$/.test(path)) return "";
     // The GitHub image (the server skips its apt cache and --with-deps).
     if (path === "runner.environment") return "github-hosted";
     if (path === "matrix.shard") return ctx.shard;

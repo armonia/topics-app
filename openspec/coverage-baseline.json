@@ -1,10 +1,16 @@
 {
   "_perche": "Il debito di tracciabilita' NOTO al momento in cui il cancello e' nato. Non e' un permesso: e' una lista che deve scendere. Una voce che non e' piu' violata fa fallire il cancello, cosi' si toglie invece di restare.",
-  "_quando": "2026-08-25",
-  "motivi": {},
+  "_quando": "2026-12-18",
+  "motivi": {
+    "RECOMPOSE-01": "provato dagli 11 test Rust di desktop-tauri/src-tauri/src/window_recompose.rs (cargo test --lib window_recompose); il conteggio legge solo test ts/tsx"
+  },
   "motiviPenzolanti": {},
-  "scoperti": [],
+  "scoperti": [
+    "LOSSLESS-03",
+    "LOSSLESS-07",
+    "RECOMPOSE-01"
+  ],
   "ambigui": [],
   "penzolanti": [],
-  "_stato": "VUOTA dal 2026-08-25, e ci e' arrivata: 46 scoperti, 13 id in collisione e 54 dichiarazioni penzolanti chiusi uno per uno — test scritti dove mancavano, requisiti promossi dove esistevano solo in una change, scritti dove non esistevano affatto, e marcati `**Status: NOT BUILT**` gli otto che descrivono codice che nessuno ha scritto. Da qui in avanti qualunque voce che compaia e' un debito NUOVO, non un residuo: aggiungerne una richiede di scrivere anche perche'."
+  "_stato": "Tre debiti dichiarati: LOSSLESS-03 è provato da deploy/cloud-node/test_node_pool.py e LOSSLESS-07 da test Rust nel repo jarvis (2026-12-17); RECOMPOSE-01 dai test Rust di window_recompose.rs (2026-12-18). Il conteggio legge solo test ts/tsx, quindi non li vede. Qualunque altra voce che compaia è un debito NUOVO."
 }

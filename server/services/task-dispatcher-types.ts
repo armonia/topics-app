@@ -17,6 +17,7 @@ import type { MachineCapabilities } from "./machine-capabilities";
 import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
@@ -68,11 +69,13 @@ export interface DispatcherDeps {
   measureDelivery?: (taskId: string) => Promise<void>;
   /** Writes the D20 visual proof on a planted node branch; answers the new branch tip, or `null` when nothing was added (`services/node-delivery-proof.ts`). */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
-  /** The same bar measured before the card enters review: the red the agent must read, or null. */
-  measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
+  /** The same bar measured before the card enters review: the red the agent must read, or null. `onSlot`: see `RemoteNodeHost.measureDeliveryRed`. */
+  measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
   publishBeforeReview?: (taskId: string) => Promise<string | null>;
-  /** Wall-clock ceiling of that measure (default 90 minutes). */
+  /** Wall-clock ceiling of that measure, from the slot it gets in the meter (default 90 minutes). */
   measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
   saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
@@ -151,6 +154,12 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
+  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
+  /** The highest session memory the card showed, even after its last reading expired, in GB. */
+  cardLastPeakGB?: (taskId: string) => number | null;
+  /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
+  cardCheckBurstGB?: (taskId: string) => number | null;
   /** Highest live reading of one card's tree, kept after the tree is gone. */
   cardObservedPeakGB?: (taskId: string) => number | null;
   /** Measured per-card peaks across the cards seen by this server. */
@@ -363,6 +372,12 @@ export interface DispatcherDeps {
    * are trusted as-is (the pre-existing behaviour).
    */
   topicExists?: (topicId: string) => boolean;
+  /**
+   * Does the topic still exist, archived or not? The boot reconcile of a card already at work asks this:
+   * a card's own topic is born archived (background), so «archived» there is the normal state, not a
+   * dead binding. Unset = `topicExists`.
+   */
+  topicPresent?: (topicId: string) => boolean;
   /** The actual binding inherited when a dependent reuses its blocker's session. */
   /** Is this card for a client? Marks the cards allowed to take the last quota of a fallback engine. Unset = no card is. */
   isClientCard?: (task: Task) => boolean;
@@ -380,6 +395,8 @@ export interface DispatcherDeps {
   /** Same coding-provider resolution as createTopic, including the live default
    *  and the Topics switch (with ON every selection runs on the native engine). */
   resolveTaskProvider?: (model?: string | null, topicsRouting?: boolean) => string;
+  /** True when the runtime's discovered catalog no longer offers the model a card pinned. Unwired or an undiscovered catalog = false (the card waits instead). */
+  pinnedModelMissing?: (provider: string, model: string) => boolean;
   /**
    * Il lavoro che questa card ha consegnato è già DENTRO il ramo d'integrazione
    * del suo repo?

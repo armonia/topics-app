@@ -25,6 +25,7 @@
 
 import type { UserInputSchema, AskUserQuestionItem } from "../types";
 import { MAX_QUESTION_IMAGES } from "../../shared/ask-images";
+import { cleanApproveTaskIds } from "../lib/chat-card-approval";
 
 export interface ToolUseLike {
   name: string;
@@ -126,11 +127,14 @@ function sanitiseQuestion(raw: unknown): AskUserQuestionItem | null {
           if (!label) return null;
           const description = typeof rec.description === "string" ? rec.description : undefined;
           const image = typeof rec.image === "string" && rec.image.trim() ? rec.image.trim() : undefined;
+          // The cards picking it approves travel to the panel, which names them under the option.
+          const approveTaskIds = cleanApproveTaskIds(rec.approve_task_ids);
           return {
             label,
             description,
             ...(rec.recommended === true ? { recommended: true } : {}),
             ...(image ? { image } : {}),
+            ...(approveTaskIds.length ? { approve_task_ids: approveTaskIds } : {}),
           };
         })
         .filter((o): o is NonNullable<typeof o> => o !== null)

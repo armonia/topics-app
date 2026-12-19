@@ -214,11 +214,27 @@ export const chatApi = {
     try {
       return await request<{ ok: boolean; decidedAt: string }>(
         `/sessions/${encodeURIComponent(sessionKey)}/permission-response`,
-        { method: 'POST', body: JSON.stringify({ toolCallId, decision }), signal: ac.signal },
+        {
+          method: 'POST',
+          // allow_always and allow_free loosen a guard: the server takes
+          // them only from the person's interface (PERSON-SIG-09).
+          headers: { 'X-Topics-Action-Origin': 'interface' },
+          body: JSON.stringify({ toolCallId, decision }),
+          signal: ac.signal,
+        },
       );
     } finally {
       clearTimeout(timer);
     }
+  },
+
+  /**
+   * The cards an `ask_user_question` option approves, with the verdict the answer will apply: the
+   * panel names them under the option before the click (card be52a064).
+   */
+  async approvableCards(sessionKey: string, ids: string[], signal?: AbortSignal): Promise<{ cards: import('../../../shared/types').ApprovableCardView[] }> {
+    const q = new URLSearchParams({ sessionKey, ids: ids.join(',') });
+    return await request<{ cards: import('../../../shared/types').ApprovableCardView[] }>(`/chat/approvable-cards?${q.toString()}`, { signal });
   },
 
   async toolResponse(

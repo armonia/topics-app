@@ -376,6 +376,16 @@ export interface ToolGrant {
   createdBySession: string | null;
 }
 
+/**
+ * One card an `ask_user_question` option names, as the panel shows it (card be52a064): the title
+ * only for a card of the chat's own board, so an option cannot read cards across boards.
+ */
+export interface ApprovableCardView {
+  taskId: string;
+  verdict: "approvable" | "not_found" | "not_in_review" | "other_project";
+  title?: string;
+}
+
 export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
@@ -402,6 +412,12 @@ export interface AskUserQuestionItem {
      * onora la prima e ignora le altre — meglio un consiglio solo che tre.
      */
     recommended?: boolean;
+    /**
+     * Board cards that picking this option approves (`ask_user_question`, card 0f97cbaa). The
+     * panel lists them under the option, title and link, before the click (card be52a064): a
+     * label like "Yes, go ahead" alone does not say what it approves.
+     */
+    approve_task_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1536,6 +1552,8 @@ export interface Machine {
   cloud?: { liveSessions: number; slots: number | null; slotsReason: string | null; offReason: string | null; pace?: { account: string; usedPct: number; ratePerHour: number; allowedPerHour: number; resetsAtMs: number | null; over: boolean }[] } | null;
   /** Coding model ids the node last reported it can run (heartbeat probe); absent = not reported yet. */
   models?: string[] | null;
+  /** Coding runtimes (`claude-code`, `codex`, `jcode`...) the node last reported ready; absent = not reported yet. */
+  runtimes?: string[] | null;
   /** Free RAM the node last reported, in MB (heartbeat probe); absent = not reported, so declared slots apply. */
   freeMemoryMb?: number | null;
   /** Free disk the node last reported, in GB (heartbeat probe); absent = not reported. Under the dispatch floor the node gets no cards. */

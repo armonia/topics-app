@@ -358,6 +358,17 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **AND** con GitHub muto, una PR aperta o una testa estranea la card SHALL restare
   in review, mai `landed`
 
+#### Scenario: approvare una consegna mancante non chiude la card
+- **GIVEN** una card in review con `delivery_commit` vuoto e codice proprio fuori da
+  `main` (un ramo precedente con commit sopra `main`, o una PR chiusa senza merge),
+  oppure con un commit consegnato che non è su `main` e il cui ramo di consegna su
+  origin non esiste, oppure che né il ramo né `main` contengono
+- **WHEN** una persona la approva
+- **THEN** la risposta SHALL essere 409 «consegna mancante: <motivo>», e il motivo
+  SHALL nominare dove sta il lavoro
+- **AND** la card SHALL restare in review, mai `done`
+- **AND** una consegna vera SHALL avviare il land come prima
+
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
 Il land SHALL essere serializzato per repository: tutte le fusioni toccano lo
@@ -813,6 +824,25 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **THEN** SHALL prima scaricare da origin main e la testa della PR; se il fetch fallisce la card SHALL restare in attesa e il land SHALL riprovare, senza dirla unita né aprire una PR nuova
 - **AND** se il commit della card è nella testa o nel commit di unione la card SHALL risultare unita; se ha commit nuovi oltre la PR unita NON SHALL risultare unita e quei commit SHALL andare su una PR nuova
 
+#### Scenario: PR della card nella coda di merge, il ramo non si tocca
+- **GIVEN** la PR del ramo di una card ha `mergeQueueEntry` non nullo e main è avanti rispetto al ramo
+- **WHEN** il land o i check prima della review vorrebbero riportare main nel ramo
+- **THEN** il ramo NON SHALL muoversi né essere spinto: decide il gruppo di merge
+- **AND** il land SHALL restare in attesa senza far girare i cancelli locali, e un loro rosso NON SHALL rimandare la card all'agente
+
+#### Scenario: PR della card entrata su main, la card si chiude
+- **GIVEN** la PR del ramo di una card è MERGED su main mentre la card è in lavorazione, in review in coda o col land «unlanded»
+- **WHEN** passa la spazzata delle PR unite
+- **THEN** la card SHALL chiudersi come fatta col land `landed`, e nella sua cronaca SHALL esserci il commit di main
+- **AND** una PR aperta, chiusa o una risposta mancante di GitHub NON SHALL cambiare la card
+
+#### Scenario: PR espulsa dalla coda, la board non tocca il ramo
+- **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita, qualunque ne sia il motivo (`failed_checks`, `manual`), e la testa della PR è la punta del ramo
+- **WHEN** il land o i check prima della review ripartono
+- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`
+- **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale e il land SHALL restare in attesa
+- **AND** con i job illeggibili il land SHALL restare in attesa; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
+
 ### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no
 
 Una domanda in chat (`ask_user_question`) SHALL poter nominare, su un'opzione,
@@ -827,6 +857,23 @@ Un «ok» (un sì nudo) scritto sul thread di una card in review da un agente
 rifiutato con 403 `agent_ok_refused`, senza salvarlo: la card SHALL restare in
 review e NON SHALL tornare all'agente, salvo una domanda aperta sulla card, di cui
 quel sì è la risposta.
+Sotto un'opzione con `approve_task_ids` il pannello SHALL mostrare, prima del
+clic, ogni card che l'opzione approva con il suo titolo e un link alla card; una
+card che sceglierla non approverebbe (non in review, o di una board diversa da
+quella della chat che chiede) SHALL comparire come rifiutata, senza il titolo se
+è di un'altra board. Il server NON SHALL scrivere l'ok su una card nominata che
+non è in review o non sta sulla board della chat che ha fatto la domanda.
+
+#### Scenario: il pannello nomina le card prima del clic
+- **GIVEN** una domanda in chat con un'opzione che nomina in `approve_task_ids` due card in review della board della chat e una card di un'altra board
+- **WHEN** la persona guarda il pannello, prima di scegliere
+- **THEN** sotto l'opzione SHALL vedere titolo e link delle due card della board
+- **AND** la card dell'altra board SHALL comparire come rifiutata, senza titolo
+
+#### Scenario: un'opzione nomina card che non può approvare
+- **GIVEN** un'opzione che nomina una card non in review e una card di un'altra board
+- **WHEN** la persona sceglie quell'opzione
+- **THEN** su nessuna delle due card SHALL esserci un ok nuovo né un land
 
 #### Scenario: la persona approva in chat
 - **GIVEN** una card in review e una domanda in chat con un'opzione che la nomina in `approve_task_ids`
@@ -867,3 +914,17 @@ Una board ha l'impostazione `delegateSightOk`, spenta di default, che solo una p
 #### Scenario: un agente accende l'interruttore
 - **WHEN** una richiesta con credenziale d'agente cambia `delegateSightOk`
 - **THEN** SHALL rispondere 403 e il valore NON SHALL cambiare
+
+### Requirement: LAND-26 — Il land unisce sul branch di integrazione del repo, non su «main» scritto nel codice
+
+Il branch di integrazione di un repo è `git config topics.mainBranch`, altrimenti il branch a cui punta `origin/HEAD`, altrimenti `main`. Lo usano il land, la prova «già atterrato», il ref pubblicato e la base delle worktree nuove.
+
+#### Scenario: repo con trunk diverso da main
+- **GIVEN** un repo il cui `origin/HEAD` punta a `trunk` e senza `main` su origin
+- **WHEN** si chiede il branch di integrazione, il ref pubblicato e la base di una worktree
+- **THEN** tutti e tre SHALL essere `trunk` (`origin/trunk` per base e ref pubblicato)
+
+#### Scenario: config esplicita
+- **GIVEN** `topics.mainBranch` impostato a `release`
+- **WHEN** si chiede il branch di integrazione
+- **THEN** SHALL essere `release`, anche con `origin/HEAD` su `trunk`

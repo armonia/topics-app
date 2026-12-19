@@ -159,6 +159,10 @@ describe("readGenericJobEvidence / a board that is not topics-app", () => {
   });
 });
 
+import { failLogExcerpt } from "./ci-fail-log";
+import { citedFiles, failLinesOf } from "./same-red-redelivery";
+const failingRowsOf = (row: { tail?: string }) => (row.tail ?? "").split(/\r?\n/);
+
 describe("readUnitEvidence", () => {
   test("the unit step green on our commit is a pass, even while the rest of the check job runs", () => {
     const out = readUnitEvidence(SHA, [run({ status: "in_progress", conclusion: null })], [checkJob("success"), ...green]);
@@ -184,6 +188,19 @@ describe("readUnitEvidence", () => {
     expect(row.code).toBe(1);
     expect(row.tail).toContain("unit tests red on the pull request CI");
     expect(row.tail).toContain("gh run view --job 4242 --log-failed -R o/r");
+  });
+
+  test("the (fail) rows of the real gh log shape reach the row, so the same-red gate can read them", () => {
+    const t = ["check", "Unit + integration tests", "2026-12-18T10:00:00.0000000Z"].join(String.fromCharCode(9));
+    const log = [`${t} noise`, `${t} error: spawnSync without a deadline`, `${t}    at server/lib/spawn-guard.ts:12:3`, `${t} (fail) spawn-deadline-scan > flags it [3.00ms]`].join(String.fromCharCode(10));
+    const rows = failLogExcerpt(log);
+    expect(rows).toContain("(fail) spawn-deadline-scan > flags it [3.00ms]");
+    expect(rows.join(" ")).not.toContain("2026-12-18");
+    const out = readUnitEvidence(SHA, [run({ conclusion: "failure" })], [checkJob("failure", { status: "completed", conclusion: "failure" })]);
+    if (out.kind !== "fail") throw new Error("expected a fail");
+    const row = ciCheckRun(UNIT_CI_CHECK, out, 1, { repo: "o/r" }, rows);
+    expect(failLinesOf([row])).toEqual(["(fail) spawn-deadline-scan > flags it [3.00ms]"]);
+    expect(citedFiles(failingRowsOf(row))).toContain("server/lib/spawn-guard.ts");
   });
 
   test("a red typecheck step with the unit step green is still a unit pass: the row reads only its step", () => {
@@ -580,7 +597,7 @@ describe("contracts", () => {
     expect(ci).toMatch(/^ {2}prepare-e2e:$/m);
     const e2e = ci.slice(ci.search(/^ {2}e2e:$/m));
     expect(ci.search(/^ {2}e2e:$/m)).toBeGreaterThan(0);
-    expect(e2e).toMatch(/^ {4}needs: \[changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle\]$/m); // client-bundle: the client built once, a shard builds it when missing // hcloud: the Hetzner server the first shards run on, if any // `changes` says whether any shard is needed (scripts/ci-changes.ts)
+    expect(e2e).toMatch(/^ {4}needs: \[changes, prepare-e2e, pr-e2e-plan, hcloud, e2e-lane\]$/m); // e2e-lane: the shard map minus a lane the governor paused, and the gate that stands in for client-bundle (the shard builds the client when the bundle is missing) // hcloud: the Hetzner server the first shards run on, if any // `changes` says whether any shard is needed (scripts/ci-changes.ts)
     expect(e2e).toContain("E2E_TIER: pr");
     expect(e2e).toContain("matrix.shard == 0 && github.event_name == 'pull_request' }}"); // a gate may stand in front of it
     expect(e2e).toContain("bun run check:e2e-touched --base=\"origin/${{ github.base_ref }}\"");

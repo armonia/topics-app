@@ -4462,6 +4462,39 @@ SHALL comportarsi come prima.
 - **WHEN** il database la rifiuta come occupato
 - **THEN** il rifiuto SHALL diventare un avviso, non un rifiuto non gestito
 
+### Requirement: CHAT-PERSIST-03 — Il testo finale dopo i tool arriva sulla riga
+
+Il testo che il modello scrive dopo una o più chiamate di tool SHALL arrivare
+nel `content` della riga e in un blocco `text` della sua timeline, e la lettura
+della chat (`GET /api/history/:sessionKey`) SHALL restituirlo. Il runtime
+nativo SHALL consegnare all'handler ogni carattere di ogni blocco di testo del
+giro, anche quello che non arriva come `text_delta` (un `content_block_start`
+che lo porta già). La route SHALL leggere il testo finale anche da
+`ProviderDoneMessage.result` e aggiungere a contenuto e timeline solo la parte
+che manca, quando dove va è certo; altrimenti non aggiunge niente. Il 18/12
+(card b0fb391e) tre risposte di una chat erano righe di soli ragionamento e
+tool, con `content` vuoto, dopo un testo che il modello aveva scritto.
+
+#### Scenario: un giro di tool, poi il testo
+- **GIVEN** un turno nativo che chiama un tool e poi scrive il testo finale
+- **THEN** la riga chiusa ha quel testo nel `content`, l'ultimo blocco è `text` con quel testo, e la history lo restituisce
+
+#### Scenario: due giri di tool, poi il testo
+- **GIVEN** un turno nativo con due giri di tool e poi il testo finale
+- **THEN** la riga chiusa e la history portano quel testo, una volta sola
+
+#### Scenario: il testo finale arriva solo nella fine del turno
+- **GIVEN** un turno nativo il cui testo finale non è passato dallo stream ma è nel `result` di `onDone`
+- **THEN** la riga e la history portano quel testo, una volta sola
+
+#### Scenario: la riga è già chiusa da fuori quando il turno finisce
+- **GIVEN** una riga chiusa da fuori (spazzino, watchdog, fine di un riattacco) mentre il turno nativo era vivo, e un `onDone` il cui `result` ha il testo finale che la riga non ha
+- **THEN** quel testo è aggiunto a `content` e alla timeline della riga del turno; un `onDone` il cui testo la riga ha già non scrive niente, e il `result` di un provider diverso dal nativo non è mai preso
+
+#### Scenario: il turno finisce senza nessun server che lo segue
+- **GIVEN** la riga di un turno nativo chiusa da fuori (`closed-outside` o `cut-by-restart`) mentre il suo processo continuava, che poi chiama altri tool e scrive il testo finale senza che nessun server lo segua, e il messaggio dopo che adotta quel turno
+- **THEN** il testo finale della sua conversazione è aggiunto a `content` e alla timeline di quella riga, una volta sola, e la history lo restituisce; una riga `done` o `stopped`, o un turno più vecchio della riga, non sono toccati
+
 ### Requirement: CHAT-INT-01 — Un turno interrotto dice perché, e offre una via d'uscita
 
 Quando il sistema chiude un turno che non è arrivato in fondo, il messaggio SHALL
@@ -5985,10 +6018,14 @@ La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
 sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il movimento è
-quello lento di `wait` e il tooltip dice cosa si aspetta e che la chat è libera.
-Con un turno aperto il glifo è quello di chi scrive (`data-waiting-on` assente);
-a lavoro finito non resta niente, né sulla tab né sulla riga.
+`resuming` (un report la sta già svegliando), in quest'ordine. Il lavoro che
+gira è lavoro (ATTN-02): il glifo è il loader del lavoro, col movimento di ciò
+che gira (`delegate` per i sottoagenti e gli Agent, `run` per un comando), MAI il
+movimento lento di `wait`, che resta a ciò che aspetta la persona (23/11: una
+chat con quattro agenti al lavoro sotto si leggeva come ferma). Il tooltip dice
+cosa gira, quanti agenti, e che la chat è libera. Con un turno aperto il glifo è
+quello di chi scrive (`data-waiting-on` assente); a lavoro finito non resta
+niente, né sulla tab né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -6005,9 +6042,11 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
 - La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «Aspetta un sottoagente», «Aspetta un processo», «Aspetta un
-  lavoro in background», «Sta per riprendere» (`topic-waiting-on`, con lo stesso
-  `data-waiting-on` del glifo). Con un turno aperto non c'è.
+  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
+  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
+  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
+  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
+  glifo). Con un turno aperto non c'è.
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL

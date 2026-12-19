@@ -90,6 +90,8 @@ export interface OverflowMachine {
   diskUnderFloor?: DiskUnderFloor;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
+  /** Coding runtimes the node reported ready (`codex`, `jcode`...); absent = not reported, which excludes it for a card that needs one. */
+  runtimes?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
   capabilities?: MachineCapabilities;
   /** A node only: when its last heartbeat arrived (epoch ms); absent = unknown, which never reads as silent. */
@@ -193,16 +195,33 @@ export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Da
 /**
  * Does this machine lack the card's model? Only a node that REPORTED its models and a full model id
  * outside that list says yes: an alias (`sonnet`), an empty choice and a node that never reported
- * all read as «can run», because refusing on a guess would strand cards.
+ * all read as «can run», because refusing on a guess would strand cards. A card that names a
+ * runtime (`codex`, `jcode`) also needs that runtime reported ready there (MACHINE-45).
  */
 export function machineLacksModel(m: OverflowMachine, selection: string | null | undefined): boolean {
-  if (m.kind !== "node" || !m.models || m.models.length === 0) return false;
+  if (m.kind !== "node") return false;
   // Same reading as the runner: `gpt-*`, `codex` and `codex:`/`muse:` cards say nothing about a Claude list.
   const { provider, model: picked } = taskModelSelection(selection?.trim().toLowerCase());
+  if (machineLacksRuntime(m, provider)) return true;
+  if (!m.models || m.models.length === 0) return false;
   if (provider && !CLAUDE_CODING_PROVIDERS.includes(provider)) return false;
   const model = (picked ?? "").trim();
   if (!model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku") return false;
   return !m.models.some((id) => id.toLowerCase() === model);
+}
+
+/** Runtimes every node runs a Claude card with: a card on them goes wherever the model check allows. */
+const DEFAULT_RUNTIMES: readonly string[] = ["topics", "claude-code"];
+
+/**
+ * Does this node lack the runtime the card names (`codex`, `jcode`, `muse`)? Fail closed: a node
+ * that did not report its ready runtimes is not trusted with one (18/12/2026: Codex cards sent to a
+ * node without Codex were refused there and parked after repeated failed starts). A Claude card,
+ * or one with no runtime named, never lacks one.
+ */
+function machineLacksRuntime(m: OverflowMachine, provider: string | undefined): boolean {
+  if (!provider || DEFAULT_RUNTIMES.includes(provider)) return false;
+  return !(m.runtimes ?? []).some((r) => r.toLowerCase() === provider);
 }
 
 /**
@@ -212,7 +231,7 @@ export function machineLacksModel(m: OverflowMachine, selection: string | null |
  */
 export function isModelUnavailable(text: unknown): boolean {
   const s = text instanceof Error ? text.message : typeof text === "string" ? text : "";
-  return /No coding agent is available for model|selected coding runtime .* cannot run model/i.test(s);
+  return /No coding agent is available for model|selected coding runtime .* cannot run model|is unavailable\. Connect it in Settings before starting the task/i.test(s);
 }
 
 /** How long a machine that lacked a model stays skipped for that card. */
@@ -409,9 +428,9 @@ const MIRROR_KEY_PREFIX = "node-run:";
  */
 /**
  * A card whose text names this Mac's own files (the home folder, launchd): a node has none of them, and the run
- * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
+ * comes back empty. The channel store of the messaging service (`channels.sqlite`, `jarvis-channels`, `com.jarvis.*`, `reliability.py`) lives on the Mac too: a node cannot measure it (card 4c870665). Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
  */
-const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
+const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b|\bchannels\.sqlite\b|\bjarvis-channels\b|\bcom\.jarvis\.|\breliability\.py\b/;
 export function namesMacOnlyPaths(
   task: { text?: string | null; description?: string | null },
   repo?: { root?: string | null; home?: string | null },
@@ -460,6 +479,22 @@ export function verdictHoldNote(): string {
 /** The requirement list a card declared, or null when it declared none. */
 function declaredRequires(task: { requires?: readonly string[] | null }): readonly string[] | null {
   return Array.isArray(task.requires) ? task.requires : null;
+}
+
+/** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
+const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
+
+/**
+ * What a card needs from a machine (MACHINE-20): its declared list, or, when it
+ * declared none, `tool:gh` if its title, description or bar call `gh` or read the CI.
+ * A node with no GitHub credentials would deliver «no change» every time.
+ */
+export function effectiveRequires(
+  task: { requires?: readonly string[] | null; text?: string | null; description?: string | null; bar?: string | null },
+): readonly string[] | null {
+  const declared = declaredRequires(task);
+  if (declared != null) return declared;
+  return GH_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`) ? ["tool:gh"] : null;
 }
 
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
@@ -542,6 +577,8 @@ export interface OverflowMachineRow {
   resourceReport?: boolean | null;
   /** Models the node reported on its last probe. */
   models?: readonly string[] | null;
+  /** Coding runtimes the node reported ready on its last probe. */
+  runtimes?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
   /** Free disk the node reported on its last probe, in GB; absent = not reported. */
@@ -607,7 +644,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.runtimes ? { runtimes: m.runtimes } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }
