@@ -137,7 +137,7 @@ describe("PR uscita dalla merge queue senza essere unita: rimessa in coda", () =
   test("(a) uscita, MERGEABLE, testa verde e gruppo rosso solo per i runner: rimessa in coda una volta, land non fallito", async () => {
     const calls: Calls = [];
     const got = await landViaPullRequest(input, dequeuedPort(calls, 1), { fastForwardMain: ffNever });
-    // Mutation (re-enqueue removed): the land fails with «uscita dalla merge queue» and nothing is enqueued.
+    // Mutation (re-enqueue removed): the land fails as "left the merge queue" and nothing is enqueued.
     expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 1, why: expect.stringContaining("Setup Node") } });
     expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
     // Never `gh pr merge` (enableAutoMerge), never a push.
