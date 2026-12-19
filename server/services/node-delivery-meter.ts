@@ -95,6 +95,8 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   const exists = deps.existsSync ?? existsSync;
   /** Cards holding one of the `maxParallel` slots right now: only these are "measuring". */
   const measuring = new Set<string>();
+  /** The outcome of the measure each card holds a slot for: a later request waits for it instead of skipping. */
+  const running = new Map<string, Promise<unknown>>();
   /**
    * Cards waiting for a slot. Kept apart from `measuring` (card 4f51fb05, 19/12): a measure that only waits in
    * the queue used to count as running, so a second request for the card left mute and the periodic sweep
@@ -188,8 +190,11 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       measuring.add(taskId);
       try {
         for (const fire of entry.onSlot) fire();
-        return await body();
+        const out = body();
+        running.set(taskId, out.catch(() => undefined));
+        return await out;
       } finally {
+        running.delete(taskId);
         measuring.delete(taskId);
         releaseSlot();
       }
@@ -207,9 +212,12 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
    * the first three ran out their 90 minutes waiting and were never measured).
    */
   async function measureBeforeReview(taskId: string, opts?: MeasureBeforeReviewOpts): Promise<string | null | undefined> {
-    if (measuring.has(taskId)) { // not measured: the measure running for the card concludes it
-      log(`[node-meter] ${taskId.slice(0, 8)}: misura già in corso, questa prima della review non parte`);
-      return undefined;
+    // A measure of this card is running: the delivery waits for its end and then measures its own commit,
+    // it never enters review unmeasured (19/12: three deliveries went in that way).
+    while (measuring.has(taskId)) {
+      log(`[node-meter] ${taskId.slice(0, 8)}: misura già in corso, la consegna ne aspetta l'esito`);
+      await (running.get(taskId) ?? Promise.resolve());
+      if (measuring.has(taskId) && !running.has(taskId)) await new Promise((r) => setTimeout(r, 10));
     }
     const first = deps.readTask(taskId);
     if (!first || !first.deliveryBranch || !first.deliveryCommit || !deps.redComment) return null;
