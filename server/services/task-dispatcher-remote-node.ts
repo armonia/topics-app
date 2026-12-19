@@ -1670,7 +1670,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           ceiling = setTimeout(() => { log(`nodo: misura prima della review di ${taskId} oltre il tetto, si procede senza`); resolve(null); }, host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS);
         };
       });
-      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling }), timedOut])
+      void Promise.race([host.measureDeliveryRed(taskId, { onSlot: startCeiling, waitCeilingMs: host.measureCeilingMs ?? MEASURE_BEFORE_REVIEW_CEILING_MS }), timedOut])
         .catch((err) => { log(`nodo: misura prima della review fallita per ${taskId}`, err); return null; })
         .then((red) => {
           // Another measure of this card is running and never moves it out of in_progress: nobody else would

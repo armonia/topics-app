@@ -101,8 +101,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
     for (const r of rows) {
       if (Date.parse(r.updated_at) < since) continue;
       try {
-        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean }>;
-        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && c.name === check)) n += 1;
+        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean; notMeasured?: boolean }>;
+        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && !c.notMeasured && c.name === check)) n += 1;
       } catch { /* unreadable row: not counted */ }
     }
     return n;
@@ -119,7 +119,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   /** The failing check of this card that main (or three other cards) shows red too, or null. */
   async function inheritedRedOf(projectId: string, t: Task, known?: string[] | null): Promise<string | null> {
     const mainFailed = known === undefined ? await mainFailedJobs(projectId) : known;
-    const failed = (t.checks ?? []).filter((r) => !r.ok).map((r) => r.name);
+    const failed = (t.checks ?? []).filter((r) => !r.ok && !r.notMeasured).map((r) => r.name);
     return inheritedRed(failed, mainFailed ?? [], (name) => otherCardsRedOn(projectId, t.id, name));
   }
 
