@@ -680,11 +680,14 @@ test.describe("Infinite scroll della chat", () => {
     test(`la barra dei metadati compare solo all'hover (${name})`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
       // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
-      const { list } = await openOnTail(page, request);
+      await openOnTail(page, request);
       await page.setViewportSize({ width, height });
-      await expect(list.getByText(seededText(SEEDED - 1))).toBeVisible();
+      // The narrow layout may remount the chat: find the scroller again and ride to its tail.
+      const list = page.locator(SCROLLER).first();
+      await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
       const row = list.locator('[data-testid="message-meta-row"]').last();
       await expect(row).toHaveCount(1);
+      await row.scrollIntoViewIfNeeded();
       const opacity = () => row.evaluate((el) => Number(getComputedStyle(el).opacity));
       await page.mouse.move(2, 2);
       await expect.poll(opacity).toBe(0);
