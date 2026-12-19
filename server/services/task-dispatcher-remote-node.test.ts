@@ -1534,8 +1534,8 @@ describe("il bundle presuppone il commit di base", () => {
     });
 
     expect(out.planted).toBe(false);
-    expect(out.reason).toContain("abcdef01");
-    expect(out.reason).toContain("fetch di origin");
+    expect(out.reason).toContain("aggiornato da origin");
+    expect(out.reason).not.toContain("abcdef01");
     // The rule (cd9f7cfed8): ONE bounded fetch of origin when this clone is behind,
     // the check asked again, and never a whole-history bundle nor a second fetch.
     expect(ranGit.map((a) => a[0])).toEqual(["cat-file", "fetch", "cat-file"]);
