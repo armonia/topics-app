@@ -172,7 +172,6 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   overflowed_at TEXT,
   -- 20261030181324: on a node's mirror card, the branch its worktree starts from.
   base_branch TEXT,
-  agent_id TEXT,
   -- Same migration: an origin card's delivery branch, kept when it went back to the queue.
   prior_branch TEXT,
   -- Same migration: the uncommitted files the card had when it went back to the queue.
@@ -237,7 +236,9 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261214010000: 'agent' when the server proved an agent wrote the human_ask, NULL otherwise.
   human_ask_by TEXT,
   -- 20261215223600: the card's own chat, stable across runs (KANBAN-150), NULL = none yet.
-  topic_id TEXT
+  topic_id TEXT,
+  -- 20261218183542: the registry agent a card runs as (NULL = an ordinary board card).
+  agent_id TEXT
 )`;
 
 /**

@@ -2470,7 +2470,9 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- 20261203234414: the class of the question and the review verdict commit.
          human_ask_class = 'decision', human_ask_by = 'agent', ai_review_person_commit = 'abc1234',
          -- 20261204152558: what the card needs from a machine (MACHINE-20).
-         requires = '["os:macos","tool:git"]'
+         requires = '["os:macos","tool:git"]',
+         -- 20261218183542: the registry agent the card runs as.
+         agent_id = 'reporter'
        WHERE id = ?`,
       [
         // UNA DESCRIZIONE CON CARATTERI FUORI DAL PIANO BASE. `substr` di SQLite
