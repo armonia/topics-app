@@ -25,9 +25,10 @@ describe("heap census", () => {
   });
 
   test("a jump past several steps marks them all, and a step is never logged twice", () => {
-    expect(stepsCrossed(9000, new Set())).toEqual([2048, 4096, 8192]);
-    expect(stepsCrossed(9000, new Set([2048, 4096, 8192]))).toEqual([]);
-    expect(stepsCrossed(1500, new Set())).toEqual([]);
+    expect(stepsCrossed(9000, new Set())).toEqual([1024, 2048, 4096, 8192]);
+    expect(stepsCrossed(9000, new Set([1024, 2048, 4096, 8192]))).toEqual([]);
+    expect(stepsCrossed(1500, new Set())).toEqual([1024]);
+    expect(stepsCrossed(900, new Set())).toEqual([]);
   });
 
   test("the timer logs one census per crossed step, the highest of a jump", async () => {
