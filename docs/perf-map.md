@@ -990,20 +990,34 @@ number. The shell itself is ready in under 1 s, which is already native Rust
 remaining time is WebKit loading the bundle, which a native UI would replace
 only by dropping the web engine.
 
-## Energia (powermetrics)
+## Energia (card 23c615c6, 2026-12-19)
 
-NOT measured as asked. `powermetrics` needs root and sudo asks for a password;
-an agent never types it. What was done instead: `top -l 31 -s 20` for 10 min under
-live load (agents running, so no clean idle window). Result: the `power` column
-of `top` without root equals the CPU column exactly, so it carries no energy
-information beyond CPU. CPU averages over the 10 min: client `app` 31.8%, server
-`bun` 13.5%, WebKit helper 2.6%.
+Method without root: `powermetrics` needs sudo, so the system power is read
+from `ioreg -rw0 -c AppleSmartBattery` (`SystemLoad`, mW, whole machine on AC),
+sampled every 5 s for 10 min (115-118 samples), together with the summed CPU%
+of the Topics processes (client, `bun` server, WebKit helpers) and of all
+processes. Two windows, back to back, Apple silicon laptop.
 
-To close it for real, run on the Mac with sudo:
-`sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, once with agents
-stopped (idle) and once with 3 agents at work, and compare the `app`, WebKit and
-`bun` rows. Until then the CPU ceiling (WebKit 95% of client CPU) stays the
-only evidence.
+| window | mean system power | median | Topics CPU (sum) | all-process CPU |
+|---|---|---|---|---|
+| "rest": no agent of mine, but the machine kept its normal card load | 34.8 W | 33.5 W | 73% of a core | 322% |
+| 3 read-only agents working | 28.4 W | 30.8 W | 60% of a core | 297% |
+
+Verdict on the numbers: the second window is LOWER, so the difference is noise
+from unrelated load on a shared machine, not an effect of the 3 agents. A clean
+idle window does not exist here; this method cannot isolate the app. What it
+does bound: Topics (client + server + WebKit) is about 60-73% of ONE core out of
+roughly 3 busy cores, a fifth of the CPU of the machine, and its swing between
+"rest" and "3 agents" is smaller than the swing of the rest of the system. A
+native UI could only cut the WebKit share of that fifth. Per-process energy
+(`powermetrics --samplers tasks`) stays unmeasured; the command is
+`sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, to run once if
+ever needed. The earlier `top` run (client 31.8%, `bun` 13.5%, WebKit 2.6%
+CPU) agrees in order of magnitude.
+
+Cold start caveat (review): the 0.84 s is the first connection to the server,
+which the Rust shell can open before any chat is painted; it is a lower bound
+for "first usable chat", not that time.
 
 ## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
 
