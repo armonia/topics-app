@@ -48,7 +48,7 @@ import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from ".
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
 import { contentProof, type OnMainProof } from "./task-landing-content-proof";
 import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts } from "./card-pull-request";
-import { landViaPullRequest } from "./land-via-pull-request";
+import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
@@ -106,7 +106,7 @@ export type AutoMergeResult =
       realignConflict?: { behind: number; files: string[] };
     }
   | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof }
-  | { status: "skipped"; reason: string; code?: LandSkipCode };
+  | { status: "skipped"; reason: string; code?: LandSkipCode; /** A sentence for the card's thread even though nothing failed (a pull request put back in the merge queue). */ note?: string };
 
 /**
  * PERCHÉ il land non ha atterrato niente. La frase (`reason`) è per l'umano; il
@@ -174,6 +174,7 @@ export type LandSkipCode =
   | "pull-request-land-failed"
   /** The pull request checks are still running: auto-merge stays on and the land resumes at the verdict. */
   | "pull-request-waiting-ci"
+  | "merge-group-red" // the merge queue threw the pull request out for a red job of the card's own (a gate, a test): back to the agent with job and log
   /** GitHub threw the pull request out of the merge queue for a red of the card's own: back to the agent with the job and its log. */
   | "merge-queue-ejected-red"
   /** A commit of the branch credits an assistant, or has an author other than the repo identity (LAND-13). */
@@ -322,6 +323,7 @@ export function landFallout(
       return { status: "review", reason: "l'atterraggio automatico avrebbe pubblicato un commit diverso da quello misurato" };
     case "not-on-main":
       return { status: "review", reason: "il land non ha portato niente e il commit consegnato non è su main" };
+    case "merge-group-red": return { status: "in_progress", reason: "la merge queue ha scartato la PR per un job rosso della card", resume: MERGE_GROUP_RED_INSTRUCTION };
     case "merge-queue-ejected-red":
       return { status: "in_progress", reason: "GitHub ha tolto la PR dalla merge queue per un job rosso del ramo", resume: `${EJECTED_INSTRUCTION}\n\n${ctx.reason ?? ""}`.trim() };
     case "pull-request-waiting-ci":
@@ -1968,7 +1970,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
          * `cwd` ends up fast-forwarded onto GitHub's merge commit on success,
          * same as a successful local `git merge` leaves it on the merge commit.
          */
-        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean }> {
+        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean; note?: string; code?: LandSkipCode }> {
           const tip = pinnedSha ?? (await runGit(cwd, ["rev-parse", "--verify", `${branch}^{commit}`])).stdout.trim();
           if (tip) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
@@ -1991,17 +1993,15 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               return { ok: false, reason: `la CI della PR #${viaPr.pr} non è verde (rossa, annullata o senza check): niente merge, né su GitHub né in locale` };
             }
             if (viaPr.status === "queued") {
-              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards.
-              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true };
+              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards. A re-enqueue after a dequeue is said on the card.
+              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true, note: viaPr.requeued && requeueNote(viaPr.pr, viaPr.requeued) };
             }
-            if (viaPr.status === "queue-unknown") {
-              // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
-              return { ok: false, reason: viaPr.reason, waiting: true };
-            }
+            // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
+            if (viaPr.status === "queue-unknown") return { ok: false, reason: viaPr.reason, waiting: true };
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
               // Behind a merge queue a local merge could never reach origin: the failure goes back to the card.
-              if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason };
+              if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason, ...(viaPr.ownRed ? { code: "merge-group-red" as const } : {}) };
               // Only a real conflict reported by GitHub stops the land; any other refusal (a repo setting, gh answering oddly) falls back to the local merge.
               if (GITHUB_CONFLICT.test(viaPr.reason)) return { ok: false, reason: viaPr.reason };
               realigned = `GitHub did not take the pull request (${viaPr.reason.slice(0, 200)}), so the land merged locally and main will rerun the CI`;
@@ -2065,7 +2065,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
             const merged = await mergeBranchHere(wtPath);
             if (!merged.ok) {
-              if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+              if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
               return { status: "conflict", branch };
             }
             // Rewritten HERE, before the live folder moves: an amend in the live one would fold its staged files in.
@@ -2134,7 +2134,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // --no-ff keeps a merge commit so the landing is auditable even for a FF.
           const merged = await mergeBranchHere(cwd);
           if (merged.ok) return finishMerged(cwd, live, checkoutBranch, merged.viaPr);
-          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+          if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         };
         if (cur === defaultBranch) return mergeInOpenCheckout(repoPath, cur, true);
@@ -2177,7 +2177,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           if (stopped) return stopped;
           const merged = await mergeBranchHere(wtPath);
           if (merged.ok) return await finishMerged(wtPath, /*live*/ false, cur || "detached HEAD", merged.viaPr);
-          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+          if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         } finally {
           await discardWorktree(runGit, repoPath, wtPath);
