@@ -38,9 +38,10 @@ describe("the agent says the card needs the Mac", () => {
 });
 
 describe("overflow keeps visual-proof cards off the nodes", () => {
-  it("an undeclared card asking for screenshots is not eligible; a declared empty list is", () => {
+  it("an undeclared card asking for screenshots is not eligible; a declared list without tool:browser is not either", () => {
     expect(overflowEligible({ machineId: null, text: "Screenshot per visual-proof" }, board, "local")).toBe(false);
-    expect(overflowEligible({ machineId: null, text: "Screenshot per visual-proof", requires: [] }, board, "local")).toBe(true);
+    expect(overflowEligible({ machineId: null, text: "Screenshot per visual-proof", requires: [] }, board, "local")).toBe(false);
+    expect(overflowEligible({ machineId: null, text: "Screenshot per visual-proof", requires: ["tool:browser"] }, board, "local")).toBe(true);
     expect(overflowEligible({ machineId: null, text: "Rinomina una funzione" }, board, "local")).toBe(true);
   });
 });
