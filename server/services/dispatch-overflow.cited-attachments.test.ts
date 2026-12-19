@@ -27,7 +27,7 @@ describe("a card citing another card's attachments", () => {
   it("the bridge does not cover it either: the cloud would get no attachments", () => {
     const task = { ...base, description: "Apply the patch attached to dc2c9a57." };
     expect(bridgeCovers({ enabled: true } as BridgeConfig, task)).toBe(false);
-    const covers = (t: typeof task) => bridgeCovers({ enabled: true } as BridgeConfig, t);
+    const covers = (t: { text?: string | null; description?: string | null }) => bridgeCovers({ enabled: true } as BridgeConfig, t);
     expect(overflowEligible(task, { dispatchOverflow: true }, "mac", undefined, { covers })).toBe(false);
   });
 });
