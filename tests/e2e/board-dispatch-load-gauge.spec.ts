@@ -534,7 +534,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await page.goto("/");
     await openBoard(page);
     const chip = column(page).getByTestId("check-queue-weight");
-    await expect(chip).toHaveText("3 checks queued · 3.0 GB");
+    await expect(chip).toHaveText("3 check in coda · 3.0 GB"); // allow-italian: quotes the UI text
     await shoot(page, "11-check-queue.png");
   });
 });
