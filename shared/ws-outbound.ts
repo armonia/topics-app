@@ -898,6 +898,21 @@ const goalUpdatedSchema = z.looseObject({
   ),
 });
 
+// The questions an agent pinned above a chat changed: the whole open list, so a window needs no GET.
+const openQuestionsUpdatedSchema = z.looseObject({
+  type: z.literal('open-questions:updated'),
+  topicId: z.string(),
+  questions: z.array(
+    z.looseObject({
+      id: z.string(),
+      topicId: z.string(),
+      question: z.string(),
+      options: z.array(z.looseObject({ label: z.string(), description: z.optional(z.string()), recommended: z.optional(z.boolean()) })),
+      createdAt: z.string(),
+    }),
+  ),
+});
+
 const openProjectSchema = z.looseObject({
   type: z.literal('open-project'),
   projectPath: z.string(),
@@ -1613,6 +1628,7 @@ const OUTBOUND_SCHEMAS = {
   'machine:deleted': machineDeletedSchema,
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
+  'open-questions:updated': openQuestionsUpdatedSchema,
   'open-project': openProjectSchema,
   'topics:reordered': topicsReorderedSchema,
   'ui-state:init': uiStateInitSchema,
@@ -1708,6 +1724,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'gateway:status': 'global',
   'git:status': 'project',
   'goal:updated': 'global',
+  'open-questions:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',
