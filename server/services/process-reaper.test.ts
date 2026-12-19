@@ -5,6 +5,8 @@
  * @covers MACHINE-47
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { DEFAULT_PROCESS_REAPER_SETTINGS, type ProcessReaperSettings } from "../lib/process-reaper";
 import { createProcessReaper, parseLsofCwd, type ProcessReaperDeps } from "./process-reaper";
 
@@ -89,5 +91,12 @@ describe("process reaper runner", () => {
 
   test("lsof cwd output is read per process", () => {
     expect([...parseLsofCwd("p700\nfcwd\nn/tmp/gone\np701\nfcwd\nn/home/me\n")]).toEqual([[700, "/tmp/gone"], [701, "/home/me"]]);
+  });
+});
+
+describe("process reaper boot wiring", () => {
+  test("quiet mode keeps the reaper off: a copy of the DB never signals processes outside itself", () => {
+    const src = readFileSync(join(import.meta.dir, "../boot/post-listen.ts"), "utf8");
+    expect(src).toMatch(/if \(!quietSkip\("[^"]+"\)\) startProcessReaper\(/);
   });
 });

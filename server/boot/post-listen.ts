@@ -183,7 +183,8 @@ export function bootPostListen(scope: AfterRelay) {
   // The opt-in reaper of leftover and runaway processes, every 5 minutes. Off
   // unless turned on in Settings; the settings are read on every pass, so the
   // switch works without a restart. Topics' own trees are always shielded.
-  startProcessReaper({
+  // It signals processes outside this one, so quiet mode keeps it off.
+  if (!quietSkip("process reaper (signals leftover processes)")) startProcessReaper({
     settings: () => parseProcessReaperSettings(getAppSettings().processReaper),
     trackedPids: () => [...listRunningScriptPids(), ...getFleetSessionRefs().map((r) => r.pid)],
     protectedPorts: () => [server.port ?? PORT],
