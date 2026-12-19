@@ -101,6 +101,14 @@ export interface DispatcherDeps {
    */
   uncommittedInWorktree?: (taskId: string) => Promise<string[] | null>;
   /**
+   * The card's LIVE worktree, read before a held resume leaves for another machine (the move
+   * does not carry the worktree). `null` = there is none, so nothing is lost by leaving.
+   * `dirty` null = git could not tell: the card stays. `branch` = what the worktree has checked
+   * out with commits of its own, which can differ from the recorded `prior_branch`.
+   * Absent (tests, degraded host) = no live worktree.
+   */
+  liveWorktree?: (taskId: string) => Promise<{ dirty: boolean | null; branch: string | null } | null>;
+  /**
    * IL PAVIMENTO: perché la MACCHINA non regge un altro agente adesso, o `null`
    * se lo regge. Non è il tetto — il tetto è una preferenza e può valere
    * «nessun limite», questo no. Assente (test, host degradato) = non blocca

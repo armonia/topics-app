@@ -59,6 +59,8 @@ export const late = {
    * mentre il lavoro sta sul disco.
    */
   sondaLavoroNonCommittato: null as ((taskId: string) => Promise<string[] | null>) | null,
+  /** The live worktree of a card: uncommitted work and checked-out branch (assigned with `sondaLavoroNonCommittato`). */
+  probeLiveWorktree: null as ((taskId: string) => Promise<{ dirty: boolean | null; branch: string | null } | null>) | null,
   /**
    * Quante corse di check pre-review stanno girando adesso.
    *
