@@ -1788,6 +1788,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50502621372",
       "shard": "6",
       "at": "2026-12-19T15:25:15.184Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "3",
+      "at": "2026-12-19T15:34:54.562Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "4",
+      "at": "2026-12-19T15:39:09.852Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"68edc09e-d7eb-44eb-8e26-336b0016749b\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797694013372\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "5",
+      "at": "2026-12-19T15:34:56.030Z"
+    },
+    {
+      "file": "board-task-changes-panel.spec.ts",
+      "title": "CHANGES-05: after the land the pair reads from the merge's two SHAs, even in a panel opened before it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: page.waitForResponse: Timeout 15000ms exceeded while waiting for event \"response\"",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "6",
+      "at": "2026-12-19T15:33:40.833Z"
+    },
+    {
+      "file": "add-menu.spec.ts",
+      "title": "ADD-09: ⌘K e il menu «+» offrono la STESSA lista, o è rosso",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('pane-add-palette')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('pane-add-palette')\n    14 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "1",
+      "at": "2026-12-19T15:35:14.944Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "1",
+      "at": "2026-12-19T15:35:14.944Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "1",
+      "at": "2026-12-19T15:35:14.944Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "8",
+      "at": "2026-12-19T15:38:11.698Z"
+    },
+    {
+      "file": "ask-user-question.spec.ts",
+      "title": "l'opzione consigliata si vede, comunque il modello l'abbia detta",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "8",
+      "at": "2026-12-19T15:38:11.698Z"
+    },
+    {
+      "file": "board-card-live-fields.spec.ts",
+      "title": "the title of the card follows its frame",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"9af601b2-8bea-47e3-b000-1e4b5519931c\"]').getByText('Live title 1797693933662 renamed', { exact: true })\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-task-card=\"9af601b2-8bea-47e3-b000-1e4b5519931c\"]').getByText('Live title 1797693933662 renamed', { exact: true })",
+      "sha": "835453df68bb0aa7f96873c8987f93514bed4a0b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50503450296",
+      "shard": "8",
+      "at": "2026-12-19T15:38:11.698Z"
     }
   ]
 }
