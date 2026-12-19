@@ -256,7 +256,7 @@ const NODE_RETRY_MINUTES = 5;
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
 const CLOUD_PACE_LEFT_NOTE = "Tolta dal cloud sopra il ritmo";
 /** Minutes a card may wait on the cloud's pace brake before it leaves the cloud (`TOPICS_CLOUD_PACE_RELEASE_MINUTES`, 0 = at once). */
-function cloudPaceReleaseMs(): number {
+export function cloudPaceReleaseMs(): number {
   const raw = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
   const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
   return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;

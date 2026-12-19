@@ -132,6 +132,8 @@ export function harness(opts: {
   localCaps?: MachineCapabilities;
   /** The classifier's verdict on whether a card must touch this machine's own files (absent = no classifier wired). */
   localFilesVerdict?: () => boolean | null;
+  /** The live worktree of a held resume (`liveWorktree`): absent = none. */
+  liveWorktree?: (taskId: string) => { dirty: boolean | null; branch: string | null } | null | Promise<{ dirty: boolean | null; branch: string | null } | null>;
   /** MACHINE-20: what the PC reported. */
   pcCaps?: MachineCapabilities;
   /** MACHINE-45: the coding runtimes the PC reported ready (absent = not reported). */
@@ -223,6 +225,7 @@ export function harness(opts: {
     },
     overflowMachines: machines,
     ...(opts.macBridge ? { macBridge: opts.macBridge } : {}),
+    ...(opts.liveWorktree ? { liveWorktree: async (taskId: string) => opts.liveWorktree!(taskId) } : {}),
     ...(opts.localFilesVerdict ? { classifyLocalFiles: async () => opts.localFilesVerdict!() } : {}),
     ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
     ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),
