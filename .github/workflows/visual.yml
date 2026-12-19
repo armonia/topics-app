@@ -212,11 +212,9 @@ jobs:
           cp -R /tmp/new/. tests/visual/__screenshots__/
           git add -A tests/visual/__screenshots__
           git diff --cached --quiet && { echo "baselines already current"; exit 0; }
-          git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline rifatte dalla CI
-
-          Il confronto degli schermi era rosso con differenze di pixel sul ramo di una card: baseline rigenerate nell'immagine fissata, il confronto riparte da solo."
+          # The list is read BEFORE the commit: after it the index is empty.
           changed=$(git diff --cached --name-only | sed 's#.*__screenshots__/##' | sed 's/^/- /')
-          git commit -q --amend -m "Baseline rifatte dalla CI" -m "Schermi cambiati in modo voluto dalla card:"$'\n'"$changed"
+          git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline rifatte dalla CI" -m "Schermi cambiati in modo voluto dalla card:"$'\n'"$changed"
           git push -q origin "HEAD:$BRANCH"
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
           [ -z "$pr" ] || gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rifatte dalla CI su questo ramo, solo per questi schermi (prima/dopo/diff nel commento sopra). Il confronto riparte da solo sul commit nuovo."$'\n\n'"$changed"
