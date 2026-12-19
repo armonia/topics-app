@@ -1,7 +1,7 @@
 /**
  * Memory history on disk and the sustained swap pressure check.
  *
- * @covers MACHINE-51
+ * @covers MACHINE-53
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
