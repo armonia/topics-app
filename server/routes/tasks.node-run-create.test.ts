@@ -58,4 +58,13 @@ describe("create_task from a run on a node", () => {
     expect((await res.json()).code).toBe("node_run_cannot_create_card");
     expect(count()).toBe(before);
   });
+
+  test("the board route refuses an agent card that names the node run's topic", async () => {
+    mirrorBoundToSession();
+    const before = count();
+    const res = (await rawCall(router, "POST", `/api/boards/${projectIdForPath("/proj/one")}/tasks`, { text: "Round on the Mac", originTopicId: "top-s1", createdBy: "agent:x" }))!;
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("node_run_cannot_create_card");
+    expect(count()).toBe(before);
+  });
 });

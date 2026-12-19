@@ -43,6 +43,7 @@ import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
+import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
@@ -646,6 +647,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             allowDuplicate: body?.allow_duplicate === true,
           });
           if (gate.kind === "refused") return json({ error: gate.error, code: gate.code }, gate.status);
+          // The same refusal as the session route: an agent run on a node that names its topic
+          // here must not open a top-level card in the node's own database either.
+          if (!body?.parentTaskId && isAutomationCreator(createdBy)
+            && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) {
+            return json(NODE_RUN_CREATE_REFUSAL, 409);
+          }
           const bornRequires = parseRequires(body?.requires);
           if (!bornRequires.ok) return json({ error: bornRequires.error, code: "invalid_requires" }, 400);
           if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
