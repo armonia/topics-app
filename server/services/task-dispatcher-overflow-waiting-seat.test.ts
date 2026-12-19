@@ -148,7 +148,7 @@ describe("overflow: card in ripresa ferma (card ed860700)", () => {
   it("the node starts from the branch of the LIVE worktree, saved as prior_branch, not from the stale recorded one", async () => {
     const h = harness({ pcSlots: 4, liveWorktree: () => ({ dirty: false, branch: "topics/live-tip" }) });
     await h.tick();
-    seedResume(h, "ripresa-ramo-vivo"); // prior_branch = topics/prior-lavoro, the worktree is on topics/live-tip
+    seedResume(h, "ripresa-ramo-vivo"); // prior_branch is the stale recorded one, the worktree is on topics/live-tip
     await resumeTwice(h, "ripresa-ramo-vivo");
     expect(h.pushed).toContain("topics/live-tip");
     expect(h.pushed).not.toContain("topics/prior-lavoro");
