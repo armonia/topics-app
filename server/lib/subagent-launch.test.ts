@@ -188,6 +188,27 @@ describe("resolveSubagentLaunch", () => {
     }
   });
 
+  test("outside a card a lone ambiguous word is not taste work", () => {
+    const mechanical = [
+      "update the newsletter cron job retry",
+      "add a layout migration to the sqlite schema",
+      "count the slide files",
+      "rename the visualizer helper",
+      "update the styling of the eslint config",
+      "designated owners",
+    ];
+    for (const p of mechanical) {
+      expect(isTasteWork(p, { strict: true })).toBe(false);
+      expect(tasteLaunch({ model: "inherit" }, p, false)).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+    }
+  });
+
+  test("outside a card two taste clues keep the work on Opus", () => {
+    const p = "redesign the landing hero copy and visuals";
+    expect(isTasteWork(p, { strict: true })).toBe(true);
+    expect(tasteLaunch({ model: "inherit" }, p, false)).toMatchObject({ model: "opus", modelSource: "taste" });
+  });
+
   test("taste detection also applies outside a card", () => {
     expect(tasteLaunch({ agentType: "worker" }, "rifai la grafica della slide 3", false)).toMatchObject({ model: "opus", modelSource: "taste" });
     expect(isTasteWork("fix the retry loop")).toBe(false);

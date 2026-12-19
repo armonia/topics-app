@@ -88,8 +88,16 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
  */
 const TASTE_WORK = /\b(grafic\w*|design\w*|layout|logo|slide|mockup|wireframe|stile|stilistic\w*|tipograf\w*|palette|colori|visual\w*|illustrazion\w*|redesign|restyl\w*|graphics?|typograph\w*|styling|copywriting|landing page|user interface|interfaccia utente|customer[- ]facing|newsletter)\b/i;
 
-export function isTasteWork(prompt: string | null | undefined): boolean {
-  return typeof prompt === "string" && TASTE_WORK.test(prompt);
+/**
+ * Outside a board card, one word is not enough: "layout migration",
+ * "newsletter cron job" or "designated owners" are mechanical. A chat prompt is
+ * taste work only when it carries at least two different clues.
+ */
+export function isTasteWork(prompt: string | null | undefined, opts: { strict?: boolean } = {}): boolean {
+  if (typeof prompt !== "string") return false;
+  if (!opts.strict) return TASTE_WORK.test(prompt);
+  const hits = new Set((prompt.match(new RegExp(TASTE_WORK.source, "gi")) ?? []).map((w) => w.toLowerCase()));
+  return hits.size >= 2;
 }
 
 export function resolveSubagentLaunch(input: {
@@ -161,7 +169,7 @@ export function resolveSubagentLaunch(input: {
   // work a card hands a sub-agent. An explicit call model still wins over it.
   const configuredTaskModel = str(input.taskSubagentModel);
   const taskModel = parent.belongsToTask && configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
-  const taste = isTasteWork(input.prompt);
+  const taste = isTasteWork(input.prompt, { strict: !parent.belongsToTask });
   if (callModel && callModel !== "inherit") {
     model = callModel;
     modelSource = "call";

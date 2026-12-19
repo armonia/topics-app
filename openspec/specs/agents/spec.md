@@ -72,7 +72,9 @@ counts as that default, not as a choice. Opus is reached only by `model:
 "opus"` written in the call, by a profile that names it, or by taste work (what
 a person looks at and judges: graphics, UI, copy for customers): a prompt that
 reads as taste work SHALL start on Opus, never below, in a chat as in a card,
-whatever the call or the profile says.
+whatever the call or the profile says. Outside a card a single word is not
+enough ("layout migration", "newsletter cron job", "designated owners" are
+mechanical): the prompt needs at least two different taste clues.
 
 `inherit` SHALL resolve to the parent's model: for a `topic:` parent,
 `topics.model` as stored, `[1m]` suffix included; for a Claude PTY parent, the
