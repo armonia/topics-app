@@ -334,12 +334,8 @@ export const TopicItem = memo(function TopicItem({
 
   // THE COLOUR THE PERSON CHOSE (TOPIC-02), and only that: a default colour
   // draws nothing. It never takes a column of its own, because a column is what
-  // moves the name (LAYOUT-27, one name column): it fills the reserved accordion
-  // box when that box is empty, and on a row whose box holds the chevron, or a
-  // nested row that has no box, it leads the quiet rail instead.
-  const colorDot = <TopicColorDot color={topic.color} onFill={onFill} />;
-  const leadDot = !hasChildren && depth === 0 ? colorDot : null;
-  const trailDot = leadDot ? null : colorDot;
+  // moves the name (LAYOUT-27, one name column): it leads the quiet rail.
+  const trailDot = <TopicColorDot color={topic.color} onFill={onFill} />;
 
   return (
     <div
@@ -439,13 +435,11 @@ export const TopicItem = memo(function TopicItem({
           under everything else (`.swap-ice-host`). */}
       <SwapIce freeze={swapFreeze} size="mini" />
 
-      {/* THE ACCORDION COLUMN, RESERVED EVEN WHEN THERE IS NO ACCORDION.
-          The toggle only exists on a row with children, but the SLOT exists on
-          every row: without the empty branch a chat without children started
-          `ROW_CHEVRON_SLOT` + `ROW_GAP` (12 + 8 = 20px) left of a chat with
-          children, so the same column carried two alignments. Reported on the
-          board (card 150ebafb): a row without an accordion starts further left
-          than a row that has one. */}
+      {/* THE ACCORDION BOX ONLY WHERE THERE IS AN ACCORDION (LAYOUT-26).
+          Since the project chevron moved to the right of its name, no row at
+          the top of the tree opens in a left column any more: an empty box
+          there put 16px of air before a chat with nothing to expand, and the
+          row read as a child of the project above it (card 7a60e80e). */}
       {subagents ? (
         <SubagentsToggle state={subagents} />
       ) : hasChildren ? (
@@ -463,11 +457,6 @@ export const TopicItem = memo(function TopicItem({
             className={cn('transition-transform duration-fast', isExpanded && 'rotate-90')}
           />
         </button>
-      ) : depth === 0 ? (
-        // Only at the top of the tree, where the project rows open: below
-        // it nothing has an accordion (sub-agents nest without one), so the
-        // box was 16px of air on every nested row (card 058ea722, 2026-09-03).
-        <span aria-hidden="true" data-row-chevron-slot="empty" className={ROW_CHEVRON_SLOT}>{leadDot}</span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
