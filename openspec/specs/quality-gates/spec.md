@@ -1567,7 +1567,8 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 
 Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
 che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
-in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+in modo transitivo. `unit-scope` NON SHALL dipendere nemmeno da `changes`: parte con la run, accanto a `changes`,
+cosi' le shard unit di un diff largo aspettano il piu' lento dei due e non la loro somma. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
