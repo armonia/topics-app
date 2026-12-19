@@ -6576,3 +6576,31 @@ I tre fissi restano elencati con il loro esito.
 - **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
 
 > Tests: `server/services/ci-evidence-gates.test.ts`.
+
+### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
+
+Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
+origin, anche se la card è delegata. Se la spinta fallisce la card SHALL restare in coda (todo) con il motivo scritto
+sulla card; NON SHALL essere parcheggiata in backlog.
+
+#### Scenario: ramo solo in locale
+- **GIVEN** una card delegata con il ramo di consegna presente solo nel checkout locale, assegnata a un nodo
+- **WHEN** il dispatcher la manda al nodo
+- **THEN** il ramo viene spinto su origin prima del brief
+
+#### Scenario: spinta fallita
+- **GIVEN** la stessa card e un origin che rifiuta la spinta
+- **WHEN** il dispatcher prova a mandarla
+- **THEN** la card resta in todo con il motivo e ritenta con intervalli crescenti, anche oltre il tetto delle attese del nodo
+
+#### Scenario: si archivia la corsa precedente
+- **GIVEN** una card ancora attiva sul server di origine con una PR aperta e un ramo su origin
+- **WHEN** il nodo archivia la vecchia copia della corsa per un rinvio, una cancellazione o una revoca
+- **THEN** la PR resta aperta e il ramo resta su origin, disponibile anche alla nuova corsa
+
+#### Scenario: si archivia la card di origine
+- **GIVEN** una card con una PR aperta e un ramo su origin
+- **WHEN** si archivia la card stessa sulla board di origine
+- **THEN** la pulizia chiude la PR e cancella il ramo su origin
+
+> Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
