@@ -348,12 +348,12 @@ export async function landThroughQueue(
 }
 
 /** Re-enqueues allowed for the same head: past this the queue's red is taken as the verdict. */
-export const MAX_REQUEUES_PER_HEAD = 2;
+export const MAX_REQUEUES_PER_HEAD = 1;
 
 /** The card's note when the land put its pull request back in the merge queue. */
 export function requeueNote(pr: number, requeued: { attempt: number; max: number; why?: string }): string {
   const runners = requeued.why ? `, e il gruppo era rosso solo per i runner (${requeued.why})` : "";
-  return `La PR #${pr} è uscita dalla merge queue senza essere unita, ma è unibile, nessun controllo obbligatorio è rosso sulla sua testa${runners}: rimessa in coda (tentativo ${requeued.attempt} di ${requeued.max} per questa testa).`;
+  return `La PR #${pr} è uscita dalla merge queue senza essere unita, ma è unibile, nessun controllo obbligatorio è rosso sulla sua testa${runners}: rimessa in coda (una sola volta per questa testa: se esce di nuovo il land fallisce).`;
 }
 
 /**
@@ -378,7 +378,7 @@ async function requeueDequeued(
   const pr = open.number;
   const fail = (why: string): LandViaPrResult => ({ status: "failed", reason: `la PR #${pr} è uscita dalla merge queue senza essere unita (${why}): niente land` });
   const dequeues = Math.max(1, open.dequeues ?? 1);
-  if (dequeues > MAX_REQUEUES_PER_HEAD) return fail(`${dequeues} uscite per la stessa testa, già rimessa in coda ${MAX_REQUEUES_PER_HEAD} volte`);
+  if (dequeues > MAX_REQUEUES_PER_HEAD) return fail(`${dequeues} uscite per la stessa testa, già rimessa in coda una volta`);
   if (!port.requeueState || !port.enqueuePullRequest || !port.mergeGroupRun) return fail("gruppo rosso o tolta a mano");
   const got = await port.requeueState(input.cwd, repo, pr);
   if (!got.ok) return { status: "queue-unknown", reason: `PR #${pr} uscita dalla merge queue, stato illeggibile su GitHub (${got.error.slice(0, 160)}): il land riprova al giro successivo` };

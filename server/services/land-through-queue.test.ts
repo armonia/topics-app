@@ -138,16 +138,18 @@ describe("PR uscita dalla merge queue senza essere unita: rimessa in coda", () =
     const calls: Calls = [];
     const got = await landViaPullRequest(input, dequeuedPort(calls, 1), { fastForwardMain: ffNever });
     // Mutation (re-enqueue removed): the land fails with «uscita dalla merge queue» and nothing is enqueued.
-    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 2, why: expect.stringContaining("Setup Node") } });
+    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 1, why: expect.stringContaining("Setup Node") } });
     expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
     // Never `gh pr merge` (enableAutoMerge), never a push.
     expect(calls.map((c) => c[0])).toEqual(["requeueState", "mergeGroupRun", "enqueue"]);
   });
 
-  test("(a2) seconda uscita per la stessa testa: rimessa in coda ancora (tentativo 2 di 2)", async () => {
+  test("(a2) seconda uscita per la stessa testa: land fallito, nessun enqueue", async () => {
     const calls: Calls = [];
-    expect(await landViaPullRequest(input, dequeuedPort(calls, 2), { fastForwardMain: ffNever })).toMatchObject({ status: "queued", pr: 7, requeued: { attempt: 2, max: 2 } });
-    expect(calls.filter((c) => c[0] === "enqueue")).toHaveLength(1);
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 2), { fastForwardMain: ffNever });
+    // Mutation (limit back to 2): the second exit would be put back in the queue.
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("uscita dalla merge queue"), noLocalMerge: true });
+    expect(calls.filter((c) => c[0] === "enqueue" || c[0] === "auto")).toEqual([]);
   });
 
   test("(own) testa verde ma gruppo rosso su un job della card: land fallito verso l'agente con job e log, nessun enqueue", async () => {
