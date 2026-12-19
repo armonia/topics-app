@@ -250,11 +250,11 @@ test.describe("accounts and quotas", () => {
     await openMainChat(page, scene!);
 
     // The card with your name carries the hottest quota of a plan in use.
-    await expect(page.getByTestId("identity-hot-quota")).toHaveText("sett. 92%", { timeout: 20_000 });
+    await expect(page.getByTestId("identity-hot-quota")).toHaveText("Claude 92%", { timeout: 20_000 });
     await openProfileMenu(page);
     const tail = page.getByTestId("menu-account-quotas-tail");
     // Four proxy accounts (one off, absent from the hub's pace) plus Codex and Muse.
-    await expect(tail).toHaveText("sett. 92% · 6 account", { timeout: 20_000 });
+    await expect(tail).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });
     await expect(tail).toHaveAttribute("data-warn", "true");
     await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-menu-scuro.png") });
     await page.emulateMedia({ colorScheme: "light" });
@@ -530,7 +530,7 @@ test.describe("accounts and quotas", () => {
       expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(doorBox!.x + doorBox!.width);
       // The menu with your name, the row and its tail, on the phone.
       await openProfileMenu(page);
-      await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("sett. 92% · 6 account", { timeout: 20_000 });
+      await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });
       await page.screenshot({ path: testInfo.outputPath("vero-account-e-quote-telefono-menu.png") });
       await page.keyboard.press("Escape");
       await openByEvent(page);
