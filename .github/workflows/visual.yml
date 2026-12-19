@@ -16,7 +16,7 @@
 #   regenerate   a card branch (`topics/*`) that touched client/src or tests/visual
 #                and whose compare is red with PIXEL diffs gets ONLY the differing
 #                baselines (--update-snapshots=changed, listed in the commit and the PR) regenerated here and committed on the branch
-#                with the repo deploy key (MAIN_PUSH_DEPLOY_KEY): unlike the bot
+#                only if every changed screen is declared in tests/visual/expected-changes.txt (else the red stays), with the repo deploy key (MAIN_PUSH_DEPLOY_KEY): unlike the bot
 #                token, a deploy-key push starts the PR CI again, so the next
 #                compare runs on the new baselines with nobody in between. A red
 #                with no diff png (an invariant) never regenerates; a branch whose
@@ -168,19 +168,26 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git status --porcelain tests/visual/__screenshots__ | awk '{print $2}' | sed 's#.*__screenshots__/##' > changed.txt
-          if [ -s changed.txt ]; then echo "regenerated=true" >> "$GITHUB_OUTPUT"; fi
-          mkdir -p out && cp changed.txt out/changed.txt
+          # Only the screens the PR declared (tests/visual/expected-changes.txt) may move; one outside the list is a regression and the red stays.
+          if bun run scripts/visual-expected.ts changed.txt tests/visual/expected-changes.txt > verdict.json; then
+            echo "regenerated=true" >> "$GITHUB_OUTPUT"
+            mkdir -p out/shots out/list
+            while read -r f; do mkdir -p "out/shots/$(dirname "$f")"; cp "tests/visual/__screenshots__/$f" "out/shots/$f"; done < changed.txt
+            cp changed.txt out/list/changed.txt
+          else
+            echo "::warning title=Baseline non rifatte::schermi cambiati fuori da tests/visual/expected-changes.txt: $(cat verdict.json)"
+          fi
       - uses: actions/upload-artifact@v4
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
+        if: ${{ steps.verdict.outputs.regenerated == 'true' }}
         with:
           name: visual-regenerated-list
-          path: out/changed.txt
+          path: out/list/changed.txt
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
+        if: ${{ steps.verdict.outputs.regenerated == 'true' }}
         with:
           name: visual-regenerated
-          path: tests/visual/__screenshots__/
+          path: out/shots/
           retention-days: 3
 
   commit-baselines:
