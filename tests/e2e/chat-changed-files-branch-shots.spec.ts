@@ -100,8 +100,16 @@ test.describe("the strip of a chat on a worktree", () => {
       await expect(page.getByTestId("chat-changes-see-diff")).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`strip-branch-${name}-closed.png`) });
       await page.getByTestId("chat-changes-chip").click();
-      await expect(page.getByTestId("chat-changes-panel")).toBeVisible();
+      const panel = page.getByTestId("chat-changes-panel");
+      await expect(panel).toBeVisible();
+      // Wait for the file rows, so the shot is not taken on the loading line.
+      await expect(panel.getByText("b.txt").first()).toBeVisible({ timeout: 20_000 });
+      await expect(panel.getByText("a.txt").first()).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`strip-branch-${name}-open.png`) });
+      // Opening a file from the list makes it a tab: shot taken after the click.
+      await page.evaluate((p) => window.dispatchEvent(new CustomEvent("open-file", { detail: { path: p } })), `${wt.absPath}/b.txt`);
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: testInfo.outputPath(`strip-branch-${name}-file-tab.png`) });
     }
   });
 });
