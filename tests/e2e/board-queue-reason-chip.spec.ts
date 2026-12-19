@@ -396,6 +396,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     // verdict, records whether the floor held, and polls until it lets go, BEFORE it opens the page.
     // A reading staged by the memory scene (an earlier attempt of this file) would close it too: hand
     // the probe back first.
+    test.setTimeout(150_000);
     await stageMacReading(request, null);
     const until = new Date(Date.now() + 6 * 3600_000).toISOString();
     const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
@@ -411,8 +412,10 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     };
     // The case with the floor active is covered here: what it was is recorded, then it must be gone.
     const floorBefore = await floorHolds();
-    test.info().annotations.push({ type: "memory-floor-before-seed", description: floorBefore ?? "not holding" });
-    await expect.poll(floorHolds, { timeout: 100_000, intervals: [1000, 2000, 5000] }).toBeNull();
+    // console.log, not an annotation: the CI line reporter prints the first and drops the second.
+    console.log(`memory-floor-before-seed: ${floorBefore ?? "not holding"}`);
+    // The window fills 120 s after the server's first reading, so the wait outlasts it.
+    await expect.poll(floorHolds, { timeout: 125_000, intervals: [1000, 2000, 5000] }).toBeNull();
     // The overflow round rewrites this hold on every tick (it clears it when it finds no refusal
     // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
     const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
