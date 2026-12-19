@@ -35,7 +35,7 @@ function pace(now: number): Array<Record<string, unknown>> {
 }
 
 /** The card with the name, whole, in the picture: the badge is inside it. */
-async function cardShot(page: Page, name: string, path: string, whole: boolean) {
+async function cardShot(page: Page, name: string, path: string) {
   const badge = page.getByTestId("identity-hot-quota");
   await expect(badge).toBeVisible({ timeout: 20_000 });
   await page.mouse.move(0, 0);
@@ -45,12 +45,9 @@ async function cardShot(page: Page, name: string, path: string, whole: boolean) 
   // The words are inside the card, not clipped at its edge.
   expect(badgeBox!.x + badgeBox!.width, `${name}: the badge ends inside the card`).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 0.5);
   expect(badgeBox!.x, `${name}: the badge starts inside the card`).toBeGreaterThanOrEqual(cardBox!.x - 0.5);
-  // On the wide card the words are whole; on the narrow one the badge gives up
-  // its tail with an ellipsis (the tooltip has it all) before the card grows.
-  if (whole) {
-    const clipped = await badge.locator("span").evaluate((el) => el.scrollWidth > el.clientWidth + 1);
-    expect(clipped, `${name}: the badge text is not cut`).toBe(false);
-  }
+  // The words are whole: the figures beside the badge step aside, the card does not grow.
+  const clipped = await badge.locator("span").evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+  expect(clipped, `${name}: the badge text is not cut`).toBe(false);
   await page.screenshot({ path });
 }
 
@@ -78,13 +75,17 @@ test.describe("hot quota badge", () => {
     expect(title ?? "").toContain("Codex codex1@example.com");
     expect(title ?? "").toContain("Claude claude2@example.com 9%");
     expect(title ?? "", "a plan not in use stays out").not.toContain("finito@example.com");
-    await cardShot(page, "1440", testInfo.outputPath("after-1440.png"), true);
+    await cardShot(page, "1440", testInfo.outputPath("after-1440.png"));
 
-    // The phone: the sidebar is a drawer, opened from the corner.
+    // The phone: the sidebar is the home, and the card is the Profile door of
+    // the bottom row, a fifth of the width. It draws the figure alone; the
+    // provider is in the door's name and tooltip (`profileDoor`).
     await page.setViewportSize({ width: 390, height: 844 });
-    const drawer = page.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first();
-    if (await drawer.isVisible().catch(() => false)) await drawer.click();
-    await expect(badge).toContainText("Codex", { timeout: 20_000 });
-    await cardShot(page, "390", testInfo.outputPath("after-390.png"), false);
+    const door = page.getByTestId("mobile-chrome-profile");
+    await expect(door.getByTestId("mobile-chrome-hot-quota")).toHaveText("100%", { timeout: 20_000 });
+    const doorTitle = await door.getAttribute("title");
+    expect(doorTitle ?? "", "390: the door's name says whose 100% it is").toContain("Codex codex1@example.com");
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: testInfo.outputPath("after-390.png") });
   });
 });

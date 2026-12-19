@@ -328,10 +328,7 @@ function UserCard({ identity, commands, alarm, alarmText }: {
         {/* THE FIRST NAME. The whole name is on the tooltip, on the accessible
             name and in the account block: what the card gives up is the half a
             240 px column truncates anyway. */}
-        {/* The name gives way first: its shrink factor outweighs the figures',
-            so the quota badge keeps its words whole and only squeezes (with an
-            ellipsis) once the name is already gone. */}
-        <span data-testid="identity-name" className="shrink-[8] truncate text-app-text">
+        <span data-testid="identity-name" className="truncate text-app-text">
           {who.personale ? firstName(who.nome) : who.nome}
         </span>
         {/* WHAT TOPICS IS SPENDING, each figure an icon, a value and a
@@ -347,8 +344,11 @@ function UserCard({ identity, commands, alarm, alarmText }: {
               <Gauge size={11} aria-hidden="true" className="flex-shrink-0" /><span className="truncate">{hot.text}</span>
             </span>
           )}
-          <LoadFigureChips load={load} />
-          <FpsFigureChip />
+          {/* With the quota badge up, memory, CPU and frame rate step aside on the
+              248 column: the badge's words are the signal, the figures are
+              still in the menu's performance tail. */}
+          <LoadFigureChips load={load} yieldsToBadge={!!hot} />
+          <FpsFigureChip yieldsToBadge={!!hot} />
         </span>
         {/* AGENTS AT WORK, as a pill. After the load numbers and before the
             dot, so a badge appearing does not shove the name or the digits:
