@@ -6,7 +6,7 @@
 import os from "node:os";
 import { parseVmStat, SYSCTL_BIN, VM_STAT_BIN } from "../services/dispatch-capacity";
 import { parseSwapUsedMB } from "../services/mem-signal";
-import type { Runner } from "./machine-security";
+import type { Runner } from "./machine-probe-env";
 import { parseLinuxMeminfo, parseLinuxSwapins, parsePressureLevel, parseWiredMB, topAppGroups, type MemoryReading } from "./memory-history";
 
 const PS_BIN = "/bin/ps";

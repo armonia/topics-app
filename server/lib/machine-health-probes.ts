@@ -12,7 +12,7 @@
 import { posix } from "node:path";
 import { homedir } from "node:os";
 import type { CheckKey, SecurityCheck } from "../../shared/machine-health";
-import { clip, whyNoAnswer, type ProbeEnv, type RunResult } from "./machine-security";
+import { clip, whyNoAnswer, type ProbeEnv, type RunResult } from "./machine-probe-env";
 import { coded, WHY_CODE } from "./machine-security-msgs";
 import { memoryHistoryPath, parseMemoryHistory, pressureCheck } from "./memory-history";
 

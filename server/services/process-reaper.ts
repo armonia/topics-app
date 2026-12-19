@@ -27,7 +27,7 @@ import { parseSwapTotalMB, parseSwapUsedMB } from "./mem-signal";
 export interface ProcessReaperDeps {
   settings(): ProcessReaperSettings;
   /** Raw `ps -axo pid=,ppid=,uid=,etime=,pcpu=,rss=,command=`, or null when it could not be read. */
-  snapshot(): string | null;
+  snapshot(): string | null | Promise<string | null>;
   ownPid: number;
   ownUid: number;
   trackedPids(): readonly number[];
@@ -39,7 +39,7 @@ export interface ProcessReaperDeps {
   /** The trigger. Injected: a test must not be able to kill anything. */
   kill(pid: number, signal: "SIGTERM" | "SIGKILL"): void;
   /** True while `pid` still runs `command`: guards the SIGKILL against a recycled pid. */
-  stillSame(pid: number, command: string): boolean;
+  stillSame(pid: number, command: string): boolean | Promise<boolean>;
   sleep(ms: number): Promise<void>;
   graceMs: number;
   log(msg: string): void;
@@ -70,7 +70,7 @@ export function createProcessReaper(deps: ProcessReaperDeps): { pass(): Promise<
       swapSamples.push(await deps.swapPercent());
       while (swapSamples.length > settings.strikes) swapSamples.shift();
 
-      const raw = deps.snapshot();
+      const raw = await deps.snapshot();
       if (raw === null) {
         deps.log(`${PREFIX} could not read the process list: nothing reaped this pass`);
         return { status: "no-snapshot", targets: [], terminated: [], forced: [] };
@@ -111,7 +111,7 @@ export function createProcessReaper(deps: ProcessReaperDeps): { pass(): Promise<
       if (terminated.length > 0) {
         await deps.sleep(deps.graceMs);
         for (const t of targets) {
-          if (!terminated.includes(t.pid) || !deps.stillSame(t.pid, t.command)) continue;
+          if (!terminated.includes(t.pid) || !(await deps.stillSame(t.pid, t.command))) continue;
           try {
             deps.kill(t.pid, "SIGKILL");
             forced.push(t.pid);
@@ -129,18 +129,21 @@ export function createProcessReaper(deps: ProcessReaperDeps): { pass(): Promise<
 // The real probes. Each one answers "unknown" (null, or a missing map entry) on
 // any failure, and unknown always keeps the process alive.
 
-function run(cmd: string[]): { ok: boolean; code: number; stdout: string; stderr: string } | null {
+// Async on purpose: the reaper runs on a timer, and a blocking spawn there would
+// freeze the event loop for the length of every probe.
+async function run(cmd: string[]): Promise<{ ok: boolean; code: number; stdout: string; stderr: string } | null> {
   try {
-    const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe", timeout: 5000, killSignal: "SIGKILL" });
-    return { ok: r.success, code: r.exitCode ?? -1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+    const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: 5000, killSignal: "SIGKILL" });
+    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { ok: code === 0, code, stdout, stderr };
   } catch {
     return null;
   }
 }
 
-function psProcessSnapshot(): string | null {
+async function psProcessSnapshot(): Promise<string | null> {
   if (process.platform === "win32") return null;
-  const r = run(["ps", "-axo", "pid=,ppid=,uid=,etime=,pcpu=,rss=,command="]);
+  const r = await run(["ps", "-axo", "pid=,ppid=,uid=,etime=,pcpu=,rss=,command="]);
   return r?.ok && r.stdout.trim() ? r.stdout : null;
 }
 
@@ -169,7 +172,7 @@ async function probeCwdExists(pids: readonly number[]): Promise<Map<number, bool
     }
     return out;
   }
-  const r = run(["/usr/sbin/lsof", "-a", "-d", "cwd", "-F", "pn", "-p", pids.join(",")]);
+  const r = await run(["/usr/sbin/lsof", "-a", "-d", "cwd", "-F", "pn", "-p", pids.join(",")]);
   if (!r) return out;
   for (const [pid, path] of parseLsofCwd(r.stdout)) {
     if (path.startsWith("/")) out.set(pid, existsSync(path));
@@ -181,7 +184,7 @@ async function probeEstablishedTcp(pids: readonly number[]): Promise<Map<number,
   const out = new Map<number, number>();
   if (pids.length === 0) return out;
   if (process.platform === "linux") {
-    const r = run(["ss", "-Htnp", "state", "established"]);
+    const r = await run(["ss", "-Htnp", "state", "established"]);
     if (!r?.ok) return out;
     for (const pid of pids) out.set(pid, 0);
     for (const m of r.stdout.matchAll(/pid=(\d+)/g)) {
@@ -190,7 +193,7 @@ async function probeEstablishedTcp(pids: readonly number[]): Promise<Map<number,
     }
     return out;
   }
-  const r = run(["/usr/sbin/lsof", "-a", "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pf", "-p", pids.join(",")]);
+  const r = await run(["/usr/sbin/lsof", "-a", "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pf", "-p", pids.join(",")]);
   if (!r) return out;
   // lsof exits 1 both when nothing matched and on a real error: only a silent 1 means zero.
   if (!r.ok && !(r.code === 1 && r.stdout.trim() === "" && r.stderr.trim() === "")) return out;
@@ -216,7 +219,7 @@ async function probeSwapPercent(): Promise<number | null> {
     }
   }
   if (process.platform !== "darwin") return null;
-  const r = run(["/usr/sbin/sysctl", "-n", "vm.swapusage"]);
+  const r = await run(["/usr/sbin/sysctl", "-n", "vm.swapusage"]);
   if (!r?.ok) return null;
   const used = parseSwapUsedMB(r.stdout);
   const total = parseSwapTotalMB(r.stdout);
@@ -224,8 +227,8 @@ async function probeSwapPercent(): Promise<number | null> {
   return total > 0 ? (used / total) * 100 : 0;
 }
 
-function processStillSame(pid: number, command: string): boolean {
-  const r = run(["ps", "-o", "command=", "-p", String(pid)]);
+async function processStillSame(pid: number, command: string): Promise<boolean> {
+  const r = await run(["ps", "-o", "command=", "-p", String(pid)]);
   return !!r?.ok && r.stdout.trim() === command.trim();
 }
 
