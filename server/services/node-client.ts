@@ -281,6 +281,7 @@ export interface NodeClient {
   cancelRun(input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }): Promise<void>;
   /** The Claude ids the node's ready Claude coding runtimes list: what its cards can run. */
   codingModels(input: { baseUrl: string; token: string }): Promise<string[]>;
+  codingRuntimes?(input: { baseUrl: string; token: string }): Promise<string[]>; // ready runtimes (`codex`, `jcode`...); a fake client may omit it
   /** What the node can do (MACHINE-20); `null` when a node built before the route does not say. */
   /** MACHINE-20: what the node has. Optional: a fake client without it reports nothing. */
   capabilities?(input: { baseUrl: string; token: string }): Promise<MachineCapabilities | null>;
@@ -779,13 +780,12 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return capabilitiesFromWire(out);
     },
     async codingModels({ baseUrl, token }) {
-      const out = await callJson<Partial<ProvidersSnapshot>>(
-        `${baseUrl}/api/providers/snapshot`,
-        { method: "GET", headers: headersFor(token) },
-        "read models",
-      );
+      const out = await callJson<Partial<ProvidersSnapshot>>(`${baseUrl}/api/providers/snapshot`, { method: "GET", headers: headersFor(token) }, "read models");
       const ready = (out.providers ?? []).filter((p) => p?.status === "ready" && CLAUDE_CODING_PROVIDERS.includes(p.name));
       return [...new Set(ready.flatMap((p) => (Array.isArray(p.models) ? p.models.filter((m) => typeof m === "string") : [])))];
+    },
+    async codingRuntimes({ baseUrl, token }) {
+      return [...new Set(((await callJson<Partial<ProvidersSnapshot>>(`${baseUrl}/api/providers/snapshot`, { method: "GET", headers: headersFor(token) }, "read runtimes")).providers ?? []).filter((p) => p?.status === "ready" && typeof p.name === "string").map((p) => p.name))];
     },
   };
 }

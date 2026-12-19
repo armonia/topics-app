@@ -308,6 +308,16 @@ describe("node-client · corse", () => {
     expect(headerOf(calls[0]!, "cookie")).toBe(`topics_device=${TOKEN}`);
   });
 
+  // @covers MACHINE-45: codex installed but not logged in reports "unavailable" and must not count as ready.
+  test("codingRuntimes: only the ready runtimes, an unavailable codex stays out", async () => {
+    const { fetch, calls } = fakeFetch([jsonResponse({ providers: [
+      { name: "codex", status: "unavailable", models: ["gpt-5.4"] },
+      { name: "claude-code", status: "ready", models: ["claude-opus-5"] },
+    ] })]);
+    expect(await client(fetch).codingRuntimes!({ baseUrl: BASE, token: TOKEN })).toEqual(["claude-code"]);
+    expect([calls[0]!.init.method, calls[0]!.url]).toEqual(["GET", `${BASE}/api/providers/snapshot`]);
+  });
+
   // The archive does not move the status: this flag is the only way the origin learns it (card 4a1a6d3d).
   test("readRun porta archived dal nodo, e un nodo che non lo manda vale non archiviato", async () => {
     const { fetch } = fakeFetch([jsonResponse({ status: "in_progress", comments: [], archived: true }), jsonResponse({ status: "in_progress", comments: [] })]);
