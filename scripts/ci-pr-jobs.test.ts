@@ -350,8 +350,7 @@ export function mergeGroupGaps(text: string): string[] {
     if (JSON.stringify(shards) !== JSON.stringify(FULL_SHARDS)) gaps.push(`${event}: e2e shards ${JSON.stringify(shards)}`);
     // The whole tier: the plan of prepare-e2e reduces only on a pull request.
     const plan = step(doc, "prepare-e2e", "plan")?.run ?? "";
-    // The PR plan job and the bundle cache never reach the queue: the shards read
-    // the plan and the bundle of prepare-e2e and client-bundle, as before.
+    // The PR plan job and the bundle cache never reach the queue: the shards read the plan and bundle of prepare-e2e and client-bundle.
     if (runs(doc, "pr-e2e-plan", c)) gaps.push(`${event}: pr-e2e-plan runs`);
     const key = step(doc, "e2e", "bundle-key");
     if (!key || truthy(evaluate(String(key.if ?? "true"), c))) gaps.push(`${event}: e2e takes the bundle from the PR cache`);
@@ -364,16 +363,13 @@ export function mergeGroupGaps(text: string): string[] {
     };
     if (!planFrom("true", "") || planFrom("false", "true")) gaps.push(`${event}: e2e plan not from prepare-e2e`);
     if (!/if \[ "\$\{\{ github\.event_name \}\}" = "pull_request" \]; then[\s\S]*--only only\.json[\s\S]*?\n\s*fi/.test(plan)) gaps.push(`${event}: prepare-e2e plan may be reduced`);
-    // gates and gates-2 walked step by step: every step runs here (setup included, so no
-    // measure is skipped behind it), except the PR share of gates and, on push, D24 (no unit of work).
-    // A retry step runs only when the step before it failed: skipped on a green walk, by design.
-    const isRetry = (st: Step) => /^\$\{\{\s*steps\.[\w-]+\.outcome == 'failure'\s*\}\}$/.test(String(st.if ?? ""));
+    // gates and gates-2 walked step by step: every step runs here (setup included), except the PR share of gates,
+    // D24 on push (no unit of work) and retry steps (if: steps.X.outcome == 'failure'), skipped on a green walk by design.
     for (const job of ["gates", "gates-2"]) {
-      const retries = new Set((doc.jobs[job]?.steps ?? []).filter(isRetry).map((st) => st.id ?? st.name ?? st.uses ?? ""));
+      const retries = new Set((doc.jobs[job]?.steps ?? []).filter((st: Step) => /^\$\{\{\s*steps\.[\w-]+\.outcome == 'failure'\s*\}\}$/.test(String(st.if ?? ""))).map((st: Step) => st.id ?? st.name ?? ""));
       for (const [name, go] of walkSteps(doc, job, c)) {
-        if (retries.has(name)) continue;
         if (job === "gates" && (PR_ONLY_GATES.includes(name) || (event === "push" && name.includes("(spec-flow D24)")))) continue;
-        if (!go) gaps.push(`${event}: ${job} skips ${name}`);
+        if (!go && !retries.has(name)) gaps.push(`${event}: ${job} skips ${name}`);
       }
     }
     for (const name of [...QUEUE_ONLY_GATES, "browsers", "setup", LINT_STEP]) if (!step(doc, "gates", name)) gaps.push(`${event}: gates has no step ${name}`);
