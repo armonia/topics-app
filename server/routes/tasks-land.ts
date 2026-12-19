@@ -1182,6 +1182,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           // Only when the land looked for it: a card with a delivery branch was measured on that one,
           // and `prior_branch` is never cleared, so an old value would give a false reason.
           priorBranch: cur?.deliveryBranch?.trim() ? null : (cur?.priorBranch ?? null),
+          reason: res.reason,
         });
         // Da `done` la card si RITIRA; da `review` non si è mai mossa (il land
         // non approva più prima di atterrare) e ci resta — tranne dove il
