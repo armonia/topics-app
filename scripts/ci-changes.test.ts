@@ -564,7 +564,10 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
             : "${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}",
       );
     }
-    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
+    // pr-unit is the PR share of the unit tests, parallel to gates: same needs, an event rule on top of `proven`.
+    expect(needsOf(jobs["pr-unit"]!)).toEqual(["changes", "light-placement"]);
+    expect(jobs["pr-unit"]!.if).toBe("${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}");
+    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "pr-unit", "unit"]);
     // `changes` itself routes to the light pool (also sparse-checkout, also leaving a job stuck
     // on GitHub's hosted cap if it did not), so it waits on `light-placement` too — nothing else.
     expect(needsOf(jobs.changes!)).toEqual(["light-placement"]);
@@ -576,7 +579,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     // The quarantine jobs run only on main: a PR never writes the state.
     // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
     // No job of the e2e tier runs on a PR (18/12/2026): the merge group runs it.
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "light-placement", "unit-scope", "verdict"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "light-placement", "pr-unit", "unit-scope", "verdict"]);
     expect(run["process-groups"]).toBeUndefined();
     expect(run.tauri).toBeUndefined();
   });
