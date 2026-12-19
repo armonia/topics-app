@@ -217,6 +217,11 @@ export interface AppBehaviorSettings {
   finishedSessionPhrases: string | null;
   /** JSON: memory history, backup check (`server/lib/machine-health-settings.ts`). `null` = all off. */
   machineHealth: string | null;
+  memGateCompressorPct: number | null;
+  memGatePressureLevel: number | null;
+  memGateFreeMb: number | null;
+  memGateSwapGrowthMb: number | null;
+  memGateSwapGrowthMin: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;

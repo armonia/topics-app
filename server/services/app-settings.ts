@@ -56,6 +56,19 @@ import {
   type CargoTargetMode,
   type GcForeignMode,
 } from "../../shared/worktree-settings";
+import {
+  DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  DEFAULT_MEM_GATE_FREE_MB,
+  DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MB,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MIN,
+  MEM_GATE_COMPRESSOR_PCT_RANGE,
+  MEM_GATE_FREE_MB_RANGE,
+  MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_GROWTH_MB_RANGE,
+  MEM_GATE_SWAP_GROWTH_MIN_RANGE,
+} from "../../shared/memory-gate-settings";
+import type { MacMemoryPressureThresholds } from "./mac-memory-pressure-gate";
 
 import type { AppSettings } from "./app-settings-shape";
 
@@ -117,6 +130,11 @@ const EMPTY: AppSettings = {
   finishedSessionPhrases: null,
   machineHealth: null,
   processReaper: null,
+  memGateCompressorPct: null,
+  memGatePressureLevel: null,
+  memGateFreeMb: null,
+  memGateSwapGrowthMb: null,
+  memGateSwapGrowthMin: null,
 };
 
 interface Row {
@@ -175,6 +193,11 @@ interface Row {
   finished_session_phrases: string | null;
   machine_health_json: string | null;
   process_reaper_json: string | null;
+  mem_gate_compressor_pct: number | null;
+  mem_gate_pressure_level: number | null;
+  mem_gate_free_mb: number | null;
+  mem_gate_swap_growth_mb: number | null;
+  mem_gate_swap_growth_min: number | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -243,6 +266,11 @@ function rowToSettings(r: Row): AppSettings {
     finishedSessionPhrases: r.finished_session_phrases ?? null,
     machineHealth: r.machine_health_json ?? null,
     processReaper: r.process_reaper_json ?? null,
+    memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
+    memGatePressureLevel: r.mem_gate_pressure_level ?? null,
+    memGateFreeMb: r.mem_gate_free_mb ?? null,
+    memGateSwapGrowthMb: r.mem_gate_swap_growth_mb ?? null,
+    memGateSwapGrowthMin: r.mem_gate_swap_growth_min ?? null,
   };
 }
 
@@ -274,7 +302,8 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json,
+                mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -353,6 +382,11 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   finishedSessionPhrases: "finished_session_phrases",
   machineHealth: "machine_health_json",
   processReaper: "process_reaper_json",
+  memGateCompressorPct: "mem_gate_compressor_pct",
+  memGatePressureLevel: "mem_gate_pressure_level",
+  memGateFreeMb: "mem_gate_free_mb",
+  memGateSwapGrowthMb: "mem_gate_swap_growth_mb",
+  memGateSwapGrowthMin: "mem_gate_swap_growth_min",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
@@ -651,6 +685,17 @@ export function resolveWorktreeMaxPerProject(s = getAppSettings()): number {
 /** Free GB under which the dispatcher stops admitting cards (replaces the old constant, which is now the default). */
 export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
   return clampInto(s.worktreeDiskFloorGb, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB);
+}
+
+/** The macOS pressure gate's thresholds: each setting, else its default (`shared/memory-gate-settings.ts`). */
+export function resolveMacMemoryGateThresholds(s = getAppSettings()): MacMemoryPressureThresholds {
+  return {
+    pressureLevel: clampInto(s.memGatePressureLevel, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL),
+    freeMB: clampInto(s.memGateFreeMb, MEM_GATE_FREE_MB_RANGE, DEFAULT_MEM_GATE_FREE_MB),
+    compressorPct: clampInto(s.memGateCompressorPct, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT),
+    swapGrowthMB: clampInto(s.memGateSwapGrowthMb, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB),
+    swapGrowthMin: clampInto(s.memGateSwapGrowthMin, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN),
+  };
 }
 
 export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {

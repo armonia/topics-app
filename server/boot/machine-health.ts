@@ -22,6 +22,7 @@ import type { MachineSecurityReport } from "../../shared/machine-health";
 import { cardRunsToday, createMachineHealth, samplesFromMinuteLog, STEP_S, type HealthTarget } from "../lib/machine-health";
 import { applyExposure, poolIpOf } from "../lib/machine-exposure";
 import { memPctFromReadout, readLocalMetrics } from "../lib/machine-metrics";
+import { nodeWorktreeDiskRoots } from "../services/worktree-root";
 import { probeSshServer, readSshServers, resolveSshControlDir, sshServerId, type SshServer } from "../lib/machine-security-ssh";
 import { probeUnavailableReport } from "../lib/machine-security";
 import { runBounded } from "../lib/machine-security-env";
@@ -139,7 +140,7 @@ export function startMachineHealth(ctx: AppContext): void {
     readMetrics: async (t) => {
       if (sshServers.has(t.id)) return null;
       if (t.kind === "local") {
-        const local = readLocalMetrics();
+        const local = readLocalMetrics(Date.now(), nodeWorktreeDiskRoots(ctx));
         return { cpu: local.cpuPct, mem: local.memPct };
       }
       const baseUrl = baseUrlOf.get(t.id) ?? "";

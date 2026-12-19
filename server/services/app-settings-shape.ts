@@ -137,4 +137,14 @@ export interface AppSettings {
   machineHealth: string | null;
   /** The opt-in process reaper, JSON (`lib/process-reaper.ts`). NULL = defaults = off. */
   processReaper: string | null;
+  /** macOS pressure gate: compressor RAM, % of total RAM, above which nothing is admitted with free pages short. NULL = `DEFAULT_MEM_GATE_COMPRESSOR_PCT`. */
+  memGateCompressorPct: number | null;
+  /** macOS pressure gate: kernel pressure level at or above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_PRESSURE_LEVEL`. */
+  memGatePressureLevel: number | null;
+  /** macOS pressure gate: free pages, MB, under which a high compressor closes admissions. NULL = `DEFAULT_MEM_GATE_FREE_MB`. */
+  memGateFreeMb: number | null;
+  /** macOS pressure gate: swap growth, MB, above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_SWAP_GROWTH_MB`. */
+  memGateSwapGrowthMb: number | null;
+  /** macOS pressure gate: the swap growth window, minutes. NULL = `DEFAULT_MEM_GATE_SWAP_GROWTH_MIN`. */
+  memGateSwapGrowthMin: number | null;
 }
