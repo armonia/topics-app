@@ -6642,7 +6642,7 @@ When the delivered branch touches `openspec/`, the pre-review realign SHALL appl
 - **THEN** the check SHALL not run
 
 > Born on 18/12/2026: second time (cards fbe1beb5, 92d8d8c6) that the next id was taken looking only at `openspec/specs`, costing a node round and about 25 minutes of CI.
-> Tests: `server/services/task-automerge.spec-id-collision.test.ts`.
+> Tests: `server/services/realign-collisions.spec-id.test.ts`.
 
 ### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
 
