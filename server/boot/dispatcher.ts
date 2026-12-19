@@ -31,6 +31,7 @@ import { worktreeRootDir } from "../services/worktree-manager";
 import { getDefaultProviderName, tryGetProvider, resolveTurnAlive, freeModelsConfigured } from "../providers";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { automaticDispatchHooks } from "../services/task-auto-model";
+import { pinnedModelMissing } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
@@ -112,7 +113,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const repo = projectId ? projectPathForNode(projectId) : null;
       return repo ? workRefRefusalForBranch(repo, branch) : null;
     },
-    measureBeforeReview: (taskId) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId) : Promise.resolve(null),
+    measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
     saveNodeMedia,
     uncommittedInWorktree: (taskId) =>
@@ -131,6 +132,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // (agent tab deleted after a prior run) would never dispatch. tick() clears
     // the dead link so the task runs again.
     topicExists: (id) => dispatchTopicIsLive(ctx.getTopicById(id)),
+    // A card at work keeps its topic archived by design: only a deleted topic is a dead binding at boot.
+    topicPresent: (id) => !!ctx.getTopicById(id),
     // Which runtime a selection resolves to, whether an unconstrained Auto task
     // has a runtime that is not held, and the automatic pick itself (AGPT-01).
     // Built in task-auto-model.ts, where the dispatcher tests drive the same hooks.
@@ -140,6 +143,11 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       getProvider: tryGetProvider,
       log: (message) => console.log(dispatcherLogLine(message)),
     }),
+    pinnedModelMissing: (provider, model) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy like the other snapshot reads of this file
+      const { getSnapshotManager } = require("../providers/snapshot-manager") as typeof import("../providers/snapshot-manager");
+      return pinnedModelMissing(provider, model, getSnapshotManager().getSnapshot());
+    },
     setTopicRouting: (id, topicsRouting) => {
       const topic = ctx.getTopicById(id);
       if (!topic || topic.topicsRouting != null) return;

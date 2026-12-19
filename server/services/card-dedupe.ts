@@ -157,6 +157,28 @@ export function mainCiCauseKey(text: string, projectId: string): string | null {
   return `main-ci:${projectId}`;
 }
 
+/**
+ * A card opened because it blocks another one: the note tells that card's thread,
+ * and the dependency is wired unless the card already has a blocker. A note alone
+ * stops nothing: the blocked card keeps being redispatched and redoes the same
+ * analysis. Returns the updated blocked card when the link was set.
+ */
+export function noteAndWireBlocker(
+  svc: TaskService,
+  req: { blockedId: string; blockerId: string; projectId: string; by: string },
+): Task | null {
+  svc.addComment({
+    taskId: req.blockedId, author: "system", kind: "service", quiet: true, projectId: req.projectId,
+    content: `Card ${req.blockerId} was opened because it blocks this one.`,
+  });
+  const blocked = svc.get(req.blockedId, { projectId: req.projectId })?.task;
+  if (!blocked || blocked.blockedByTaskId || blocked.id === req.blockerId) return null;
+  return svc.update({
+    taskId: blocked.id, actor: "agent", by: req.by, projectId: req.projectId,
+    patch: { blockedByTaskId: req.blockerId },
+  });
+}
+
 /** Anything that is not the interface is automation. */
 export function isAutomationCreator(createdBy: string | null | undefined): boolean {
   return !!createdBy && createdBy !== "human";

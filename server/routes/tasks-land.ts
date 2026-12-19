@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
 import { commitCiGreen } from "../services/commit-ci-green";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
-import { ciVerdictMissing, isAgentWorking } from "../../shared/board";
+import { ciVerdictMissing } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
 import type { LandingState } from "../services/landing-audit";
@@ -14,7 +14,7 @@ import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
 import { createCiRerunAsk } from "./tasks-ci-rerun";
 import { CHECKS_NEVER_MEASURED_STOP, CHECKS_NO_CI_VERDICT_STOP, CHECKS_RUNNING_STOP, createSilentDoneHold, createUnmeasuredStop, repairsMainCiIn } from "./tasks-land-unmeasured";
 import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "../services/landing-queue";
-import { type TaskAttempt } from "../services/task-attempts";
+import { createAttemptLiveness } from "./tasks-land-attempts";
 import { autoLandVerdict, createAutoLander, personSpokeSinceReview, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import type { Task } from "../services/tasks";
@@ -64,6 +64,7 @@ export interface LandRunOpts {
 
 export function createTasksLand(core: TasksCore, late: TasksLate) {
   const { opts, svc, attempts, db, broadcastToAll, dispatcher } = core;
+  const { runningAttempts, cardTurnIsLive, closeOrphanAttempts } = createAttemptLiveness(core);
   const reapAfterLand: TasksLate["reapAfterLand"] = (...args) => late.reapAfterLand(...args);
   const sweepRemoteDelivery: TasksLate["sweepRemoteDelivery"] = (...args) => late.sweepRemoteDelivery(...args);
   const capturaConsegna: TasksLate["capturaConsegna"] = (...args) => late.capturaConsegna(...args);
@@ -107,27 +108,6 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * prima di chiudere la card significa quindi farla ripartire — su `done` la
    * stessa strada si limita a spegnere il chip.
    */
-  /** The `running` attempts of a card; none when the table is missing (degraded host). */
-  function runningAttempts(taskId: string): TaskAttempt[] {
-    try { return attempts.list(taskId).filter((a) => a.state === "running"); }
-    catch { return []; }
-  }
-
-  /**
-   * A live turn exists if the card declares an agent at work, has `running`
-   * attempts, or its topic has an open stream right now. `assignedTopicId`
-   * alone is NOT enough: the topic stays bound to the card forever, even one
-   * closed months ago (card 47b63de2). The stream has to be asked, because
-   * after a land `dispatch_state` is already cleared and the process still runs.
-   */
-  function cardTurnIsLive(
-    t: { id: string; assignedTopicId: string | null; dispatchState: string | null },
-    running: TaskAttempt[] = runningAttempts(t.id),
-  ): boolean {
-    const streamLive = !!t.assignedTopicId && opts?.hasLiveTurn?.("topic:" + t.assignedTopicId.slice(0, 8)) === true;
-    return isAgentWorking(t.dispatchState) || running.length > 0 || streamLive;
-  }
-
   function cutLiveTurn(
     t: { id: string; assignedTopicId: string | null; dispatchState: string | null },
     reason: string,
@@ -297,7 +277,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       }
       : undefined),
   });
-  const { bounceRed, enterCiPhase, afterDelivery } = ciPhase;
+  const { bounceRed, enterCiPhase } = ciPhase;
+  const afterDelivery: typeof ciPhase.afterDelivery = (projectId, taskId) => {
+    closeOrphanAttempts(taskId);
+    return ciPhase.afterDelivery(projectId, taskId);
+  };
 
   const reviewSweep = createReviewSweep({
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
@@ -600,7 +584,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return asked;
   }
   try {
-    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId) => nodeMeter.measureBeforeReview(taskId), sweepAutoLand, startScheduledPassOnGreen });
+    opts?.onAutoLand?.({ measureNodeDelivery: (taskId) => nodeMeter.measure(taskId), measureNodeDeliveryBeforeReview: (taskId, measureOpts) => nodeMeter.measureBeforeReview(taskId, measureOpts), sweepAutoLand, startScheduledPassOnGreen });
   } catch { /* the host wiring is best-effort */ }
 
   /**

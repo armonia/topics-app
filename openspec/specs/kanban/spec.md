@@ -728,7 +728,9 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 3. ogni percorso citato DEVE esistere, e una riga citata (`file:riga`) DEVE
    contenere almeno uno dei simboli dichiarati;
 4. almeno uno dei simboli dichiarati DEVE comparire in un commit di tutta la
-   storia (`git log --all -S`).
+   storia (`git log --all -S`);
+5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
+   rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -4173,7 +4175,7 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
-Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
+Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma. Il tetto di tempo della misura prima della review SHALL partire quando la misura ottiene il suo slot nel meter, mai mentre la card aspetta in coda: con più consegne riprese insieme di quante il meter ne misuri alla volta, quelle in coda SHALL essere misurate anche se aspettano lo slot più a lungo del tetto.
 
 #### Scenario: Il nodo è irraggiungibile al boot e poi torna
 - **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
@@ -4183,7 +4185,17 @@ Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo R
 #### Scenario: Riavvio durante la misura di una consegna già piantata
 - **GIVEN** una consegna del nodo piantata qui e la sua misura prima della review in corso
 - **WHEN** il server riparte
-- **THEN** la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+- **THEN** il ramo va su origin con la sua PR, la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Un secondo riavvio durante la ripresa
+- **GIVEN** una consegna del nodo piantata qui, ripresa al boot
+- **WHEN** il server riparte di nuovo durante il push o durante la misura
+- **THEN** al boot dopo la ripresa ricomincia dalla riga della card, la PR resta una sola e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Più consegne riprese insieme di quanti slot ha il meter
+- **GIVEN** quattro consegne del nodo piantate qui, riprese allo stesso boot, e il meter che ne misura tre alla volta
+- **WHEN** la quarta aspetta lo slot più a lungo del tetto della misura
+- **THEN** la quarta viene misurata comunque e va in review con il ramo su origin e la sua PR, senza nessuna corsa nuova
 
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 
@@ -6238,6 +6250,10 @@ no UI file, SHALL leave no trace.
 - **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
 - **THEN** the proof SHALL be written inside that change's own folder
 
+#### Scenario: a merge of main does not lend another card's change
+- **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
+- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
+
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
 - **THEN** no `visual-proof.json` SHALL be written or modified
@@ -6545,6 +6561,34 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
+
+Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
+origin, anche se la card è delegata. Se la spinta fallisce la card SHALL restare in coda (todo) con il motivo scritto
+sulla card; NON SHALL essere parcheggiata in backlog.
+
+#### Scenario: ramo solo in locale
+- **GIVEN** una card delegata con il ramo di consegna presente solo nel checkout locale, assegnata a un nodo
+- **WHEN** il dispatcher la manda al nodo
+- **THEN** il ramo viene spinto su origin prima del brief
+
+#### Scenario: spinta fallita
+- **GIVEN** la stessa card e un origin che rifiuta la spinta
+- **WHEN** il dispatcher prova a mandarla
+- **THEN** la card resta in todo con il motivo e ritenta con intervalli crescenti, anche oltre il tetto delle attese del nodo
+
+#### Scenario: si archivia la corsa precedente
+- **GIVEN** una card ancora attiva sul server di origine con una PR aperta e un ramo su origin
+- **WHEN** il nodo archivia la vecchia copia della corsa per un rinvio, una cancellazione o una revoca
+- **THEN** la PR resta aperta e il ramo resta su origin, disponibile anche alla nuova corsa
+
+#### Scenario: si archivia la card di origine
+- **GIVEN** una card con una PR aperta e un ramo su origin
+- **WHEN** si archivia la card stessa sulla board di origine
+- **THEN** la pulizia chiude la PR e cancella il ramo su origin
+
+> Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
 
 ### Requirement: KANBAN-159 — get_task accetta l'id breve che gli agenti citano
 
