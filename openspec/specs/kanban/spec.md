@@ -6601,10 +6601,10 @@ punto della card si consegna con la sua prova sul vero.
 
 #### Scenario: file oltre il tetto
 - **GIVEN** un file con più di 15 righe
-- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione»
+- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione». Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
 
 #### Scenario: riga ostile
 - **GIVEN** una riga uguale alla riga di chiusura della cornice o a «Start now.»
-- **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco
+- **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco, anche se separata da `\r` solo, U+2028 o altri separatori di riga
 
 > Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.

@@ -11,12 +11,14 @@ import { freshDb, PID } from "./tasks-test-db";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LESSONS_BLOCK_MAX_BYTES, LESSONS_FILE_NAME, LESSONS_MAX_LINES, LESSONS_MAX_LINE_CHARS } from "./kickoff-lessons";
+import { LESSONS_FILE_NAME, LESSONS_MAX_LINES, LESSONS_MAX_LINE_CHARS } from "./kickoff-lessons";
 import { createKickoff } from "./task-dispatcher-kickoff";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 const KICKOFF_MAX_BYTES = 16_500;
 const FAN_OUT_MAX_BYTES = 7_000;
+/** Literal on purpose: the lessons block is worth at most ~2.2 kB, so base + block stays under this. */
+const KICKOFF_WITH_LESSONS_MAX_BYTES = 18_700;
 
 /** Runs `fn` with APP_DATA_DIR pointing at an empty temp dir (or one holding `lessons`), never the real one. */
 function withDataDir<T>(lessons: string | null, fn: () => T): T {
@@ -57,11 +59,11 @@ describe("kickoff size budget", () => {
 });
 
 describe("kickoff size budget with a lessons file at the cap", () => {
-  test(`worst-case lessons file stays <= ${KICKOFF_MAX_BYTES} + block cap`, () => {
+  test(`worst-case lessons file stays <= ${KICKOFF_WITH_LESSONS_MAX_BYTES} B`, () => {
     const full = Array.from({ length: LESSONS_MAX_LINES + 5 }, () => "x".repeat(LESSONS_MAX_LINE_CHARS)).join("\n");
     const { kickoff } = withDataDir(full, build);
     console.log(`kickoff bytes with full lessons: ${Buffer.byteLength(kickoff)}`);
-    expect(Buffer.byteLength(kickoff)).toBeLessThanOrEqual(KICKOFF_MAX_BYTES + LESSONS_BLOCK_MAX_BYTES);
+    expect(Buffer.byteLength(kickoff)).toBeLessThanOrEqual(KICKOFF_WITH_LESSONS_MAX_BYTES);
   });
 });
 
