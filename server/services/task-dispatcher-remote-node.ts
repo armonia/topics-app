@@ -726,7 +726,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // A recorded branch that exists nowhere is skipped for the next one the card carries.
     const phantoms = new Set<string>();
     const carried = carriedBranch(task);
-    if (carried && !policy && node.ensureBranchOnOrigin) {
+    if (carried && node.ensureBranchOnOrigin) {
       let branch = carried;
       let ready = await Promise.resolve(node.ensureBranchOnOrigin({ projectId: task.projectId, branch }))
         .catch((err): { ok: false; reason: string; guard?: string } => ({ ok: false, reason: err instanceof Error ? err.message : String(err) }));
@@ -741,10 +741,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // Nothing left that exists: the card starts from main, as a card with no branch does.
       if (!ready.ok && ready.guard && returnGuardRefusalToAgent(task, branch, ready.guard)) return;
       if (!ready.ok && ready.reason !== BRANCH_NOWHERE_REASON) {
-        parkNodeCard(
-          task,
-          `Questa card ha già il ramo «${branch}», ma su origin non c'è e non si è potuto pusharlo (${ready.reason}). ` +
-            `Il nodo «${name}» partirebbe da main senza i suoi commit: pusha il ramo, oppure togli la macchina dalla card.`,
+        // A push failure is an external condition. Use the uncapped wait with
+        // backoff so the silent-node cap cannot park the card (84514a12, 18/12).
+        host.deferWait(
+          task.id,
+          `il ramo «${branch}» non è su origin e non si è potuto pusharlo (${ready.reason}): il nodo «${name}» partirebbe da main senza i suoi commit`,
+          NODE_RETRY_MINUTES,
+          "agent",
         );
         return;
       }
