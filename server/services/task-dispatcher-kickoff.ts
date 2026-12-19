@@ -11,6 +11,7 @@ import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
 import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { lessonsBlock } from "./kickoff-lessons";
 
 // The long rules (PREVIEW_RULE, REVIEW_CARD_RULE, RECOMMENDED_OPTION_RULE) live in the MCP tool
 // descriptions the agent reads when it fills the field; the kickoff only carries the gist.
@@ -233,7 +234,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         "- VISIBLE PLAN: if the work has more than one step, create your steps as subtasks right away — " +
           `create_task(text=<step>, parent_task_id="${task.id}") for each — and mark EVERY step done as soon as you complete it: update_task(task_id=<step id>, status="done") (allowed on YOUR steps). They are your checklist on the board: the human watches the progress live.`,
         "- Before you hand off to review ALL your steps must be done (a task with open subtasks cannot be approved). Future work outside this scope → a top-level task with NO parent (it stays in backlog for the human).",
-        "- A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT. If this task's delivery depends on work that comes later (a follow-up card, a step someone else does next), create that card now and wire the dependency with `blockedByTaskId` — create_task(text=<step>, blockedByTaskId=\"" + task.id + "\") or update_task(task_id=<the later card>, blockedByTaskId=\"" + task.id + "\") — so the board itself keeps it blocked until this one is really done or archived. A commitment written only as prose in a thread is invisible to every gate: nobody re-reads old comments before closing or archiving a card, and the 17-24/11 incident is exactly that — a mother card closed `done` and a sibling archived while the cards promised \"later, see this comment\" were never structurally linked and sat waiting forever.",
+        "- A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT. If this task's delivery depends on work that comes later (a follow-up card, a step someone else does next), create that card now and wire the dependency with `blockedByTaskId` — create_task(text=<step>, blockedByTaskId=\"" + task.id + "\") or update_task(task_id=<the later card>, blockedByTaskId=\"" + task.id + "\") — so the board itself keeps it blocked until this one is really done or archived. A commitment written only as prose in a thread is invisible to every gate: nobody re-reads old comments before closing a card.",
           "- NEVER leave one of your subtasks in `backlog`: it is a dead end. Nobody dispatches subtasks (YOU work them, they are your checklist), and a parent with an open child cannot be closed: the card sits still forever and looks like a decision waiting on the human. On the night of 12/08 it happened to eight cards. If you cannot do a step: either you do it, or you PROMOTE it to an independent task by removing its parent (update_task with an empty parent_task_id), so somebody picks it up. Parking it as a child is not postponing it, it is losing it.",
         "- Every step has its OWN thread: notes that belong to it → comment_task(task_id=<step id>, ...). If the human answers on a step's thread while you are in review, you restart with that context.",
         "- THE RESULT OF THE TASK is its TABS and its FILES. There is no separate 'Output' field:",
@@ -250,6 +251,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         REVIEW_CARD_KICKOFF_LINE,
         `- ${MAIN_CLAIM_RULE}`,
         `- ${MAIN_SYNC_RULE}`,
+        "- EACH POINT OF THE CARD IS DELIVERED WITH ITS PROOF ON THE REAL THING (command + exit code, or what you observed): incomplete deliveries are 48 a week.",
         `- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: deliver, say it in the comment and END YOUR TURN. A red comes back by itself (the card leaves \`done\`, with the log): fix FORWARD with a new commit, never a revert.`,
         `- IF you committed code offer in the delivery comment ONLY: comment_task(..., options=["${LAND_ACTION_LABEL}"]); the SYSTEM does the local merge when the human picks it. You NEVER merge or push by hand. Publishing is the human's separate step: do NOT propose it. No option without committed code.`,
         `- If you have to WAIT for an external condition: do NOT sleep on a poller holding the slot. wait_for_condition(task_id="${task.id}", reason=<what>, minutes=<retry, default 15>) re-queues the task and the system re-dispatches it. Ask the person only if the condition needs them (a login, a spend, a real person). It is NOT a delivery: never send it to review "empty".`,
@@ -281,7 +283,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         `- ATTACH \`human_ask\` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id="${task.id}", status="review", human_ask=<what to look at or decide>). Without it a green delivery lands unread.`,
         // Agents closed nearly every delivery with an "ok?" (684 fences offering the land in two weeks), and a
         // question is what keeps a green technical card in review: say the work is done, do not ask for approval.
-        "- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"Landa su main (consigliata)\" as a closing courtesy. Say what changed and the proof, then move to review; ask only through `human_ask`, or on a real doubt (name it).", // allow-italian: the courtesy phrases agents write are quoted verbatim so they recognise them
+        "- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"(consigliata)\" suffix, no extra option beside the land action (that one is the delivery). Say what changed and the proof, then move to review; ask only through `human_ask`, or on a real doubt (name it).", // allow-italian: the courtesy phrases agents write are quoted verbatim so they recognise them
         `- When the work is complete move the task to \`review\` with: update_task(task_id="${task.id}", status="review"). You can NOT take it to \`done\` (that needs the human's ok).`,
         "- If you need a human decision to go on:",
         `  1. comment_task(task_id="${task.id}", content=<the question, on one line>, options=[<option 1>, <option 2>, ...])`,
@@ -290,6 +292,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         RECOMMENDED_OPTION_KICKOFF_LINE,
         `- ${userClockLine()}`,
         ...languageLine(langFor(task.projectId)),
+        ...lessonsBlock(),
         "Start now.",
       ].join("\n"),
     );
