@@ -5,7 +5,7 @@
  * Why it exists: the Claude quota runs out before the week does, and a good
  * share of cards are mechanical (translations, sweeps, docs, tests to write,
  * refactors under green tests). Those can run on the free channels behind
- * free-router (127.0.0.1:18791), reached through jcode, which is the one
+ * free-router (in-server, /free-router/v1), reached through jcode, which is the one
  * runtime with tools that speaks OpenAI chat completions.
  *
  * Pure on purpose: the dispatcher, the checks gate and the client picker all
