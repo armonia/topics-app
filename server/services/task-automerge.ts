@@ -46,6 +46,7 @@ import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
+import { contentProof, type OnMainProof } from "./task-automerge-content-proof";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
@@ -103,15 +104,7 @@ export type AutoMergeResult =
        */
       realignConflict?: { behind: number; files: string[] };
     }
-  | {
-      status: "nothing"; branch: string; deliveryDrift?: string | null;
-      /**
-       * Set only when the delivered commit is on main BY CONTENT (another pull request's
-       * squash carried the same files): the main commit that proves it, the squash that
-       * names the card or else the head of main. The land closes the card on it.
-       */
-      onMain?: { commit: string; repoPath: string };
-    }
+  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof }
   | { status: "skipped"; reason: string; code?: LandSkipCode };
 
 /**
@@ -1215,30 +1208,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return mergedPullRequestCarries(got, sha, async (d, head) => (await runGit(repo, ["merge-base", "--is-ancestor", d, head])).code === 0);
   }
 
-  /**
-   * The main commit that stands as proof of a landing by content: the newest one
-   * naming the card (`card <id8>` in the squash subject), else the head of main.
-   */
-  async function mainProofCommit(repo: string, taskId: string, mainRef: string): Promise<string | null> {
-    const id = taskId.slice(0, 8);
-    if (id.length >= 8) {
-      const named = await runGit(repo, ["log", "-1", "--format=%H", "-i", "-F", `--grep=${id}`, mainRef]);
-      const sha = named.code === 0 ? named.stdout.trim() : "";
-      if (/^[0-9a-f]{40,64}$/.test(sha)) return sha;
-    }
-    const head = await runGit(repo, ["rev-parse", "--verify", "--quiet", `${mainRef}^{commit}`]);
-    const sha = head.code === 0 ? head.stdout.trim() : "";
-    return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null;
-  }
-
-  /**
-   * `proof` is filled when the last witness (the delivered commit's own files,
-   * identical on main) is what acquits: a card re-delivered after another pull
-   * request already squashed the same work, whose commit is a realign merge that
-   * no earlier witness can read. Every file the commit brings over the main it
-   * forked from must be byte-identical on `mainRef`; any doubt keeps the refusal.
-   */
-  async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string, proof?: { taskId: string; commit: string | null }): Promise<string | null> {
+  async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string): Promise<string | null> {
     if ((await commitIsIn(repo, sha, mainRef, { runGit })) === true) return null;
     if ((await commitStatusFromRepo(repo, sha, mainRef, runGit)) === "merged") return null;
     // The delivered commit can predate the realign merge that was squashed: the
@@ -1264,12 +1234,6 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // lines. A MERGED pull request of THIS branch whose head is, or descends from,
     // the delivery proves it landed. No answer, or any doubt, keeps the refusal.
     if (branch && (await mergedPullRequestCarriesOn(repo, branch, sha))) return null;
-    // Content of the delivered commit itself: the same work reached main as another
-    // pull request's squash (card 3b4b54a4, redelivered as #4281 after #4160).
-    if (proof && (await branchContentIsOnMain(repo, sha, mainRef, runGit))) {
-      proof.commit = await mainProofCommit(repo, proof.taskId, mainRef);
-      if (proof.commit) return null;
-    }
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
@@ -1308,14 +1272,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     let realigned: string | null = null;
 
     const mergeMsg = `merge task ${taskId}: ${title}`.replace(/\s+/g, " ").slice(0, 200);
-
     /** Every "nothing to land" answer, which accepts the card: refused while the delivered commit is not on main. */
     async function nothingToLand(): Promise<AutoMergeResult> {
-      const sha = delivery?.commit?.trim();
-      const proof = { taskId, commit: null as string | null };
-      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch, proof) : null;
-      if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
-      return { status: "nothing", branch, deliveryDrift: drift, ...(proof.commit && { onMain: { commit: proof.commit, repoPath } }) };
+      const sha = delivery?.commit?.trim() ?? "";
+      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch) : null;
+      const onMain = missing ? await contentProof(runGit, repoPath, sha, defaultBranch, taskId) : null;
+      return missing && !onMain ? { status: "skipped", code: "not-on-main", reason: missing } : { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }) };
     }
 
     /** The full sha the bar measured (`noRealign` only), set by the pin check below. The merge takes THIS, never the branch name: a name is read again at the merge. */
