@@ -67,11 +67,14 @@ merge_group: e2e step Upload the e2e screens of this shard runs differently
 merge_group: job screens added or removed
 push: e2e step Upload the e2e screens of this shard runs differently
 push: job screens added or removed
+merge_group: e2e matrix differs
 push: light-placement step lane runs differently
 merge_group: unit-shard matrix differs
 merge_group: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
 push: unit-shard matrix differs
 push: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
+merge_group: e2e step e2e-screens runs differently
+merge_group: screens runs differently
 merge_group: unit-shard step Setup Node (node-pty native bridge used by server tests) runs differently
 merge_group: unit-shard step setup-node runs differently
 merge_group: process-groups step Setup Node (node-pty native bridge used by route imports) runs differently
