@@ -7,8 +7,9 @@
  * each agent beside the server it may use. Memories (SYSTEM-03, SYSTEM-05): the
  * three sentences, a search over two stores, the card with type, date and links,
  * and a store nobody receives, in amber. Health (SYSTEM-04): one row per problem
- * with its button, and the number next to «Sistema» in the sidebar going down
- * once a problem is fixed.
+ * with its button, and the problem badge on the user card (where «Sistema»'s
+ * count went when the row moved into the user menu, 18/12) going down once a
+ * problem is fixed.
  *
  * Every `/api` route is faked with `page.route`: no real agent folder is touched.
  *
@@ -136,7 +137,7 @@ test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   const { fix } = await stage(page);
 
-  const count = page.getByTestId("sidebar-system-count");
+  const count = page.getByTestId("identity-system-problems");
   await expect(count).toHaveText("2", { timeout: 10_000 });
   await expect(count).toHaveAttribute("data-severity", "error");
   const rows = page.getByTestId("system-health-row");
