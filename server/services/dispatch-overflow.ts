@@ -517,7 +517,7 @@ export function effectiveRequires(
   const declared = declaredRequires(task);
   const base = declared ?? (GH_TEXT.test(all) ? ["tool:gh"] : null);
   if (!VISUAL_PROOF_TEXT.test(all) || base?.includes("tool:browser")) return base;
-  return declared != null || base != null ? [...(base ?? []), "tool:browser"] : null;
+  return [...(base ?? []), "tool:browser"];
 }
 
 /** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */

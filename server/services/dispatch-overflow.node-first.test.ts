@@ -115,7 +115,7 @@ describe("MACHINE-33 cloud first with a weekly verdict ok", () => {
 describe("a visual proof asked in the bar needs a browser", () => {
   it("adds tool:browser to an empty declared list and to an undeclared card", () => {
     expect(effectiveRequires({ requires: [], bar: "Prima/dopo a 375 e 1440" })).toEqual(["tool:browser"]);
-    expect(effectiveRequires({ text: "x", bar: "prima e dopo" })).toBeNull();
+    expect(effectiveRequires({ text: "x", bar: "prima e dopo" })).toEqual(["tool:browser"]);
     expect(effectiveRequires({ requires: ["tool:browser"], bar: "prima/dopo" })).toEqual(["tool:browser"]);
     expect(effectiveRequires({ requires: [], text: "nothing" })).toEqual([]);
   });
