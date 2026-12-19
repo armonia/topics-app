@@ -76,7 +76,7 @@ export function ChecksSection({ task }: { task: BoardTask }) {
   if (task.checksState === 'pass') {
     // A skipped row measured nothing: its name alone would read as a real
     // pass, the same lie this file's own docstring warns against above.
-    const label = (r: CheckRun) => (r.skipped ? `${r.name} (${tr(r.deferredToQueue ? 'board.task.checks.deferred' : 'board.task.checks.skipped')})` : r.name);
+    const label = (r: CheckRun) => (r.skipped ? `${r.name} (${tr('board.task.checks.skipped')})` : r.name);
     return (
       <div className="flex items-center gap-1.5 rounded bg-emerald-500/10 px-2 py-1.5 text-mini text-emerald-200">
         <Check className="h-3 w-3 shrink-0" />
