@@ -400,25 +400,31 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
     const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
     expect(noOverflow.ok(), await noOverflow.text()).toBe(true);
-    await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
+    try {
+      await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
 
-    await page.goto("/");
-    await openProjectBoard(page);
-    await openWaitingGroup(page);
-    await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
-    const chip = chipOf(page, refused.id);
-    await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
-    await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
+      await page.goto("/");
+      await openProjectBoard(page);
+      await openWaitingGroup(page);
+      await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
+      const chip = chipOf(page, refused.id);
+      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
+      await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
 
-    for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
-      await page.setViewportSize({ width, height });
-      await page.locator(`[data-task-card="${refused.id}"]`).scrollIntoViewIfNeeded();
-      await expect(chip).toBeVisible();
-      // The text stays readable and inside the card border.
-      const box = await chip.boundingBox();
-      const cardBox = await page.locator(`[data-task-card="${refused.id}"]`).boundingBox();
-      expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
-      await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
+      for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
+        await page.setViewportSize({ width, height });
+        await page.locator(`[data-task-card="${refused.id}"]`).scrollIntoViewIfNeeded();
+        await expect(chip).toBeVisible();
+        // The text stays readable and inside the card border.
+        const box = await chip.boundingBox();
+        const cardBox = await page.locator(`[data-task-card="${refused.id}"]`).boundingBox();
+        expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
+        await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
+      }
+    } finally {
+      // Hand the board back as the next scenes expect it: overflow on and no auto dispatch.
+      await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: true } }).catch(() => {});
+      await setAutoDispatch(request, false).catch(() => {});
     }
   });
 
