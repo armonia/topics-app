@@ -1611,8 +1611,16 @@ def main():
                 if r["worker_age"] > job_limit_s(u):
                     kill_job(u, r["listener"], f"job oltre il tetto ({int(r['worker_age'] / 60)} min > {int(job_limit_s(u) / 60)}) su", dry)
                 continue
-            t0 = idle_since.setdefault(u, now)
+            if r["stopped"]:
+                idle_since.pop(u, None)             # a frozen listener cannot take a job: the idle clock does not run
+                continue
+            # A resume restarts the clock: the listener needs time to pick up a job and start its Worker.
+            t0 = max(idle_since.setdefault(u, now), last_awake.get(u, 0))
             if now - t0 < REAP_GRACE:
+                continue
+            # A Worker born between scan() and here is a live job: re-read before killing.
+            if not dry and scan().get(u, {}).get("worker"):
+                idle_since.pop(u, None)
                 continue
             kill_job(u, r["listener"], f"orfano (runner senza job da {int(now - t0)} s) di", dry)
             idle_since[u] = now - REAP_GRACE + 30      # riprova fra 30 s, non a ogni giro
