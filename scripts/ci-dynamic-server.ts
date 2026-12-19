@@ -178,6 +178,7 @@ export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Led
     return { kind: "none", reason: "server already exists" };
   }
   if (maxWaitMin(queue, now) <= cfg.thresholdMin) return { kind: "none", reason: "wait under threshold" };
+  if (!cfg.types.length) return { kind: "none", reason: "price list unavailable" };
   // Rigid: the first started hour must fit the month and the day before anything is created.
   const affordable = cfg.types.filter((t) => thousandths(t.hourly) <= spend.monthLeft && thousandths(t.hourly) <= spend.dayLeft);
   if (!affordable.length) return { kind: "none", reason: spend.monthLeft < thousandths(cfg.types[0]?.hourly ?? 0) ? "monthly budget reached" : "daily quota reached" };
@@ -387,7 +388,14 @@ export async function alert(cfg: Config, message: string, f: Fetch = fetch): Pro
 }
 
 export async function tick(base: Config, ghToken: string, now = Date.now(), dryRun = false, f: Fetch = fetch): Promise<Action> {
-  const cfg: Config = { ...base, types: await resolveTypes(base, f) };
+  // Without the price list nothing can be created, but a running server must still be decided on: it carries its own price in its label.
+  let types: ServerType[] = [];
+  try {
+    types = await resolveTypes(base, f);
+  } catch (e) {
+    await alert(base, `price list unavailable, no creation this round: ${String(e)}`, f);
+  }
+  const cfg: Config = { ...base, types };
   const servers = await listServers(cfg, f);
   const box = await ledgerBox(cfg, false, f);
   let ledger: Ledger = box ? ledgerFromLabels(box.labels) : { month: "", spent: 0, day: "", daySpent: 0, closed: 0, lastTick: 0, closing: null };

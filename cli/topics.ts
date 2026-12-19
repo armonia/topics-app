@@ -359,6 +359,11 @@ async function main() {
     console.log(usage());
     return;
   }
+  if (cmd === "-v" || cmd === "--version") {
+    const pkg = (await import("../package.json")).default as { version?: string };
+    console.log(pkg.version ?? "unknown");
+    return;
+  }
   switch (cmd) {
     case "open":
       return cmdOpen(rest);

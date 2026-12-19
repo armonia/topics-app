@@ -239,6 +239,7 @@ describe('outbound registry contract', () => {
       'message:media',
       'message:new',
       'open-project',
+      'open-questions:updated',
       'pane:focus-suggest',
       'person-key:changed',
       'pong',
@@ -467,8 +468,9 @@ describe('outbound registry contract', () => {
   // 114 -> 115: `browser:login-done`, the wait on a detached login ended and the
   // topic goes back to the main window (card 92de2897). Sender
   // `server/routes/browser-login-request.ts`, listener `usePanelLifecycle`.
-  test('all 115 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(115);
+  // 115 -> 116: `open-questions:updated`, the list of questions an agent pinned above a chat.
+  test('all 116 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(116);
   });
 });
 
