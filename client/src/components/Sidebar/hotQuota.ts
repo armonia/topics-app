@@ -21,12 +21,12 @@ const PLAN_PROVIDER_NAME: Record<string, string> = { claude: 'Claude', codex: 'C
  * hub's `pace`; null without the hub or below the threshold.
  */
 export function highestQuota(pace: unknown, tr: Translate): { text: string; title: string; pct: number } | null {
-  const hot = hottest(pace, tr);
+  const hot = mostUsed(pace, tr);
   return hot ? { pct: hot.pct, text: hot.text, title: hot.title } : null;
 }
 
-/** The hottest quota with its title in two forms: `lead` alone, and `title` with the other plans in use. */
-function hottest(pace: unknown, tr: Translate): { text: string; title: string; lead: string; pct: number } | null {
+/** The most used quota with its title in two forms: `lead` alone, and `title` with the other plans in use. */
+function mostUsed(pace: unknown, tr: Translate): { text: string; title: string; lead: string; pct: number } | null {
   if (!Array.isArray(pace)) return null;
   let best: { pct: number; week: boolean; who: string; provider: string } | null = null;
   const others: { who: string; pct: number }[] = [];
@@ -47,7 +47,7 @@ function hottest(pace: unknown, tr: Translate): { text: string; title: string; l
   // The visible text NAMES the provider: a bare «week 100%» read as the state of
   // the account in use when it was another provider's. The title also carries
   // the other active rows, so the state of the provider in use stays readable
-  // when a secondary one is the hottest.
+  // when a secondary one is the most used.
   const peak = best;
   const rest = others.filter((o) => o.who !== peak.who).map((o) => `${o.who} ${o.pct}%`);
   const title = tr('accounts.hot.title', { who: best.who, window: tr(best.week ? 'accounts.window.week' : 'accounts.window.fiveH'), pct });
@@ -60,7 +60,7 @@ function hottest(pace: unknown, tr: Translate): { text: string; title: string; l
 }
 
 /**
- * THE PROFILE DOOR OF THE PHONE'S BOTTOM ROW, with the same hottest quota the
+ * THE PROFILE DOOR OF THE PHONE'S BOTTOM ROW, with the same most used quota the
  * desktop card carries. The slot is a fifth of a phone wide: the chip holds the
  * figure alone («86%»), and the window and the account move to the door's
  * name and tooltip, which is also what a screen reader hears: the figure is
@@ -68,9 +68,9 @@ function hottest(pace: unknown, tr: Translate): { text: string; title: string; l
  */
 export function profileDoor(nome: string | null, pace: unknown, tr: Translate): { title: string; chip: string | null } {
   const base = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  // The door's name keeps the hottest plan alone: the phone's menu row and the
+  // The door's name keeps the most used plan alone: the phone's menu row and the
   // card's tooltip carry the other plans in use.
-  const hot = hottest(pace, tr);
+  const hot = mostUsed(pace, tr);
   if (!hot) return { title: base, chip: null };
   return { title: `${base}. ${hot.lead}`, chip: `${hot.pct}%` };
 }
