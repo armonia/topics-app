@@ -1,4 +1,5 @@
 /**
+ * @covers MAIL-01
  * Runs the Gmail adapter script end to end against a stand-in `gws` binary that prints answers in the
  * shape of the real CLI (users.messages list / get, format=metadata). Read-only: the stand-in refuses any
  * method other than list and get.
