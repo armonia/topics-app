@@ -1526,6 +1526,14 @@ uscire 0 anche quando non c'è niente da togliere.
 #### Scenario: nessuna sorgente Microsoft
 - **THEN** lo script SHALL uscire 0 e lasciare le sorgenti Ubuntu
 
+Lo stesso vale per il download di Node: ogni passo `actions/setup-node` di `ci.yml` SHALL avere
+`timeout-minutes` non oltre 5 e `continue-on-error`, seguito da un secondo tentativo che parte solo se il primo
+è fallito. Il 18-19/12 il download appeso di node 20 tenne fermo il passo fino al tetto di 20 minuti del job in
+due gruppi della merge queue (#4327, #4218): la PR uscì dalla coda e i gruppi dietro ripartirono.
+
+#### Scenario: un passo setup-node senza tempo massimo o senza secondo tentativo
+- **THEN** `scripts/ci-setup-node-retry.test.ts` SHALL essere rosso
+
 ### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
 
 I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul
