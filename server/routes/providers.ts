@@ -13,7 +13,10 @@ import {
 } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { nativeEngineRemoved } from "../lib/native-subagents";
-import { updateAppSettings } from "../services/app-settings";
+import { getAppSettings, resolveClaudeCodePermissionMode, updateAppSettings } from "../services/app-settings";
+import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
+import { claudeModeLoosens } from "../lib/agent-guard-rank";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { detectAgents, resetAgentBinCaches } from "../lib/detect-agents";
 import { isCliAgentId } from "../lib/agent-bin-paths";
 import { configureAgentBin } from "../lib/configure-agent-bin";
@@ -158,6 +161,14 @@ export function createProvidersRouter(ctx: AppContext): RouteHandler {
         const { model, permissionMode, defaultWorkspace } = body ?? {};
         if (!model || typeof model !== "string") {
           return json({ ok: false, error: "Missing 'model' in request body" }, 400);
+        }
+        // Registering with a looser permission mode than the one in force is the person's: an agent
+        // that could POST here would otherwise grant itself the permissions (card 8a595bf8).
+        if (permissionMode) {
+          const inForce = resolveClaudeCodePermissionMode(getAppSettings()) ?? DEFAULT_PERMISSION_MODE;
+          if (claudeModeLoosens(inForce, String(permissionMode)) && !(await isVerifiedPerson(req, ctx.db))) {
+            return json(personOnlyBody("loosening the Claude Code permission mode"), 403);
+          }
         }
         const config: ClaudeCodeProviderConfig = {
           type: "claude-code",
