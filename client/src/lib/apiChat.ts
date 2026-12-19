@@ -303,8 +303,8 @@ export const chatApi = {
       signal,
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
     }
     return response.body;
   },
@@ -316,8 +316,8 @@ export const chatApi = {
       signal,
     });
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
     }
     return response.body;
   },
@@ -384,8 +384,8 @@ export const uploadApi = {
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
     }
 
     return response.json();
@@ -402,8 +402,8 @@ export const uploadApi = {
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      throw new ApiError(response.status, text || response.statusText);
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
     }
 
     return response.json();

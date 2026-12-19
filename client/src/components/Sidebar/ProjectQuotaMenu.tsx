@@ -14,9 +14,8 @@ import { refreshProjectQuota } from '../../hooks/useProjectQuota';
 import { apiFetch } from '../../lib/shell/net';
 import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
-import { reasonOf } from '../../lib/errorSentence';
+import { errorSentence, reasonOf } from '../../lib/errorSentence';
 import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
-import { errorSentence } from '../../lib/errorSentence';
 
 /** How a step of a unit is written: a share, points, or money (stored in cents). */
 function stepLabel(unit: QuotaLimitUnit, v: number): string {
