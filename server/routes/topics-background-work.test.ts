@@ -19,7 +19,9 @@
  * @covers MONITOR-02
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { KeyObject } from "node:crypto";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { createTopicsRouter } from "./topics";
 import { registerProvider, removeProvider } from "../providers";
 import { ClaudeCodeProvider } from "../providers/claude-code";
@@ -36,8 +38,11 @@ import { resetTurnEndRegistry } from "../providers/turn-end-registry";
 import { userRowMarks } from "../lib/user-row-marks";
 
 const ROOT = testTmpDir("topics-background-config");
-beforeAll(() => setupTestDataDir(`${ROOT}/data`));
-afterAll(() => cleanupTestDataDir(ROOT));
+// The config changes here are the person's from the chat's panel: a looser autonomy is
+// theirs alone (PERSON-SIG-09), so every PATCH carries their signature.
+let personKey: KeyObject;
+beforeAll(async () => { setupTestDataDir(`${ROOT}/data`); personKey = (await enrollTestKey()).privateKey; });
+afterAll(() => { clearTestKey(); cleanupTestDataDir(ROOT); });
 
 const events = recordedBackgroundSession();
 const firstResult = events.findIndex((e) => e.type === "result");
@@ -72,7 +77,7 @@ async function harness(name: string, autonomyLevel: Topic["autonomyLevel"]) {
   const router = createTopicsRouter(ctx, undefined, undefined, { exposeGoalLoop: (l) => { goalLoop = l; } });
   const call = async (path: string, method: string, body: unknown) => {
     const url = new URL(`http://topics.test${path}`);
-    const req = new Request(url.toString(), { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const req = new Request(url.toString(), { method, headers: { "content-type": "application/json", ...INTERFACE_MARK }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return (await router(req, url, url.pathname, method)) as Response;
   };
   // Decoded, not LIKE'd: a notice naming three tasks is over the blob threshold.
@@ -80,7 +85,11 @@ async function harness(name: string, autonomyLevel: Topic["autonomyLevel"]) {
     .map((r) => JSON.parse(decodeCol(r.blocks as never) ?? "null")?.[0]).filter((b) => b?.kind === "background-notice");
   return {
     provider, pp, killed, notices, sessionKey, goalLoop: goalLoop!, ctx, router, topicId: topic.id,
-    patch: (body: Record<string, unknown>) => call(`/api/topics/${topic.id}`, "PATCH", body),
+    patch: async (body: Record<string, unknown>) => {
+      const target = `/api/topics/${topic.id}`;
+      const req = await personRequest("PATCH", target, { body, headers: INTERFACE_MARK, key: personKey });
+      return (await router(req, new URL(req.url), target, "PATCH")) as Response;
+    },
     command: (command: string, args: Record<string, unknown>) => call("/api/command", "POST", { command, sessionKey, args }),
     stop: () => call("/api/chat/abort", "POST", { sessionKey }),
     status: async () => ((await (await call("/api/topics/streaming", "GET", undefined)).json()) as { sessions: Array<{ sessionKey: string; state: string }> }).sessions,
