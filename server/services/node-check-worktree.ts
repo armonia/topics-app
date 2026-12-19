@@ -202,7 +202,7 @@ export interface NodeCheckWorktrees {
 export const IDLE_CHECKOUTS_PER_REPO = 1;
 export const IDLE_CHECKOUT_TTL_MS = 30 * 60_000;
 
-const DEP_MANIFESTS = ["package.json", "bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+const DEPENDENCY_FILES = ["package.json", "bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
 
 /**
  * What decides whether the installed `node_modules` of a checkout still fits the
@@ -211,7 +211,7 @@ const DEP_MANIFESTS = ["package.json", "bun.lock", "bun.lockb", "package-lock.js
 export function depsFingerprint(path: string): string {
   const hash = createHash("sha1");
   for (const dir of [path, join(path, "client")]) {
-    for (const name of DEP_MANIFESTS) {
+    for (const name of DEPENDENCY_FILES) {
       try { hash.update(`${dir === path ? "" : "client/"}${name}\n`).update(readFileSync(join(dir, name))); } catch { /* absent */ }
     }
   }
