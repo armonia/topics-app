@@ -32,21 +32,22 @@ describe("kickoff names the pre-delivery gate", () => {
     expect(text).toContain("PASTE the command and its exit code");
   });
 
-  test("the gates:deliver script runs gates:fast and every check the CI would catch", () => {
+  test("the gates:deliver script runs gates:fast and the checks gates:fast does not cover", () => {
     const pkg = JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8"));
     const cmd: string = pkg.scripts["gates:deliver"];
     expect(typeof cmd).toBe("string");
     for (const part of [
       "gates:fast",
       "typecheck",
-      "check:identifier-language",
-      "check:spec-coverage",
       "check:deadcode-blindspots",
       "check:demo",
       "spec-flow check-work-ref",
     ]) {
       expect(cmd).toContain(part);
     }
+    // Checks already in gates:fast must not run twice.
+    expect(cmd).not.toContain("check:identifier-language");
+    expect(cmd).not.toContain("check:spec-coverage");
     // `&&` chain: any red check makes the whole script exit non-zero.
     expect(cmd).not.toContain(";");
     expect(cmd).not.toContain("||");

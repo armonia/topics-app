@@ -335,7 +335,9 @@ export class ClaudeProvider implements AIProvider {
       params.system = system;
     }
 
-    applyPromptCache(params);
+    // A completion is sent once and never continued: marking its last message
+    // would write to the cache a prefix nobody reads again (see prompt-cache.ts).
+    applyPromptCache(params, { mode: "oneShot" });
 
     const response = await client.messages.create(params);
 

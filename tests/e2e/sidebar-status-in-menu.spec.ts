@@ -113,8 +113,14 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    are counted, not testids, because the defect was precisely having two
     //    different elements that look alike. The face is round too, but it is
     //    14px, above the 12px a dot can be.
+    //    Since 18/12 the lamp is a laptop MARK (`data-load-dot`), not a dot: it
+    //    is counted by its handle, and the round-thing sweep must then find NO
+    //    dot at all. The sweep skips the inside of the card's icons: the strokes
+    //    of an SVG glyph are geometry, not a lamp anybody could mistake.
+    await expect(card.locator('[data-load-dot="true"]')).toHaveCount(1);
     const round = await card.evaluate((el) =>
       Array.from(el.querySelectorAll("*")).filter((n) => {
+        if (n.closest("svg")) return false;
         const r = n.getBoundingClientRect();
         if (r.width === 0 || r.width > 12 || Math.abs(r.width - r.height) > 1) return false;
         // "Round" is decided on the RADIUS against half the side, not on a
@@ -126,7 +132,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
         return pct || radius >= r.width / 2 - 0.5;
       }).map((n) => `${n.tagName.toLowerCase()}[${n.getAttribute("data-testid") ?? "-"}] ${Math.round(n.getBoundingClientRect().width)}px`),
     );
-    expect(round, `round things in the card: ${JSON.stringify(round)}`).toHaveLength(1);
+    expect(round, `round things in the card: ${JSON.stringify(round)}`).toHaveLength(0);
 
     // 2) IT DOES NOT RESIZE. «it should not resize on click»: the old trigger
     //    narrowed under the finger that had just clicked it (measured 93.8px

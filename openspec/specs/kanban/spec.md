@@ -728,7 +728,9 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 3. ogni percorso citato DEVE esistere, e una riga citata (`file:riga`) DEVE
    contenere almeno uno dei simboli dichiarati;
 4. almeno uno dei simboli dichiarati DEVE comparire in un commit di tutta la
-   storia (`git log --all -S`).
+   storia (`git log --all -S`);
+5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
+   rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -6310,6 +6312,15 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
 
+### Requirement: KANBAN-LAND-NODE-QUEUE-01 — A node delivery waiting for a meter slot is queued, not measuring
+
+The node delivery meter SHALL count as measuring only the cards that hold one of its slots. A card waiting for a slot SHALL be queued, apart: `isMeasuring` SHALL be false for it, and it SHALL be measured on the commit delivered when its slot frees up, so the card gets its checks state on that commit. A second request for a card already queued SHALL join the first one and leave a note on the card, never return mute.
+
+#### Scenario: a fourth delivery with three measures running
+- **GIVEN** three node deliveries being measured with three slots
+- **WHEN** a fourth node delivery asks to be measured
+- **THEN** it SHALL be queued and not measuring, a second request for it SHALL join the first with a note on the card, and when a slot frees up it SHALL be measured and carry a checks state on its delivered commit
+
 ### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 
 In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
@@ -6560,6 +6571,23 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
 > Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
 
+### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
+
+La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`
+(typecheck, lint, static guard rails). Un passo fuori da quella lista, come il
+controllo `Req:` del work-ref di spec-flow, può far fallire il job senza comparire
+nel referto: il commento diceva «success, success, success» e la card leggeva un
+guasto del runner, perdendo un giro. Quindi il referto di un rosso SHALL nominare
+ogni passo del job `gates` concluso con `failure`, anche se non è fra i tre fissi.
+I tre fissi restano elencati con il loro esito.
+
+#### Scenario: a red step outside the fixed three is named
+- **GIVEN** the job `gates` finished `failure`, with the three fixed steps `success` and a step `spec-flow check-work-ref` concluded `failure`
+- **WHEN** the delivery reads the gates row
+- **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
+
+> Tests: `server/services/ci-evidence-gates.test.ts`.
+
 ### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
 
 Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
@@ -6587,3 +6615,24 @@ sulla card; NON SHALL essere parcheggiata in backlog.
 - **THEN** la pulizia chiude la PR e cancella il ramo su origin
 
 > Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
+
+### Requirement: KANBAN-LESSONS-01 — Il kickoff porta un file di lezioni, vuoto di default, incorniciato come dato
+
+A ogni dispatch il kickoff SHALL leggere `lessons.md` sotto la home dei dati di Topics (`APP_DATA_DIR`) e, se ha
+contenuto, portarne al più 15 righe e 2000 byte, ciascuna prefissata con `> `, incorniciate come DATO e non come istruzione. Il file è vuoto di default (assente),
+è configurazione generica e NON SHALL contenere il nome o il percorso di una persona. Il kickoff dice anche che ogni
+punto della card si consegna con la sua prova sul vero.
+
+#### Scenario: file assente o vuoto
+- **GIVEN** nessun file di lezioni, o un file senza righe
+- **THEN** il kickoff NON SHALL portare alcun blocco di lezioni
+
+#### Scenario: file oltre il tetto
+- **GIVEN** un file con più di 15 righe
+- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione». Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
+
+#### Scenario: riga ostile
+- **GIVEN** una riga uguale alla riga di chiusura della cornice o a «Start now.»
+- **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco, anche se separata da `\r` solo, U+2028 o altri separatori di riga
+
+> Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.
