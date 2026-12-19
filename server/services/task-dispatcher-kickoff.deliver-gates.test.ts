@@ -40,7 +40,6 @@ describe("kickoff names the pre-delivery gate", () => {
       "gates:fast",
       "typecheck",
       "check:deadcode-blindspots",
-      "check:demo",
       "spec-flow check-work-ref",
     ]) {
       expect(cmd).toContain(part);
@@ -48,6 +47,9 @@ describe("kickoff names the pre-delivery gate", () => {
     // Checks already in gates:fast must not run twice.
     expect(cmd).not.toContain("check:identifier-language");
     expect(cmd).not.toContain("check:spec-coverage");
+    // check:demo (and build:landing, which only it needs) fail on a clean main: out of the script.
+    expect(cmd).not.toContain("check:demo");
+    expect(cmd).not.toContain("build:landing");
     // `&&` chain: any red check makes the whole script exit non-zero.
     expect(cmd).not.toContain(";");
     expect(cmd).not.toContain("||");
