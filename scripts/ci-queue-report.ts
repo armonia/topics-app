@@ -12,8 +12,13 @@
  *
  * USAGE (needs `gh` logged in)
  *   bun run scripts/ci-queue-report.ts [--hours 24] [--json]
- *   --alarm  exit 1 when PR verdict p50 > 15 min (run hourly over 6 h by ci-slow-alarm.yml)
- *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 25 min
+ *   --alarm  exit 1 when PR verdict p50 > 15 min, the tripwire (run hourly over 6 h by ci-slow-alarm.yml)
+ *   --bar  exit 1 when job wait p50 > 2 min, job wait p90 > 10 min or PR verdict p50 > 3 min;
+ *          the 3 min verdict gate is BAR_VERDICT_P50_MIN
+ *
+ * The text output also says where a PR verdict's minutes go: for each job of the PR runs, when it ends
+ * (minutes from the run's creation, p50), how long it waited and how long it ran. The job that ends last
+ * is the one holding the verdict.
  */
 
 const REPO = "armonia/topics-app";
@@ -34,7 +39,16 @@ export type Report = {
   prVerdictP90: number | null;
   prRunsRed: number;
   prRunsDone: number;
+  /** PR runs only, latest-ending job first: what holds the verdict. */
+  prPath: PathStep[];
 };
+
+export type PathStep = { job: string; n: number; endP50: number; waitP50: number; execP50: number };
+
+/** Matrix legs and shards are one job: "e2e (chromium, 2/6)" and "unit 3/8" read as "e2e" and "unit". */
+export function jobKey(name: string): string {
+  return name.replace(/\s*\(.*\)\s*$/, "").replace(/\s+\d+\/\d+$/, "").trim();
+}
 
 const MIN = 60_000;
 
@@ -55,6 +69,7 @@ export function report(runs: Run[], jobs: Job[], hours: number): Report {
   const busyMinutes = execs.reduce((a, b) => a + b, 0);
 
   const verdicts: number[] = [];
+  const path = new Map<string, { end: number[]; wait: number[]; exec: number[] }>();
   let red = 0;
   for (const r of runs) {
     if (r.event !== "pull_request" || r.status !== "completed" || r.conclusion === "cancelled") continue;
@@ -62,7 +77,16 @@ export function report(runs: Run[], jobs: Job[], hours: number): Report {
     if (own.length === 0) continue;
     verdicts.push((Math.max(...own.map((j) => j.done!)) - r.created) / MIN);
     if (r.conclusion === "failure") red++;
+    for (const j of own) {
+      const k = jobKey(j.name);
+      const p = path.get(k) ?? { end: [], wait: [], exec: [] };
+      p.end.push((j.done! - r.created) / MIN);
+      p.wait.push((j.started! - j.created) / MIN);
+      p.exec.push((j.done! - j.started!) / MIN);
+      path.set(k, p);
+    }
   }
+  const prPath = [...path].map(([job, p]) => ({ job, n: p.end.length, endP50: round(rankValue(p.end, 0.5)), waitP50: round(rankValue(p.wait, 0.5)), execP50: round(rankValue(p.exec, 0.5)) })).sort((a, b) => b.endP50 - a.endP50);
   return {
     hours,
     runs: runs.length,
@@ -76,19 +100,27 @@ export function report(runs: Run[], jobs: Job[], hours: number): Report {
     prVerdictP90: verdicts.length ? round(rankValue(verdicts, 0.9)) : null,
     prRunsRed: red,
     prRunsDone: verdicts.length,
+    prPath,
   };
 }
 
 /**
- * The bar every CI speed change is measured against (openspec/changes/ci-elastic-capacity). Sized for the
- * capacity Attilio chose on 10/12 (GitHub's free slots, the Hetzner node and his PC, nothing paid): a queue
- * that drains between bursts, not one that is always empty.
+ * The bar every CI speed change is measured against. The verdict gate is the 3 min of card e76100eb
+ * (17/12, 6 h: the PR path sits at 11 min as built: changes ends at 1.4 min, gates runs 3.5 min after it,
+ * a unit shard 4.1 min), so the bar stays red until the jobs get shorter; ALARM below is the 15 min tripwire.
  */
+export const BAR_VERDICT_P50_MIN = 3;
+export const TARGET_VERDICT_P50_MIN = 3;
+export function targetLine(r: Report): string {
+  if (r.prVerdictP50 === null) return `TARGET: PR verdict p50 not measured (target ${TARGET_VERDICT_P50_MIN} min)`;
+  const gap = round(r.prVerdictP50 - TARGET_VERDICT_P50_MIN);
+  return `TARGET: PR verdict p50 ${r.prVerdictP50} min, target ${TARGET_VERDICT_P50_MIN} min, ${gap > 0 ? `${gap} min over` : "met"}`;
+}
 export function barFailures(r: Report): string[] {
   const out: string[] = [];
   if (!(r.waitP50 <= 2)) out.push(`job wait p50 ${r.waitP50} min > 2`);
   if (!(r.waitP90 <= 10)) out.push(`job wait p90 ${r.waitP90} min > 10`);
-  if (r.prVerdictP50 === null || !(r.prVerdictP50 <= 25)) out.push(`PR verdict p50 ${r.prVerdictP50} min > 25`);
+  if (r.prVerdictP50 === null || !(r.prVerdictP50 <= BAR_VERDICT_P50_MIN)) out.push(`PR verdict p50 ${r.prVerdictP50} min > ${BAR_VERDICT_P50_MIN}`);
   return out;
 }
 
@@ -143,6 +175,10 @@ if (import.meta.main) {
     console.log(`CI, last ${hours} h: ${r.runs} runs, ${r.jobsRun} jobs run, ${r.queuedNeverStarted} cancelled before getting a runner`);
     console.log(`job wait p50 ${r.waitP50} min, p90 ${r.waitP90} min; job run p50 ${r.execP50} min; runners busy on average ${r.busyAvg}`);
     console.log(`PR verdict p50 ${r.prVerdictP50} min, p90 ${r.prVerdictP90} min; red ${r.prRunsRed} of ${r.prRunsDone}`);
+    if (r.prPath.length) {
+      console.log("PR runs, where the verdict's minutes go (p50, minutes; ends = from the run's creation):");
+      for (const p of r.prPath.slice(0, 12)) console.log(`  ${p.job.padEnd(28)} ends ${String(p.endP50).padStart(5)}  waits ${String(p.waitP50).padStart(4)}  runs ${String(p.execP50).padStart(4)}  (${p.n} jobs)`);
+    }
   }
   if (argv.includes("--alarm")) {
     const fails = alarmFailures(r);
@@ -151,6 +187,7 @@ if (import.meta.main) {
   }
   if (argv.includes("--bar")) {
     const fails = barFailures(r);
+    console.error(targetLine(r));
     for (const f of fails) console.error(`BAR: ${f}`);
     process.exit(fails.length ? 1 : 0);
   }

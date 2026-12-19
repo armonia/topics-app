@@ -113,8 +113,8 @@ describe("plantBranch, base commit precondition", () => {
     const r = await planterFor(repo).plantBranch({ projectId: "p", branch: "card/work", baseSha: missing, bundle: bundleBytes });
     expect(r.planted).toBe(false);
     expect(r.commit).toBeNull();
-    expect(r.reason).toContain("01234567");
-    expect(r.reason).toContain("nemmeno dopo un fetch di origin");
+    expect(r.reason).not.toContain("01234567");
+    expect(r.reason).toContain("nemmeno dopo aver aggiornato da origin");
     expect(() => git(repo, "rev-parse", "--verify", "-q", "refs/heads/card/work")).toThrow();
   }, T);
 
@@ -143,8 +143,8 @@ describe("plantBranch, base commit precondition", () => {
     git(repo, "switch", "-q", "main");
     const r = await planterFor(repo).plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
     expect(r.planted).toBe(false);
-    expect(r.reason).toContain("git fetch dal bundle è fallito");
-    expect(r.reason).toContain(own.slice(0, 8));
+    expect(r.reason).toContain("non si è potuto scaricare");
+    expect(r.reason).not.toContain(own.slice(0, 8));
     expect(git(repo, "rev-parse", "refs/heads/card/work")).toBe(own);
   }, T);
 });
@@ -294,7 +294,7 @@ describe("plantBranch, branch checked out in a linked worktree", () => {
 
     const r = await planterFor(repo).plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundle2 });
     expect(r.planted).toBe(false);
-    expect(r.reason).toContain("worktree sporco");
+    expect(r.reason).toContain("modifiche non salvate");
     expect(git(repo, "rev-parse", "card/work")).toBe(localTip);
   }, T);
 });
@@ -340,7 +340,6 @@ describe("plantBranch on a loaded machine", () => {
     const r = await planter.plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
     expect(r.planted).toBe(false);
     expect(r.reason).toContain("non ha risposto");
-    expect(r.reason).toMatch(/scaduto dopo \d+\.\d s/);
     expect(r.reason).not.toContain("non è valido");
   }, T);
 
@@ -355,6 +354,6 @@ describe("plantBranch on a loaded machine", () => {
     });
     const r = await planter.plantBranch({ projectId: "p", branch: "card/work", baseSha, bundle: bundleBytes });
     expect(r.reason).toContain("non è valido");
-    expect(r.reason).toMatch(/uscito con 128 dopo \d+\.\d s: error: not a bundle/);
+    expect(r.reason).not.toContain("not a bundle");
   }, T);
 });
