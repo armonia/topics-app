@@ -576,7 +576,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       }
       // Several measures at once, up to the checks gate's own cap: a measure lasts as long as its CI.
       if (unmeasuredInReview(t) && !coveredWithoutBar(t)) {
-        if (reviewSweep.isMeasuring(t.id) || nodeMeter.isMeasuring(t.id)) continue; // already running: not a queue for it
+        // Already running, or queued in the node meter (measured as soon as a slot frees up): not a queue for it.
+        if (reviewSweep.isMeasuring(t.id) || nodeMeter.isMeasuring(t.id) || nodeMeter.isQueued(t.id)) continue;
         if (reviewSweep.hasFreeSlot() && !cardTurnIsLive(t)) {
           void remeasureInReview(t).catch((err) => console.warn(`[review-sweep] ${t.id.slice(0, 8)}: misura fallita:`, err));
         }

@@ -6310,6 +6310,15 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
 
+### Requirement: KANBAN-LAND-NODE-QUEUE-01 — A node delivery waiting for a meter slot is queued, not measuring
+
+The node delivery meter SHALL count as measuring only the cards that hold one of its slots. A card waiting for a slot SHALL be queued, apart: `isMeasuring` SHALL be false for it, and it SHALL be measured on the commit delivered when its slot frees up, so the card gets its checks state on that commit. A second request for a card already queued SHALL join the first one and leave a note on the card, never return mute.
+
+#### Scenario: a fourth delivery with three measures running
+- **GIVEN** three node deliveries being measured with three slots
+- **WHEN** a fourth node delivery asks to be measured
+- **THEN** it SHALL be queued and not measuring, a second request for it SHALL join the first with a note on the card, and when a slot frees up it SHALL be measured and carry a checks state on its delivered commit
+
 ### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 
 In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
