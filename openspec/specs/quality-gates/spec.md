@@ -1563,11 +1563,16 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 - **WHEN** quel gruppo fallisce ed esce dalla coda, senza nessun push su `main`
 - **THEN** la fine della sua CI SHALL far partire `auto-bump.yml` (`workflow_run` anche su `gh-readonly-queue/main/**`), che SHALL trovare la coda vuota e spingere il bump senza aspettare il prossimo merge ne' il `schedule`, che GitHub non rispetta (7 run in quattro giorni a dicembre 2026)
 
-### Requirement: GATE-37 — Il piano e2e della PR sta fuori dal percorso critico e i test dei file toccati girano una volta
+### Requirement: GATE-37 — La PR non lancia e2e, la coda li lancia tutti e i test dei file toccati girano una volta
 
-Su `pull_request` il piano delle shard e2e SHALL essere fatto dal job `pr-e2e-plan`, che aspetta solo `changes` e
-che solo `e2e` aspetta: `changes`, `gates`, `unit-scope`, `unit-shard` e `unit` NON SHALL dipendere da esso, nemmeno
-in modo transitivo. I test dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
+Su `pull_request` NON SHALL girare nessun job del tier e2e (`hcloud`, `prepare-e2e`, `e2e-lane`, `client-bundle`,
+`e2e`, `living-doc`), qualunque sia il diff: la PR fa solo i controlli veloci, e il gruppo di merge fa girare tutte le
+shard sull'albero esatto che main ricevera' (18/12/2026: con 20 job insieme sul piano Free, due CI complete per card
+fermavano la coda per ore). Su `merge_group` il job `e2e (0)` SHALL far girare, accanto alle otto shard, le spec e2e
+legate ai file che il diff del gruppo tocca, anche fuori dal tier PR (`check:e2e-touched --base` = `merge_group.base_sha`),
+che fino al 18/12/2026 giravano sulla PR: senza, un cambio a una superficie solo-nightly arriverebbe su main non misurato.
+`unit-scope` NON SHALL dipendere da `changes`: parte con la run, accanto a `changes`, cosi' le shard unit di un diff largo
+aspettano il piu' lento dei due e non la loro somma. I test unit dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
@@ -1577,10 +1582,13 @@ Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lascia
 Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
 #### Scenario: PR stretta
-- **THEN** il piano e2e non ritarda gates e unit, e i test toccati girano solo in `gates`
+- **THEN** nessun job e2e parte, e i test toccati girano solo in `gates`
 
 #### Scenario: PR larga
 - **THEN** i test toccati girano solo negli `unit-shard`
+
+#### Scenario: gruppo di merge
+- **THEN** girano le otto shard e `e2e (0)` con le spec toccate dal diff del gruppo; il push su main non ha `e2e (0)`
 
 #### Scenario: merge_group e push
 - **THEN** nessuna differenza di job, passi, dipendenze o matrice rispetto alla base con `origin/main`, salvo quelle dichiarate
@@ -1595,7 +1603,7 @@ Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenz
 
 > Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con la base su `origin/main`).
 
-#### Scenario: gates aspetta il piano, o il piano torna in `changes`, o i test toccati girano due volte
+#### Scenario: un job e2e torna sulla PR, o le spec toccate escono dalla coda, o i test toccati girano due volte
 - **THEN** il test SHALL diventare rosso
 
 ### Requirement: QG-CI-QUARANTINE-01 - Solo un'instabilità provata su main entra in quarantena, e ne esce o fa rosso
@@ -1643,3 +1651,14 @@ A ogni evento di una PR (apertura, push, pronta, bozza, chiusura) la CI SHALL ri
 #### Scenario: Due change con lo stesso id
 - **WHEN** due change attive aggiungono MOBILE-CHROME-14
 - **THEN** `check:req-ids` esce 1 e nomina entrambe
+
+### Requirement: QG-E2E-SHADOW-01 - La quarantina e2e per 48 ore registra soltanto, in ombra
+Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi passa sullo stesso commit di main (nella forma dei risultati di Playwright, `flaky`), il file, il titolo, il progetto, i tentativi, il primo errore, lo sha e la run, in `e2e-shadow.json` sul ramo `ci-state`. La registrazione SHALL NOT cambiare nessun esito della CI: né il codice d'uscita degli shard, né `quarantine.json`, né quali test girano; un rapporto illeggibile significa «nulla visto». Attivare una quarantena e2e vera SHALL essere deciso dalla regia sui numeri registrati.
+
+#### Scenario: un test e2e fallisce e poi passa sullo stesso commit
+- **WHEN** un rapporto Playwright ha un test con un risultato rosso seguito da uno verde
+- **THEN** il test è registrato con file, titolo, tentativi e primo errore
+
+#### Scenario: in ombra nessun esito cambia
+- **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
+- **THEN** esce 0 e non scrive `quarantine.json`

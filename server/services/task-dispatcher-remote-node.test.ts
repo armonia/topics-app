@@ -1356,7 +1356,7 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
     // ONE note only, and it names the node.
     const note = h.comments().filter((c) => c.content.includes("Portatile"));
     expect(note.length).toBeGreaterThanOrEqual(1);
-    expect(h.comments().some((c) => c.content.includes("piantato in questo checkout"))).toBe(true);
+    expect(h.comments().some((c) => c.content.includes("è arrivato in questo checkout"))).toBe(true);
     // A planted branch asks nobody anything: no `human_ask`, or it would never land alone nor bounce on a red.
     expect(t.humanAsk).toBeUndefined();
     // The slot is released: the run is over.
@@ -1534,8 +1534,8 @@ describe("il bundle presuppone il commit di base", () => {
     });
 
     expect(out.planted).toBe(false);
-    expect(out.reason).toContain("abcdef01");
-    expect(out.reason).toContain("fetch di origin");
+    expect(out.reason).toContain("aggiornato da origin");
+    expect(out.reason).not.toContain("abcdef01");
     // The rule (cd9f7cfed8): ONE bounded fetch of origin when this clone is behind,
     // the check asked again, and never a whole-history bundle nor a second fetch.
     expect(ranGit.map((a) => a[0])).toEqual(["cat-file", "fetch", "cat-file"]);

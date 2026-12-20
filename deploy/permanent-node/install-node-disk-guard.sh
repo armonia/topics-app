@@ -6,7 +6,7 @@ set -eu
 install -m 755 "$(dirname "$0")/node-disk-guard.sh" /usr/local/sbin/node-disk-guard
 mkdir -p /var/lib/node-disk-guard /etc/systemd/journald.conf.d
 # journald con un tetto (prima solo il vacuum di nodo-pulizia ogni 6 ore)
-printf '[Journal]\nSystemMaxUse=500M\nSystemKeepFree=10G\n' > /etc/systemd/journald.conf.d/tetto.conf
+printf '[Journal]\nSystemMaxUse=2G\nSystemKeepFree=10G\n' > /etc/systemd/journald.conf.d/tetto.conf
 cat > /etc/systemd/system/node-disk-guard.service <<'U'
 [Unit]
 Description=Guardiano del disco del nodo (pulizia dei bacini, rosso sotto il 25% libero)

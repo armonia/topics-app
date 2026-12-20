@@ -140,6 +140,7 @@ export async function runVis(args: string[]): Promise<Result> {
       const r = run("ffmpeg", ["-loglevel", "error", "-y", "-i", file, "-vf", "fps=1/2,scale=320:-1,tile=4x4", "-frames:v", "1", out]);
       return r.code === 0 ? { code: 0, out } : fail(r.stderr);
     }
+    case "affianca":
     case "side-by-side": {
       const imgs = positional(rest, ["--out", "--labels"]);
       if (imgs.length < 2 || imgs.length > 4) return fail("usage: topics vis side-by-side IMG IMG [IMG [IMG]] [--out FILE]", 2);
