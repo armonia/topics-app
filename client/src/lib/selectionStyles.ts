@@ -1019,14 +1019,14 @@ export const CHROME_ROW_TAB_RESERVE_LEFT = 'pl-[56px] md:pl-[46px]';
  *     sia il rientro delle pane che NON passano sotto (`paneCellTopInset`) sia
  *     il varco in cima alla conversazione (l'`Header` di Virtuoso).
  */
-export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-10 flex-shrink-0 overflow-hidden min-w-0';
+export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-11 md:h-10 flex-shrink-0 overflow-hidden min-w-0';
 
 /** L'altezza della riga di chrome come variabile CSS, da mettere sulla card che
- *  possiede la barra. `h-10` = 40: il valore vive qui perché sia UN numero e non
- *  tre, e {@link CHROME_ROW_CONTENT_H} è lo stesso numero visto dall'aritmetica
- *  dell'incasso — l'uguaglianza la controlla `selectionStyles.test.ts`. */
+ *  possiede la barra. `h-10` = 40, sotto i 768px {@link CHROME_BAR_PHONE_H} = 44 (`h-11`: i TAB_BUTTON da
+ *  44 uscivano di 2px); {@link CHROME_ROW_CONTENT_H} è lo stesso numero: li lega `selectionStyles.test.ts`. */
 export const CHROME_BAR_H = 40;
-export const CHROME_BAR_H_VAR = { '--chrome-bar-h': `${CHROME_BAR_H}px` } as CSSProperties;
+export const CHROME_BAR_PHONE_H = 44;
+export const CHROME_BAR_H_VAR = { '--chrome-bar-h': 'var(--chrome-row-h)' } as CSSProperties;
 /**
  * The same row with the tabs at the side ({@link CHROME_ROW_SIDE_PX}): 46. Only
  * the title row of a desktop cell wears it, a branch that never renders below
@@ -1036,24 +1036,24 @@ export const CHROME_BAR_H_VAR = { '--chrome-bar-h': `${CHROME_BAR_H}px` } as CSS
  * frame between a resize and the flag catching up.
  */
 export const CHROME_BAR_SIDE =
-  'pane-chrome-bar chrome-glass flex items-center h-10 md:h-[46px] flex-shrink-0 overflow-hidden min-w-0';
+  'pane-chrome-bar chrome-glass flex items-center h-11 md:h-[46px] flex-shrink-0 overflow-hidden min-w-0';
 export const CHROME_BAR_SIDE_STYLE = { '--chrome-bar-h': `${CHROME_ROW_SIDE_PX}px` } as CSSProperties;
 /** The desktop chrome row for where the tabs are: the strip's, or the side's. */
 export function chromeRowPx(strip: boolean): number {
   return strip ? CHROME_BAR_H : CHROME_ROW_SIDE_PX;
 }
 /** The row the native traffic lights centre on, the height the client sends
- *  the shell: the phone layout's 40 (a narrow window), otherwise the desktop
+ *  the shell: the phone layout's 44 (a narrow window), otherwise the desktop
  *  row of the tabs' placement. */
 export function trafficLightsRowPx(phone: boolean, strip: boolean): number {
-  return phone ? CHROME_BAR_H : chromeRowPx(strip);
+  return phone ? CHROME_BAR_PHONE_H : chromeRowPx(strip);
 }
 export const CHROME_BAR_SUB =
-  'pane-chrome-bar chrome-glass flex items-center h-10 md:h-[34px] flex-shrink-0 overflow-hidden min-w-0';
+  'pane-chrome-bar chrome-glass flex items-center h-11 md:h-[34px] flex-shrink-0 overflow-hidden min-w-0';
 /** La variabile, per la card che possiede una barra subordinata. Va al POSTO di
  *  {@link CHROME_BAR_H_VAR}: uno stile in linea batte la classe, quindi i due
  *  insieme lascerebbero la riga a 40 con l'inchiostro appeso in cima. */
-export const CHROME_BAR_SUB_H_CLASS = '[--chrome-bar-h:40px] md:[--chrome-bar-h:34px]';
+export const CHROME_BAR_SUB_H_CLASS = '[--chrome-bar-h:44px] md:[--chrome-bar-h:34px]';
 
 /**
  * LA BARRA È GIÀ STATA SCAVALCATA: da qui in giù non va più riservata.
