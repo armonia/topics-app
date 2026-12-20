@@ -29,7 +29,7 @@ for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: width === 375 ? 800 : 900 });
       await goToApp(page);
 
-      const toggle = page.getByTestId("sidebar-toggle").first();
+      const toggle = page.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first();
       const tabSlot = page.getByTestId("title-inner-tab");
       if (width === 375) {
         await expect(toggle).toBeVisible({ timeout: 15_000 });
