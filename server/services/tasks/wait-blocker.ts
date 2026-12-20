@@ -22,12 +22,15 @@ export function namedWaitBlocker(db: Database, text: string, waiterId: string): 
 
 /**
  * A wait that names a card AND another condition ("wait for card X and measure it at 48 hours") is
- * compound: the card closing satisfies only the first part. Anything left once the card refs are
- * stripped that carries a number or a time unit is read as such a second condition.
+ * compound: the card closing satisfies only the first part. The second condition is a DURATION, a number
+ * directly followed by a time unit. Bare digits are not one: a PR number ("#4512") or an artifact name
+ * ("e2e-screens") sits in a wait that only names the card.
  */
+const DURATION = /(?<![\w.])\d+(?:[.,]\d+)?\s*(?:h|hr|hrs|hours?|ore|ora|d|days?|giorni|giorno|gg|min|mins|minutes?|minuti|settimane|settimana|weeks?|w)(?![\w])/i;
+
 function isCompoundWait(text: string): boolean {
   const rest = text.replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\b/gi, " ");
-  return /\d|\b(?:ore|ora|giorni|giorno|minuti|settimane|hours?|days?|minutes?|weeks?)\b/i.test(rest);
+  return DURATION.test(rest);
 }
 
 /**
