@@ -150,3 +150,11 @@ push: check step Gates (typecheck, lint, guard rails, budgets) changed
 # The lint of a PR diffs against the first parent of the merge commit; the queue branch of the step is unchanged.
 merge_group: gates step Lint client + relay worker + server (eslint) changed
 push: gates step Lint client + relay worker + server (eslint) changed
+
+# ci-artifact-retention (card cfab9c97): artifacts expire after 3 days, the storage quota is shared by the organization.
+merge_group: gates step Upload CI route-latency baseline changed
+merge_group: e2e step Upload countdown evidence changed
+merge_group: screens step Upload e2e-screens changed
+push: gates step Upload CI route-latency baseline changed
+push: e2e step Upload countdown evidence changed
+push: screens step Upload e2e-screens changed
