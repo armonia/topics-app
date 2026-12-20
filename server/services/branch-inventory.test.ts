@@ -152,3 +152,24 @@ describe("scanBranchesOutsideBase", () => {
     });
   });
 });
+
+describe("scanBranchesOutsideBase concurrency", () => {
+  test("spawns at most a handful of rev-list counters at once", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const names = Array.from({ length: 40 }, (_, i) => `topics/b${i}`);
+    const run = async (_cwd: string, args: string[]) => {
+      if (args[0] === "rev-parse") return { code: 0, stdout: "", stderr: "" };
+      if (args[0] === "for-each-ref") return { code: 0, stdout: names.join("\n"), stderr: "" };
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return { code: 0, stdout: "3\n", stderr: "" };
+    };
+    const out = await scanBranchesOutsideBase("/repo", run, () => true);
+    expect(out.kind === "ok" && out.branches.length).toBe(40);
+    expect(out.kind === "ok" && out.branches[39]).toEqual({ name: "topics/b39", ahead: 3 });
+    expect(peak).toBeLessThanOrEqual(4);
+  });
+});

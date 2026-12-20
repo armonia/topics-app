@@ -192,6 +192,21 @@ export function charsPerTokenFrom(chars: number, realTokens: number): number {
   return Math.min(DEFAULT_CHARS_PER_TOKEN, Math.max(MIN_CHARS_PER_TOKEN, chars / realTokens));
 }
 
+// A tool input's serialized length, once per object. `dropOldest` re-estimates
+// the whole kept history for every candidate cut, and the same input objects
+// were stringified again on each pass: seconds of stopped loop on a long
+// session (card 85900bf0). Inputs are not mutated after they are built.
+const inputCharsMemo = new WeakMap<object, number>();
+function inputChars(input: unknown): number {
+  if (typeof input !== "object" || input === null) return JSON.stringify(input).length;
+  let n = inputCharsMemo.get(input);
+  if (n === undefined) {
+    n = JSON.stringify(input).length;
+    inputCharsMemo.set(input, n);
+  }
+  return n;
+}
+
 /**
  * The characters that reach the API, `overheadChars` (system + tool schemas)
  * included.
@@ -210,7 +225,7 @@ export function estimateChars(messages: AgentMessage[], overheadChars = 0): numb
       if (typeof b.content === "string") chars += b.content.length;
       else if (Array.isArray(b.content)) chars += charsOfNestedBlocks(b.content);
       else if (b.content != null) chars += JSON.stringify(b.content).length;
-      if (b.input) chars += JSON.stringify(b.input).length;
+      if (b.input) chars += inputChars(b.input);
     }
   }
   return chars;
