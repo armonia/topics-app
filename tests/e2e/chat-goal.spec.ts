@@ -207,10 +207,13 @@ test.describe("Obiettivo della chat", () => {
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
     await expect(page.getByTestId("goal-bar-toggle")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
 
+    await page.screenshot({ path: test.info().outputPath("goal-bar-visible.png") });
+
     // Hides the whole strip: only the icon to reopen it stays.
     await page.getByTestId("goal-hide").click();
     await expect(page.getByTestId("goal-bar")).toHaveCount(0);
     await expect(page.getByTestId("goal-bar-show")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("goal-bar-hidden.png") });
 
     // View only: the model still receives the goal.
     const block = (await systemBlocks(request)).find((b) => b.id === "synthetic:goal");
