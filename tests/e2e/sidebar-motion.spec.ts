@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @covers LAYOUT-02
  * @covers LAYOUT-28
  * @covers ROWEXIT-01
@@ -441,7 +441,7 @@ test.describe("Sidebar motion contract", () => {
     test("Pencil, with the list showing: the drawer gets out of the way", async ({ page }) => {
       await openPhone(page);
       // The pencil (mobile-chrome-feedback A6): the tap IS the new chat, so
-      // there is no menu step any more â€” the drawer closes over the draft
+      // there is no menu step any more — the drawer closes over the draft
       // straight from the door, which is what this probe samples.
       await page.getByTestId("pane-add-menu-trigger").tap();
       // Judged on the FIRST frame the drawer is off screen, sampled in the page:
