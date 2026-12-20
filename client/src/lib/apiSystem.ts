@@ -255,6 +255,8 @@ export interface AppBehaviorSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. `null` = on. */
   keepAwakeEnabled: boolean | null;
+  preJobAwakeMinutes: number | null; // keep-awake minutes before the next job; `null` = off
+  scheduleWakeEnabled: boolean | null; // macOS one-shot pmset wake before the next job; `null` = off
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
    *  is fetched. */
   calendarEnabled: boolean | null;
@@ -280,8 +282,7 @@ export interface AppBehaviorSettings {
   securityAlertsProjectId: string | null;
   topicsCheck: string | null;
   scheduledDelivery: string | null;
-  /** JSON list of declared mailboxes, one list to receive and to send (`server/mail/inbox/mailboxes.ts`). NULL = none declared. */
-  mailboxes: string | null;
+  mailboxes: string | null; // JSON list of declared mailboxes, one list to receive and to send; `null` = none declared
   /** Folder every worktree is created in. `null` = `<Topics home>/worktrees`. */
   worktreeRoot: string | null;
   /** Worktrees one project may keep before cleanup starts. `null` = 20. */
