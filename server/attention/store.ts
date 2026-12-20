@@ -1269,6 +1269,22 @@ export interface AttentionBootReader {
  * of the same facts; with an empty table only what is true now lights up.
  */
 export function recomposeAttentionOnBoot(reader: AttentionBootReader = {}): void {
+  for (const _ of recomposeSteps(reader)) { /* run to the end, no pause */ }
+}
+
+/**
+ * The same recomposition with the loop handed back every few subjects: the
+ * reader asks the DB and the registries per subject, and one pass over every
+ * subject held the loop for seconds right after a restart (card 85900bf0).
+ */
+export async function recomposeAttentionOnBootYielding(reader: AttentionBootReader = {}, every = 20): Promise<void> {
+  let n = 0;
+  for (const _ of recomposeSteps(reader)) {
+    if (++n % every === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
+function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, void> {
   // What THIS process already said before the recomposition (a reattached
   // turn's `stream:start`, a bridge's wait) is current: it survives the reread.
   const prior = new Map<string, LiveInputs>();
@@ -1321,6 +1337,7 @@ export function recomposeAttentionOnBoot(reader: AttentionBootReader = {}): void
     delete e.carriedHolds!.plan;
   }
   for (const [subject, e] of [...entries]) {
+    yield;
     const alive = reader.liveProcess ? reader.liveProcess(subject) : true;
     if (!alive) {
       const end = { cause: "restart" as const, commandsOwed: reader.commandOwed?.(subject) === true, subagentsOwed: reader.subagentOwed?.(subject) === true };
