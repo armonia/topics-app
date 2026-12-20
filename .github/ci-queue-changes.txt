@@ -185,3 +185,11 @@ merge_group: ink-budget step Frame and idle budgets (full speed) changed
 merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
 push: ink-budget step Frame and idle budgets (full speed) changed
 push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
+
+# ci-artifact-retention (card cfab9c97): artifacts expire after 3 days, the storage quota is shared by the organization.
+merge_group: gates step Upload CI route-latency baseline changed
+merge_group: e2e step Upload countdown evidence changed
+merge_group: screens step Upload e2e-screens changed
+push: gates step Upload CI route-latency baseline changed
+push: e2e step Upload countdown evidence changed
+push: screens step Upload e2e-screens changed
