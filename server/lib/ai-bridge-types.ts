@@ -5,6 +5,12 @@ export interface SpawnOpts {
   args: string[];
   cwd: string;
   env: Record<string, string>;
+  /**
+   * Share a host process with other sessions of the same `key` (protocol 5):
+   * up to `max` at once, retired after serving `lifetime`. A daemon that does
+   * not know the field starts a process of its own, so the program must run alone too.
+   */
+  pool?: { key: string; max: number; lifetime: number };
 }
 export interface SessionHandlers {
   /** A stdout NDJSON chunk arrived at byte `offset` in the durable store. */
