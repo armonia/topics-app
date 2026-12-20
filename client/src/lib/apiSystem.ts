@@ -215,6 +215,7 @@ export interface AppBehaviorSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  agentDeletableFolders: string | null;
   memGateCompressorPct: number | null;
   memGatePressureLevel: number | null;
   memGateFreeMb: number | null;

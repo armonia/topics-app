@@ -9,24 +9,18 @@
  * floor stopped it (card 41206288).
  */
 
-import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
+import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
-import { buildOutputInWorktree } from "./rm-guard-allow";
-
-/** True when the absolute path `abs` sits inside (or is) `dir`. */
-function insideDir(abs: string, dir: string): boolean {
-  const rel = relative(resolve(dir), abs);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
+import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
+import { looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
-const REASON_ROOT = "rm sulla radice o sulla home";
-const REASON_FORCED = "rm ricorsivo o forzato";
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
+const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
 const REASON_UNPARSED = "comando che non si riesce ad analizzare";
 
 /** Variables a target may start with, resolved from the environment the agent's shell inherits. */
@@ -181,7 +175,7 @@ function absoluteTarget(target: string, cwd: string | null): string | null {
 
 function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
   if (TEMP_ROOT.test(path)) return true;
-  if (includeCreated && buildOutputInWorktree(path, scope?.worktreeRoot)) return true;
+  if (includeCreated && (buildOutputInWorktree(path, scope?.worktreeRoot) || underErasableFolder(path, scope?.deletableFolders))) return true;
   if (scope?.tempDir) {
     if (insideDir(path, scope.tempDir)) return true;
     // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
@@ -292,34 +286,6 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   return allowed ? null : REASON_FORCED;
 }
 
-function nestedScripts(parts: WordPart[] | undefined, found: Script[]): void {
-  for (const part of parts ?? []) {
-    if (part.type === "CommandExpansion" || part.type === "ProcessSubstitution") {
-      if (part.script) found.push(part.script);
-    } else if (part.type === "DoubleQuoted" || part.type === "LocaleString") {
-      nestedScripts(part.parts, found);
-    } else if (part.type === "BraceExpansion" || part.type === "ExtendedGlob") {
-      nestedScripts(part.parts, found);
-    } else if (part.type === "ParameterExpansion" && part.operand) {
-      nestedScripts(part.operand.parts, found);
-    }
-  }
-}
-
-/**
- * Parts that can hold code `nestedScripts` does not reach: arithmetic, array
- * indexes, `${x/…}`, `${x:…}`. Inert parts (literals, quotes, plain `$x`) and
- * the ones it walks are not.
- */
-function opaqueParts(parts: WordPart[] | undefined): boolean {
-  return (parts ?? []).some((part) => {
-    if (part.type === "ArithmeticExpansion") return true;
-    if (part.type === "ParameterExpansion") return part.index !== undefined || !!part.slice || !!part.replace || opaqueParts(part.operand?.parts);
-    if (part.type === "DoubleQuoted" || part.type === "LocaleString" || part.type === "BraceExpansion" || part.type === "ExtendedGlob") return opaqueParts(part.parts);
-    return false;
-  });
-}
-
 /** Every `$(…)`, backtick and `<(…)` inside these words runs too: each is judged in a subshell. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
@@ -331,6 +297,19 @@ function judgeNested(words: (Word | undefined)[], state: ShellState): string | n
     if (verdict) return verdict;
   }
   return null;
+}
+
+/** A command nobody can name, run with arguments that look destructive. */
+function judgeOpaqueRun(args: Word[], state: ShellState, cwd: string | null): string | null {
+  return looksDestructive(args, (w) => literalWord(w, state), (t) => targetAllowed(t, cwd, state.scope), cwd) ? REASON_OPAQUE : null;
+}
+
+/** Code given as words that are not all literal: each unknown piece is read as an opaque variable, so a command word made of one is judged too. */
+function judgeOpaqueSource(words: Word[], state: ShellState): string | null {
+  const source = words.map(wordSkeleton).join(" ");
+  const script = parse(source);
+  const verdict = script.errors?.length ? null : judgeScript(script, { ...state, source });
+  return verdict ?? (words.some((w) => literalWord(w, state) === null) && mentionsRm(state) ? REASON_UNRESOLVED : null);
 }
 
 /** Shell code handed over as a string (`bash -c '…'`, `eval …`, a heredoc fed to a shell). */
@@ -378,7 +357,7 @@ function judgeShell(args: Word[], state: ShellState): string | null {
   if (!operand) return null;
   const value = literalWord(operand, state);
   // `bash -c "$C"`, `bash <(echo rm …)`: the code that will run is not in the command.
-  if (value === null) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+  if (value === null) return inline ? judgeOpaqueSource([operand], state) : mentionsRm(state) ? REASON_UNRESOLVED : null;
   return inline ? judgeSource(value, state) : null;
 }
 
@@ -399,10 +378,11 @@ function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefin
  */
 function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: string | null, feeder: boolean): string | null {
   if (name === "rm") return rmVerdict(args, state, cwd, feeder);
+  if (name === "ssh") return judgeSsh(args, state, false);
   if (SHELLS.has(name)) return judgeShell(args, { ...state, cwd });
   if (name === "eval") {
     const code = args.map((w) => literalWord(w, state));
-    if (code.some((c) => c === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+    if (code.some((c) => c === null)) return judgeOpaqueSource(args, { ...state, cwd });
     return judgeSource(code.join(" "), { ...state, cwd });
   }
   if (SOURCE_COMMANDS.has(name)) {
@@ -418,13 +398,45 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const value = literalWord(w, state);
     if (value === null) return false;
     const inner = basename(value);
-    return inner === "rm" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
+    return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
   });
-  if (at < 0) return null;
+  if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
+    const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
+    return opaque < 0 ? null : judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
+  }
   // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
   const movedCwd = args.slice(0, at).some((w) => /^(-C|-D|--chdir)/.test(w.value));
   const inner = basename(literalWord(args[at]!, state)!);
   return judgeInvocation(inner, args.slice(at + 1), state, movedCwd ? null : cwd, feeder || TARGET_FEEDERS.has(name));
+}
+
+/**
+ * `ssh [options] host command…`: the remote shell joins the arguments with spaces and parses them again, so
+ * they go through the same parser and floor as a local command. Where the host ends is not read (options
+ * take values), so every suffix of the arguments is judged: the host itself is a harmless command word.
+ * The remote machine owns none of this turn's folders, so no allowance of the local scope applies there;
+ * the one way through is `proveSshRm`, a closed list of plain absolute paths under a listed folder.
+ */
+function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | null {
+  const values = args.map((w) => plainWord(w, state));
+  if (mayProve && values.every((v): v is string => v !== null) && proveSshRm(values, state.scope)) return null;
+  const words = args.map((w) => literalWord(w, state));
+  const remote: ShellState = { ...state, cwd: null, scope: undefined };
+  if (words.some((w) => w === null)) {
+    if (mentionsRm(state)) return REASON_UNRESOLVED;
+    // `ssh host '$X -rf /etc'`, `ssh host $X -rf /etc`: only an opaque command word on the remote side is judged here.
+    const remoteWords = sshRemoteWords(args, (w) => literalWord(w, state));
+    const verdict = remoteWords.length ? judgeOpaqueSource(remoteWords, remote) : null;
+    return verdict === REASON_OPAQUE ? verdict : null;
+  }
+  for (let k = 0; k < words.length; k++) {
+    const source = words.slice(k).join(" ");
+    const script = parse(source);
+    if (script.errors?.length) return REASON_UNPARSED;
+    const verdict = judgeScript(script, { ...remote, source });
+    if (verdict) return verdict;
+  }
+  return null;
 }
 
 function judgeCommand(command: Command, state: ShellState): string | null {
@@ -433,8 +445,8 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   if (nested) return nested;
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
-  const text = state.source.slice(command.pos, command.end);
-  if (nameValue === null) return /\brm\b/.test(text) ? REASON_UNRESOLVED : null;
+  // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: asked when it mentions rm or its arguments look destructive.
+  if (nameValue === null) return /\brm\b/.test(state.source.slice(command.pos, command.end)) ? REASON_UNRESOLVED : judgeOpaqueRun(command.suffix, state, state.cwd);
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }
@@ -446,6 +458,7 @@ function judgeCommand(command: Command, state: ShellState): string | null {
       }
     }
   }
+  if (name === "ssh") return judgeSsh(args, state, command.redirects.length === 0);
   return judgeInvocation(name, args, state, state.cwd, false);
 }
 
@@ -553,60 +566,6 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
     scope,
   };
   return judgeScript(script, state);
-}
-
-/*
- * THE GUARD THE PARSER REPLACED, KEPT AS A FLOOR. Text patterns on each
- * `;&|`-segment, as main had them before RT-12. The parser reads the shell far
- * better, but a reader can always miss a form (a launcher it does not know, code
- * in `[[ … ]]`, an interpreter's `-e`), and every miss would let through
- * something this floor stopped. So a command this floor refuses passes only
- * when `provenSafe` shows, in the strict sense below, that it is safe.
- */
-const LEGACY_RM_FORCED = /\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)/;
-const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
-const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
-
-function legacyTargetAllowed(target: string, scope?: TurnScope): boolean {
-  if (target.includes("..")) return false;
-  const abs = isAbsolute(target) ? resolve(target) : scope?.cwd ? resolve(scope.cwd, target) : null;
-  if (abs === null) return false;
-  if (LEGACY_TEMP_ROOT.test(abs)) return true;
-  if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
-  return scope?.createdPaths?.has(abs) ?? false;
-}
-
-function legacyRmTargets(args: string[]): string[] {
-  const targets: string[] = [];
-  let afterDashes = false;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (!a) continue;
-    if (/^\d*>>?$/.test(a)) { i++; continue; }
-    if (/^\d*>>?\S/.test(a)) continue;
-    if (!afterDashes && a === "--") { afterDashes = true; continue; }
-    if (!afterDashes && a.startsWith("-")) continue;
-    targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
-  }
-  return targets;
-}
-
-function legacySegmentReason(segment: string, scope?: TurnScope): string | null {
-  const forced = LEGACY_RM_FORCED.test(segment);
-  const root = LEGACY_RM_ROOT.test(segment);
-  if (!forced && !root) return null;
-  const args = segment.slice(segment.search(/\brm\b/)).split(/\s+/).slice(1);
-  const targets = legacyRmTargets(args).map((t) => t.replace(/^["']|["']$/g, ""));
-  if (targets.length > 0 && targets.every((t) => legacyTargetAllowed(t, scope))) return null;
-  return root ? REASON_ROOT : REASON_FORCED;
-}
-
-function legacyRmRefusal(command: string, scope?: TurnScope): string | null {
-  for (const segment of command.split(/[;&|\n]+/)) {
-    const reason = legacySegmentReason(segment, scope);
-    if (reason) return reason;
-  }
-  return null;
 }
 
 /** Words that carry no code: literals, quotes, plain `$x`, plain braces. */
@@ -731,6 +690,8 @@ function proveCommand(command: Command, proof: Proof, cdCommits: boolean): boole
   if (!values.every((v): v is string => v !== null)) return false;
   if (NEUTRAL_COMMANDS.has(name)) return true;
   const cleared =
+    // A redirect on ssh writes a LOCAL file (`ssh h rm -r /srv/a>/home/u/x.db`), so none is allowed.
+    (name === "ssh" && command.redirects.length === 0 && proveSshRm(values, proof.shell.scope)) ||
     (name === "git" && values[0] === "rm" && proveGitRm(values.slice(1))) ||
     (name === "npm" && NPM_RM_VERBS.has(values[0] ?? "") && proveNpmRm(values.slice(1)));
   if (!cleared) return false;

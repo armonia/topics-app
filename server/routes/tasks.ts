@@ -1511,15 +1511,16 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (typeof body?.reason !== "string" || !body.reason.trim()) {
         return json({ error: "'reason' (string) is required", code: "invalid_input" }, 400);
       }
-      // Same project guard as every other agent write: only defer a task on this
-      // session's board.
+      // Same project guard as every other agent write: only defer a task on this session's board.
       const owned = svc.get(deferRoute.taskId, { projectId: sess.projectId })?.task;
       if (!owned) return json({ error: "task not found", code: "not_found" }, 404);
       const minutes = typeof body?.minutes === "number" && Number.isFinite(body.minutes) ? body.minutes : undefined;
+      // Only the explicit field makes a block on another card; free text in `reason` never does.
+      const untilTaskId = typeof body?.until_task_id === "string" && body.until_task_id.trim() ? body.until_task_id.trim() : undefined;
       try {
         const task = dispatcher
-          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes)
-          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent" });
+          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes, "agent", undefined, untilTaskId)
+          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent", untilTaskId });
         if (!dispatcher) {
           broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
           // Anche l'host degradato annuncia il park: qui la board è l'unico

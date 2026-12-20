@@ -47,4 +47,37 @@ describe("ramo di consegna solo in locale", () => {
     expect(t.machineId).toBe(MACHINE);
     expect(h.created).toEqual([]);
   });
+
+  it("a card sent back after its delivery (branch kept as prior_branch only) pushes it before the brief", async () => {
+    const calls: string[] = [];
+    const h = harness({
+      ensureBranchOnOrigin: async ({ branch }) => { calls.push(`push:${branch}`); return { ok: true as const }; },
+      createRun: async () => { calls.push("brief"); return { runId: "run-1" }; },
+    });
+    h.seed();
+    h.db.run("UPDATE tasks SET delivery_branch = NULL, prior_branch = 'topics/forgotten-epoch' WHERE id = ?", [TASK]);
+    await dispatch(h);
+    expect(calls).toEqual(["push:topics/forgotten-epoch", "brief"]);
+    expect(h.created[0]?.body).toMatchObject({ baseBranch: "topics/forgotten-epoch" });
+  });
+
+  it("a refused push of the prior branch keeps the card in todo, never in backlog, and no run starts", async () => {
+    const h = harness({ ensureBranchOnOrigin: async () => ({ ok: false as const, reason: "push rifiutato: rete" }) });
+    h.seed();
+    h.db.run("UPDATE tasks SET delivery_branch = NULL, prior_branch = 'topics/forgotten-epoch' WHERE id = ?", [TASK]);
+    await dispatch(h);
+    expect(h.task().status).toBe("todo");
+    expect(h.created).toEqual([]);
+  });
+
+  it("a branch already on origin is asked once and the run carries it unchanged", async () => {
+    const asked: string[] = [];
+    const h = harness({ ensureBranchOnOrigin: async ({ branch }) => { asked.push(branch); return { ok: true as const }; } });
+    h.seed();
+    h.db.run("UPDATE tasks SET delivery_branch = 'topics/urgent-piper' WHERE id = ?", [TASK]);
+    await dispatch(h);
+    expect(asked).toEqual(["topics/urgent-piper"]);
+    expect(h.created).toHaveLength(1);
+    expect(h.task().status).not.toBe("backlog");
+  });
 });
