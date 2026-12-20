@@ -165,6 +165,20 @@ describe("a refused worktree parks the card with the refusal, it is not retried 
     expect(task.dispatchError ?? "").toContain("git worktree failed (exit 128)");
   });
 
+  it("a base branch missing from origin goes back to todo with a note, never to backlog", async () => {
+    const h = harness(async () => { throw new Error("base branch 'topics/urgent-piper' is not on origin"); });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchRetryCap: 1 });
+    seedTask(h.db, "t1");
+
+    await h.dispatcher.tick(PID);
+    await flush();
+
+    expect(h.svc.get("t1")!.task.status).toBe("todo");
+    const comments = h.db.query("SELECT content FROM task_comments WHERE task_id = 't1'").all() as { content: string }[];
+    expect(comments.some((c) => c.content.includes("ramo base non è su origin"))).toBe(true);
+    expect(h.turns).toHaveLength(0);
+  });
+
   it("when the retry cap is spent the parking comment and dispatch_error carry the error message", async () => {
     const h = harness(async () => { throw new Error('No coding agent is available for model "sonnet".'); });
     h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchUseWorktree: true, dispatchRetryCap: 1 });
