@@ -11628,6 +11628,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50631315987",
       "shard": "5",
       "at": "2026-12-20T13:50:36.516Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "2",
+      "at": "2026-12-20T13:53:42.246Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"3d4f1171-a259-4a7e-9465-3801f888f398\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797774327213\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "3",
+      "at": "2026-12-20T13:53:33.585Z"
+    },
+    {
+      "file": "machine-stop-no-retry.spec.ts",
+      "title": "the landed card's chat says why in one line and offers no Riprova, after a reload too",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "4",
+      "at": "2026-12-20T13:50:33.900Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"1a85f380-7a69-46db-841e-eed3612ba176\"\nReceived string:        \"{\\\"6cfa95f2-1304-4c4f-8726-ebaf854569b5\\\":{\\\"id\\\":\\\"6cfa95f2-1304-4c4f-8726-ebaf854569b5\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:6cfa95f2\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-20T13:36:36.061Z\\\",\\\"updatedAt\\\":\\\"2026-12-20T13:36:36.061Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"df3c0aca-d2f4-4ad5-a048-8b96a4cd…",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "4",
+      "at": "2026-12-20T13:50:33.900Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "5",
+      "at": "2026-12-20T13:55:29.368Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "`/fork <text>` opens the branch and sends the text as its first message, not in the original",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "8",
+      "at": "2026-12-20T13:49:51.810Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "`/fork <text>`: while the branch's first turn runs, the copied history and the divider are on screen",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "7768b1e7e508810cedcd96de105c537087bb4476",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50631309517",
+      "shard": "8",
+      "at": "2026-12-20T13:49:51.810Z"
     }
   ]
 }
