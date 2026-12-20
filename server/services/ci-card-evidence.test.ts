@@ -1,6 +1,6 @@
 /** @covers CARD-EVIDENCE-01, PREVIEW-CI-SHOT-01 */
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fetchCardEvidence, pickEvidencePreview } from "./ci-card-evidence";
@@ -106,6 +106,60 @@ describe("attachCardEvidence on a real run layout", () => {
     const { comments, patches } = await run(["client/src/components/Sidebar/Row.tsx"]);
     expect(patches).toHaveLength(0);
     expect(comments.some((c) => /Nessuno scatto e2e mostra la parte di app toccata/.test(c.content ?? ""))).toBe(true);
+  });
+});
+
+/**
+ * A sample of the real thing: the 55 files of the `e2e-screens` artifact of CI run 50585238015, the
+ * files the card changed, and the real sources of the two specs it changed. A shot of an unrelated
+ * spec (`providers-level-1440.png`) is in the list and its name also matches a touched component.
+ */
+describe("attachCardEvidence on the sample of a real run", () => {
+  const fx = join(import.meta.dir, "__fixtures__", "card-evidence-run-50585238015");
+  const lines = (name: string) => readFileSync(join(fx, name), "utf8").split("\n").filter(Boolean);
+  const shots = lines("e2e-screens-files.txt");
+  const touched = lines("touched-files.txt");
+
+  async function runReal(currentPreview?: string) {
+    const prev = process.env.APP_DATA_DIR;
+    process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "cev-home-"));
+    const cwd = mkdtempSync(join(tmpdir(), "cev-cwd-"));
+    mkdirSync(join(cwd, "tests/e2e"), { recursive: true });
+    for (const s of ["machine-security-view", "model-panels-providers"]) writeFileSync(join(cwd, "tests/e2e", `${s}.spec.ts`), readFileSync(join(fx, `${s}.spec.ts.txt`), "utf8"));
+    try {
+      const { attachCardEvidence } = await import("./ci-card-evidence");
+      const comments: { content?: string; media?: string[] }[] = [];
+      const patches: { previewImage?: string }[] = [];
+      const svc = {
+        get: () => (currentPreview ? { task: { previewImage: currentPreview } } : undefined),
+        addComment: (c: { content?: string; media?: string[] }) => { comments.push(c); },
+        update: (u: { patch: { previewImage?: string } }) => { patches.push(u.patch); },
+      } as never;
+      await attachCardEvidence({ svc, taskId: `t-${Math.random()}`, run: realRunMock(shots.filter((f) => f !== "e2e-screens.txt"), touched), at: { sha: "deadbeefcafe0000", cwd } });
+      return { comments, patches };
+    } finally {
+      if (prev === undefined) delete process.env.APP_DATA_DIR; else process.env.APP_DATA_DIR = prev;
+    }
+  }
+
+  test("picks the shot of the spec the card wrote, not the lookalike of another spec", async () => {
+    const { comments, patches } = await runReal();
+    expect(patches).toHaveLength(1);
+    expect(patches[0]!.previewImage).toContain("machine-health-checks-1440.png");
+    expect(comments.some((c) => /Nessuno scatto/.test(c.content ?? ""))).toBe(false);
+  });
+
+  test("an agent's own preview file is left untouched", async () => {
+    const own = join(mkdtempSync(join(tmpdir(), "cev-own-")), "agent-shot.png");
+    writeFileSync(own, "png");
+    const { patches } = await runReal(own);
+    expect(patches).toHaveLength(0);
+  });
+
+  test("the automatic example-topic preview is replaced", async () => {
+    const { patches } = await runReal("/x/task-previews/99bfb5b7.png");
+    expect(patches).toHaveLength(1);
+    expect(patches[0]!.previewImage).toContain("machine-health-checks-1440.png");
   });
 });
 
