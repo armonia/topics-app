@@ -6708,23 +6708,22 @@ punto della card si consegna con la sua prova sul vero.
 
 > Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.
 
-### Requirement: KANBAN-WAIT-BLOCK-01 — An agent wait that names a card is a block on that card and ends with it
+### Requirement: KANBAN-WAIT-BLOCK-01 — A wait declared with `until_task_id` is a block on that card and ends with it
 
-A wait the agent writes as free text ("wait for card X") SHALL make the named card (an 8-character id or a full id, open, same project) the card's `blocked_by_task_id`; the text stays as the note. Only a wait that takes ONE card as the object of a wait verb counts: a card merely cited ("consegna pronta (card X aperta)") or one of several ("aspetta le figlie X, Y") is no block. When that blocker reaches done, the wait of every card it blocks SHALL be cleared (`wait_reason`, `wait_since`, `wait_streak`, `dispatch_deferred_until`) and the card SHALL go back to the queue.
+`wait_for_condition` SHALL accept an optional `until_task_id` (a full card id or its 8-character prefix). When it is given, that card (open, same project, not the waiting card) SHALL become the waiting card's `blocked_by_task_id` and the wait SHALL be marked to end with it; the free-text reason stays as the note. A bad id (unknown, ambiguous, another project, already closed, a loop) SHALL be refused before the wait is written. Free text SHALL NEVER make a block: a reason that names a card without the field is a timed wait like any other. When that blocker reaches done, the wait of every card declared on it SHALL be cleared (`wait_reason`, `wait_since`, `wait_streak`, `dispatch_deferred_until`) and the card SHALL go back to the queue.
 
-#### Scenario: the wait names a card
-- **GIVEN** a card that declares the wait "aspetta la card <id>" with an open card as `<id>`
-- **THEN** that card SHALL be its `blocked_by_task_id`
+#### Scenario: the wait declares a card
+- **GIVEN** a card that calls `wait_for_condition` with `until_task_id` naming an open card
+- **THEN** that card SHALL be its `blocked_by_task_id` and the reason SHALL stay as the note
 
-#### Scenario: the named card closes
-- **GIVEN** a waiting card blocked by a card through its wait
-- **WHEN** the blocking card goes to done
+#### Scenario: the declared card closes
+- **GIVEN** a waiting card blocked by a card through `until_task_id`
+- **WHEN** the blocking card goes to done (approve, land or a direct update)
 - **THEN** the waiting card SHALL be `queued`, with no `wait_reason` and no deferral window
 
-#### Scenario: the wait has a second condition
-- **GIVEN** a wait that names the card and also something else ("aspetta la card <id> e l'accesso al pc", "... a 48 ore")
-- **WHEN** the blocking card goes to done
-- **THEN** the wait SHALL keep its window: only a wait that is nothing but the card closing is released
+#### Scenario: free text only
+- **GIVEN** a wait whose reason names a card ("aspetta la card <id>", "consegna pronta (card <id> aperta)") but has no `until_task_id`
+- **THEN** the card SHALL have no blocker and SHALL keep its window when the named card closes
 
 > Tests: `server/services/tasks.wait-names-blocker.test.ts`.
 

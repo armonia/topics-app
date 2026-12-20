@@ -115,4 +115,4 @@ export function createTasksShared(db: Database, opts: ServiceOpts) {
     writeDeliverySheet: merged.writeDeliverySheet,
   };
 }
-export { applyNamedWaitBlocker, releaseWaitsOnBlocker } from "./wait-blocker";
+export { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker } from "./wait-blocker";
