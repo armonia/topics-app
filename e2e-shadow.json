@@ -10716,6 +10716,18 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50608373143",
       "shard": "5",
       "at": "2026-12-20T09:57:06.526Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "e0658031f397c16a33101e13b7256f87bb85b8e4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50617962556",
+      "shard": "8",
+      "at": "2026-12-20T11:30:19.946Z"
     }
   ]
 }
