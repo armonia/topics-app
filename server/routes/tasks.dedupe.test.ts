@@ -25,6 +25,12 @@ describe("a repeated request lands on the open card instead of making a twin", (
   };
   const commentsOf = async (id: string) =>
     ((await (await call(router, "GET", `/api/sessions/s1/tasks/${id}`))!.json()).comments as Array<{ content: string; kind: string }>);
+  // A blocker must not be parked in backlog: promote a freshly created card to todo.
+  const todoBlocker = async (text: string) => {
+    const made = await create({ text });
+    db.prepare("UPDATE tasks SET status = 'todo' WHERE id = ?").run(made.body.id);
+    return made;
+  };
   const count = () => (db.prepare("SELECT COUNT(*) AS n FROM tasks").get() as { n: number }).n;
 
   test("same normalized title: 200 deduped, one card, the new description on its thread", async () => {
@@ -101,7 +107,7 @@ describe("a repeated request lands on the open card instead of making a twin", (
    * patching the twin's blocker on absorption.
    */
   test("a repeated request carrying blockedByTaskId wires it onto the twin it absorbs into", async () => {
-    const blocker = await create({ text: "Theta blocker", status: "todo" });
+    const blocker = await todoBlocker("Theta blocker");
     const first = await create({ text: "Theta job" });
     expect(first.body.blockedByTaskId ?? first.body.blocked_by_task_id ?? null).toBeFalsy();
 
@@ -115,7 +121,7 @@ describe("a repeated request lands on the open card instead of making a twin", (
   });
 
   test("the REST body also accepts blocked_by_task_id snake_case", async () => {
-    const created = await create({ text: "snake case job", blocked_by_task_id: (await create({ text: "snake blocker", status: "todo" })).body.id });
+    const created = await create({ text: "snake case job", blocked_by_task_id: (await todoBlocker("snake blocker")).body.id });
     expect(created.status).toBe(201);
     const row = db.prepare("SELECT blocked_by_task_id FROM tasks WHERE id = ?").get(created.body.id) as { blocked_by_task_id: string | null };
     expect(row.blocked_by_task_id).not.toBeNull();

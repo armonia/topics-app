@@ -880,7 +880,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -1178,7 +1178,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -1219,7 +1219,7 @@
             },
             "until_task_id": {
               "type": "string",
-              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open and not parked in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -3524,7 +3524,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -3822,7 +3822,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -3863,7 +3863,7 @@
             },
             "until_task_id": {
               "type": "string",
-              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open and not parked in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -6159,7 +6159,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -6279,7 +6279,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -6320,7 +6320,7 @@
             },
             "until_task_id": {
               "type": "string",
-              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open and not parked in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -8393,7 +8393,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -8513,7 +8513,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -8554,7 +8554,7 @@
             },
             "until_task_id": {
               "type": "string",
-              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open and not parked in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -10665,7 +10665,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -10785,7 +10785,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -10826,7 +10826,7 @@
             },
             "until_task_id": {
               "type": "string",
-              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open and not parked in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -12815,7 +12815,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -12935,7 +12935,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. The blocker must NOT be in backlog (it never starts): rejected with invalid_input. Move it to todo first, or do not block. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -12976,7 +12976,7 @@
             },
             "until_task_id": {
               "type": "string",
-              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open and not parked in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [

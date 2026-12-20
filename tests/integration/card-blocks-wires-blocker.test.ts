@@ -37,14 +37,14 @@ describe("card opened with blocks", () => {
   test("the blocked card gets blocked_by_task_id set to the new card", async () => {
     const blocked = await open("Analisi del flusso di dispatch sotto carico");
     expect(await blockerOf(blocked.id)).toBeNull();
-    const blocker = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id });
+    const blocker = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id, status: "todo" });
     expect(await blockerOf(blocked.id)).toBe(blocker.id);
   });
 
   test("a blocker the card already has is not overwritten", async () => {
     const blocked = await open("Analisi del flusso di dispatch sotto carico");
-    const first = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id });
-    await open("Rimborso dei tentativi ai riavvii da rivedere", { blocks: blocked.id });
+    const first = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id, status: "todo" });
+    await open("Rimborso dei tentativi ai riavvii da rivedere", { blocks: blocked.id, status: "todo" });
     expect(await blockerOf(blocked.id)).toBe(first.id);
   });
 });
