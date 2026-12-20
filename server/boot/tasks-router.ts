@@ -182,9 +182,14 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
       return releasedDeliverySafe({
         repoPath: repo ?? null,
-        delivery: row ? { commit: row.c, branch: row.b } : null,
-        commitIsAncestor: (c) => commitIsAncestor(repo as string, c),
-        branchIsMerged: async (b) => (await branchStatusFromRepo(repo as string, b)) === "merged",
+        delivery: row ? { commit: row.c, branch: row.b ?? worktreeOfTask(taskId)?.branchName ?? null } : null,
+        commitIsAncestor: async (c) => (await commitIsAncestor(repo as string, c)) === true ? true : commitIsAncestor(repo as string, c, "origin/main"),
+        // A branch that is a plain ancestor of main (or origin/main) is already in: the content
+        // verdict can miss it when the tip equals main, so ancestry is asked first.
+        branchIsMerged: async (b) =>
+          (await commitIsAncestor(repo as string, `refs/heads/${b}`)) === true ||
+          (await commitIsAncestor(repo as string, `refs/heads/${b}`, "origin/main")) === true ||
+          (await branchStatusFromRepo(repo as string, b)) === "merged",
         listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
         dirtProbe: (p) => worktreeDirtProbe(p),
       });
