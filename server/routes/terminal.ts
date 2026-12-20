@@ -793,8 +793,15 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
         prompt = withDirectWorkPreamble(prompt, launch.agent);
-        const refusal = subagentLimitRefusal(parentKey, { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) });
+        // The memory gate is this machine's: it waits until we know the child stays here.
+        const spawnLive = { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) };
+        const refusal = subagentLimitRefusal(parentKey, spawnLive, { skipMemory: true });
         if (refusal) return errorResponse(429, refusal);
+        const localMemoryGate = (): Response | null => {
+          const memoryRefusal = subagentLimitRefusal(parentKey, spawnLive);
+          return memoryRefusal ? errorResponse(429, memoryRefusal) : null;
+        };
+        let machineBudgetRefusal: Response | null = null;
         // Il governo della board, e vale SOLO per chi appartiene a un task: una
         // chat dell'umano passa di qui senza che questo blocco la veda. Chi
         // invece è la sessione di un task dispatchato spende il tetto di
@@ -804,8 +811,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           const boardRefusal = boardSpawnRefusal(getDatabase(), { parentSessionKey: parentKey, cap: boardAgentCap(), ...boardSpawnMode() });
           if (!boardRefusal.ok) {
             if (boardRefusal.code === "depth") return errorResponse(429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own");
-            if (boardRefusal.code === "machine") return errorResponse(429, `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`);
-            return errorResponse(429, `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`);
+            if (boardRefusal.code === "machine") machineBudgetRefusal = errorResponse(429, `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`);
+            else return errorResponse(429, `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`);
           }
         }
         // WORKTREE-14, and the opt-in IS the point: without `isolation` the
@@ -851,6 +858,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             });
           }
         }
+        // From here the child runs on this machine: its memory is what the gates price.
+        const localGate = machineBudgetRefusal ?? localMemoryGate();
+        if (localGate) return localGate;
         // subagent-nativi: the engine, and the CLI only when the call asks for it.
         const choice = childRuntimeFor(body.runtime, () => isolation === "worktree"
           ? { ok: true, projectPath: null, worktreeId: null } // decided once the worktree exists
