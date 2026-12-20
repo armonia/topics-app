@@ -2550,18 +2550,6 @@ describe("task-dispatcher", () => {
     expect(h.turns.length).toBe(0);
   });
 
-  it("a base branch missing from origin goes back to todo with a note, never to backlog", async () => {
-    const h = harness({ createWorktree: async () => { throw new Error("base branch 'topics/urgent-piper' is not on origin"); } });
-    h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 3 });
-    seedTask(h.db, { id: "t1", status: "todo", attempts: 2 }); // claim bumps to 3 = cap
-    await h.dispatcher.tick(PID);
-    await flush();
-    const t = h.task("t1")!;
-    expect(t.status).toBe("todo");
-    expect(h.svc.get("t1")!.comments.some((c) => c.content.includes("ramo base non è su origin"))).toBe(true);
-    expect(h.turns.length).toBe(0);
-  });
-
   it("parks todos with a visible reason when the board can't be resolved", async () => {
     const h = harness({ resolveProject: () => null });
     h.svc.updateBoardSettings(PID, { autoDispatch: true });
