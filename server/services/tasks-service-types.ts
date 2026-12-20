@@ -10,7 +10,8 @@ import type { TaskComment, BoardSettings, TaskWeight, GlobalDispatchCap, GlobalC
 import type { Task, CreateTaskInput, UpdateTaskPatch, ListTasksInput } from "./task-shapes";
 
 /** One origin of closed cards: the fields the board's origin chips read, and how many cards have them. */
-export type DoneOrigin = Pick<Task, "createdBy" | "scheduled" | "assignedTo" | "channel" | "openerAgent" | "openerTopicId"> & { count: number };
+export type { DoneOrigin } from "../../shared/board-contract";
+import type { DoneOrigin } from "../../shared/board-contract";
 
 export interface ServiceOpts {
   now?: () => string;

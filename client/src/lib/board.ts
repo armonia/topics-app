@@ -1253,7 +1253,8 @@ export interface NightStatus {
 }
 
 /** Closed cards of one origin: what the origin chips read, and how many cards have it (server `doneOrigins`). */
-export type DoneOrigin = Pick<BoardTask, 'createdBy' | 'scheduled' | 'assignedTo' | 'channel' | 'openerAgent' | 'openerTopicId'> & { count: number };
+export type { DoneOrigin } from '../../../shared/board-contract';
+import type { DoneOrigin } from '../../../shared/board-contract';
 
 /** One project board's rows. `doneLimit` = only the N most recently closed
  *  cards (the other statuses stay whole), and then `doneTotal` says how many

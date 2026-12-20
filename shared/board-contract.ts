@@ -1,5 +1,6 @@
 import type { GlobalDispatchCapExtras } from './dispatch-pressure';
 import { TaskStatus } from './board-base';
+import type { ChannelKind, ChannelPlace } from './channel-origin';
 
 
 export const TASK_ACTION_ORIGINS = ['interface', 'mcp', 'api', 'system'] as const;
@@ -800,4 +801,15 @@ export function effectiveDispatchCap(cap: GlobalDispatchCap, recommended: number
 export function sizingDispatchCap(cap: GlobalDispatchCap, structural: number | null): number {
   if (isGlobalCapOff(cap) || cap.auto) return Math.max(1, structural ?? 3);
   return Math.max(1, cap.max);
+}
+
+/** Closed cards of one origin: what the origin chips read, and how many cards have it (server `doneOrigins`). */
+export interface DoneOrigin {
+  createdBy?: string | null;
+  scheduled?: { by: string; at: string | null };
+  assignedTo: string | null;
+  channel?: { topicId: string; name: string; kind: ChannelKind; place?: ChannelPlace; agent?: string };
+  openerAgent?: string;
+  openerTopicId?: string;
+  count: number;
 }
