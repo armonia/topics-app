@@ -8,7 +8,7 @@ export const MAX_REVIEW_BOUNCES = 3;
 /** Start of the question line; deduplication and cleanup key on it, never on the counter. */
 const ASK_MARKER = " — Questa card è già tornata in lavoro"; // allow-italian: matches the parked-wait text; allow-emdash: separator of the aspetta line
 /** Service note that restarts the count: bounces are counted only after the latest one. */
-export const BOUNCE_RESET_NOTE = "Tetto ai rimbalzi azzerato: una persona ha rimandato la card in lavoro."; // allow-italian: thread note a person reads
+const BOUNCE_RESET_NOTE = "Tetto ai rimbalzi azzerato: una persona ha rimandato la card in lavoro."; // allow-italian: thread note a person reads
 const RESET_LIKE = "Tetto ai rimbalzi azzerato%";
 const NOT_A_PERSON = new Set(["system", "dispatcher", "schedule"]);
 
