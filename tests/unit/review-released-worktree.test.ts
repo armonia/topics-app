@@ -7,12 +7,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../setup/bun-test-preload";
 import { createTasksRouter } from "../../server/routes/tasks";
 import { freshDb, makeCtx, call } from "../../server/routes/tasks-test-support";
 import { branchInMain, releasedDeliverySafe } from "../../server/boot/released-delivery";
 
 const git = (cwd: string, ...a: string[]) => {
-  const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...a]);
+  const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { env: gitEnv() });
   if (r.exitCode !== 0) throw new Error(r.stderr.toString());
 };
 
