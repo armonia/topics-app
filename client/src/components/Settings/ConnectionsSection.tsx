@@ -48,29 +48,29 @@ export function ConnectionsSection() {
     }
   }, []);
 
-  if (failed && !rows) return <p className="p-3 text-sm text-red-500" role="alert">{t('connections.error')}</p>;
+  if (failed && !rows) return <p className="p-3 text-prose text-red-500" role="alert">{t('connections.error')}</p>;
   if (!rows) return <div className="p-3"><Spinner /></div>;
-  if (rows.length === 0) return <p className="p-3 text-sm text-app-text-secondary" data-testid="connections-empty">{t('connections.empty')}</p>;
+  if (rows.length === 0) return <p className="p-3 text-prose text-app-text-secondary" data-testid="connections-empty">{t('connections.empty')}</p>;
 
   return (
     <ul className="flex flex-col divide-y divide-app-border" data-testid="connections-list">
       {rows.map((r) => (
         <li key={r.id} className="flex items-center gap-3 px-3 py-2" data-testid="connection-row" data-status={r.status}>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{r.name}</div>
-            <div className="truncate text-xs text-app-text-secondary">
+            <div className="truncate text-prose font-medium">{r.name}</div>
+            <div className="truncate text-mini text-app-text-secondary">
               {t(`connections.kind.${r.kind}`)}{r.usedBy ? ` · ${r.usedBy}` : ''}
             </div>
-            <div className="truncate text-xs text-app-text-secondary" data-testid="connection-last-check">
+            <div className="truncate text-mini text-app-text-secondary" data-testid="connection-last-check">
               {r.lastCheckAt ? t('connections.lastCheck', { t: when(r.lastCheckAt) }) : t('connections.neverChecked')}
             </div>
           </div>
-          <span className={`flex-none text-xs ${TONE[r.status]}`} data-testid="connection-status">
+          <span className={`flex-none text-mini ${TONE[r.status]}`} data-testid="connection-status">
             {t(`connections.status.${r.status}`, { t: when(r.expiresAt) })}
           </span>
           <button
             type="button"
-            className="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-app-hover disabled:opacity-50"
+            className="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-mini hover:bg-app-hover disabled:opacity-50"
             disabled={busy === r.id}
             onClick={() => void renew(r.id)}
             data-testid="connection-renew"
