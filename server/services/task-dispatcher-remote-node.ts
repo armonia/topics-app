@@ -24,7 +24,7 @@ import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
-import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
+import { NODE_UNREACHABLE_ERROR, isPersonSpeech, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
 import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
@@ -596,7 +596,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   function requeueOnSoleMachine(task: Task, machineId: string, note: string): boolean {
     const name = nodeName(machineId);
     const comments = svc.get(task.id)?.comments ?? [];
-    const last = comments.filter((c) => isThreadSpeech(c) || c.content.startsWith(SOLE_MACHINE_HEAD));
+    // Only a PERSON resets the count: an agent comment in the second run must not send the card round again, forever.
+    const last = comments.filter((c) => isPersonSpeech(c) || c.content.startsWith(SOLE_MACHINE_HEAD));
     const stalledBefore = last.at(-1)?.content.startsWith(SOLE_MACHINE_HEAD) ?? false;
     try { releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true }); }
     catch (err) { log(`nodo: la card ${task.id} non è tornata in coda`, err); return false; }

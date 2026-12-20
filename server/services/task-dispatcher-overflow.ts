@@ -386,8 +386,14 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (!deps.overflowMachines) return true;
     let candidates: OverflowMachine[] = [];
     try { candidates = deps.overflowMachines(); } catch { return true; }
-    const requires = effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview ?? null });
-    return candidates.some((m) => !skip.includes(m.id) && m.online && machineFitsRequires(m, requires));
+    const requires = effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview ?? null }) ?? [];
+    if (candidates.some((m) => !skip.includes(m.id) && m.online && machineFitsRequires(m, requires))) return true;
+    // The local machine counts too, listed or not: with its capabilities unknown it counts only for a card that requires nothing.
+    let localId: string | null = null;
+    try { localId = deps.node?.localMachineId?.() ?? null; } catch { /* unknown */ }
+    if (!localId || skip.includes(localId)) return false;
+    if (!deps.localCapabilities) return requires.length === 0;
+    try { return missingCapabilities(deps.localCapabilities(), requires).length === 0; } catch { return false; }
   }
   /**
    * MACHINE-72, work stealing: a Todo card the overflow placed on a machine
