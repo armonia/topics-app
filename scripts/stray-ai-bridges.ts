@@ -102,7 +102,7 @@ export function aiBridgesOfRun(runId: string): StrayDaemon[] {
  * editor, production, a system service) excuses nothing: only a run that is
  * provably someone else's does, so a real leak of ours is still judged.
  */
-export function pathsHeldByOtherRuns(ownRunId: string, paths: readonly string[]): Set<string> {
+function pathsHeldByOtherRuns(ownRunId: string, paths: readonly string[]): Set<string> {
   const held = new Set<string>();
   if (paths.length === 0) return held;
   const claim = (text: string) => {
@@ -239,4 +239,10 @@ if (/stray-ai-bridges\.ts$/.test(process.argv[1] ?? "")) {
     await reportAndEndStrays(strays);
     process.exit(strays.length > 0 ? 1 : 0);
   })();
+}
+
+/** The paths no live process of another run is using: what is left is this run's leak. */
+export function withoutPathsOfOtherRuns(ownRunId: string, paths: readonly string[]): string[] {
+  const held = pathsHeldByOtherRuns(ownRunId, paths);
+  return paths.filter((path) => !held.has(path));
 }

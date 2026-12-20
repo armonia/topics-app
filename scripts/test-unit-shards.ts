@@ -61,7 +61,7 @@ import { randomBytes } from "crypto";
 import { GATE_HELD_ENV } from "./gate-slot.ts";
 import { clampSlowdown, gateSlowdownLine } from "../shared/gate-slowdown.ts";
 import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-slack.ts";
-import { TEST_RUN_ENV, newTestRunId, pathsHeldByOtherRuns, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
+import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges, withoutPathsOfOtherRuns } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
 import { TEST_TMP_BASE_NAME } from "../tests/helpers/test-tmp-base.ts";
@@ -618,13 +618,8 @@ if (import.meta.main) {
     const reason = `${plan.shards} shard invece di ${baseShards} sotto carico (pressione ${plan.pressure.toFixed(2)})`;
     console.error(gateSlowdownLine(plan.slowdown, reason));
   }
-  // Every file inherits it, and so does every daemon a test starts: the check
-  // at the end finds this run's leftovers by it (scripts/stray-ai-bridges.ts).
-  // A run started from inside a test of ANOTHER run inherits that run's marker:
-  // the shared temp roots are then the outer run's to judge (it sees whatever
-  // this one leaves behind), not this one's, which would blame the outer run's
-  // sibling tests for entries they write at the same time.
-  const nestedInRun = Boolean(process.env[TEST_RUN_ENV]);
+  // Every file inherits it, and so does every daemon a test starts (scripts/stray-ai-bridges.ts).
+  const nestedInRun = Boolean(process.env[TEST_RUN_ENV]); // inside another run's test: its temp roots are the outer run's to judge
   const runId = newTestRunId();
   process.env[TEST_RUN_ENV] = runId;
 
@@ -758,8 +753,7 @@ if (import.meta.main) {
   // machine too, and there the hub and native builds wrote into the real temp folder
   // and turned card 8e9c2873 red with no test at fault. `GITHUB_ACTIONS` is set only by a runner,
   // and `CI` stays required so a caller that unsets it still switches the check off.
-  // The snapshot is taken only now: the children of this run (a daemon, a test
-  // server) are closed above, so none of them can create an entry after it.
+  // Taken only now: this run's children (daemon, test server) are closed above.
   const escapedCandidates = process.env.CI && process.env.GITHUB_ACTIONS === "true" && !nestedInRun
     ? OUTER_TEMP_ROOTS.flatMap((dir, i) =>
         newEntries(outerBefore[i]!, dir)
@@ -772,9 +766,7 @@ if (import.meta.main) {
           .map((name) => join(dir, name))
           .filter((path) => !isOtherUsersEntry(path)))
     : [];
-  // Scratch a live process of another run is using is that run's, not a leak of ours.
-  const heldByOthers = pathsHeldByOtherRuns(runId, escapedCandidates);
-  const escaped = escapedCandidates.filter((path) => !heldByOthers.has(path));
+  const escaped = withoutPathsOfOtherRuns(runId, escapedCandidates); // scratch of another live run is not our leak
   if (escaped.length) {
     console.error(`voci apparse nella cartella temporanea vera durante il giro (${escaped.length}): un test scrive fuori da TMPDIR`);
     for (const name of escaped.slice(0, MAX_NAMED)) console.error(`  ✗ ${name}`);
