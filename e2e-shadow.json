@@ -12504,6 +12504,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50647856553",
       "shard": "5",
       "at": "2026-12-20T16:25:14.398Z"
+    },
+    {
+      "file": "chat-silent-tool-live-relight.spec.ts",
+      "title": "a viewer that took a live turn for over is lit again by its next line and by its next tool",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 240000ms exceeded.",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "2",
+      "at": "2026-12-20T16:26:41.733Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "an answer that ends right behind its last word is drawn before the loader goes, and nothing moves",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: sender: the text is on screen before the loader goes (37:L@605.00 92:L@605.00 126:L@605.00 175:L@605.00 229:L@605.00 276:L@605.00 338:L@605.00 377:L@605.00 421:L@605.00 464:L@605.00 549:L@605.00 634:L@605.00 689:L@605.00 733:L@605.00 780:L@605.00 868:L@605.00 907:L@605.00 941:L@605.00 992:L@605.00 1043:L@605.00 1120:L@605.00 1190:L@605.00 1271:L@605.00 1344:L@605.00 1420:L@605.00 1501:L@605.00 1524:L@605.00 1577:L@605.00 1616:L@605.00 1671:L@605.00 1716:L@605.00 1748:L@605.00 1789:L@605.00 1828:L@605.00 1905:L@605.00 1954:L@605.00 2019:L@605.00 2083:L@605.00 2139:L@605.00 2182:L@605.00 …",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "2",
+      "at": "2026-12-20T16:26:41.733Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"7520349c-a9ed-4a67-9d57-b4a3ce65a381\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797783217635\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "3",
+      "at": "2026-12-20T16:22:46.957Z"
+    },
+    {
+      "file": "motion-floating-surfaces.spec.ts",
+      "title": "MOTION-01: nothing that starts while the user walks the app lasts longer than 1ms",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-add-menu')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('pane-add-menu')",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "5",
+      "at": "2026-12-20T16:27:03.646Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "an idle mirror asks for no frames, and the next change still lands at once",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeLessThan(expected)\n\nExpected: < 3\nReceived:   15\n\nCall Log:\n- Timeout 3000ms exceeded while waiting on the predicate",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "5",
+      "at": "2026-12-20T16:27:03.646Z"
+    },
+    {
+      "file": "split-reorg-budget.spec.ts",
+      "title": "every gesture keeps the open panes mounted, and a divider drag does not render per move",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: divider drag: no pane body renders while the divider moves\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 30",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "7",
+      "at": "2026-12-20T16:21:44.729Z"
+    },
+    {
+      "file": "board-queue-reason-chip.spec.ts",
+      "title": "cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.scrollIntoViewIfNeeded: Element is not attached to the DOM\nCall log:\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "a2eecda87fbcfecf257fe2b7a4c51049e12e5dba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50647860707",
+      "shard": "1",
+      "at": "2026-12-20T16:19:59.907Z"
     }
   ]
 }
