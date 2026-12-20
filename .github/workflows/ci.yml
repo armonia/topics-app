@@ -1295,11 +1295,9 @@ jobs:
       - name: Bundle size budget
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
         env:
-          # Same as the bloat guard: the merge group's base, not main (see BLOAT_BASE_REF above).
+          # Same as the bloat guard: the merge group's base, not main (see BLOAT_BASE_REF above, which also fetches it: same job, same checkout).
           BUNDLE_BASE_REF: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
-        run: |
-          if [ -n "$BUNDLE_BASE_REF" ]; then git fetch --no-tags --depth=2 origin "$BUNDLE_BASE_REF"; fi
-          bun run check:bundle
+        run: bun run check:bundle
 
       # Landing demo, graphify-regen and e2e-stop-on-red live in `gates-2`
       # below: same steps, in parallel (run 42837284629: 202 of gates' 462 s).
