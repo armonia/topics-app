@@ -13,15 +13,27 @@ import { sendPersonKeyCode } from "../lib/person-key-code";
 import { enrollPersonKey, isPairedOwnerDevice, personKeyStatus } from "../lib/person-signature";
 import { approvePersonKey, onEnrollRequest } from "../lib/person-key-approval";
 import { onPersonKeyChange, rootAnchorPath } from "../lib/person-key-store";
+import { sendPushToAll } from "../push-service";
 import { resolveRequestSigner } from "../lib/request-signer";
 import { topicsHome } from "../services/daemon-state";
+
+/** A web push to the paired phone: a closed app learns of a key change too. Never blocks the check. */
+function pushToPhone(payload: { title: string; body: string; tag: string }): void {
+  sendPushToAll(payload).catch((err) => console.warn("[person-key] push failed:", err?.message || err));
+}
 
 export function createPersonKeyRoutes(ctx: AppContext): RouteHandler {
   const { json, readJSON, db } = ctx;
   // A change of the registered key reaches every screen, whoever observed it.
-  onPersonKeyChange((change) => ctx.broadcastToAll?.(change));
+  onPersonKeyChange((change) => {
+    ctx.broadcastToAll?.(change);
+    pushToPhone({ title: "Topics: signing key changed", body: change.to ? `The key that signs as you is now ${change.to}.` : "The key that signs as you was removed.", tag: "person-key" });
+  });
   // A key asking for approval reaches the paired phone, whoever posted it.
-  onEnrollRequest((fingerprint) => ctx.broadcastToAll?.({ type: "person-key:enroll-requested", fingerprint }));
+  onEnrollRequest((fingerprint) => {
+    ctx.broadcastToAll?.({ type: "person-key:enroll-requested", fingerprint });
+    pushToPhone({ title: "Topics: new signing key", body: `A key asks to sign as you (${fingerprint}). Open Topics to approve or ignore.`, tag: "person-key" });
+  });
   return async function personKeyRoutes(req, _url, pathname, method) {
     const home = topicsHome();
     if (pathname === "/api/person-key/approve") {

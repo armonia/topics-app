@@ -22,7 +22,7 @@ import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
 import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
-import { onPersonKeyChange, keyFingerprint, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
+import { adminPromptText, keyFingerprint, onPersonKeyChange, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
 import { approvePersonKey, resetPersonKeyApprovalForTests } from "../lib/person-key-approval";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, newSecureEnclaveKey, personRequest, replaceProof, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
 import { topicsHome } from "../services/daemon-state";
@@ -446,5 +446,13 @@ describe("PERSON-SIG-11: the public key is anchored in a file only root can writ
     chmodSync(anchor, 0o644);
     chmodSync(dir, 0o777);
     expect(await mark(key.privateKey)).toBe(false);
+  });
+});
+
+// @covers PERSON-SIG-11
+describe("administrator prompt text", () => {
+  test("names the fingerprint of the key being registered", () => {
+    const raw = Buffer.alloc(64, 7).toString("base64");
+    expect(adminPromptText(raw)).toContain(keyFingerprint(raw));
   });
 });

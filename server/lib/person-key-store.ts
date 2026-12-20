@@ -132,13 +132,18 @@ export type RootInstaller = (path: string, rawKey: string) => Promise<void>;
  * file as root. The key travels inside the command, never through a file the user owns, so a process of the
  * user cannot swap it between the prompt and the install.
  */
+/** The text of the administrator prompt: it names the key, so the person sees which one they confirm. */
+export function adminPromptText(rawKey: string): string {
+  return `Topics: register the key that signs your actions. Key fingerprint ${keyFingerprint(rawKey)}`;
+}
+
 export const installBehindAdminPrompt: RootInstaller = async (path, rawKey) => {
   if (process.platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
   if (!/^[A-Za-z0-9+/=]+$/.test(rawKey) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
   const dir = dirname(path);
   const tmp = `${dir}/.person-key.tmp`;
   const shell = `mkdir -p "${dir}" && printf '%s\\n' '${rawKey}' > "${tmp}" && chown root:wheel "${tmp}" && chmod 644 "${tmp}" && chmod 755 "${dir}" && mv -f "${tmp}" "${path}"`;
-  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "Topics: register the key that signs your actions" with administrator privileges`;
+  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "${adminPromptText(rawKey)}" with administrator privileges`;
   const proc = Bun.spawn({ cmd: ["/usr/bin/osascript", "-e", script], stdout: "ignore", stderr: "ignore", timeout: 120_000 });
   if ((await proc.exited) !== 0) throw new Error("the administrator prompt was not confirmed");
 };
