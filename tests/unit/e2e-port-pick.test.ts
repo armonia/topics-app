@@ -104,3 +104,23 @@ describe("with a real listener on the preferred port", () => {
     }
   });
 });
+
+describe("a free preferred port is written to E2E_PORT too", () => {
+  it("test-server.ts, loaded with 13334 free, exports E2E_PORT=13334 so workers do not move", () => {
+    const probe = createServer();
+    const free = new Promise<boolean>((resolve) => {
+      probe.once("error", () => resolve(false));
+      probe.listen(13334, "0.0.0.0", () => probe.close(() => resolve(true)));
+    });
+    return free.then((isFree) => {
+      if (!isFree) return; // held by something else on this machine: covered by the busy case
+      const env: Record<string, string | undefined> = { ...process.env };
+      delete env.E2E_PORT;
+      delete env.E2E_PORT_PICKED;
+      const r = spawnSync(process.execPath, ["-e", `const m = require("./tests/e2e/helpers/test-server.ts"); console.log(JSON.stringify([m.E2E_PORT, m.E2E_PORT_ORIGIN, process.env.E2E_PORT]));`], { env, encoding: "utf8", cwd: process.cwd() });
+      const [port, origin, exported] = JSON.parse(r.stdout.trim().split("\n").pop()!);
+      if (origin === "worktree") return;
+      expect([port, origin, exported]).toEqual([13334, "default", "13334"]);
+    });
+  });
+});

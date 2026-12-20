@@ -65,8 +65,11 @@ function resolveE2EPort(): { port: number; origin: "env" | "worktree" | "default
     seed: `${process.pid}:${CHECKOUT_ROOT}:${Date.now()}`,
     isFree: portIsFreeNow,
   });
-  if (choice.how === "preferred") return { port: choice.port, origin: "default" };
+  // Write the choice back in BOTH cases: Playwright workers reload this module
+  // while the run's own server already holds the preferred port, so without
+  // E2E_PORT they would find it busy and move to another one.
   process.env.E2E_PORT = String(choice.port);
+  if (choice.how === "preferred") return { port: choice.port, origin: "default" };
   process.env.E2E_PORT_PICKED = String(choice.port);
   return { port: choice.port, origin: "picked" };
 }
