@@ -34,7 +34,7 @@ export const TEST_TMP_BASE_NAME = "topics-test";
 const MAX_BASE_LENGTH = 60;
 
 /** The base `testTmpDir` hands its roots out under, for the `TMPDIR` of this process. */
-export function testTmpBase(tmpRoot: string = tmpdir()): string {
+export function testTmpBase(tmpRoot: string = process.env.TMPDIR || tmpdir()): string {
   const candidate = join(tmpRoot, TEST_TMP_BASE_NAME);
-  return candidate.length <= MAX_BASE_LENGTH ? candidate : LEGACY_TEST_TMP_BASE;
+  return process.platform === "win32" || candidate.length <= MAX_BASE_LENGTH ? candidate : LEGACY_TEST_TMP_BASE;
 }

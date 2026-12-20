@@ -45,6 +45,6 @@ test("the orphan guard registry sits under the same base", () => {
   expect(orphanGuardDir().startsWith(scratch + sep)).toBe(true);
 });
 
-test("a TMPDIR too long for a socket path falls back to the short base", () => {
+test.skipIf(process.platform === "win32")("a TMPDIR too long for a socket path falls back to the short base", () => {
   expect(testTmpBase("/var/folders/zz/abcdefghijklmnopqrstuvwxyz0123456789/T/more/levels/here")).toBe(LEGACY_TEST_TMP_BASE);
 });
