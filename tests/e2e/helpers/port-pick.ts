@@ -6,8 +6,8 @@
  * budgets, a local shard run, another runner of the permanent node) both took
  * the literal 13334. The second server answered `[Daemon] port 13334 is already
  * served by another Topics daemon` and the first lost its server mid-run:
- * "IL SERVER DI TEST È MORTO A METÀ RUN … rossi FINTI", about 30 minutes of
- * the merge queue each time (20/12).
+ * "the test server died mid-run" (false reds), about 30 minutes of the merge
+ * queue each time (20/12).
  *
  * THE CURE. Not a lock that serialises the jobs: a port of the run's own. When
  * nothing is said (no `E2E_PORT`, not a dispatch worktree) the run prefers the
