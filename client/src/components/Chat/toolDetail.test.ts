@@ -8,7 +8,7 @@
  * Both must agree, and a server-built detail must survive `resolveToolDetail`
  * (schema validation) instead of being dropped back to the generic view.
  *
- * @covers TOOL-PARITY-01, CHAT-BROWSER-03
+ * @covers TOOL-PARITY-01, CHAT-BROWSER-03, PHONETEST-02
  */
 
 import { describe, expect, test } from 'bun:test';
@@ -438,5 +438,12 @@ describe('a row is never without words, and says what kind of work it is', () =>
     expect(buildToolDisplayLabel(deriveToolDetail('mcp__topics__run_script', { script: 'dev' }), 'mcp__topics__run_script').name).toBe('Background');
     const plain = deriveToolDetail('Bash', { command: 'ls' });
     expect(buildToolDisplayLabel(plain, 'Bash').name).toBe('Shell');
+  });
+});
+
+describe('phone_test', () => {
+  test('a result with a picture and a page is a browser marker carrying the picture', () => {
+    const d = deriveToolDetail('mcp__topics__phone_test', { action: 'screenshot' }, 'Screenshot taken.\nPage: http://x/a\n[media: /m/p.png]');
+    expect(d).toMatchObject({ type: 'browser', url: 'http://x/a', media: '/m/p.png' });
   });
 });
