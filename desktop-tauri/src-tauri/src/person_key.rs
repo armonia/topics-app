@@ -152,6 +152,29 @@ pub(crate) fn new_nonce() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The line the Touch ID prompt shows (macOS): what the person is about to sign, from the page.
+/// Control characters go, the length is capped at `PROMPT_REASON_MAX` characters, and an empty
+/// reason falls back to a generic one. The page never puts a secret in it (method and pathname only).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const PROMPT_REASON_MAX: usize = 80;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn prompt_reason(raw: Option<&str>) -> String {
+    let clean: String = raw.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.is_empty() {
+        return "Topics: confirm an action".to_string();
+    }
+    clean.chars().take(PROMPT_REASON_MAX).collect()
+}
+
+/// The bytes a key replacement signs: `enroll\n<new key>\n<ts>\n<nonce>`, nonce 32 lower-case hex.
+pub(crate) fn enroll_payload(public_key: &str, ts_ms: u64, nonce: &str) -> Result<String, String> {
+    if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err("nonce must be 32 lower-case hex characters".to_string());
+    }
+    Ok(format!("enroll\n{}\n{}\n{}", public_key.trim(), ts_ms, nonce))
+}
+
 /// A body hash the page computed: 64 hex characters, normalised to lower case.
 pub(crate) fn clean_body_hash(raw: &str) -> Result<String, String> {
     let hash = raw.trim().to_ascii_lowercase();
@@ -399,32 +422,38 @@ pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 /// Signs a request: `"{ts_ms}.{nonce}.{base64 signature}"` over the v2 payload.
-/// `path` is pathname+search, `body_hash` the sha256 hex of the body bytes.
+/// `path` is pathname+search, `body_hash` the sha256 hex of the body bytes, `reason` the line the
+/// Touch ID prompt shows (macOS; ignored elsewhere, where no prompt is shown).
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]
-pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String) -> Result<String, String> {
-    crate::person_key_se::sign_request(&app, &method, &path, &body_hash)
+pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String, reason: Option<String>) -> Result<String, String> {
+    crate::person_key_se::sign_request(&app, &method, &path, &body_hash, &prompt_reason(reason.as_deref()))
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
-pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String) -> Result<String, String> {
+pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String, reason: Option<String>) -> Result<String, String> {
+    let _ = reason;
     let store = system_store(&app);
     with_session(|slot| sign_with(slot, &store, &method, &path, &body_hash))?
 }
 
-/// Signs `enroll\n<new key>` with the current key: the proof that the person, not an agent, replaces the key.
+/// Signs `enroll\n<new key>\n<ts>\n<nonce>` with the current key and returns the base64 signature:
+/// the proof that the person, not an agent, replaces the key. The page picks `ts` and `nonce` and
+/// sends `<ts>.<nonce>.<signature>` as `replaceSignature`.
 #[tauri::command(async)]
-pub fn person_sign_enroll(app: tauri::AppHandle, public_key: String) -> Result<String, String> {
+pub fn person_sign_enroll(app: tauri::AppHandle, public_key: String, ts: u64, nonce: String, reason: Option<String>) -> Result<String, String> {
+    let payload = enroll_payload(&public_key, ts, &nonce)?;
     #[cfg(target_os = "macos")]
-    return crate::person_key_se::sign_raw(&app, format!("enroll\n{}", public_key.trim()).as_bytes());
+    return crate::person_key_se::sign_raw(&app, payload.as_bytes(), &prompt_reason(reason.as_deref()));
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = reason;
         let store = system_store(&app);
         with_session(|slot| {
             let session = current(slot, &store, false);
             let key = session.key.as_ref().ok_or_else(|| "no signing key".to_string())?;
-            Ok(STANDARD.encode(key.sign(format!("enroll\n{}", public_key.trim()).as_bytes()).to_bytes()))
+            Ok(STANDARD.encode(key.sign(payload.as_bytes()).to_bytes()))
         })?
     }
 }
@@ -550,6 +579,22 @@ mod tests {
         assert_eq!(a.len(), 32);
         assert!(a.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn enroll_payload_carries_key_ts_and_a_lower_hex_nonce() {
+        let nonce = "0123456789abcdef0123456789abcdef";
+        assert_eq!(enroll_payload(" k== ", 42, nonce).unwrap(), format!("enroll\nk==\n42\n{nonce}"));
+        assert!(enroll_payload("k", 42, "ABCDEF0123456789ABCDEF0123456789").is_err());
+        assert!(enroll_payload("k", 42, "ab").is_err());
+    }
+
+    #[test]
+    fn prompt_reason_is_one_clean_line_of_at_most_80_characters() {
+        assert_eq!(prompt_reason(Some("Topics: approve POST\n/api/x")), "Topics: approve POST /api/x");
+        assert_eq!(prompt_reason(None), "Topics: confirm an action");
+        assert_eq!(prompt_reason(Some("  \t ")), "Topics: confirm an action");
+        assert_eq!(prompt_reason(Some(&"\u{e8}".repeat(200))).chars().count(), PROMPT_REASON_MAX);
     }
 
     #[test]

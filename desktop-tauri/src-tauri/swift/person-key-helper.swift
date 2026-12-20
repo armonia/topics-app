@@ -1,10 +1,12 @@
 // The person's signing key in the Secure Enclave (card b08e24b5).
 //
-// Usage: person-key-helper <keyfile> create|public|sign
+// Usage: person-key-helper <keyfile> create|public|sign [reason]
 //   create  makes a P-256 key whose every signature needs Touch ID or the Mac password;
 //           the key blob (useless without this Mac's Secure Enclave and the gesture) goes in <keyfile>
 //   public  prints the raw public key (x then y, 64 bytes) in base64; asks for nothing
-//   sign    reads the payload on stdin and prints the DER ECDSA SHA-256 signature in base64
+//   sign    reads the payload on stdin and prints the DER ECDSA SHA-256 signature in base64;
+//           [reason] is the line the Touch ID prompt shows (what is being signed, never a secret),
+//           capped at 80 characters
 //
 // Errors go to stderr with a non-zero exit code.
 import CryptoKit
@@ -17,7 +19,7 @@ func fail(_ message: String) -> Never {
 }
 
 let args = CommandLine.arguments
-guard args.count == 3 else { fail("usage: person-key-helper <keyfile> create|public|sign") }
+guard args.count == 3 || (args.count == 4 && args[2] == "sign") else { fail("usage: person-key-helper <keyfile> create|public|sign [reason]") }
 let keyURL = URL(fileURLWithPath: args[1])
 
 func loadKey(context: LAContext? = nil) -> SecureEnclave.P256.Signing.PrivateKey {
@@ -48,7 +50,8 @@ case "public":
     print(loadKey().publicKey.rawRepresentation.base64EncodedString())
 case "sign":
     let context = LAContext()
-    context.localizedReason = "Confirm the action in Topics"
+    let asked = args.count == 4 ? args[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    context.localizedReason = asked.isEmpty ? "Topics: confirm an action" : String(asked.prefix(80))
     let payload = FileHandle.standardInput.readDataToEndOfFile()
     do {
         let signature = try loadKey(context: context).signature(for: payload)

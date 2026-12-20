@@ -40,10 +40,10 @@ fn paths(app: &tauri::AppHandle) -> Result<Paths, String> {
     Ok(Paths { helper, key: dir.join(KEY_FILE) })
 }
 
-fn run(paths: &Paths, command: &str, stdin: &[u8]) -> Result<String, String> {
+fn run(paths: &Paths, args: &[&str], stdin: &[u8]) -> Result<String, String> {
     let mut child = Command::new(&paths.helper)
         .arg(&paths.key)
-        .arg(command)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -71,28 +71,29 @@ pub fn public_key(app: &tauri::AppHandle, create: bool) -> Result<String, String
         if !create {
             return Err("no signing key".to_string());
         }
-        return run(&p, "create", &[]);
+        return run(&p, &["create"], &[]);
     }
-    run(&p, "public", &[])
+    run(&p, &["public"], &[])
 }
 
-/// Signs raw bytes: the person's gesture happens here.
-pub fn sign_raw(app: &tauri::AppHandle, payload: &[u8]) -> Result<String, String> {
+/// Signs raw bytes: the person's gesture happens here, under a prompt that says `reason`
+/// (already cleaned by `person_key::prompt_reason`).
+pub fn sign_raw(app: &tauri::AppHandle, payload: &[u8], reason: &str) -> Result<String, String> {
     let p = paths(app)?;
     if !p.key.exists() {
         return Err("no signing key".to_string());
     }
-    run(&p, "sign", payload)
+    run(&p, &["sign", reason], payload)
 }
 
 /// `"{ts_ms}.{nonce}.{base64 DER signature}"` over the v2 payload.
-pub fn sign_request(app: &tauri::AppHandle, method: &str, path: &str, body_hash: &str) -> Result<String, String> {
+pub fn sign_request(app: &tauri::AppHandle, method: &str, path: &str, body_hash: &str, reason: &str) -> Result<String, String> {
     let body_hash = clean_body_hash(body_hash)?;
     let ts_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis();
     let nonce = new_nonce();
-    let signature = sign_raw(app, signed_payload(method, path, &body_hash, ts_ms, &nonce).as_bytes())?;
+    let signature = sign_raw(app, signed_payload(method, path, &body_hash, ts_ms, &nonce).as_bytes(), reason)?;
     Ok(format!("{ts_ms}.{nonce}.{signature}"))
 }
