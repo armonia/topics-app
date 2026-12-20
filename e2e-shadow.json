@@ -9168,6 +9168,114 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50591324952",
       "shard": "1",
       "at": "2026-12-20T06:45:34.966Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-05: nel tema chiaro i chip delle card si leggono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "2",
+      "at": "2026-12-20T06:45:39.194Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "4",
+      "at": "2026-12-20T06:50:51.789Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the web viewer rebuilds the Mac's page, and its click reaches the Mac once",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "4",
+      "at": "2026-12-20T06:50:51.789Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "webkit",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "4",
+      "at": "2026-12-20T06:50:51.789Z"
+    },
+    {
+      "file": "sheet-finger-follow.spec.ts",
+      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "7",
+      "at": "2026-12-20T06:45:00.945Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "3",
+      "at": "2026-12-20T06:45:31.994Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "3",
+      "at": "2026-12-20T06:45:31.994Z"
+    },
+    {
+      "file": "ripresa-resend-refused-live.spec.ts",
+      "title": "both windows read the traced notice, the hidden one too, and keep its Retry",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: window A reads the traced row\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "3",
+      "at": "2026-12-20T06:45:31.994Z"
+    },
+    {
+      "file": "model-selector-revision.spec.ts",
+      "title": "holding the chat's name opens the chat settings, whose model trigger opens a sheet from the bottom, and Escape goes back to them (AC-39)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('model-selector-panel')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('model-selector-panel')\n    14 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "4378490bdce54a40524fae3f2886945b97bbacdc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
+      "shard": "5",
+      "at": "2026-12-20T06:45:35.545Z"
     }
   ]
 }
