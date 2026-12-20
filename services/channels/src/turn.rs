@@ -2619,10 +2619,14 @@ impl TurnQueue {
                 if !text.is_empty() {
                     if text != shown {
                         let dest = Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: "", origin: &format!("turno:{}", r.id), media: None };
+                        // taken BEFORE the send: the message is in the chat while the call is still running, and a message
+                        // joined in that gap (a busy runner, a slow channel) is already below it. Taken after, its `created`
+                        // could precede `since`, the answer became an edit and rang nobody (CI red since 0828f13)
+                        let sending = now_ms();
                         let (h, done) = refresh_progress(&self.db, &self.outbox, &dest, stream, progress.as_deref(), &text).await;
                         // the FIRST message shown counts: a renewed one (WhatsApp after 15 min) is still an edit that rings nobody
                         if h.is_some() && progress_since.is_none() {
-                            progress_since = Some(now_ms());
+                            progress_since = Some(sending);
                         }
                         progress = h;
                         if done {
