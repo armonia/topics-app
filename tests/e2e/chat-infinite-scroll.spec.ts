@@ -699,9 +699,12 @@ test.describe("Infinite scroll della chat", () => {
       await page.mouse.move(2, 2);
       await expect.poll(opacity).toBe(0);
       await page.screenshot({ path: test.info().outputPath(`metadati-riposo-${name}.png`) });
-      // Hover the bubble group that owns the reveal, not just the text node inside it.
-      await row.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " group ")][1]').hover();
+      // Move the mouse onto the row's own box (a tall bubble's .hover() would scroll the row out of view).
+      const rb = (await row.boundingBox())!;
+      await page.mouse.move(rb.x + Math.min(rb.width / 2, 40), rb.y + rb.height / 2);
       await expect.poll(opacity).toBeGreaterThan(0.9);
+      const after = (await row.boundingBox())!;
+      expect(after.y >= 0 && after.y + after.height <= height, "the row stays inside the viewport while hovered").toBe(true);
       await page.screenshot({ path: test.info().outputPath(`metadati-hover-${name}.png`) });
     });
   }
