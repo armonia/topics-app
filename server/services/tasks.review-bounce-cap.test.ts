@@ -10,8 +10,10 @@
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
-import { MAX_REVIEW_BOUNCES } from "./tasks/review-bounce";
 import { freshDb } from "./tasks-test-db";
+
+/** Mirrors the cap in tasks/review-bounce.ts, which stays private so no export is used only by tests. */
+const MAX_REVIEW_BOUNCES = 3;
 
 const PID = "topics-app-abc123";
 

@@ -3,7 +3,7 @@ import { recordedActor } from "../../../shared/comment-author";
 import type { TaskService } from "../tasks";
 
 /** Sends back from review to work a card may take before the next one goes to a person. */
-export const MAX_REVIEW_BOUNCES = 3;
+const MAX_REVIEW_BOUNCES = 3;
 
 /** Start of the question line; deduplication and cleanup key on it, never on the counter. */
 const ASK_MARKER = " — Questa card è già tornata in lavoro"; // allow-italian: matches the parked-wait text; allow-emdash: separator of the aspetta line
