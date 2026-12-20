@@ -1,4 +1,6 @@
 /**
+ * @covers KANBAN-WAIT-BLOCK-01
+ *
  * A WAIT THAT NAMES A CARD IS A BLOCK ON THAT CARD (card 0882596d).
  *
  * The agent wrote "aspetta la card X" as free text; X closed hours before and
