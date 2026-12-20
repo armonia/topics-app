@@ -1064,3 +1064,22 @@ JIT, pool) are idle. So on this reading the live server sits at the edge of the
 bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
 window. The 5-minute bar after the cure needs the cured release in service and
 is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
+
+## Shell at rest: the public-dir watcher (card 1bc4902a, 2026-12-20)
+
+`sample` on the live app shell (8 s, 2726 samples per thread) showed one
+unnamed thread, the dev hot-reload watcher, spending about half of each second
+in `fstatat` and `getdirentries64`. It walked the whole served `public/` tree
+every second to detect a new build, and that tree held ~96k stale chunks in
+`assets/`. All other shell threads were parked in `cvwait`, `kevent` or
+`mach_msg`; the main thread was ~5% active, mostly serving the custom URL
+scheme to the webview.
+
+Cure: `public_dir_signature` now reads only the direct entries of `public/`
+(newest mtime and count). A build rewrites `index.html` and touches `assets/`,
+so the change is still seen, at the cost of one `readdir` plus a few `stat`.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`) needs the rebuilt app, and the 1.3 GB renderer is a separate cause
+(the live renderer showed 2.5 GB RSS) that this change does not address. The
+stale `assets/` pile itself is dev-checkout debris, not product code.

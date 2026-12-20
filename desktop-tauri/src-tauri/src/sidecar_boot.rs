@@ -1466,39 +1466,28 @@ pub(crate) fn stamp_bundle_rev(html: &str, rev: &str) -> String {
     }
 }
 
-/// Recursively compute the newest mtime under `dir` (as nanos since epoch) and a
-/// crude entry count. A tuple change between polls = a write burst landed. Dir
-/// disappearance / permission errors collapse to `(0, 0)` — the watcher treats
+/// Cheap change signature of `dir`: newest mtime and count of its DIRECT entries
+/// (nanos since epoch). Every build rewrites `index.html` and adds or removes
+/// files in `assets/`, which bumps that directory's own mtime, so one level is
+/// enough. A recursive walk here cost half a core on a `public/` holding ~96k
+/// stale chunks, because the watcher runs it every second (card 1bc4902a).
+/// Dir disappearance / permission errors collapse to `(0, 0)`: the watcher treats
 /// that as "no change" and keeps polling (resilient, never panics).
 pub(crate) fn public_dir_signature(dir: &std::path::Path) -> (u128, u64) {
-    fn walk(dir: &std::path::Path, newest: &mut u128, count: &mut u64) {
-        let entries = match std::fs::read_dir(dir) {
-            Ok(e) => e,
-            Err(_) => return,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let meta = match entry.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            if meta.is_dir() {
-                walk(&path, newest, count);
-            } else {
-                *count += 1;
-                if let Ok(modified) = meta.modified() {
-                    if let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) {
-                        let n = dur.as_nanos();
-                        if n > *newest {
-                            *newest = n;
-                        }
-                    }
-                }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return (0, 0),
+    };
+    let (mut newest, mut count) = (0u128, 0u64);
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        count += 1;
+        if let Ok(dur) = meta.modified().map(|m| m.duration_since(std::time::UNIX_EPOCH)) {
+            if let Ok(dur) = dur {
+                newest = newest.max(dur.as_nanos());
             }
         }
     }
-    let (mut newest, mut count) = (0u128, 0u64);
-    walk(dir, &mut newest, &mut count);
     (newest, count)
 }
 
