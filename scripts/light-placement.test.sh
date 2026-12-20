@@ -107,7 +107,7 @@ cp "$tmp/pr1.json" "$tmp/prq.json"; queue "$tmp/prq.json" 0 2 0 10
 ok "pull request, 1 light idle, 2 hosted queued -> pool (no org reads)" "$(EVENT=pull_request place "$tmp/prq.json")" "permanent-light"
 jq '.org.broken = true' "$tmp/prq.json" > "$tmp/prqb.json"
 ok "pull request, hosted queued, org unreadable -> pool (the org is never read)" "$(EVENT=pull_request place "$tmp/prqb.json")" "permanent-light"
-seed "$(for i in $(seq 1 17); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
+seed "$(for i in $(seq 1 18); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
 ok "pull request, an idle light runner per job -> pool" "$(EVENT=pull_request place "$tmp/pr11.json")" "permanent-light"
 jq '.run2fails = true' "$tmp/prq.json" > "$tmp/prdown.json"
 ok "pull request, a jobs read fails -> GitHub (fail open to ubuntu-24.04)" "$(EVENT=pull_request place "$tmp/prdown.json")" ""
