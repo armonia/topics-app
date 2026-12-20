@@ -15,10 +15,12 @@ import { parse, type Command, type Node, type Script, type Word, type WordPart }
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
+import { looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
+const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
 const REASON_UNPARSED = "comando che non si riesce ad analizzare";
 
 /** Variables a target may start with, resolved from the environment the agent's shell inherits. */
@@ -284,34 +286,6 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   return allowed ? null : REASON_FORCED;
 }
 
-function nestedScripts(parts: WordPart[] | undefined, found: Script[]): void {
-  for (const part of parts ?? []) {
-    if (part.type === "CommandExpansion" || part.type === "ProcessSubstitution") {
-      if (part.script) found.push(part.script);
-    } else if (part.type === "DoubleQuoted" || part.type === "LocaleString") {
-      nestedScripts(part.parts, found);
-    } else if (part.type === "BraceExpansion" || part.type === "ExtendedGlob") {
-      nestedScripts(part.parts, found);
-    } else if (part.type === "ParameterExpansion" && part.operand) {
-      nestedScripts(part.operand.parts, found);
-    }
-  }
-}
-
-/**
- * Parts that can hold code `nestedScripts` does not reach: arithmetic, array
- * indexes, `${x/…}`, `${x:…}`. Inert parts (literals, quotes, plain `$x`) and
- * the ones it walks are not.
- */
-function opaqueParts(parts: WordPart[] | undefined): boolean {
-  return (parts ?? []).some((part) => {
-    if (part.type === "ArithmeticExpansion") return true;
-    if (part.type === "ParameterExpansion") return part.index !== undefined || !!part.slice || !!part.replace || opaqueParts(part.operand?.parts);
-    if (part.type === "DoubleQuoted" || part.type === "LocaleString" || part.type === "BraceExpansion" || part.type === "ExtendedGlob") return opaqueParts(part.parts);
-    return false;
-  });
-}
-
 /** Every `$(…)`, backtick and `<(…)` inside these words runs too: each is judged in a subshell. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
@@ -323,6 +297,19 @@ function judgeNested(words: (Word | undefined)[], state: ShellState): string | n
     if (verdict) return verdict;
   }
   return null;
+}
+
+/** A command nobody can name, run with arguments that look destructive. */
+function judgeOpaqueRun(args: Word[], state: ShellState, cwd: string | null): string | null {
+  return looksDestructive(args, (w) => literalWord(w, state), (t) => targetAllowed(t, cwd, state.scope), cwd) ? REASON_OPAQUE : null;
+}
+
+/** Code given as words that are not all literal: each unknown piece is read as an opaque variable, so a command word made of one is judged too. */
+function judgeOpaqueSource(words: Word[], state: ShellState): string | null {
+  const source = words.map(wordSkeleton).join(" ");
+  const script = parse(source);
+  const verdict = script.errors?.length ? null : judgeScript(script, { ...state, source });
+  return verdict ?? (words.some((w) => literalWord(w, state) === null) && mentionsRm(state) ? REASON_UNRESOLVED : null);
 }
 
 /** Shell code handed over as a string (`bash -c '…'`, `eval …`, a heredoc fed to a shell). */
@@ -370,7 +357,7 @@ function judgeShell(args: Word[], state: ShellState): string | null {
   if (!operand) return null;
   const value = literalWord(operand, state);
   // `bash -c "$C"`, `bash <(echo rm …)`: the code that will run is not in the command.
-  if (value === null) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+  if (value === null) return inline ? judgeOpaqueSource([operand], state) : mentionsRm(state) ? REASON_UNRESOLVED : null;
   return inline ? judgeSource(value, state) : null;
 }
 
@@ -395,7 +382,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
   if (SHELLS.has(name)) return judgeShell(args, { ...state, cwd });
   if (name === "eval") {
     const code = args.map((w) => literalWord(w, state));
-    if (code.some((c) => c === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+    if (code.some((c) => c === null)) return judgeOpaqueSource(args, { ...state, cwd });
     return judgeSource(code.join(" "), { ...state, cwd });
   }
   if (SOURCE_COMMANDS.has(name)) {
@@ -413,7 +400,10 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const inner = basename(value);
     return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
   });
-  if (at < 0) return null;
+  if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
+    const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
+    return opaque < 0 ? null : judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
+  }
   // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
   const movedCwd = args.slice(0, at).some((w) => /^(-C|-D|--chdir)/.test(w.value));
   const inner = basename(literalWord(args[at]!, state)!);
@@ -431,8 +421,14 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
   const values = args.map((w) => plainWord(w, state));
   if (mayProve && values.every((v): v is string => v !== null) && proveSshRm(values, state.scope)) return null;
   const words = args.map((w) => literalWord(w, state));
-  if (words.some((w) => w === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
   const remote: ShellState = { ...state, cwd: null, scope: undefined };
+  if (words.some((w) => w === null)) {
+    if (mentionsRm(state)) return REASON_UNRESOLVED;
+    // `ssh host '$X -rf /etc'`, `ssh host $X -rf /etc`: only an opaque command word on the remote side is judged here.
+    const remoteWords = sshRemoteWords(args, (w) => literalWord(w, state));
+    const verdict = remoteWords.length ? judgeOpaqueSource(remoteWords, remote) : null;
+    return verdict === REASON_OPAQUE ? verdict : null;
+  }
   for (let k = 0; k < words.length; k++) {
     const source = words.slice(k).join(" ");
     const script = parse(source);
@@ -449,8 +445,8 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   if (nested) return nested;
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
-  const text = state.source.slice(command.pos, command.end);
-  if (nameValue === null) return /\brm\b/.test(text) ? REASON_UNRESOLVED : null;
+  // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: asked when it mentions rm or its arguments look destructive.
+  if (nameValue === null) return /\brm\b/.test(state.source.slice(command.pos, command.end)) ? REASON_UNRESOLVED : judgeOpaqueRun(command.suffix, state, state.cwd);
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }
