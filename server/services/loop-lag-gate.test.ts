@@ -14,20 +14,32 @@ import { freshDb } from "../routes/tasks-test-support";
 
 const BUDGET_MS = 200;
 
-async function maxBlockDuring(work: () => unknown): Promise<number> {
-  let running = true; let max = 0;
+const cpuNowMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+
+/**
+ * The longest stretch the loop did not turn, in two clocks. `wallMs` also counts the time the
+ * runner took the core away (a CI box at load 29-110 on 16 cores): it can only grow with load, so
+ * it is the right reading for "this DID block". `cpuMs` is the same gap in this process's own CPU
+ * time: what the work really held the loop for, whatever else was running. It is the reading for
+ * "this did NOT block" - a preempted turn is a loaded machine, not a loop held by the code.
+ */
+async function blockDuring(work: () => unknown): Promise<{ wallMs: number; cpuMs: number }> {
+  let running = true; let wallMs = 0; let cpuMs = 0;
   const probe = (async () => {
-    let last = performance.now();
+    let lastWall = performance.now(); let lastCpu = cpuNowMs();
     while (running) {
       await new Promise<void>((r) => setImmediate(r));
-      const now = performance.now();
-      max = Math.max(max, now - last); last = now;
+      const wall = performance.now(); const cpu = cpuNowMs();
+      wallMs = Math.max(wallMs, wall - lastWall); cpuMs = Math.max(cpuMs, cpu - lastCpu);
+      lastWall = wall; lastCpu = cpu;
     }
   })();
   await work();
   running = false; await probe;
-  return max;
+  return { wallMs, cpuMs };
 }
+const maxBlockDuring = async (work: () => unknown) => (await blockDuring(work)).wallMs;
+const maxCpuBlockDuring = async (work: () => unknown) => (await blockDuring(work)).cpuMs;
 
 describe("whatIsStillWorking: the parked-question scan", () => {
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -57,7 +69,7 @@ describe("whatIsStillWorking: the parked-question scan", () => {
   test("the gate's pass gives the turn back and answers the same", async () => {
     const db = seeded();
     let keys: string[] = [];
-    const block = await maxBlockDuring(async () => { keys = await chatsParkedOnQuestionAsync(db, decode, opts()); });
+    const block = await maxCpuBlockDuring(async () => { keys = await chatsParkedOnQuestionAsync(db, decode, opts()); });
     console.info(`[gate-lag] async pass longest block ${block.toFixed(1)} ms`);
     expect(keys).toEqual(["topic:asker"]);
     expect(block).toBeLessThan(BUDGET_MS);
@@ -101,7 +113,7 @@ describe("framingSnapshot: the card is not re-read with every comment", () => {
   test(`${TICKS} ticks over a ${COMMENTS}-comment card stay under ${BUDGET_MS} ms, where the whole-card reading did not`, async () => {
     const { svc, id } = card();
     const old = await maxBlockDuring(() => { for (let i = 0; i < TICKS; i++) wholeCard(svc, id); });
-    const now = await maxBlockDuring(() => { for (let i = 0; i < TICKS; i++) svc.framingMark(id); });
+    const now = await maxCpuBlockDuring(() => { for (let i = 0; i < TICKS; i++) svc.framingMark(id); });
     console.info(`[gate-lag] framing: whole card ${old.toFixed(1)} ms, counts ${now.toFixed(1)} ms`);
     expect(old).toBeGreaterThan(BUDGET_MS);
     expect(now).toBeLessThan(BUDGET_MS);

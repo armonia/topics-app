@@ -91,11 +91,13 @@ export function createLocalMemSignal(deps: {
   runCommand?: (argv: string[]) => Promise<string | null>;
   read?: ReadText;
   now?: () => number;
+  /** Overrides the platform's answer: the e2e server pins its resources instead of reading the runner's. */
+  measurable?: boolean;
 } = {}): MemSignal {
   const platform = deps.platform ?? process.platform;
   return createMemSignal({
     probe: () => probeVm(deps.runCommand, platform, deps.read),
-    measurable: localMemoryMeasurable(platform),
+    measurable: deps.measurable ?? localMemoryMeasurable(platform),
     ...(deps.store ? { store: deps.store } : {}),
     ...(deps.now ? { now: deps.now } : {}),
   });
@@ -596,7 +598,12 @@ export function bootDispatchPrep(scope: AfterRouters1) {
    * 120 s on a machine that may be completely free: 28 windows zeroed over 44
    * restarts in 25.7 h of 16-17/09/2026, about 56 minutes a day of stopped queue.
    */
+  // THE E2E SERVER PINS ITS RESOURCES. A runner's real free memory (a loaded CI box, a shard next
+  // to it) decides whether the floor holds, and the chip then says "resource_floor" over whatever
+  // the spec staged. With nothing measured the floor never holds; the specs that need memory
+  // pressure stage it (`POST /api/test/mac-memory-pressure`) and get the real verdict from it.
   const memSignal = createLocalMemSignal({
+    ...(process.env.TOPICS_E2E === "1" ? { measurable: false } : {}),
     store: fileMemSampleStore(runtimeStatePath(resolveStateDir(process.cwd()), "mem-samples.json")),
   });
 
