@@ -1180,6 +1180,11 @@ pausa/ripresa in 24 h, 240 nell'ora peggiore). Provato da `python3 deploy/perman
 - **WHEN** load1 resta a 17, poi scende a 12
 - **THEN** i runner liberi SHALL andare in pausa e poi SHALL essere ripresi
 
+#### Scenario: PSI della memoria
+- **GIVEN** `/proc/pressure/memory` con `some avg10` sopra `CI_PSI_MAX` (predefinito 40) mentre load1 è basso
+- **WHEN** arriva un job ordinario
+- **THEN** il governatore SHALL metterlo in pausa e riprenderlo solo quando `some avg10` scende a `CI_PSI_MAX - CI_PSI_MARGIN` o sotto; senza il file PSI il controllo resta spento
+
 #### Scenario: job pn-* con load alto o dentro la banda
 - **GIVEN** il freno attivo e un job `pn-*` in coda per un runner in pausa
 - **WHEN** load1 vale 48 oppure 15
@@ -1662,3 +1667,14 @@ Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi pas
 #### Scenario: in ombra nessun esito cambia
 - **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
 - **THEN** esce 0 e non scrive `quarantine.json`
+
+### Requirement: QG-E2E-QUARANTINE-01 - La quarantena e2e ha una scadenza e fuori dalla coda le spec girano di notte
+Un elenco versionato (`scripts/e2e-quarantine.json`) SHALL nominare, per ogni spec in quarantena, il file, il motivo, la card di cura e la data di scadenza (7 giorni). Le spec in elenco SHALL NOT girare nel livello e2e che blocca la merge queue (piano, `testIgnore` e `check:e2e-touched`), e SHALL girare sempre in `e2e-nightly.yml`, dove il loro esito è registrato. Passata la scadenza il controllo `check:e2e-quarantine`, nei gates, SHALL uscire 1 finché la spec non esce dall'elenco o non è rinnovata con un motivo.
+
+#### Scenario: una spec in elenco
+- **WHEN** una spec è nell'elenco
+- **THEN** manca dal comando e2e della coda ed è nel comando di `e2e-nightly.yml`
+
+#### Scenario: scadenza passata
+- **WHEN** la scadenza di una spec in elenco è prima di oggi
+- **THEN** `check:e2e-quarantine` esce 1 e nomina la spec
