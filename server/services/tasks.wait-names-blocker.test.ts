@@ -74,4 +74,19 @@ describe("attesa che nomina una card", () => {
     expect(after.waitReason).toContain("48 ore");
     expect(after.dispatchState).toBe("waiting");
   });
+
+  test.each([
+    ["Aspetto che la card %s (#4512) sia su main"],
+    ["Attendo che la card %s (artefatto e2e-screens in CI) sia su main"],
+  ])("un'attesa solo-card («%s») si scioglie alla chiusura del blocco", (tpl) => {
+    const { blocker, waiter } = wait("F", (id) => tpl.replace("%s", id.slice(0, 8)));
+    s.settleLanded({ taskId: blocker.id, by: "system", reason: "il codice è su main" });
+    expect(released(waiter.id)).toBe(true);
+  });
+
+  test.each(["48 ore", "48h", "2 giorni", "after 3 days"])("la durata «%s» rende composta l'attesa", (d) => {
+    const { blocker, waiter } = wait("G", (id) => `aspetta la card ${id.slice(0, 8)} e poi ${d}`);
+    s.update({ taskId: blocker.id, actor: "human", by: "test", patch: { status: "done" } });
+    expect(s.get(waiter.id)!.task.dispatchState).toBe("waiting");
+  });
 });
