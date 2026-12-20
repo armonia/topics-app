@@ -6707,3 +6707,18 @@ punto della card si consegna con la sua prova sul vero.
 - **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco, anche se separata da `\r` solo, U+2028 o altri separatori di riga
 
 > Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.
+
+### Requirement: KANBAN-WAIT-BLOCK-01 — An agent wait that names a card is a block on that card and ends with it
+
+A wait the agent writes as free text ("wait for card X") SHALL make the named card (an 8-character id or a full id, open, same project) the card's `blocked_by_task_id`; the text stays as the note. When that blocker reaches done, the wait of every card it blocks SHALL be cleared (`wait_reason`, `wait_since`, `wait_streak`, `dispatch_deferred_until`) and the card SHALL go back to the queue.
+
+#### Scenario: the wait names a card
+- **GIVEN** a card that declares the wait "aspetta la card <id>" with an open card as `<id>`
+- **THEN** that card SHALL be its `blocked_by_task_id`
+
+#### Scenario: the named card closes
+- **GIVEN** a waiting card blocked by a card through its wait
+- **WHEN** the blocking card goes to done
+- **THEN** the waiting card SHALL be `queued`, with no `wait_reason` and no deferral window
+
+> Tests: `server/services/tasks.wait-names-blocker.test.ts`.
