@@ -5976,6 +5976,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50558244835",
       "shard": "6",
       "at": "2026-12-20T00:32:04.707Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "3",
+      "at": "2026-12-20T00:34:33.476Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-05: nel tema chiaro i chip delle card si leggono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "4",
+      "at": "2026-12-20T00:35:27.675Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "5",
+      "at": "2026-12-20T00:39:17.819Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13910/api/hub/contesto\",\n+   \"request http://localhost:13910/api/hub/hub-config\",\n+ ]",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "5",
+      "at": "2026-12-20T00:39:17.819Z"
+    },
+    {
+      "file": "sheet-finger-follow.spec.ts",
+      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "6",
+      "at": "2026-12-20T00:35:02.036Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "`/fork` during a turn says to wait, and creates and opens nothing",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "7",
+      "at": "2026-12-20T00:34:22.090Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/autumn-saddle` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/autumn-saddle` (il ramo è intatto).\", \"createdAt\": \"2026-12-20T00:23:58.192Z\", \"id\": \"dbc5f93c-b099-4536-8fdd-90eeb7f373a8\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"bcc22a62-325a-4fc8-…",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "1",
+      "at": "2026-12-20T00:35:49.366Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "13f9f4ca40194016499f951673da61491fd2e09a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558242777",
+      "shard": "1",
+      "at": "2026-12-20T00:35:49.366Z"
     }
   ]
 }
