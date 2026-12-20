@@ -106,6 +106,20 @@ async function mirrorFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
+/**
+ * Wait until the rebuilt page is tall enough to scroll. The text of the page can
+ * be in the DOM before its layout is: a wheel turned in that window finds nothing
+ * to move, and the mirror (rightly) stays put.
+ */
+async function mirrorOverflowing(page: Page): Promise<Frame> {
+  const frame = await mirrorFrame(page);
+  await expect.poll(
+    () => frame.evaluate(() => { const el = document.scrollingElement; return el ? el.scrollHeight - el.clientHeight : 0; }),
+    { message: "the mirror has laid its page out" },
+  ).toBeGreaterThan(0);
+  return frame;
+}
+
 async function hostFrames(hostPage: Page): Promise<{ type?: string; action?: string; url?: string; payload?: { x?: number; y?: number; deltaY?: number } }[]> {
   return hostPage.evaluate(() => (window as unknown as { __host: { frames: [] } }).__host.frames);
 }
@@ -204,11 +218,11 @@ test.describe("Native pane as the mirror host", () => {
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
     expect(box).not.toBeNull();
     const scale = box!.width / 800;
+    const frame = await mirrorOverflowing(page);
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.wheel(0, 300);
 
     // The fake host never answers with a scroll: whatever moved the mirror was local.
-    const frame = await mirrorFrame(page);
     const scrolled = () => frame.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
     await expect.poll(scrolled, { timeout: 500 }).toBeGreaterThan(0);
     // WebKit keeps whole pixels: the mirror lands within one of the distance asked.
@@ -235,9 +249,9 @@ test.describe("Native pane as the mirror host", () => {
 
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
     expect(box).not.toBeNull();
+    const frame = await mirrorOverflowing(page);
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.wheel(0, 300);
-    const frame = await mirrorFrame(page);
     const scrolled = () => frame.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
     await expect.poll(scrolled, { timeout: 500 }).toBeGreaterThan(0);
 
