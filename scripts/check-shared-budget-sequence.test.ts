@@ -19,6 +19,7 @@ import { spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { join, resolve, dirname } from "path";
 import { gzipSync } from "zlib";
+import { readFileSync } from "fs";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 const BUNDLE = resolve(import.meta.dir, "check-bundle-size.ts");
@@ -324,5 +325,37 @@ describe("check:bloat in a merge group behind an i18n-en.ts PR", () => {
     const { code, out } = runBloat(dir, base, true);
     expect(code).toBe(1);
     expect(out).toContain("GREW");
+  });
+});
+
+/**
+ * The wiring in ci.yml: the cases above prove the scripts honour BLOAT_BASE_REF / BUNDLE_BASE_REF, but in the queue
+ * only the workflow sets them. Without this, dropping the step leaves every case green and the queue back on main.
+ */
+describe("ci.yml gives the merge group base to the shared budgets", () => {
+  const text = readFileSync(resolve(import.meta.dir, "../.github/workflows/ci.yml"), "utf-8");
+  type Step = { name?: string; if?: string; run?: string; env?: Record<string, string> };
+  const gates = (Bun as unknown as { YAML: { parse(t: string): { jobs: { gates: { steps: Step[] } } } } }).YAML.parse(text).jobs.gates.steps;
+  const at = (prefix: string) => gates.findIndex((s) => s.name?.startsWith(prefix));
+  const wiring = at("Judge the shared budgets against the merge group base");
+  const guard = at("Static guard rails");
+  const bundle = at("Bundle size budget");
+
+  test("a step before bloat and bundle fetches the group base and exports both variables", () => {
+    expect(wiring).toBeGreaterThanOrEqual(0);
+    expect(wiring).toBeLessThan(guard);
+    expect(guard).toBeLessThan(bundle);
+    const step = gates[wiring]!;
+    expect(step.env?.GROUP_BASE_SHA).toContain("github.event.merge_group.base_sha");
+    expect(step.env?.GROUP_BASE_SHA).toContain("merge_group");
+    expect(step.run).toContain('git fetch --no-tags --depth=2 origin "$GROUP_BASE_SHA"');
+    expect(step.run).toContain('BLOAT_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"');
+    expect(step.run).toContain('BUNDLE_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"');
+  });
+
+  test("the two guards do not override the variables, and bundle still runs on the queue", () => {
+    for (const i of [guard, bundle]) expect(JSON.stringify(gates[i]!.env ?? {})).not.toMatch(/BASE_REF/);
+    expect(gates[bundle]!.if).toContain("event_name != 'pull_request'");
+    expect(gates[bundle]!.run).toBe("bun run check:bundle");
   });
 });

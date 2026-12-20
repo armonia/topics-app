@@ -1054,18 +1054,26 @@ jobs:
       # (`scripts/english-words.txt`), which is why no install step is needed
       # and why the verdict is the same on every machine.
 
-      - name: Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps)
+      # Merge group: the shared budgets (bloat, bundle) judge the growth a PR brings against the commit the group
+      # sits on (it holds the groups ahead), not against main, or a PR behind a client PR inherits that PR's growth.
+      # The two variables reach every later step of the job; elsewhere they stay unset and origin/main applies.
+      - name: Judge the shared budgets against the merge group base
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
-          # Merge group: judge growth against the commit the group sits on (it holds the groups
-          # ahead), not main, or a PR behind a client PR inherits that PR's growth. Empty elsewhere.
-          BLOAT_BASE_REF: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+          GROUP_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+        run: |
+          if [ -z "$GROUP_BASE_SHA" ]; then echo "not a merge group: the budgets judge against origin/main"; exit 0; fi
+          git fetch --no-tags --depth=2 origin "$GROUP_BASE_SHA"
+          echo "BLOAT_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"
+          echo "BUNDLE_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"
+
+      - name: Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
           # Depth 2, not 1: on a push origin/main IS HEAD, and a depth-1 fetch moves
           # the shallow boundary onto HEAD, dropping HEAD^1 that check-names
           # --base HEAD^1 needs below (main red on eb978fad7, run 48867280335).
           git fetch --no-tags --depth=2 origin +main:refs/remotes/origin/main
-          if [ -n "$BLOAT_BASE_REF" ]; then git fetch --no-tags --depth=2 origin "$BLOAT_BASE_REF"; fi
           # Every static guard that measures under 60 seconds (ratchets on any,
           # NUL, EOL, API door, dead code, eslint-disable, test skips, long dash,
           # typography, UI and identifier language, spec coverage, untraced tests,
@@ -1294,9 +1302,6 @@ jobs:
       # drifted ~3 KB on the eager entry in a single day with nobody noticing.
       - name: Bundle size budget
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
-        env:
-          # Same as the bloat guard: the merge group's base, not main (see BLOAT_BASE_REF above, which also fetches it: same job, same checkout).
-          BUNDLE_BASE_REF: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
         run: bun run check:bundle
 
       # Landing demo, graphify-regen and e2e-stop-on-red live in `gates-2`
