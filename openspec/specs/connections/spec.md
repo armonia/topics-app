@@ -58,7 +58,7 @@ A browser context SHALL start from its own topic state with the shared per-site 
 
 ### Requirement: CONN-05 — A connection that needs the person asks them on the phone, and only they answer
 
-When a connection goes to «needs-person», the system SHALL open one request for it and SHALL push it to the person's devices naming the service and, when the row has one, the account. A connection SHALL have at most one pending request. The person SHALL answer with one of three choices: approve (run the renewal once more and check again), choose another account, refuse. The three answers SHALL be reserved to the person: a request without the person's signature or channel SHALL get 403 with code `person_only`, so the agent that depends on the access cannot approve it. A connection that recovers by itself SHALL close its pending request.
+When a connection goes to «needs-person», the system SHALL open one request for it and SHALL push it to the person's devices naming the service and, when the row has one, the account. A connection SHALL have at most one pending request. The person SHALL answer with one of two choices: approve (run the renewal once more and check again) or refuse; switching to another account is not offered, because nothing could carry it out. The two answers SHALL be reserved to the person: a request without the person's signature or channel SHALL get 403 with code `person_only`, so the agent that depends on the access cannot approve it. A connection that recovers SHALL close its pending request, whether a round or the Renew button restored it.
 
 #### Scenario: One request, one push
 - **GIVEN** a connection with an account whose check keeps failing
@@ -67,7 +67,7 @@ When a connection goes to «needs-person», the system SHALL open one request fo
 
 #### Scenario: An agent cannot approve
 - **GIVEN** a pending request
-- **WHEN** a POST to approve, other or refuse carries only the interface mark, or an agent credential
+- **WHEN** a POST to approve or refuse carries only the interface mark, or an agent credential
 - **THEN** it SHALL get 403 `person_only`, no renewal SHALL run and the request SHALL stay pending
 
 #### Scenario: The person approves

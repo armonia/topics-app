@@ -48,6 +48,9 @@ export interface ConnectionRow {
   site?: string;
 }
 
+/** A row as the list shows it: the commands stay on the server. */
+export type PublicConnection = Omit<ConnectionRow, "checkCommand" | "renewCommand">;
+
 /** Renew ahead of time when the expiry is closer than this. */
 export const CONNECTION_EARLY_RENEW_MS = 24 * 60 * 60 * 1000;
 /** Renew at least this often even when nothing is due: unused tokens get revoked. */
@@ -56,7 +59,7 @@ export const CONNECTION_MAX_RENEW_AGE_MS = 24 * 60 * 60 * 1000;
 export const CONNECTION_ROUND_MS = 15 * 60 * 1000;
 
 /** Where a request to the person stands (CONN-05). */
-export type ConnectionRequestStatus = "pending" | "approved" | "other" | "refused" | "resolved-by-recovery";
+export type ConnectionRequestStatus = "pending" | "approved" | "refused" | "resolved-by-recovery";
 
 /** A connection only the person can fix, waiting for their answer (CONN-05). */
 export interface ConnectionRequest {
@@ -71,5 +74,5 @@ export interface ConnectionRequest {
   resolvedAt: string | null;
 }
 
-/** The person's three answers. */
-export type ConnectionAnswer = "approve" | "other" | "refuse";
+/** The person's two answers. Switching to another account is not offered: nothing could carry it out. */
+export type ConnectionAnswer = "approve" | "refuse";

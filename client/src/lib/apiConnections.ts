@@ -1,4 +1,4 @@
-import type { ConnectionAnswer, ConnectionRequest, ConnectionRow } from '../../../shared/connections';
+import type { ConnectionAnswer, ConnectionRequest, PublicConnection as ConnectionRow } from '../../../shared/connections';
 import { request } from './apiBase';
 
 export type { ConnectionAnswer, ConnectionRequest, ConnectionRow };
@@ -6,6 +6,10 @@ export type { ConnectionAnswer, ConnectionRequest, ConnectionRow };
 export const connectionsApi = {
   async list(): Promise<ConnectionRow[]> {
     return (await request<{ connections: ConnectionRow[] }>('/connections')).connections;
+  },
+  /** Adds a row: commands and labels only, never a secret. */
+  async add(body: { name: string; kind: ConnectionRow['kind']; checkCommand: string[]; renewCommand: string[]; site?: string; account?: string; usedBy?: string }): Promise<ConnectionRow> {
+    return (await request<{ connection: ConnectionRow }>('/connections', { method: 'POST', body: JSON.stringify(body) })).connection;
   },
   async renew(id: string): Promise<ConnectionRow> {
     return (await request<{ connection: ConnectionRow }>(`/connections/${encodeURIComponent(id)}/renew`, { method: 'POST' })).connection;

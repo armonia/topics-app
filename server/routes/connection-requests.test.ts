@@ -58,7 +58,7 @@ describe("CONN-05: only the person answers a connection request", () => {
     expect(body.requests).toEqual([expect.objectContaining({ service: "Service A", account: "account-label" })]);
   });
 
-  for (const answer of ["approve", "other", "refuse"]) {
+  for (const answer of ["approve", "refuse"]) {
     test(`${answer}: the interface mark alone and an agent are refused with person_only`, async () => {
       const mark = await enter("POST", `/api/connection-requests/${requestId}/${answer}`);
       expect(mark.status).toBe(403);
@@ -77,10 +77,27 @@ describe("CONN-05: only the person answers a connection request", () => {
     expect(loadRequests(requestsFile)[0].status).toBe("approved");
   });
 
-  test("other signed by the person closes the request without renewing", async () => {
-    const res = await enter("POST", `/api/connection-requests/${requestId}/other`, { signed: true });
+  test("refuse signed by the person closes the request without renewing", async () => {
+    const res = await enter("POST", `/api/connection-requests/${requestId}/refuse`, { signed: true });
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(0);
-    expect(loadRequests(requestsFile)[0].status).toBe("other");
+    expect(loadRequests(requestsFile)[0].status).toBe("refused");
+  });
+
+  test("the answer «other» does not exist any more", async () => {
+    const req = await personRequest("POST", `/api/connection-requests/${requestId}/other`, { body: {}, headers: INTERFACE_MARK, key });
+    const url = new URL(req.url);
+    // No route claims it: the router answers null and the request stays open.
+    expect(await router(req, url, url.pathname, "POST")).toBeNull();
+    expect(loadRequests(requestsFile)[0].status).toBe("pending");
+  });
+
+  test("the Renew button that restores the access closes the pending request", async () => {
+    const list = (await (await enter("GET", "/api/connections")).json()) as { connections: Array<{ id: string; checkCommand?: string[] }> };
+    // The list never carries the commands.
+    expect(list.connections[0].checkCommand).toBeUndefined();
+    const res = await enter("POST", `/api/connections/${list.connections[0].id}/renew`);
+    expect(res.status).toBe(200);
+    expect(loadRequests(requestsFile)[0].status).toBe("resolved-by-recovery");
   });
 });

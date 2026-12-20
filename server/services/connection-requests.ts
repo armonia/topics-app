@@ -3,8 +3,8 @@
  *
  * When a round moves a connection to "needs-person", one request opens and a
  * push goes to the person's devices naming the service and the account. The
- * person answers with one of three choices: approve (run the renewal once more
- * and check again), choose another account, refuse. The answer routes are
+ * person answers with one of two choices: approve (run the renewal once more
+ * and check again) or refuse. The answer routes are
  * reserved to the person (`isVerifiedPerson`): an agent cannot approve itself.
  *
  * One pending request per connection: a second "needs-person" edge while one
@@ -55,9 +55,9 @@ export function requestPush(req: Pick<ConnectionRequest, "connectionId" | "servi
   const who = req.account ? `${req.service} (${req.account})` : req.service;
   return {
     title: `${who}: serve la tua conferma`, // allow-italian: push text, product default language
-    body: `L'accesso a ${who} non si rinnova da solo. Approva, scegli un altro account o rifiuta.`, // allow-italian: push text, product default language
+    body: `L'accesso a ${who} non si rinnova da solo. Approva per riprovare il rinnovo o rifiuta.`, // allow-italian: push text, product default language
     tag: `connection-request:${req.connectionId}`,
-    url: "/",
+    url: "/?home=connections",
   };
 }
 
@@ -126,7 +126,7 @@ export type AnswerOutcome =
 /**
  * The person's answer. `approve` runs the renewal once with the given runner and
  * checks again: recovered closes the request as approved, still failing leaves
- * it pending (the person sees it did not work). `other` and `refuse` only close it.
+ * it pending (the person sees it did not work). `refuse` only closes it.
  * The caller has already checked that the request is the person's.
  */
 export async function answerRequest(
@@ -138,8 +138,8 @@ export async function answerRequest(
   const req = loadRequests(deps.file).find((r) => r.id === id);
   if (!req) return { ok: false, status: 404, error: "not found" };
   if (req.status !== "pending") return { ok: false, status: 409, error: `already ${req.status}` };
-  if (answer === "other" || answer === "refuse") {
-    const closed = close(deps.file, (r) => r.id === id, answer === "other" ? "other" : "refused", now())!;
+  if (answer === "refuse") {
+    const closed = close(deps.file, (r) => r.id === id, "refused", now())!;
     return { ok: true, request: closed, connection: null };
   }
   const row = loadConnections(deps.connectionsFile).find((r) => r.id === req.connectionId);

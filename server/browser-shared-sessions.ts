@@ -206,7 +206,9 @@ export function publishSharedSessions(
 /** Hook for the browser service: merge on context creation, never throws. */
 export function withSharedSessions(state: BrowserStorageState | null): BrowserStorageState | null {
   try {
-    const shared = loadSharedSessions();
+    // Only sites whose connection still checks valid: a lapsed one stops being handed out.
+    const allowed = allowedSharedSites();
+    const shared = loadSharedSessions().filter((s) => allowed.has(s.site));
     if (shared.length === 0) return state;
     return mergeSharedIntoState(state, shared);
   } catch (err) {

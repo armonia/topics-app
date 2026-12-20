@@ -132,19 +132,29 @@ export async function runConnectionsRound(deps: {
 }): Promise<ConnectionRow[]> {
   const now = deps.now ?? Date.now;
   const rows = loadConnections(deps.file);
-  const out: ConnectionRow[] = [];
+  const done = new Map<string, ConnectionRow>();
   for (const row of rows) {
     const next = await processConnection(row, deps.run, now());
     if (next.status === "needs-person" && row.status !== "needs-person") deps.onNeedsPerson?.(next);
     if ((row.status === "needs-person" || row.status === "expired") && (next.status === "valid" || next.status === "expiring")) deps.onRecovered?.(next);
-    out.push(next);
+    done.set(next.id, next);
   }
-  saveConnections(out, deps.file);
-  return out;
+  // A round is slow: re-read and merge by id, so a row added, removed or renewed by hand meanwhile is kept.
+  const merged = loadConnections(deps.file).map((r) => done.get(r.id) ?? r);
+  saveConnections(merged, deps.file);
+  return merged;
 }
 
 export const defaultRunner: CommandRunner = async (cmd) => {
-  const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: 60_000 });
-  const stdout = await new Response(proc.stdout).text();
-  return { code: await proc.exited, stdout };
+  // Own process group, so the deadline takes down what the command started too.
+  const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: 60_000, detached: true });
+  const timer = setTimeout(() => {
+    try { process.kill(-proc.pid, "SIGKILL"); } catch { /* already gone */ }
+  }, 60_000);
+  try {
+    const stdout = await new Response(proc.stdout).text();
+    return { code: await proc.exited, stdout };
+  } finally {
+    clearTimeout(timer);
+  }
 };
