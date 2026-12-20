@@ -94,7 +94,7 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
       send("_rpc_reportIdentifier:", { WIRConnectionIdentifierKey: conn });
       send("_rpc_getConnectedApplications:", { WIRConnectionIdentifierKey: conn });
     });
-    sock.on("data", (d) => {
+    sock.on("data", (d: Buffer) => {
       inbox = Buffer.concat([inbox, d]);
       while (inbox.length >= 4) {
         const n = inbox.readUInt32BE(0);
