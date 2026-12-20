@@ -16308,6 +16308,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50688472153",
       "shard": "6",
       "at": "2026-12-20T22:44:17.616Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "2",
+      "at": "2026-12-20T22:45:32.261Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "4",
+      "at": "2026-12-20T22:47:09.016Z"
+    },
+    {
+      "file": "model-selector-revision.spec.ts",
+      "title": "holding the chat's name opens the chat settings, whose model trigger opens a sheet from the bottom, and Escape goes back to them (AC-39)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('model-selector-panel')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('model-selector-panel')\n    14 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "4",
+      "at": "2026-12-20T22:47:09.016Z"
+    },
+    {
+      "file": "board-card-updated-ago.spec.ts",
+      "title": "a card updated twice within the same «ora» counts its age from the second update",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the first update did not land just before the edge\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 500\nReceived:   89",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "1",
+      "at": "2026-12-20T22:42:35.060Z"
+    },
+    {
+      "file": "palette-hub.spec.ts",
+      "title": "hub gone, after a reload: none of the eight is offered",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByPlaceholder(/Cerca topic/)\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByPlaceholder(/Cerca topic/)",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "1",
+      "at": "2026-12-20T22:42:35.060Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "asker alive: reload, the panel is still there, the answer is the tool's result",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "1",
+      "at": "2026-12-20T22:42:35.060Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "5",
+      "at": "2026-12-20T22:43:27.981Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "5",
+      "at": "2026-12-20T22:43:27.981Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"cd0397dd-a934-42f3-b74f-f87946c49713\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"cd0397dd-a934-42f3-b74f-f87946c49713\"]')",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "5",
+      "at": "2026-12-20T22:43:27.981Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "d5c9a5e94dfde3b779a449f76a8e4c105a7531b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50688466150",
+      "shard": "5",
+      "at": "2026-12-20T22:43:27.981Z"
     }
   ]
 }
