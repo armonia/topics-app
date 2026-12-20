@@ -8496,6 +8496,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50584065907",
       "shard": "5",
       "at": "2026-12-20T05:24:18.746Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "2",
+      "at": "2026-12-20T05:48:19.230Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "8",
+      "at": "2026-12-20T05:50:49.703Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"cfd8e84b-97ac-49df-a7d0-256f1f069ae4\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"cfd8e84b-97ac-49df-a7d0-256f1f069ae4\"]')",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "7",
+      "at": "2026-12-20T05:48:38.142Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "3",
+      "at": "2026-12-20T05:48:18.317Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "3",
+      "at": "2026-12-20T05:48:18.317Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"7ae1be11-0f89-4a45-8004-77edc6a2be7e\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"7ae1be11-0f89-4a45-8004-77edc6a2be7e\"]').getByTestId('preview-card').locator('img')",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "1",
+      "at": "2026-12-20T05:52:14.115Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"31a90bf4-f1c3-4582-8651-1b205f87a428\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797745425172\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "5",
+      "at": "2026-12-20T05:54:28.530Z"
+    },
+    {
+      "file": "chat-tool-run-grouping.spec.ts",
+      "title": "la corsa è UN item: sei azioni non portano sei bolle di messaggio",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "906e0f695adb9d165fda3b6df51bee998ed9951d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
+      "shard": "6",
+      "at": "2026-12-20T05:48:21.056Z"
     }
   ]
 }
