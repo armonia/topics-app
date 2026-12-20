@@ -14,7 +14,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { TaskService } from "./tasks";
 import { freshDb, svc, PID } from "./tasks-test-db";
-import { PARKED_WAITED_OUT } from "../../shared/board";
+import { PARKED_WAITED_OUT, parseWaitUntil } from "../../shared/board";
 
 const T0 = Date.parse("2026-11-12T09:00:00.000Z");
 const ORA = 3_600_000;
@@ -90,5 +90,18 @@ describe("attesa con data e ragione con numeri", () => {
       if (s.get(t.id)!.task.dispatchState === PARKED_WAITED_OUT) break;
     }
     expect(s.get(t.id)!.task.dispatchState).toBe(PARKED_WAITED_OUT);
+  });
+});
+
+describe("parseWaitUntil", () => {
+  const now = Date.UTC(2026, 11, 20, 12);
+  test("a year-less date already past means the next year", () => {
+    expect(parseWaitUntil("ricontrollo dal 7/01", now)).toBe(Date.UTC(2027, 0, 7));
+  });
+  test("a future year-less date stays in the current year", () => {
+    expect(parseWaitUntil("ricontrollo dal 22/12", now)).toBe(Date.UTC(2026, 11, 22));
+  });
+  test("an explicit past year is ignored", () => {
+    expect(parseWaitUntil("fino al 7/01/2026", now)).toBeNull();
   });
 });

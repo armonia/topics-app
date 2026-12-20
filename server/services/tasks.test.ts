@@ -1803,24 +1803,17 @@ describe("attesa dichiarata: rimborso del tentativo e contatore separato", () =>
     expect(s.get(t.id)!.comments.map((c) => c.content).join("\n")).toContain("la decisione torna a te");
   });
 
-  test("repeated AGENT waits stay in todo and the window grows: 15 min, 1 h, 6 h, 24 h", () => {
+  test("an AGENT wait parks on the second consecutive wait for the same reason (AGENT_WAIT_STREAK_CAP)", () => {
     const t = s.create({ projectId: PID, text: "aspetta la CI", status: "todo" });
     const prima = s.deferForWait({ taskId: t.id, reason: "la CI sta girando", minutes: 15, by: "claude" }); // no `source`: the agent
     expect(prima.status).toBe("todo");
     expect(prima.dispatchState).toBe("waiting");
-    const windows: number[] = [];
-    let cur = prima;
-    for (let i = 2; i <= 6; i++) {
-      windows.push(Math.round((Date.parse(cur.dispatchDeferredUntil!) - clock.t) / 60_000));
-      passa(AGENT_WAIT_WINDOW_MINUTES[Math.min(i - 2, 3)]! + 1);
-      cur = attende(t.id, "la CI sta girando", 15, "agent");
-      expect(cur.status).toBe("todo");
-      expect(cur.dispatchState).toBe("waiting");
-      expect(cur.dispatchDeferredUntil).not.toBeNull();
-      expect(cur.dispatchAttempts).toBe(0);
-      expect(cur.waitStreak).toBe(i);
-    }
-    expect(windows).toEqual([15, 60, 360, 1440, 1440]);
+    expect(prima.dispatchAttempts).toBe(0);
+    passa(16);
+    const seconda = attende(t.id, "la CI sta girando", 15, "agent");
+    expect(seconda.status).toBe("backlog");
+    expect(seconda.dispatchState).toBe(PARKED_WAITED_OUT);
+    expect(seconda.waitStreak).toBe(2);
   });
 
   test("il tetto dell'agente è per ragione: una condizione NUOVA è un primo rimando", () => {

@@ -128,6 +128,13 @@ export function isMachineNote(content: string): boolean {
 export const WAIT_STREAK_CAP = 6;
 
 /**
+ * The count cap for a wait the AGENT declared: it costs a whole turn to come
+ * back and find the condition still absent, so the card parks on the second
+ * consecutive wait for the same reason (kanban KANBAN-92).
+ */
+export const AGENT_WAIT_STREAK_CAP = 1;
+
+/**
  * Il tetto sull'ALTRA grandezza: quanto è lunga la serie in orologio.
  *
  * Serve perché `minutes` lo sceglie l'agent e arriva a 1440: due attese da
@@ -162,7 +169,7 @@ const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(\
 
 /**
  * A wait that names its own date ("recheck from 22/12"): that date, as epoch ms (UTC
- * midnight), or null when there is none or it is not in the future. A wait with
+ * midnight), or null when there is none or it is not in the future. A date without a year that already passed is read in the next year. A wait with
  * a date sleeps ONCE until then instead of being re-declared every window.
  */
 export function parseWaitUntil(reason: string, nowMs: number): number | null {
@@ -170,10 +177,16 @@ export function parseWaitUntil(reason: string, nowMs: number): number | null {
   if (!m) return null;
   const day = Number(m[1]), month = Number(m[2]);
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  let year = m[3] ? Number(m[3]) : new Date(nowMs).getUTCFullYear();
+  const thisYear = new Date(nowMs).getUTCFullYear();
+  let year = m[3] ? Number(m[3]) : thisYear;
   if (year < 100) year += 2000;
-  const at = Date.UTC(year, month - 1, day);
+  let at = Date.UTC(year, month - 1, day);
   if (new Date(at).getUTCDate() !== day) return null;
+  // No year given and the date already went by: it means the next occurrence.
+  if (!m[3] && at <= nowMs) {
+    at = Date.UTC(thisYear + 1, month - 1, day);
+    if (new Date(at).getUTCDate() !== day) return null;
+  }
   return at > nowMs ? at : null;
 }
 
