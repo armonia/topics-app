@@ -15,10 +15,11 @@ import { normalizeFeedUrl, resetCalendarCache } from "../services/calendar-feed"
 import { clampBrowserStoreReapDays } from "../../shared/browser-store-reap";
 import { OUTPUT_LANGUAGES, DISCORD_DETAIL_LEVELS, AGENT_RUNTIMES } from "../../shared/types";
 import { normalizeWorktreeRoot, worktreeRootRefusal, type WorktreeRootRefusal } from "../lib/worktree-root-setting";
+import { normalizeErasableFolders, widensErasableFolders } from "../lib/deletable-folders";
 import { normalizeTimeZone } from "../lib/device-time-zone";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
-import { defaultWorktreeRootDir } from "../services/worktree-root";
+import { defaultWorktreeRootDir, worktreeRootDir } from "../services/worktree-root";
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -66,6 +67,8 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
     const now = resolveCodexApprovalMode(after) ?? "auto";
     if (modeRank(CODEX_MODE_RANK, now) > modeRank(CODEX_MODE_RANK, was)) return true;
   }
+  // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
+  if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
   return false;
 }
 
@@ -262,6 +265,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   memGateFreeMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_FREE_MB_RANGE, DEFAULT_MEM_GATE_FREE_MB) },
   memGateSwapGrowthMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB) },
   memGateSwapGrowthMin: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN) },
+  // Folders agents may delete: every entry judged by path alone, one bad entry refuses the value (card 047a51be).
+  agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
@@ -467,7 +472,7 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
-        return json(personOnlyBody("loosening an agent permission or approval mode"), 403);
+        return json(personOnlyBody("loosening an agent permission, approval mode or deletable folders"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into

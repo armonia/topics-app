@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
-import { TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
+import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
 import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
@@ -996,6 +996,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (patch.status === "done" && current !== "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
       }
+      if (patch.status === "done" && current !== "done") releaseWaitsOnBlocker(db, taskId, now());
       // A recurring agent card that only reports closes itself: review is for a question or for code (SCHED-11).
       if (patch.status === "review" && current !== "review" && actor === "agent" && !systemAction && !row.parent_task_id
         && reportClosesItself(db, taskId, { hasRealQuestion: !!humanAsk && !askFromFallback, summary: patch.summary }) && !hasActiveChildren(taskId)) {
@@ -1260,7 +1261,7 @@ release(this: TaskService, { taskId, requeue, reason, by, parkState, rollbackAtt
       return rowToTask(getTaskRow(taskId));
     },
 
-deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId }): Task {
+deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId, untilTaskId }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // A done card waits for nothing: same rule as `release`.
@@ -1290,8 +1291,8 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
         return rowToTask(getTaskRow(taskId));
       }
-      const askedMins = clampInt(minutes ?? 15, 1, 1440);
-      const ts = now();
+      const untilCard = untilTaskId?.trim() ? resolveUntilCard(db, taskId, untilTaskId) : null; // before any write: a bad id is an error, not a half wait
+      const askedMins = clampInt(minutes ?? 15, 1, 1440), ts = now();
       const detto = reason && reason.trim() ? reason.trim() : "";
       // The count: same reason ⇒ it goes on, new reason ⇒ it restarts from one.
       // `waitReasonKey` normalizza, perché un turno nuovo riscrive a mano quasi
@@ -1355,6 +1356,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
             wait_streak = ?, wait_reason = ?, wait_since = ?, updated_at = ?
           WHERE id = ?`,
       ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), ownBranch, streak, chiave || null, since, ts, taskId);
+      if (untilCard) applyUntilCardBlocker(db, taskId, untilCard);
       if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
       markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
       return rowToTask(getTaskRow(taskId));
