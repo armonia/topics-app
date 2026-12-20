@@ -10,18 +10,18 @@ import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 
 /** Why an entry is refused. */
-export type DeletableFolderRefusal = "relative" | "traversal" | "unsafe-chars" | "filesystem-root" | "home" | "contains-home" | "contains-worktree-root";
+export type ErasableFolderRefusal = "relative" | "traversal" | "unsafe-chars" | "filesystem-root" | "home" | "contains-home" | "contains-worktree-root";
 
-export interface DeletableFolderFacts {
+export interface ErasableFolderFacts {
   home?: string;
   worktreeRoot?: string | null;
 }
 
 /** Characters the remote shell reads as syntax, plus whitespace and control characters. */
-const UNSAFE = /[\s\0-\x1f;<>|&`$"'\*?[\]{}()!#~]/;
+const UNSAFE = /[\s\p{Cc};<>|&`$"'\\*?[\]{}()!#~]/u;
 
 /** Windows entries (`C:/x`) use the win32 flavour, everything else the POSIX one. */
-const WIN_ABSOLUTE = /^[A-Za-z]:[\/]/;
+const WIN_ABSOLUTE = /^[A-Za-z]:[/\\]/;
 
 function flavourOf(entry: string): typeof posix | typeof win32 {
   return WIN_ABSOLUTE.test(entry) ? win32 : posix;
@@ -36,11 +36,11 @@ function within(P: typeof posix | typeof win32, a: string, b: string): boolean {
 }
 
 /** The canonical entry (no trailing slash) or the reason it is refused. */
-export function judgeDeletableFolder(raw: string, facts: DeletableFolderFacts = {}): { folder: string } | { refusal: DeletableFolderRefusal } {
+export function judgeErasableFolder(raw: string, facts: ErasableFolderFacts = {}): { folder: string } | { refusal: ErasableFolderRefusal } {
   const entry = raw.trim();
   const P = flavourOf(entry);
   if (!entry || !(entry.startsWith("/") || WIN_ABSOLUTE.test(entry))) return { refusal: "relative" };
-  if (entry.split(/[\/]/).includes("..")) return { refusal: "traversal" };
+  if (entry.split(/[/\\]/).includes("..")) return { refusal: "traversal" };
   // The drive colon of a Windows entry is the only `:` that is not syntax here.
   if (UNSAFE.test(P === win32 ? entry.slice(2) : entry)) return { refusal: "unsafe-chars" };
   const abs = P.resolve(entry);
@@ -58,7 +58,7 @@ export function judgeDeletableFolder(raw: string, facts: DeletableFolderFacts = 
 }
 
 /** The entries of a typed or stored value: one per line or comma separated. */
-export function splitDeletableFolders(raw: string | null | undefined): string[] {
+export function splitErasableFolders(raw: string | null | undefined): string[] {
   return (raw ?? "").split(/[\n,]/).map((p) => p.trim()).filter(Boolean);
 }
 
@@ -66,12 +66,12 @@ export function splitDeletableFolders(raw: string | null | undefined): string[] 
  * The value to store (entries joined by newlines), or null when the list is
  * empty or any entry is refused: one bad entry never writes the good ones.
  */
-export function normalizeDeletableFolders(raw: string, facts: DeletableFolderFacts = {}): string | null {
-  const entries = splitDeletableFolders(raw);
+export function normalizeErasableFolders(raw: string, facts: ErasableFolderFacts = {}): string | null {
+  const entries = splitErasableFolders(raw);
   if (entries.length === 0) return null;
   const folders: string[] = [];
   for (const e of entries) {
-    const j = judgeDeletableFolder(e, facts);
+    const j = judgeErasableFolder(e, facts);
     if ("refusal" in j) return null;
     folders.push(j.folder);
   }
@@ -79,9 +79,9 @@ export function normalizeDeletableFolders(raw: string, facts: DeletableFolderFac
 }
 
 /** True when `next` holds an entry that `prev` did not already allow (a widening). */
-export function widensDeletableFolders(prev: string | null, next: string | null): boolean {
-  const before = splitDeletableFolders(prev).map((p) => flavourOf(p).resolve(p));
-  return splitDeletableFolders(next).some((n) => {
+export function widensErasableFolders(prev: string | null, next: string | null): boolean {
+  const before = splitErasableFolders(prev).map((p) => flavourOf(p).resolve(p));
+  return splitErasableFolders(next).some((n) => {
     const P = flavourOf(n);
     const abs = P.resolve(n);
     return !before.some((b) => within(flavourOf(b), abs, b));

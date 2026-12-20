@@ -3,45 +3,45 @@
  * @covers PERSON-SIG-10
  */
 import { describe, expect, test } from "bun:test";
-import { judgeDeletableFolder, normalizeDeletableFolders, widensDeletableFolders } from "../../server/lib/deletable-folders";
+import { judgeErasableFolder, normalizeErasableFolders, widensErasableFolders } from "../../server/lib/deletable-folders";
 
 const facts = { home: "/home/u", worktreeRoot: "/home/u/.topics/worktrees" };
 
-describe("judgeDeletableFolder", () => {
+describe("judgeErasableFolder", () => {
   test("accepts an absolute folder and drops the trailing slash", () => {
-    expect(judgeDeletableFolder("/srv/offload/", facts)).toEqual({ folder: "/srv/offload" });
-    expect(judgeDeletableFolder("/home/u/scratch", facts)).toEqual({ folder: "/home/u/scratch" });
+    expect(judgeErasableFolder("/srv/offload/", facts)).toEqual({ folder: "/srv/offload" });
+    expect(judgeErasableFolder("/home/u/scratch", facts)).toEqual({ folder: "/home/u/scratch" });
   });
   test("refuses what would swallow too much", () => {
-    expect(judgeDeletableFolder("/", facts)).toEqual({ refusal: "filesystem-root" });
-    expect(judgeDeletableFolder("/home/u", facts)).toEqual({ refusal: "home" });
-    expect(judgeDeletableFolder("/home", facts)).toEqual({ refusal: "contains-home" });
-    expect(judgeDeletableFolder("/home/u/.topics/worktrees", { home: "/elsewhere", worktreeRoot: "/home/u/.topics/worktrees" })).toEqual({ refusal: "contains-worktree-root" });
-    expect(judgeDeletableFolder("/home/u/.topics", { home: "/elsewhere", worktreeRoot: "/home/u/.topics/worktrees" })).toEqual({ refusal: "contains-worktree-root" });
+    expect(judgeErasableFolder("/", facts)).toEqual({ refusal: "filesystem-root" });
+    expect(judgeErasableFolder("/home/u", facts)).toEqual({ refusal: "home" });
+    expect(judgeErasableFolder("/home", facts)).toEqual({ refusal: "contains-home" });
+    expect(judgeErasableFolder("/home/u/.topics/worktrees", { home: "/elsewhere", worktreeRoot: "/home/u/.topics/worktrees" })).toEqual({ refusal: "contains-worktree-root" });
+    expect(judgeErasableFolder("/home/u/.topics", { home: "/elsewhere", worktreeRoot: "/home/u/.topics/worktrees" })).toEqual({ refusal: "contains-worktree-root" });
   });
   test("refuses relative paths, traversal and shell syntax", () => {
-    expect(judgeDeletableFolder("srv/offload", facts)).toEqual({ refusal: "relative" });
-    expect(judgeDeletableFolder("~/x", facts)).toEqual({ refusal: "relative" });
-    expect(judgeDeletableFolder("/srv/a/../..", facts)).toEqual({ refusal: "traversal" });
-    expect(judgeDeletableFolder("/srv/a;b", facts)).toEqual({ refusal: "unsafe-chars" });
-    expect(judgeDeletableFolder("/srv/a b", facts)).toEqual({ refusal: "unsafe-chars" });
+    expect(judgeErasableFolder("srv/offload", facts)).toEqual({ refusal: "relative" });
+    expect(judgeErasableFolder("~/x", facts)).toEqual({ refusal: "relative" });
+    expect(judgeErasableFolder("/srv/a/../..", facts)).toEqual({ refusal: "traversal" });
+    expect(judgeErasableFolder("/srv/a;b", facts)).toEqual({ refusal: "unsafe-chars" });
+    expect(judgeErasableFolder("/srv/a b", facts)).toEqual({ refusal: "unsafe-chars" });
   });
 });
 
-describe("normalizeDeletableFolders", () => {
+describe("normalizeErasableFolders", () => {
   test("one refused entry refuses the whole value", () => {
-    expect(normalizeDeletableFolders("/srv/a\n/", facts)).toBeNull();
-    expect(normalizeDeletableFolders("/srv/a, /var/tmp/b", facts)).toBe("/srv/a\n/var/tmp/b");
-    expect(normalizeDeletableFolders("  ", facts)).toBeNull();
+    expect(normalizeErasableFolders("/srv/a\n/", facts)).toBeNull();
+    expect(normalizeErasableFolders("/srv/a, /var/tmp/b", facts)).toBe("/srv/a\n/var/tmp/b");
+    expect(normalizeErasableFolders("  ", facts)).toBeNull();
   });
 });
 
-describe("widensDeletableFolders", () => {
+describe("widensErasableFolders", () => {
   test("only a new folder widens", () => {
-    expect(widensDeletableFolders(null, "/srv/a")).toBe(true);
-    expect(widensDeletableFolders("/srv/a", "/srv/a\n/srv/b")).toBe(true);
-    expect(widensDeletableFolders("/srv/a", "/srv/a/inner")).toBe(false);
-    expect(widensDeletableFolders("/srv/a\n/srv/b", "/srv/a")).toBe(false);
-    expect(widensDeletableFolders("/srv/a", null)).toBe(false);
+    expect(widensErasableFolders(null, "/srv/a")).toBe(true);
+    expect(widensErasableFolders("/srv/a", "/srv/a\n/srv/b")).toBe(true);
+    expect(widensErasableFolders("/srv/a", "/srv/a/inner")).toBe(false);
+    expect(widensErasableFolders("/srv/a\n/srv/b", "/srv/a")).toBe(false);
+    expect(widensErasableFolders("/srv/a", null)).toBe(false);
   });
 });

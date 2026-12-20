@@ -15,7 +15,7 @@ import { normalizeFeedUrl, resetCalendarCache } from "../services/calendar-feed"
 import { clampBrowserStoreReapDays } from "../../shared/browser-store-reap";
 import { OUTPUT_LANGUAGES, DISCORD_DETAIL_LEVELS, AGENT_RUNTIMES } from "../../shared/types";
 import { normalizeWorktreeRoot, worktreeRootRefusal, type WorktreeRootRefusal } from "../lib/worktree-root-setting";
-import { normalizeDeletableFolders, widensDeletableFolders } from "../lib/deletable-folders";
+import { normalizeErasableFolders, widensErasableFolders } from "../lib/deletable-folders";
 import { normalizeTimeZone } from "../lib/device-time-zone";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
@@ -68,7 +68,7 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
     if (modeRank(CODEX_MODE_RANK, now) > modeRank(CODEX_MODE_RANK, was)) return true;
   }
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
-  if ("agentDeletableFolders" in patch && widensDeletableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
   return false;
 }
 
@@ -266,7 +266,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   memGateSwapGrowthMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB) },
   memGateSwapGrowthMin: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN) },
   // Folders agents may delete: every entry judged by path alone, one bad entry refuses the value (card 047a51be).
-  agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeDeletableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
+  agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };

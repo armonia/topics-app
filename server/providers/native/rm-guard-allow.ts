@@ -16,7 +16,7 @@ export function buildOutputInWorktree(abs: string, root: string | undefined): bo
 }
 
 /** True when `abs` sits strictly under one of the listed folders (never the folder itself, never `/`). */
-export function underDeletableFolder(abs: string, folders: readonly string[] | undefined): boolean {
+export function underErasableFolder(abs: string, folders: readonly string[] | undefined): boolean {
   for (const raw of folders ?? []) {
     if (!isAbsolute(raw)) continue;
     const folder = resolve(raw);
@@ -40,7 +40,7 @@ function underRemoteFolder(abs: string, folders: readonly string[] | undefined):
 }
 
 /** What the remote shell reads as syntax or expands: any of these in an argument and the command is not proven. */
-const REMOTE_SHELL_SYNTAX = /[\s;<>|&`$"'\*?[\]{}()!#~\0]/;
+const REMOTE_SHELL_SYNTAX = /[\s\p{Cc};<>|&`$"'\\*?[\]{}()!#~]/u;
 
 /**
  * `ssh [flags] host rm [-rRfvd] /abs/path...` where every path sits strictly under a listed

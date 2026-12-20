@@ -34,7 +34,7 @@ import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
 import { worktreeRootDir } from "../../services/worktree-root";
 import { getAppSettings } from "../../services/app-settings";
-import { splitDeletableFolders } from "../../lib/deletable-folders";
+import { splitErasableFolders } from "../../lib/deletable-folders";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
@@ -1098,7 +1098,7 @@ export async function runAgentTurn(
   // scratch folder plus what it creates, grown below and read by the NEXT `decide`.
   const turnCreatedPaths = new Set<string>();
   const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT, worktreeRoot: worktreeRootDir(),
-    deletableFolders: splitDeletableFolders(getAppSettings().agentDeletableFolders) };
+    deletableFolders: splitErasableFolders(getAppSettings().agentDeletableFolders) };
   let compactedForNextRequest = false;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {

@@ -14,7 +14,7 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
-import { buildOutputInWorktree, proveSshRm, underDeletableFolder } from "./rm-guard-allow";
+import { buildOutputInWorktree, proveSshRm, underErasableFolder } from "./rm-guard-allow";
 
 /** True when the absolute path `abs` sits inside (or is) `dir`. */
 function insideDir(abs: string, dir: string): boolean {
@@ -181,7 +181,7 @@ function absoluteTarget(target: string, cwd: string | null): string | null {
 
 function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
   if (TEMP_ROOT.test(path)) return true;
-  if (includeCreated && (buildOutputInWorktree(path, scope?.worktreeRoot) || underDeletableFolder(path, scope?.deletableFolders))) return true;
+  if (includeCreated && (buildOutputInWorktree(path, scope?.worktreeRoot) || underErasableFolder(path, scope?.deletableFolders))) return true;
   if (scope?.tempDir) {
     if (insideDir(path, scope.tempDir)) return true;
     // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
