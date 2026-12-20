@@ -682,7 +682,7 @@ export interface TaskService {
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */
-  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string }): Task;
+  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string; untilTaskId?: string }): Task;
   /**
    * Overwrite the topic binding of a claimed task (dispatcher: placeholder → real topic).
    * `ownChat`: the chat was made for THIS card (a fresh launch, the chosen attempt), so it

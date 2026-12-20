@@ -261,7 +261,7 @@ export async function callGetTask(
 
 export async function callWaitForCondition(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; reason?: unknown; minutes?: unknown },
+  toolArgs: { task_id?: unknown; reason?: unknown; minutes?: unknown; until_task_id?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) {
@@ -272,6 +272,7 @@ export async function callWaitForCondition(
   }
   const reqBody: Record<string, unknown> = { reason: toolArgs.reason };
   if (typeof toolArgs.minutes === "number" && Number.isFinite(toolArgs.minutes)) reqBody.minutes = toolArgs.minutes;
+  if (typeof toolArgs.until_task_id === "string" && toolArgs.until_task_id.trim()) reqBody.until_task_id = toolArgs.until_task_id.trim();
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/defer`;
   const res = await httpJson<{ dispatchDeferredUntil?: string; dispatchState?: string }>(args, "POST", path, reqBody, fetchImpl);
   // Il server può RIFIUTARE l'attesa: troppe di fila sulla stessa condizione, o
