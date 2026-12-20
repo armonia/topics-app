@@ -30,7 +30,7 @@ export function encodeProperties(root: unknown): Buffer {
   for (const { v, refs } of entries) {
     let b: Buffer;
     if (typeof v === "string") {
-      const ascii = /^[\x00-\x7f]*$/.test(v);
+      const ascii = [...v].every((ch) => (ch.codePointAt(0) ?? 0) < 128);
       b = ascii ? Buffer.concat([head(0x5, v.length), Buffer.from(v, "ascii")]) : (() => {
         const u = Buffer.from(v, "utf16le").swap16();
         return Buffer.concat([head(0x6, u.length / 2), u]);
