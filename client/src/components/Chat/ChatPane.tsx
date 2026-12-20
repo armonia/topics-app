@@ -38,7 +38,8 @@ import { useComposerPicks } from './useComposerPicks';
 import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
-import { GoalBar } from './GoalBar';
+import { GoalBar, GoalBarHiddenChip } from './GoalBar';
+import { useGoalBarPrefs } from './goalBarPrefs';
 import { OpenQuestionsBar } from './OpenQuestionsBar';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
@@ -464,6 +465,8 @@ function ChatPaneComponent({
   // Sticky current-todo strip (CHAT-TODO-01): mirror the latest TodoWrite above
   // the composer so the plan stays visible while typing.
   const latestTodo = useMemo(() => selectLatestTodo(currentMessages), [currentMessages]);
+  // Hidden strip and open steps, remembered per topic on this device.
+  const goalBarPrefs = useGoalBarPrefs(topic.id);
   // 3.4 — l'obiettivo della topic. Quando c'è, è LUI la superficie del piano:
   // vedi l'intestazione di GoalBar per il perché non convivono.
   // The registry-backed coordinator intentionally has no per-topic goal or
@@ -1097,9 +1100,14 @@ function ChatPaneComponent({
    */
   const strips = (
     <>
-      {!isGlobalOrchestrator && goal ? (
+      {!isGlobalOrchestrator && goal && goalBarPrefs.hidden ? (
+        <GoalBarHiddenChip onShow={() => goalBarPrefs.setHidden(false)} />
+      ) : !isGlobalOrchestrator && goal ? (
         <GoalBar
           goal={goal}
+          expanded={goalBarPrefs.expanded}
+          onExpandedChange={goalBarPrefs.setExpanded}
+          onHide={() => goalBarPrefs.setHidden(true)}
           fallback={latestTodo ?? undefined}
           onClose={(status) => { void handleGoalClose(status); }}
           onEdit={handleGoalEdit}
