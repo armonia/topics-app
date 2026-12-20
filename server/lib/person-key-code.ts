@@ -23,10 +23,10 @@ export function codeChannelConfigured(): boolean {
   return !!process.env.TOPICS_PERSON_KEY_CODE_COMMAND?.trim();
 }
 
-export type SendOutcome = { ok: true } | { ok: false; status: number; error: string };
+export type PersonKeyCodeSendOutcome = { ok: true } | { ok: false; status: number; error: string };
 
 /** Makes a fresh code and hands it to the configured channel. The code is never returned to the caller. */
-export async function sendPersonKeyCode(now: number = Date.now()): Promise<SendOutcome> {
+export async function sendPersonKeyCode(now: number = Date.now()): Promise<PersonKeyCodeSendOutcome> {
   const command = process.env.TOPICS_PERSON_KEY_CODE_COMMAND?.trim();
   if (!command) return { ok: false, status: 501, error: "no verified channel is configured for the confirmation code" };
   if (pending && now - pending.sentAt < RESEND_AFTER_MS) return { ok: false, status: 429, error: "a code was sent a moment ago: wait before asking again" };
