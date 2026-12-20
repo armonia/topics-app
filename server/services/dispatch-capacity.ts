@@ -55,7 +55,8 @@ import { spawnSync } from "node:child_process";
 import type { Database } from "bun:sqlite";
 import { fleetLoadSync, fleetSessionCoreUnits, type FleetLoadReading } from "../lib/fleet-usage";
 import { machineCpuPct as sampleMachineCpuPct } from "../lib/machine-cpu";
-import { recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { cardMemPeakGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { checkQueueSnapshot } from "../lib/heavy-check-queue";
 import { machineCores } from "../lib/machine-cores";
 import { MEM_WINDOW_MS, parseSwapTotalMB, parseSwapUsedMB, type HeldMemory, type MemSample } from "./mem-signal";
 import { formatMemoryOwners, type MemoryFamily } from "./memory-owners";
@@ -1220,6 +1221,7 @@ export function computeDispatchCapacity(
     availableMemGB: availMemGB != null && Number.isFinite(availMemGB) ? Math.round(availMemGB * 10) / 10 : null,
     agentCostMemGB: round(agentCost.memGB),
     cardWeights: cardLiveWeights.checkTrees(),
+    checkQueue: checkQueueSnapshot(cardMemPeakGB),
     freeQuotaMemGB: budgetNow.freeQuotaMemGB == null ? null : round(budgetNow.freeQuotaMemGB),
     ...machinePercents(fleet, availMemGB, cores, totalMemGB, readMachineCpuPct),
     reason,

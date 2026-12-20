@@ -2031,6 +2031,7 @@ jobs:
         # the diff reaches (plus a fixed smoke and `playwright test --only-changed`), and
         # the plan holds only those. Whatever it cannot link, or whatever fails, leaves the
         # whole tier. The push to main always plans the whole tier.
+        # E2E_TIER=pr also leaves out the specs of scripts/e2e-quarantine.json (they run in e2e-nightly.yml).
         run: |
           only=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
