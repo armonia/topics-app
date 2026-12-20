@@ -17,6 +17,7 @@ import { backgroundOfTurn, type TurnEndInfo as GoalTurnEnd } from "../services/g
 import { continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "../services/hook-continuation";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { decodeCol } from "../../shared/message-blob";
+import { readableErrorText } from "../../shared/error-text";
 import { commandWakeState } from "./processes";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { type TurnToolTrace } from "../lib/media-ownership";
@@ -110,7 +111,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
       // the notice keeps its recognised opening and the chat still names the provider.
       const fallbackLine = trailingFallbackNotice(errorMsg);
       const verdict = avvisoPerTurno(endInfo, { haProdotto: true, riprendeDaSolo: !outageCutNotResent(endInfo.cause, blocks, directAnswer) });
-      const shown = verdict ? (fallbackLine && !verdict.includes(fallbackLine) ? `${verdict}\n\n${fallbackLine}` : verdict) : errorMsg;
+      const shown = verdict ? (fallbackLine && !verdict.includes(fallbackLine) ? `${verdict}\n\n${fallbackLine}` : verdict) : readableErrorText(errorMsg);
       blocks.push({ kind: "error", text: shown.replace(/^⚠️\s*/, "") });
       turnError = shown;
       if (matchedTopic) {
@@ -276,7 +277,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
     // `error`) leggono ancora da lì. Chi ha del testo se lo tiene: il
     // verdetto lo porta già il blocco.
     if (reason === "error" && errorMsg && !turn.fullContent.trim()) {
-      turn.fullContent = `⚠️ ${errorMsg}`;
+      turn.fullContent = `⚠️ ${readableErrorText(errorMsg)}`;
     }
 
     // «Nessuna risposta» si decide QUI, dopo la rifusione, per la stessa
