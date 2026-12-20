@@ -214,6 +214,14 @@ export function swapVerdict(samples: readonly MemSample[], now: number): SwapVer
     ? last.swapUsedMB / last.swapTotalMB
     : null;
   const none: SwapVerdict = { sustained: false, pagesReadBackPerS: null, debtGBPerMin: null, swapPct, coveredMs: run.length ? now - run[0]!.at : 0 };
+  // A HEALTHY MAC IS NEVER "SUSTAINED". Swap-ins are pages read back FROM the swap
+  // file: with the file empty (used = 0) and the kernel at level 1 (normal) there
+  // is nothing to read back, and a rate from `vm_stat`'s cumulative counter is
+  // not thrash. 20/12/2026 19:38: swap 0,00M, level 1, and Topics froze a
+  // command anyway ("Topics lo ha congelato con il Mac in swap"). Only when BOTH
+  // readings exist and say healthy: a sample without them (parked by an older
+  // server, or a probe that failed) keeps the rate rules as they were.
+  if (last && last.pressureLevel != null && last.pressureLevel < 2 && last.swapUsedMB != null && last.swapUsedMB <= 0) return none;
   const base = [...run].reverse().find((s) => s.at <= now - SWAP_WINDOW_MS);
   if (!last || !base || last === base) return none;
   const seconds = (last.at - base.at) / 1000;
