@@ -2238,6 +2238,8 @@ impl TurnQueue {
             return;
         }
         note(&self.db, "richiesta_a_jarvis", &format!("turno:{} {job}", r.id));
+        // the walled turn passed the work on: its own silence is a choice, the answer comes from the Jarvis turn
+        let _ = self.db.lock().unwrap().execute("UPDATE turns SET silence = 'voluto' WHERE id = ?1", [r.id]);
         self.queue_group_work(&r.key, &r.channel, &r.chat, r.thread.as_deref(), &r.chat_type, &text, &r.meta, false);
     }
 
@@ -2986,7 +2988,7 @@ impl TurnQueue {
                 } else {
                     // chosen silence is written by the turn itself, so health can count every other quiet end as lost
                     let chosen = matches!(crate::policy::decide(&text), crate::policy::Verdict::Cancel("no_reply"));
-                    let _ = tx.execute("UPDATE turns SET status = 'done', text = '', silence = CASE WHEN ?2 THEN 'voluto' END WHERE id = ?1", rusqlite::params![r.id, chosen]);
+                    let _ = tx.execute("UPDATE turns SET status = 'done', text = '', silence = CASE WHEN ?2 THEN 'voluto' ELSE silence END WHERE id = ?1", rusqlite::params![r.id, chosen]);
                 }
                 if !stopped || ask_again {
                     let _ = tx.execute(

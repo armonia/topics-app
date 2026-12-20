@@ -76,8 +76,9 @@ pub const LOST_TURNS_SQL: &str = "SELECT '', t.id FROM turns t WHERE t.status = 
 /// Turns whose first reply left more than `SLOW_REPLY_MS` after the message arrived.
 pub fn slow_turns_sql() -> String {
     format!(
-        "SELECT '', t.id FROM turns t WHERE t.created > ?1
-         AND (SELECT MIN(o.created) FROM outbox o WHERE o.origin IN ('turno:' || t.id, 'invio:' || t.id)) - t.created > {SLOW_REPLY_MS}"
+        "SELECT '', t.id FROM turns t WHERE t.created > ?1 AND t.key NOT LIKE 'cron:%' AND t.key NOT LIKE '{}%'
+         AND (SELECT MIN(o.created) FROM outbox o WHERE o.origin IN ('turno:' || t.id, 'invio:' || t.id)) - t.created > {SLOW_REPLY_MS}",
+        crate::turn::JARVIS_WORK_PREFIX
     )
 }
 
