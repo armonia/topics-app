@@ -1336,6 +1336,7 @@ jobs:
           name: route-latency-baseline-${{ runner.environment == 'self-hosted' && 'ci-light' || 'ci' }}
           path: scripts/route-latency-baseline.ci*.json
           if-no-files-found: ignore
+          retention-days: 3
 
       # CLICK -> INK: the milliseconds between the gesture and the first frame
       # that has PAINTED the answer, on the three most frequent gestures. The
@@ -2795,7 +2796,7 @@ jobs:
             test-results/countdown-shots/
             test-results/artifacts/*board-work-countdown*/video.webm
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
           overwrite: true
 
       - name: Upload board filter shots
@@ -3026,7 +3027,7 @@ jobs:
             test-results/**/*.webm
             !test-results/html-report*/**
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
           compression-level: 0
           # A re-run of this job uploads the same name again: without this, 409 and red.
           overwrite: true
@@ -3086,7 +3087,7 @@ jobs:
           name: e2e-screens
           path: test-results/
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
           compression-level: 0
           overwrite: true
 
