@@ -19,6 +19,7 @@ import { userInfo } from 'node:os';
 import { StringDecoder } from 'node:string_decoder';
 // runtime-dep-ok: import ESM fratello, non uno spawn (come in pty-bridge.mjs).
 import { guiSessionName } from './pty-bridge-platform.mjs';
+// runtime-dep-ok: sibling ESM import (pool module), not a spawn.
 import { createPool } from './ai-bridge-pool.mjs';
 
 // The user's REAL home (getpwuid, not $HOME): the daemon can be respawned by a
