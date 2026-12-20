@@ -1168,7 +1168,11 @@ export function MessageList({
    */
   const loadOlder = useCallback(() => {
     const first = itemsRef.current[0];
-    restoreAnchorRef.current = first?.id ? { id: first.id } : null;
+    // Where the first row's message sits now: the same place is given back to it once the rows above are in.
+    const el = scrollerElRef.current;
+    const firstRow = el?.querySelector('[data-testid="virtuoso-item-list"] > [data-index="0"]');
+    const offset = el && firstRow ? rowBody(firstRow).getBoundingClientRect().top - el.getBoundingClientRect().top : undefined;
+    restoreAnchorRef.current = first?.id ? { id: first.id, ...(offset !== undefined ? { offset } : {}) } : null;
     setOlderLoading(true);
     void requestHistoryCompletion(topic.sessionKey, 'apply').finally(() => setOlderLoading(false));
   }, [topic.sessionKey]);
@@ -1188,8 +1192,11 @@ export function MessageList({
       return;
     }
     restoreAnchorRef.current = null;
-    virtuosoRef.current?.scrollToIndex({ index, align: 'start' });
-  }, [filteredMessages]);
+    // A plain scroll offset, not `scrollToIndex`: that one lands on estimates and re-scrolls once the rows are
+    // measured, so the chat jumped from the divider upwards. With no remembered place, the old behaviour.
+    if (anchor.offset !== undefined) placeRowAt(el, index, anchor.offset);
+    else virtuosoRef.current?.scrollToIndex({ index, align: 'start' });
+  }, [filteredMessages, placeRowAt]);
 
   // ── IL SIPARIO ────────────────────────────────────────────────────────────
   /**
