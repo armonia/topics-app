@@ -4,7 +4,7 @@
  */
 import { capabilityWaitReason, localCapabilities, missingCapabilities } from "./machine-capabilities";
 import { describe, expect, it } from "bun:test";
-import { machineFitsRequires, needsMacBridge, pickOverflowMachine, type OverflowChoice, type OverflowMachine } from "./dispatch-overflow";
+import { effectiveRequires, machineFitsRequires, needsMacBridge, pickOverflowMachine, type OverflowChoice, type OverflowMachine } from "./dispatch-overflow";
 
 const node: OverflowMachine = { id: "node-1", name: "node-1", kind: "node", online: true, slots: 50 };
 const cloud: OverflowMachine = { id: "cloud", name: "cloud", kind: "cloud", online: true, slots: 8 };
@@ -30,6 +30,21 @@ describe("MACHINE-33 node before cloud", () => {
     // Same narrowing as overflowCardToFreeSeat: a cloud-only card sees only the cloud.
     const candidates = [node, cloud].filter((m) => !cloudOnly || m.kind === "cloud");
     expect(pickOverflowMachine(candidates, opts)?.id).toBe("cloud");
+  });
+
+  it("a before/after at given widths is a visual proof: never to a node without a browser", () => {
+    const card = { text: "Header spacing", description: "Acceptance: prima/dopo a 375 e 1440" };
+    expect(needsMacBridge(card)).toBe(true);
+    expect(needsMacBridge({ text: "Header", description: "show before / after at 375" })).toBe(true);
+    expect(needsMacBridge({ text: "Refactor", description: "rename a helper" })).toBe(false);
+  });
+
+  it("a declared list without tool:browser does not hide a visual proof", () => {
+    const description = "prima e dopo a 1440 e 375";
+    expect(needsMacBridge({ text: "Chat", description, requires: [] })).toBe(true);
+    expect(needsMacBridge({ text: "Chat", description, requires: ["os:linux"] })).toBe(true);
+    expect(needsMacBridge({ text: "Chat", description, requires: ["tool:browser"] })).toBe(false);
+    expect(needsMacBridge({ text: "Refactor", description: "rename", requires: [] })).toBe(false);
   });
 });
 
@@ -93,6 +108,22 @@ describe("MACHINE-33 cloud first with a weekly verdict ok", () => {
   });
   it("cloud without credit or with a non-Claude model: the node", () => {
     expect(pickOverflowMachine([node, cloud], { ...first, cloudCredit: false })?.id).toBe("node-1");
-    expect(pickOverflowMachine([node, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
+    expect(pickOverflowMachine([{ ...node, runtimes: ["codex"] }, cloud], { ...first, model: "codex:gpt-5" })?.id).toBe("node-1");
+  });
+});
+
+describe("a visual proof asked in the bar needs a browser", () => {
+  it("adds tool:browser to an empty declared list and to an undeclared card", () => {
+    expect(effectiveRequires({ requires: [], bar: "Prima/dopo a 375 e 1440" })).toEqual(["tool:browser"]);
+    expect(effectiveRequires({ text: "x", bar: "prima e dopo" })).toEqual(["tool:browser"]);
+    expect(effectiveRequires({ requires: ["tool:browser"], bar: "prima/dopo" })).toEqual(["tool:browser"]);
+    expect(effectiveRequires({ requires: [], text: "nothing" })).toEqual([]);
+  });
+});
+
+describe("bar-only visual proof keeps an undeclared card off paired nodes", () => {
+  it("needsMacBridge reads the bar", () => {
+    expect(needsMacBridge({ text: "x", bar: "prima/dopo a 375 e 1440" })).toBe(true);
+    expect(needsMacBridge({ text: "x", bar: "ok" })).toBe(false);
   });
 });

@@ -190,6 +190,14 @@ export function createFreeRouter(deps: FreeRouterDeps): FreeRouter {
           log(`dead ${channel.id} ${status} ${detail.slice(0, 120)}`);
           continue;
         }
+        if (status === 400 && /DEGRADED/i.test(detail)) {
+          // NIM answers 400 "DEGRADED function cannot be invoked" for a model it has
+          // taken down: the request is fine, the channel is not. Bench it and move on.
+          putOnBench(channel.id, "5xx");
+          tried.push(`${channel.id}: HTTP 400 degraded`);
+          log(`degraded ${channel.id} ${detail.slice(0, 120)}`);
+          continue;
+        }
         if (status === 413) {
           // Too large for THIS channel (Groq: 7000 input tokens a minute): a channel
           // with a wider window serves it, so no bench for one that handles small requests.

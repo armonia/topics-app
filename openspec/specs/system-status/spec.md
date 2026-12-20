@@ -279,3 +279,15 @@ nulla fuori dalle cartelle elencate.
 #### Scenario: cartella finta
 - **GIVEN** cartelle vecchie, recenti, senza prefisso, tenute aperte e un symlink
 - **THEN** SHALL uscire solo quella vecchia, col prefisso e non aperta
+
+### Requirement: SYSTEM-DISK-04 — I binari di test dei canali restano piccoli sul disco del nodo
+
+Il profilo di sviluppo del servizio dei canali SHALL produrre info di debug a sole
+tabelle di riga e nessuna info di debug per le dipendenze, così che un `cargo test`
+non riempia la cache cargo condivisa del nodo. Ogni binario di test del servizio
+(un file sotto `services/channels/tests`) SHALL restare sotto i 200 MB. I panic
+SHALL continuare a riportare file e riga.
+
+#### Scenario: compilazione dei test senza esecuzione
+- **GIVEN** `cargo test --no-run` eseguito nella cartella del servizio dei canali
+- **THEN** SHALL uscire con 0 e nessun binario di test in `target/debug/deps` SHALL superare i 200 MB

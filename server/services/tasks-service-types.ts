@@ -76,6 +76,12 @@ export interface SystemAction { reason: string; closeProof?: string }
 export interface TaskService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
+  /**
+   * What the dispatcher compares to know a card was touched since a turn began: the title, whether its priority is
+   * still automatic, and how many marks (comments by someone other than the system, and subtasks) it carries.
+   * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
+   */
+  framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;
@@ -585,8 +591,11 @@ export interface TaskService {
    * "this Mac only", and running on this machine (`machine_id` NULL or
    * `localMachineId`). `null` = it did not apply (it moved, a person picked a
    * machine meanwhile), and the caller leaves it alone.
+   * With `resume`, the card is `in_progress` and bound to its topic: the same write
+   * unbinds it, puts it back in the queue and records `priorBranch` as the branch it
+   * carries. All or nothing: when it does not apply the card is untouched.
    */
-  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null }): Task | null;
+  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null; resume?: { priorBranch: string } }): Task | null;
   /**
    * How many live cards name `machineId` (Todo or in progress, not archived),
    * across every board: what the overflow counts against a machine's slots.

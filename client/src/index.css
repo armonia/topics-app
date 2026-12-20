@@ -373,6 +373,10 @@
   --text-display-md: 32px;
   --text-display-lg: 40px;
   --text-display-xl: 48px;
+
+  /* The width of the user card from which it draws the frame-rate curve
+     (UserBarFigures): the 256 column has 228 inside, the 248 one 220. */
+  --container-userbar-curve: 224px;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,

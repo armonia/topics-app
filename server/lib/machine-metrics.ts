@@ -7,7 +7,9 @@
  * A reading the OS does not give is null: a dash on screen, never a made-up 0.
  */
 import os from "node:os";
-import { existsSync, readFileSync, statfsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fullestWorktreeVolume, type StatFs } from "./worktree-disk";
+import { worktreeRootDir } from "../services/worktree-root";
 import type { MachineMetrics } from "../../shared/machine-overview";
 import { machineSharesNow } from "../services/dispatch-capacity";
 import { machineCores } from "./machine-cores";
@@ -98,15 +100,17 @@ function netRates(now: number): { inBps: number | null; outBps: number | null } 
   return { inBps: Math.max(0, (counters.rx - prev.rx) / s), outBps: Math.max(0, (counters.tx - prev.tx) / s) };
 }
 
-function diskPct(): number | null {
-  try {
-    const s = statfsSync(process.platform === "win32" ? (process.env.SystemDrive ?? "C:") + "\\" : "/");
-    const total = s.blocks * s.bsize;
-    return total > 0 ? Math.round(((total - s.bavail * s.bsize) / total) * 100) : null;
-  } catch { return null; }
+/**
+ * Disk in use, in percent, of the volume the worktrees are born on (the fullest one when the roots span
+ * several): that is the disk every card fills, and on a node whose worktrees live off the system volume
+ * the system volume said "fine" while the worktree volume sat at 98% (`lib/worktree-disk.ts`).
+ */
+export function worktreeDiskPct(roots: readonly string[], stat?: StatFs): number | null {
+  return fullestWorktreeVolume(roots, stat)?.pct ?? null;
 }
 
-export function readLocalMetrics(now = Date.now()): MachineMetrics {
+/** `diskRoots`: the worktree roots of this server (`nodeWorktreeDiskRoots`); the configured root when not given. */
+export function readLocalMetrics(now = Date.now(), diskRoots: readonly string[] = [worktreeRootDir()]): MachineMetrics {
   let shares: { machineCpuPct: number | null; machineMemPct: number | null } = { machineCpuPct: null, machineMemPct: null };
   try { shares = machineSharesNow(); } catch { /* not measured, never zero */ }
   const totalGB = os.totalmem() / 1e9;
@@ -117,7 +121,7 @@ export function readLocalMetrics(now = Date.now()): MachineMetrics {
     memPct,
     memUsedGB: memPct === null ? null : (memPct / 100) * totalGB,
     memTotalGB: totalGB,
-    diskPct: diskPct(),
+    diskPct: worktreeDiskPct(diskRoots),
     netInBps: net.inBps,
     netOutBps: net.outBps,
     uptimeSec: Math.round(os.uptime()),

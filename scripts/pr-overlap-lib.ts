@@ -58,7 +58,23 @@ export function prFiles(files: PrFile[], cfg: OverlapConfig): AreaFile[] {
   }
   return [...out].sort(([x], [y]) => x.localeCompare(y)).map(([path, area]) => ({ path, area }));
 }
-export const isSpecPath = (p: string) => /^openspec\/.*\/spec\.md$/.test(p);
+/** Any markdown under openspec/: `spec.md` plus the one-file-per-requirement files (`specs/<cap>/<REQ-ID>.md`). */
+export const isSpecPath = (p: string) => /^openspec\/(specs|changes)\/.*\.md$/.test(p);
+
+/**
+ * Requirements a PR APPENDS to a shared `openspec/specs/<cap>/spec.md`. Two PRs doing this at the end of
+ * the same file conflict in the merge queue (GitHub ignores `merge=union`), so a new requirement goes in its
+ * own file `openspec/specs/<cap>/<REQ-ID>.md`. Editing an existing requirement in `spec.md` stays free.
+ */
+export function appendedToSharedSpec(files: { path: string; head: string | null; base: string | null }[]): { path: string; id: string }[] {
+  const out: { path: string; id: string }[] = [];
+  for (const f of files) {
+    if (!/^openspec\/specs\/[^/]+\/spec\.md$/.test(f.path) || !f.head || !f.base) continue; // a spec.md new to the tree is a new capability: no shared tail to fight over
+    const before = new Set(headingIds(f.base));
+    for (const id of headingIds(f.head)) if (!before.has(id)) out.push({ path: f.path, id });
+  }
+  return out;
+}
 
 /**
  * Requirement ids a PR introduces, from whole file texts (head vs base), not from

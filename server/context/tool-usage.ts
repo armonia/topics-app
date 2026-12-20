@@ -7,7 +7,7 @@
  */
 import { createReadStream } from "fs";
 import { createInterface } from "readline";
-import { listTranscripts, mcpServerOf, type TranscriptFile } from "./startup";
+import { listTranscriptsAsync, mcpServerOf, type TranscriptFile } from "./startup";
 import { USAGE_WINDOW_DAYS } from "../../shared/tool-sources";
 
 const DAY_MS = 86_400_000;
@@ -107,7 +107,7 @@ export class ToolUsageIndex {
 
   /** One round: relists the folder (stat only) and reads at most `maxPerRound` new or changed files, newest first. Returns how many it read. */
   async scanRound(): Promise<number> {
-    this.listing = listTranscripts(this.projectsHome());
+    this.listing = await listTranscriptsAsync(this.projectsHome());
     const window = this.inWindow();
     const todo = window.filter((f) => this.stale(f)).slice(0, this.maxPerRound);
     let read = 0;

@@ -5,7 +5,7 @@ import { loadOnReach, type ListState, type LoadOnReach } from '../lib/loadOnReac
 const AHEAD_PX = 240;
 
 /** The element that scrolls the row now: the observer's root, so the margin above counts inside it. */
-function scrollParent(el: HTMLElement): Element | null {
+export function scrollParent(el: HTMLElement): Element | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const { overflowY } = getComputedStyle(p);
     if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return p;

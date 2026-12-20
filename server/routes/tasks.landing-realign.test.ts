@@ -75,7 +75,7 @@ describe("il riallineamento prima del land finisce nel thread", () => {
 
     const after = createTaskService(d).get(t.id)!;
     const note = after.comments.map((c) => c.content).find((c) => c.includes("Riallineato prima del land"))!;
-    expect(note).toContain("abc1234d");
+    expect(note).not.toContain("abc1234d");
     expect(note).toContain("non la fusione che sta atterrando");
     // The verdict itself stays: it was really measured, on the commit the note
     // now names. Only the claim that it describes what landed goes.

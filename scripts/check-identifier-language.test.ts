@@ -106,21 +106,25 @@ describe("senza dizionario il cancello non passa liscio", () => {
 });
 
 /**
- * And the other half of the same failure: the gate can only judge in CI if the
- * workflow puts a word list on the runner. That step is one `apt-get` and it is
- * invisible, which is exactly the kind of line a cleanup deletes. Deleting it
- * would send the gate back to being a green step that reads nothing, so the
- * order between the two lines is pinned here.
+ * And the other half of the same failure: the gate can only judge in CI if a
+ * word list is on the runner. The list travels with the repo
+ * (`scripts/english-words.txt`), so no install step is needed; what must not
+ * happen is the gate leaving the chain CI runs (`gates:fast`, which the CI step
+ * calls) or the list file being deleted, which would send the gate back to
+ * being a green step that reads nothing.
  */
-describe("CI installa il dizionario prima di far girare il cancello", () => {
-  const ci = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8");
+describe("CI runs the gate with a dictionary that travels with the repo", () => {
+  const root = join(import.meta.dir, "..");
+  const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
 
-  test("wamerican viene installato, e prima di check:identifier-language", () => {
-    const install = ci.indexOf("wamerican");
-    const gate = ci.indexOf("bun run check:identifier-language");
-    expect(install).toBeGreaterThan(-1);
-    expect(gate).toBeGreaterThan(-1);
-    expect(install).toBeLessThan(gate);
+  test("check:identifier-language is in gates:fast, and CI runs gates:fast", () => {
+    expect(pkg.scripts["gates:fast"]).toContain("bun run check:identifier-language");
+    expect(ci).toContain("bun run gates:fast");
+  });
+
+  test("the word list is in the repo", () => {
+    expect(existsSync(join(root, "scripts", "english-words.txt"))).toBe(true);
   });
 });
 

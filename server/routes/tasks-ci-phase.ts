@@ -13,6 +13,7 @@ import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import { awaitCiEvidence, closeCiDraft, spawnCapped } from "../services/ci-evidence";
+import { attachCardEvidence } from "../services/ci-evidence-fault";
 import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
@@ -24,6 +25,7 @@ import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOT
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
 import { formatChecksComment } from "../services/review-checks";
+import { failLinesOf } from "../services/same-red-redelivery";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { Task, TaskService } from "../services/tasks";
 
@@ -99,8 +101,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
     for (const r of rows) {
       if (Date.parse(r.updated_at) < since) continue;
       try {
-        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean }>;
-        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && c.name === check)) n += 1;
+        const parsed = JSON.parse(r.checks_json ?? "[]") as Array<{ name?: string; ok?: boolean; notMeasured?: boolean }>;
+        if (Array.isArray(parsed) && parsed.some((c) => c.ok === false && !c.notMeasured && c.name === check)) n += 1;
       } catch { /* unreadable row: not counted */ }
     }
     return n;
@@ -117,7 +119,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
   /** The failing check of this card that main (or three other cards) shows red too, or null. */
   async function inheritedRedOf(projectId: string, t: Task, known?: string[] | null): Promise<string | null> {
     const mainFailed = known === undefined ? await mainFailedJobs(projectId) : known;
-    const failed = (t.checks ?? []).filter((r) => !r.ok).map((r) => r.name);
+    const failed = (t.checks ?? []).filter((r) => !r.ok && !r.notMeasured).map((r) => r.name);
     return inheritedRed(failed, mainFailed ?? [], (name) => otherCardsRedOn(projectId, t.id, name));
   }
 
@@ -181,8 +183,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return false;
     }
     if (await holdInheritedRed(projectId, t)) return false;
-    const message = redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }));
-    return sendBackToAgent(projectId, taskId, message);
+    return sendBackToAgent(projectId, taskId, redBounceMessage(verdict.round, formatChecksComment(t.checks ?? [], { commit: t.checksCommit }), failLinesOf(t.checks ?? [])));
   }
 
   /**
@@ -344,9 +345,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     });
   }
 
-  const scheduledReviewOn = (projectId: string): boolean => {
-    try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; }
-  };
+  const scheduledReviewOn = (projectId: string): boolean => { try { return readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0; } catch { return false; } };
 
   const newsSink = {
     note: (taskId: string, text: string) => {
@@ -355,7 +354,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     log: (line: string) => console.warn(line),
   };
   const integration = createIntegrationQueue({
-    onGreen: (taskId) => recordPathEvent(deps.db, taskId, "ci_green"),
+    onGreen: (taskId) => { recordPathEvent(deps.db, taskId, "ci_green"); void attachCardEvidence({ svc: deps.svc, repoOf: deps.integrationRepo, taskId, run: (argv, dir) => spawnCapped(argv, dir).then((r) => ({ code: r.code, out: r.out })) }); },
     collectMs: deps.integrationCollectMs,
     measure: (projectId, taskIds) => measureCards(projectId, taskIds, { commitOf: (id) => deps.svc.get(id, { projectId })?.task.deliveryCommit ?? null, remember: true }),
     // With the merge queue certainly on, its merge group is the measure: the card lands through PR + queue at once.

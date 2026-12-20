@@ -135,6 +135,14 @@ describe("the card bar: a declared list replaces the text rule", () => {
     expect(h.turns.length).toBe(1);
   });
 
+  it("an undeclared card naming channels.sqlite stays on the Mac and no node takes it", async () => {
+    const h = harness({ floor: false, localCaps: MACOS, pcCaps: WINDOWS });
+    card(h, "channels-data", "misura i turni senza risposta in channels.sqlite");
+    await settleTwoRounds(h);
+    expect(h.created).toEqual([]);
+    expect(h.turns.length).toBe(1);
+  });
+
   it("an undeclared card naming a LaunchAgents path stays here, with ONE line saying why and how to free it", async () => {
     const h = harness({ floor: false, localCaps: MACOS, pcCaps: WINDOWS, cloudOnline: false });
     card(h, "undeclared-plist", "modifica ~/Library/LaunchAgents/com.example.agent.plist");
@@ -198,5 +206,26 @@ describe("the tasks.requires migration", () => {
     expect(requires!.notnull).toBe(0);
     expect(requires!.dflt_value).toBeNull();
     expect(db.query("SELECT requires FROM tasks WHERE id = 't1'").get()).toEqual({ requires: null });
+  });
+});
+
+describe("a card whose bar calls gh is not given to a node without it", () => {
+  function ghCard(h: ReturnType<typeof harness>, id: string) {
+    h.seed(id);
+    h.db.run("UPDATE tasks SET text = ?, description = NULL, bar = ? WHERE id = ?", ["report the CI runs", "bun run ci-queue-report --bar && gh run list", id]);
+  }
+
+  it("the node lacking tool:gh is skipped, the card stays on this machine", async () => {
+    const h = harness({ floor: false, localCaps: MACOS, pcCaps: WINDOWS, cloudOnline: false });
+    ghCard(h, "gh-bar");
+    await settleTwoRounds(h);
+    expect(h.created).toEqual([]);
+  });
+
+  it("the same card goes to a node that reports tool:gh", async () => {
+    const h = harness({ floor: false, localCaps: MACOS, pcCaps: { ...WINDOWS, tools: ["git", "gh"] }, cloudOnline: false });
+    ghCard(h, "gh-bar-ok");
+    await settleTwoRounds(h);
+    expect(h.created.map((c) => c.originTaskId)).toEqual(["gh-bar-ok"]);
   });
 });

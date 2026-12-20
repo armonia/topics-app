@@ -1,6 +1,7 @@
 /**
  * The gates row reads the three static-check steps from the pull-request CI.
  * @covers KANBAN-84
+ * @covers KANBAN-159
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -35,6 +36,20 @@ describe("readGatesEvidence", () => {
       expect(row.code).toBe(1);
       expect(row.tail).toContain(`${failedName} failure`);
     }
+  });
+
+  test("a red step outside GATES_STEPS is named in the row, not left to the three fixed steps", () => {
+    const extra = "spec-flow check-work-ref";
+    const gate = job(GATES_JOB, "failure", {
+      steps: [...gateStepNames.map((name) => step(name, "success")), step(extra, "failure")],
+    });
+    const outcome = readCiEvidence(GATES_CI_CHECK, SHA, [run({ conclusion: "failure" })], [gate]);
+
+    expect(outcome.kind).toBe("fail");
+    if (outcome.kind !== "fail") return;
+    const row = ciCheckRun(GATES_CI_CHECK, outcome, 1, { repo: "o/r" });
+    expect(row.ok).toBe(false);
+    expect(row.tail).toContain(`${extra} failure`);
   });
 
   test("a green gates job passes, while an active gates job stays pending", async () => {

@@ -34,9 +34,11 @@ function sizeBytes(dir: string): number {
   return Number.isFinite(kb) ? kb * 1024 : 0
 }
 
-export function verdict(command: string, cwd: string): string | null {
+// `size` is injectable so the test does not depend on how big the machine's home folder is
+// (a CI runner's home can be under 1 GB, which made the refusal case pass or fail by runner).
+export function verdict(command: string, cwd: string, size: (dir: string) => number = sizeBytes): string | null {
   for (const dir of recursiveSearchTargets(command, cwd)) {
-    if (sizeBytes(dir) > LIMIT_BYTES) {
+    if (size(dir) > LIMIT_BYTES) {
       return `Recursive grep refused: ${dir} is over 1 GB. Run \`memrecall "<topic>"\` once and read the cards it returns; if it finds nothing, go on without searching further.`
     }
   }

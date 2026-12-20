@@ -25,7 +25,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { GIT_TIMEOUT_CODE } from "../lib/run-git";
-import { defaultRunGit, type GitRunner, type GitRunResult } from "./own-commits";
+import { defaultRunGit, type GitRunner } from "./own-commits";
+import { nodeBaseMissingReason, nodeBranchCreateFailedReason } from "../../shared/person-copy";
 
 export interface PlantBranchInput {
   /** The board project the card belongs to: it resolves to the local checkout. */
@@ -70,18 +71,6 @@ export interface NodeBranchPlantDeps {
  * a lost delivery costs a whole agent run.
  */
 const BUNDLE_GIT = { timeoutMs: SPAWN_TIMEOUT.long } as const;
-
-/**
- * The reason a refused git call goes on the card with: exit code, whether the
- * deadline fired, and how long it took. Without them "<file> is okay" read as a
- * contradiction, and nobody could tell a broken bundle from a killed git.
- */
-function gitFailure(r: GitRunResult, startedAt: number): string {
-  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-  const how = r.code === GIT_TIMEOUT_CODE ? `scaduto dopo ${seconds} s` : `uscito con ${r.code} dopo ${seconds} s`;
-  const said = (r.stderr ?? "").trim();
-  return said ? `${how}: ${said}` : how;
-}
 
 /** A ref that starts with "-" would be read by git as an option, on our own subprocess. */
 function refIsSafe(ref: string): boolean {
@@ -204,10 +193,7 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
           planted: false,
           commit: null,
           commitCount: 0,
-          reason:
-            `il commit di base ${baseSha.slice(0, 8)} non è in questo checkout, nemmeno dopo un fetch di origin: ` +
-            "il bundle del nodo contiene solo il lavoro dopo quel punto, quindi non si applica. " +
-            "Allinea questo repo (fetch del ramo di base) e riprova.",
+          reason: nodeBaseMissingReason(),
         };
       }
       if (!bundle || bundle.length === 0) {
@@ -218,7 +204,7 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
         const made = await runGit(repo, ["branch", branch, baseSha]);
         if (made.code !== 0) {
           const tip = await runGit(repo, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
-          if (tip.code !== 0) return { planted: false, commit: null, commitCount: 0, reason: `git branch: ${made.stderr ?? ""}`.trim() };
+          if (tip.code !== 0) return { planted: false, commit: null, commitCount: 0, reason: nodeBranchCreateFailedReason() };
           const resolved = tip.stdout.trim() || null;
           return { planted: true, commit: resolved, commitCount: resolved ? await commitsAboveBase(resolved) : 0, reason: null };
         }
@@ -226,18 +212,16 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
       }
       const { file, cleanup } = await writeBundle(bundle);
       try {
-        const verifyStart = Date.now();
         const verified = await runGit(repo, ["bundle", "verify", file], BUNDLE_GIT);
         if (verified.code !== 0) {
           const what = verified.code === GIT_TIMEOUT_CODE ? "la verifica del bundle del nodo non ha risposto" : "il bundle del nodo non è valido";
-          return { planted: false, commit: null, commitCount: 0, reason: `${what} (git ${gitFailure(verified, verifyStart)})` };
+          return { planted: false, commit: null, commitCount: 0, reason: what };
         }
         // No `+`: a fetch that is not a fast-forward is REFUSED instead of
         // rewriting a branch of the same name that already carries work here.
-        const fetchStart = Date.now();
         const fetched = await runGit(repo, ["fetch", file, `${branch}:refs/heads/${branch}`], BUNDLE_GIT);
         if (fetched.code !== 0) {
-          const baseReason = `git fetch dal bundle è fallito (${gitFailure(fetched, fetchStart)})`;
+          const baseReason = fetched.code === GIT_TIMEOUT_CODE ? "il ramo del nodo non si è scaricato in tempo" : "il ramo del nodo non si è potuto scaricare";
           // The branch restarted on the node from its OWN bundle base, without
           // the realign merge the board had put on the local branch before the
           // previous round (KANBAN-76 follow-up). Non-fast-forward is still the
@@ -268,7 +252,7 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
               const subject = (await runGit(repo, ["log", "-1", "--format=%s", extra])).stdout.trim();
               return {
                 planted: false, commit: null, commitCount: 0,
-                reason: `${baseReason} (il ramo locale ha un commit che non è una fusione di riallineamento: ${extra.slice(0, 8)} «${subject}»)`,
+                reason: `${baseReason} (il ramo locale ha un lavoro proprio che non è un riallineamento: «${subject}»)`,
               };
             }
             // Every local-only commit was only a realign of the board, or already
@@ -283,7 +267,7 @@ export function createNodeBranchPlanter(deps: NodeBranchPlantDeps): NodeBranchPl
               if (dirty) {
                 return {
                   planted: false, commit: null, commitCount: 0,
-                  reason: `${baseReason} (il ramo è checked out in un worktree sporco: ${worktreePath})`,
+                  reason: `${baseReason} (il ramo è aperto in una copia di lavoro con modifiche non salvate)`,
                 };
               }
               const detached = await runGit(worktreePath, ["switch", "--detach", "-q"]);

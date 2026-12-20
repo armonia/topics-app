@@ -5,16 +5,13 @@ import { cpus } from "node:os";
 import { isCiEvidenceCheck, NOT_MEASURED_EXIT } from "../../shared/board";
 import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
-import { type Task } from "../services/tasks";
-import { type RealignOutcome } from "../services/task-automerge";
+import { type Task } from "../services/tasks"; import { type RealignOutcome } from "../services/task-automerge";
 import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
-import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead } from "../services/ci-evidence";
-import type { TasksCore, TasksLate } from "./tasks-scope";
-import { gateFreeDelivery } from "../services/free-gate";
-import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
+import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
+import { gateFreeDelivery } from "../services/free-gate"; import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
 export function checksLanes(): number {
@@ -550,6 +547,9 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // Past the realign, on a known checkout: from here on THIS is the commit
     // the delivery is measuring, and the one a restart has to carry over.
     roundCommit.set(taskId, ref.commit ?? null);
+    // Same red as the card already has, no commit of its own since: refused before any command runs.
+    const refusal = await sameRedGate(svc, taskId, projectId, ref, opts.commitsSince ?? ownCommitsSince);
+    if (refusal) { roundCommit.delete(taskId); return { ok: false, comment: refusal }; }
     // The fast static guards run FIRST, so a missing @covers or a stray sleep
     // costs seconds here instead of a queued CI run. The list lives in the
     // `gates:fast` script, the one CI runs as well. A project without it
@@ -762,11 +762,11 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // scadute. `checks` e' l'elenco DICHIARATO — se ne sono tornati meno,
         // qualcuno non e' arrivato in fondo.
         svc.recordChecks({ taskId, state: checksVerdict(runs, checks.length), commit: ref.commit, runs });
+        if (ok && ref.commit && runs.some((r) => isCiEvidenceCheck(r) && r.ok)) void attachCardEvidence({ svc, taskId, run: (a, d) => spawnCapped(a, d), at: { sha: ref.commit, cwd: ref.cwd } });
         forgetDelivery(taskId);
         // Measured: whatever brought this delivery back, it is no longer a
         // delivery of a dead process, and its next leg is a NEW one.
-        restoredDeliveries.delete(taskId);
-        roundCommit.delete(taskId);
+        restoredDeliveries.delete(taskId); roundCommit.delete(taskId);
         // Green is service bookkeeping; red is a visible outcome. The thread
         // keeps only the compact verdict and first failure. Commands and logs
         // remain in checks_json, rendered by the expandable ChecksSection.

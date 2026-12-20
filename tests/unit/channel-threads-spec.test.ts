@@ -1,7 +1,7 @@
 /**
  * Links the channel-threads requirements to the Rust tests that exercise them
  * (cargo runs those in the `channels` CI job; the coverage gate only reads TS).
- * @covers CHTHREAD-01, CHTHREAD-02, CHTHREAD-03
+ * @covers CHTHREAD-01, CHTHREAD-02, CHTHREAD-03, CHTHREAD-04
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -18,4 +18,12 @@ test("each channel-threads requirement has its Rust test", () => {
   ]) {
     expect(rust).toContain(`fn ${name}(`);
   }
+});
+
+const table = readFileSync(new URL("../../services/channels/tests/destination_table.rs", import.meta.url), "utf8");
+
+test("the routing table has the 18/12 recap row, refused so it is split into the work threads", () => {
+  expect(table).toContain("fn every_message_lands_where_the_routing_table_says(");
+  expect(table).toContain("18/12 outbox 25766");
+  expect(table).toContain("lands: Lands::Split");
 });

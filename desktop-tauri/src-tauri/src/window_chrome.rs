@@ -974,15 +974,28 @@ pub(crate) fn unwire_live_resize_cover(wkey: usize) {
 pub(crate) static SHELL_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
 
-/// `NSApplicationDidChangeScreenParameters` / `NSWorkspaceDidWake` callback.
+/// `NSApplicationDidChangeScreenParameters` callback.
 #[cfg(target_os = "macos")]
-extern "C" fn on_recompose_event(
+extern "C" fn on_recompose_screen_event(
     _this: &objc2::runtime::AnyObject,
     _sel: objc2::runtime::Sel,
     _notif: *mut objc2::runtime::AnyObject,
 ) {
     if let Some(app) = SHELL_APP.get() {
-        window_recompose::recompose_main_window(app, "display/wake");
+        window_recompose::recompose_main_window(app, window_recompose::Notice::Screen);
+    }
+}
+
+/// `NSWorkspaceDidWake` callback. A selector of its own so the gate can tell a
+/// wake (never an echo of the bounce) from a screen change.
+#[cfg(target_os = "macos")]
+extern "C" fn on_recompose_wake_event(
+    _this: &objc2::runtime::AnyObject,
+    _sel: objc2::runtime::Sel,
+    _notif: *mut objc2::runtime::AnyObject,
+) {
+    if let Some(app) = SHELL_APP.get() {
+        window_recompose::recompose_main_window(app, window_recompose::Notice::Wake);
     }
 }
 
@@ -1004,8 +1017,12 @@ pub(crate) fn wire_recompose_observers() {
             .expect("register TopicsRecomposeObserver");
         unsafe {
             decl.add_method(
-                sel!(onRecompose:),
-                on_recompose_event as extern "C" fn(_, _, _),
+                sel!(onRecomposeScreen:),
+                on_recompose_screen_event as extern "C" fn(_, _, _),
+            );
+            decl.add_method(
+                sel!(onRecomposeWake:),
+                on_recompose_wake_event as extern "C" fn(_, _, _),
             );
         }
         decl.register() as *const Class as usize
@@ -1018,13 +1035,13 @@ pub(crate) fn wire_recompose_observers() {
         // classic silent no-op.
         let nc: id = msg_send![class!(NSNotificationCenter), defaultCenter];
         let _: () = msg_send![nc, addObserver: obs,
-                                   selector: sel!(onRecompose:),
+                                   selector: sel!(onRecomposeScreen:),
                                    name: NSApplicationDidChangeScreenParametersNotification,
                                    object: nil];
         let ws: id = msg_send![class!(NSWorkspace), sharedWorkspace];
         let wnc: id = msg_send![ws, notificationCenter];
         let _: () = msg_send![wnc, addObserver: obs,
-                                    selector: sel!(onRecompose:),
+                                    selector: sel!(onRecomposeWake:),
                                     name: NSWorkspaceDidWakeNotification,
                                     object: nil];
     }

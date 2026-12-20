@@ -690,8 +690,9 @@ describe("anteprima: ramo diagramma, gate di forma, duplicati", () => {
     const after = s.update({ taskId: b.id, actor: "agent", by: "claude", patch: { previewImage: clone } });
 
     expect(after.previewImage).toBe(clone);      // messa comunque: è un segnale
-    expect(notes(b.id)[0]).toContain("IDENTICA");
-    expect(notes(b.id)[0]).toContain(a.id);
+    expect(notes(b.id)[0]).toContain("stessa immagine");
+    expect(notes(b.id)[0]).toContain("il primo task");
+    expect(notes(b.id)[0]).not.toContain(a.id);
     expect(notes(a.id)).toEqual([]);             // il primo non c'entra niente
   });
 

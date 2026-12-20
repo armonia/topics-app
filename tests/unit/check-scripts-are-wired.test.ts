@@ -94,7 +94,9 @@ describe("nomi degli script: cancelli e referti", () => {
     // I sei cancelli statici che la CI esegue davvero: se il matcher smettesse
     // di vederli, «orfano» perderebbe ogni significato.
     for (const cablato of ["check:any", "check:nul", "check:emdash", "check:deadcode", "check:eslint-disable", "check:test-skips"]) {
-      expect(invokers(cablato, all, wf)).toContain(".github/workflows/ci.yml");
+      // Since 19/12 `gates:fast` names them, and the CI step runs it.
+      expect(invokers(cablato, all, wf)).toContain("package.json:gates:fast");
+      expect(invokers("gates:fast", all, wf)).toContain(".github/workflows/ci.yml");
     }
     // E il confine in coda al nome funziona: `check:deadcode` non deve
     // spacciarsi per `check:deadcode-blindspots` (e viceversa).

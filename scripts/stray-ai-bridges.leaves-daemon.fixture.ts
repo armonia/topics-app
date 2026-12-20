@@ -11,11 +11,12 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { slackMs } from "../tests/helpers/time-slack";
+import { testTmpBase } from "../tests/helpers/test-tmp-base";
 
 // Short base on purpose: under the runner this file already runs inside two
 // nested private TMPDIR levels, and a socket under tmpdir() grows past the
 // macOS 104 character unix socket limit so the daemon never listens.
-const shortBase = "/tmp/topics-test";
+const shortBase = testTmpBase();
 mkdirSync(shortBase, { recursive: true });
 const dir = mkdtempSync(join(shortBase, "stray-fixture-"));
 const socket = join(dir, "ai-bridge.sock");

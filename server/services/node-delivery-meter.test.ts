@@ -307,3 +307,156 @@ describe("node delivery meter, before review", () => {
     expect(await m.measureBeforeReview(TASK)).toBeNull();
   });
 });
+
+/**
+ * card 4f51fb05 (19/12, card 0e3bf737): a measure that only waited for a slot counted as "in progress". A second
+ * request for the card left mute and the periodic sweep skipped it (`isMeasuring`), so a node delivery stayed with
+ * checks_state NULL. Now a queued measure is `queued`, not `measuring`; a second request joins it and says so.
+ *
+ * @covers KANBAN-LAND-NODE-QUEUE-01
+ */
+describe("node delivery meter, queued is not running", () => {
+  type Card = { status: string; projectId: string; deliveryBranch: string; deliveryCommit: string; checksState: string | null; checksCommit: string | null };
+  function board(ids: string[]) {
+    const cards = new Map<string, Card>(ids.map((id) => [id, {
+      status: "review", projectId: "p", deliveryBranch: `topics/${id}`, deliveryCommit: `${id}-c1`, checksState: null, checksCommit: null,
+    }]));
+    const gates = new Map<string, () => void>();
+    const gateRuns: string[] = [];
+    const notes: Array<{ id: string; text: string }> = [];
+    const m = createNodeDeliveryMeter({
+      readTask: (id) => cards.get(id),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      // The checkout lands on whatever the card delivered at the time it is opened.
+      checkout: async (id) => {
+        const commit = cards.get(id)!.deliveryCommit;
+        return { cwd: `/tmp/wt-${id}`, head: async () => commit, release: async () => undefined };
+      },
+      runGate: async (id, _p, _leg, at) => {
+        await at();
+        gateRuns.push(id);
+        await new Promise<void>((resolve) => gates.set(id, resolve));
+        return { ok: true, comment: "" } as unknown as ChecksLeg;
+      },
+      // What `capturaConsegna` does: the measured commit becomes the card's `checksCommit`.
+      recapture: async (id) => { const c = cards.get(id)!; c.checksState = "pass"; c.checksCommit = c.deliveryCommit; },
+      tryLand: async () => undefined,
+      redComment: async (id) => `red of ${id}`,
+      note: (id, text) => { notes.push({ id, text }); },
+      legMs: 1,
+      maxParallel: 3,
+      existsSync: () => true,
+    });
+    return { m, cards, gates, gateRuns, notes };
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+
+  test("with 3 measures running a fourth delivery queues: not measuring, measured when a slot frees, checks_state on the delivered commit", async () => {
+    const { m, cards, gates, gateRuns } = board(["a", "b", "c", "d"]);
+    const all = ["a", "b", "c", "d"].map((id) => m.measure(id));
+    await tick();
+    expect(gateRuns).toEqual(["a", "b", "c"]);
+    for (const id of ["a", "b", "c"]) expect(m.isMeasuring(id)).toBe(true);
+    expect(m.isMeasuring("d")).toBe(false);
+    expect(m.isQueued("d")).toBe(true);
+    // The node delivers again while the card waits: the measure must take the commit delivered now.
+    cards.get("d")!.deliveryCommit = "d-c2";
+    gates.get("a")!();
+    await tick();
+    expect(gateRuns).toEqual(["a", "b", "c", "d"]);
+    expect(m.isMeasuring("d")).toBe(true);
+    expect(m.isQueued("d")).toBe(false);
+    for (const id of ["b", "c", "d"]) gates.get(id)!();
+    await Promise.all(all);
+    expect(cards.get("d")!.checksState).toBe("pass");
+    expect(cards.get("d")!.checksCommit).toBe("d-c2");
+    expect(m.isMeasuring("d")).toBe(false);
+  });
+
+  test("a second request for a queued card joins the first and leaves a note, instead of returning mute", async () => {
+    const { m, gates, gateRuns, notes } = board(["a", "b", "c", "d"]);
+    const all = ["a", "b", "c", "d"].map((id) => m.measure(id));
+    await tick();
+    const again = m.measure("d");
+    expect(notes.filter((n) => n.id === "d")).toHaveLength(1);
+    expect(notes.find((n) => n.id === "d")!.text).toContain("già in coda");
+    gates.get("a")!();
+    await tick();
+    for (const id of ["b", "c", "d"]) gates.get(id)!();
+    await Promise.all([...all, again]);
+    expect(gateRuns.filter((id) => id === "d")).toHaveLength(1);
+  });
+
+  test("a measure before review for a queued card joins it: same answer, and its ceiling starts with the shared slot", async () => {
+    const { m, cards, gates, notes } = board(["a", "b", "c", "d"]);
+    cards.get("d")!.status = "in_progress";
+    const busy = ["a", "b", "c"].map((id) => m.measure(id));
+    let slots = 0;
+    const first = m.measureBeforeReview("d", { onSlot: () => { slots += 1; } });
+    await tick();
+    const second = m.measureBeforeReview("d", { onSlot: () => { slots += 1; } });
+    expect(notes.some((n) => n.id === "d" && n.text.includes("già in coda"))).toBe(true);
+    expect(slots).toBe(0);
+    gates.get("a")!();
+    await tick();
+    expect(slots).toBe(2);
+    gates.get("d")!();
+    expect(await first).toBe("red of d");
+    expect(await second).toBe("red of d");
+    for (const id of ["b", "c"]) gates.get(id)!();
+    await Promise.all(busy);
+  });
+});
+
+describe("a delivery waits for a measure of the same card already running", () => {
+  test("measureBeforeReview does not answer until the running measure ends", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let first = true;
+    const events: string[] = [];
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => ({ cwd: "/tmp/wt", head: async () => "abc1234", release: async () => undefined }),
+      runGate: async () => { if (first) { first = false; await gate; } events.push("gate"); return null; },
+      recapture: async () => undefined,
+      tryLand: async () => undefined,
+      redComment: async () => null,
+      note: () => undefined,
+      legMs: 1,
+      existsSync: () => true,
+    });
+    const running = m.measureBeforeReview(TASK);
+    await new Promise((r) => setTimeout(r, 20));
+    let settled = false;
+    const second = m.measureBeforeReview(TASK).then((v) => { settled = true; return v; });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+    release();
+    await running;
+    expect(await second).toBeNull();
+    expect(events.length).toBe(2);
+  });
+
+  test("a running measure on a hung checkout does not hold the delivery past its wait ceiling", async () => {
+    const m = createNodeDeliveryMeter({
+      readTask: () => ({ ...inReview, status: "in_progress" }),
+      declaredChecks: () => [{ name: E2E_CI_CHECK.name, cmd: E2E_CI_CHECK.cmd }],
+      checkout: async () => ({ cwd: "/tmp/wt", head: async () => "abc1234", release: async () => undefined }),
+      runGate: () => new Promise(() => undefined),
+      recapture: async () => undefined,
+      tryLand: async () => undefined,
+      redComment: async () => null,
+      note: () => undefined,
+      legMs: 1,
+      existsSync: () => true,
+    });
+    void m.measureBeforeReview(TASK);
+    await new Promise((r) => setTimeout(r, 20));
+    const answer = await Promise.race([
+      m.measureBeforeReview(TASK, { waitCeilingMs: 30 }),
+      new Promise<string>((r) => setTimeout(() => r("hung"), 500)),
+    ]);
+    expect(answer).toBeUndefined();
+  });
+});

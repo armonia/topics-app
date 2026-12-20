@@ -90,6 +90,11 @@ export function createClaim(ctx: DispatcherCtx) {
         continue;
       }
       if (remoteCard(t) && ctx.overflow.pinnedMachineDrained(t)) continue;
+      // MACHINE-72: a card the overflow placed on a machine with no room moves to one that has it.
+      if (remoteCard(t) && ctx.overflow.stealQueued(t, settings, overflowRound)) {
+        remoteIds.delete(t.id);
+        continue;
+      }
       if (remoteCard(t) && ctx.overflow.pinnedMachineFull(t)) {
         ctx.hold.queueChip(t);
         continue;
@@ -602,7 +607,7 @@ export function createClaim(ctx: DispatcherCtx) {
       };
       if (delegated) launchSettings = effectiveDelegatedSettings(launchSettings, delegated);
       // Fire the launch; do NOT await (one board can fill multiple slots).
-      if (taskFanOut > 1 && resolved.projectStoreId) {
+      if (taskFanOut > 1 && resolved.projectStoreId && !t.agentId) {
         if (taskFanOut < wantFanOut) {
           // Detto ad alta voce: un fan-out tagliato in silenzio si legge come un
           // fan-out che "non funziona".

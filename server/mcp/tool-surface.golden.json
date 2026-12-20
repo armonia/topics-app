@@ -991,6 +991,74 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_goal_steps",
         "description": "Rewrite the STEPS of the active goal: the whole list every time, with the status of each one, so the person sees where you are (done / doing / to do) with the progress count. Call it when you start a step and when you finish it, not once at the end: a plan updated at the end is a report. Needs an active goal (yours or the person's): with none, declare it with set_goal first.",
         "inputSchema": {
@@ -2125,6 +2193,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -3505,6 +3631,74 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_goal_steps",
         "description": "Rewrite the STEPS of the active goal: the whole list every time, with the status of each one, so the person sees where you are (done / doing / to do) with the progress count. Call it when you start a step and when you finish it, not once at the end: a plan updated at the end is a report. Needs an active goal (yours or the person's): with none, declare it with set_goal first.",
         "inputSchema": {
@@ -4639,6 +4833,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -7037,6 +7289,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -9206,6 +9516,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -11419,6 +11787,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -13507,6 +13933,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -14093,6 +14577,7 @@
   },
   "handlers": [
     "approval_prompt",
+    "ask_open_question",
     "ask_user_question",
     "browser_act",
     "browser_console",
@@ -14137,6 +14622,7 @@
     "open_browser_pane",
     "open_project",
     "pause_scheduled_job",
+    "phone_test",
     "read_agent",
     "read_chat_messages",
     "read_mail",
@@ -14161,11 +14647,13 @@
     "update_task",
     "wait_for_condition",
     "wait_for_mail",
-    "wait_for_process"
+    "wait_for_process",
+    "withdraw_open_question"
   ],
   "allowed": {
     "default": [
       "approval_prompt",
+      "ask_open_question",
       "ask_user_question",
       "browser_act",
       "browser_console",
@@ -14206,6 +14694,7 @@
       "open_browser_pane",
       "open_project",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14229,7 +14718,8 @@
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
-      "wait_for_process"
+      "wait_for_process",
+      "withdraw_open_question"
     ],
     "dispatch": [
       "approval_prompt",
@@ -14264,6 +14754,7 @@
       "list_tasks",
       "open_browser_pane",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14318,6 +14809,7 @@
       "list_tasks",
       "open_browser_pane",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",

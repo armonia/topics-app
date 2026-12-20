@@ -299,16 +299,21 @@ async function endStrayTurn(id: string): Promise<void> {
  */
 export async function awaitStrayTurn(
   sessionKey: string,
-  extra: { onUsage?: (u: RoundUsage, model: string | null) => void } = {},
+  extra: {
+    onUsage?: (u: RoundUsage, model: string | null) => void;
+    /** The store found, before it is followed: when the broker created it, for the row it belongs to. */
+    onFound?: (store: { createdAt?: number }) => void;
+  } = {},
 ): Promise<Extract<JournalEvent, { e: "end" }> | null> {
   const client = getAiBridgeClient();
-  let info: { alive: boolean; endOffset: number } | undefined;
+  let info: { alive: boolean; endOffset: number; createdAt?: number } | undefined;
   try { info = (await client.list()).find((x) => x.id === brokerIdFor(sessionKey)); } catch { info = undefined; }
   // A store that ended while nobody listened holds the `end` too: the common
   // case of a card left running with dispatch off, written to after it ended.
   if (!info || (!info.alive && info.endOffset <= 0)) return null;
   console.warn(`[native-detached] ${sessionKey}: a turn nobody follows ${info.alive ? "is still running" : "ended unread"}, adopting it before the next one`);
-  const { done } = await reattachDetachedTurn(sessionKey, null, extra);
+  extra.onFound?.({ createdAt: info.createdAt });
+  const { done } = await reattachDetachedTurn(sessionKey, null, { onUsage: extra.onUsage });
   return (await done).end;
 }
 
