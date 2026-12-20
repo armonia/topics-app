@@ -36,14 +36,16 @@ for (const width of [1440, 375]) {
       await goToApp(page);
 
       const toggle = page.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first();
-      const label = page.locator('[data-testid="pane-tab-label"]:visible').first();
-      await expect(label).toBeVisible({ timeout: 15_000 });
+      // The title is the first tab of the bar: `role=tab` is the tab itself (its label can be
+      // hidden by the density mode), and it must start after the sidebar button.
+      const tab = page.locator('[data-testid="cell-title-tab"]:visible [role="tab"]:visible, [data-testid="panel-tab-bar"]:visible [role="tab"]:visible').first();
+      await expect(tab).toBeVisible({ timeout: 15_000 });
       if (width === 375) {
         await expect(toggle).toBeVisible({ timeout: 15_000 });
-        // LAYOUT-USAB-06: the title itself (the tab label, not an icon) starts after the sidebar button.
         const t = (await toggle.boundingBox())!;
-        const l = (await label.boundingBox())!;
-        expect(l.x).toBeGreaterThanOrEqual(t.x + t.width - 1);
+        const l = (await tab.boundingBox())!;
+        await testInfo.attach("title-vs-toggle", { body: JSON.stringify({ toggle: t, tab: l }), contentType: "application/json" });
+        expect(l.x, `tab ${JSON.stringify(l)} vs toggle ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(t.x + t.width - 1);
       }
 
       // LAYOUT-USAB-04: the seeded project has uncommitted changes, so its indicators strip exists
@@ -65,9 +67,11 @@ for (const width of [1440, 375]) {
 // The board glyph and its filters at 375 (LAYOUT-USAB-01, 02): one shot of the board on a phone.
 test("board at 375 is shot", async ({ page, request }, testInfo) => {
   await resetPaneStore(request, []);
-  await page.setViewportSize({ width: 375, height: 800 });
+  // The add menu lives in the sidebar column, so the board is opened at desktop width and then narrowed.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
   await openGlobalBoard(page);
+  await page.setViewportSize({ width: 375, height: 800 });
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   const shot = await page.screenshot();
   await testInfo.attach("board-glyph-375", { body: shot, contentType: "image/png" });
