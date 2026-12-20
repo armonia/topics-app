@@ -17,7 +17,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sign, type KeyObject } from "node:crypto";
+import { type KeyObject } from "node:crypto";
 import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
