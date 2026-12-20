@@ -331,6 +331,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornAutoMergeIntent,
       );
       if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
+      if (input.agentId?.trim()) db.prepare("UPDATE tasks SET agent_id = ? WHERE id = ?").run(input.agentId.trim(), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();
       if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
       // The gap list is a label on the card (`createdMissing`), never a thread comment.
@@ -363,6 +364,17 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       const comments = db.query("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at ASC").all(taskId) as any[];
       const [task] = withSubtaskCounts([rowToTask(row)]);
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
+    },
+
+    framingMark(taskId) {
+      const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;
+      if (!row) return null;
+      // Same reading as `rowToComment`: a kind it does not know is a plain comment.
+      const words = db.query(
+        "SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author != 'system' AND kind NOT IN ('status', 'review-note', 'service', 'delivery')",
+      ).get(taskId) as { n: number };
+      const kids = db.query("SELECT COUNT(*) AS n FROM tasks WHERE parent_task_id = ? AND archived = 0").get(taskId) as { n: number };
+      return { text: row.text, priorityAuto: row.priority_auto == null ? true : !!row.priority_auto, marks: words.n + kids.n };
     },
 
     list(input: ListTasksInput): Task[] {

@@ -7,7 +7,8 @@
 import { type Task } from "./tasks";
 import { BRANCH_NOWHERE_REASON, carriedBranch } from "./branch-on-origin";
 import { nodeBlocked, wakeBreaker, wakeProbe } from "./wake-breaker";
-import { setCloudPaceHold, setNodeWaking } from "./dispatch-block-signal";
+import { setCloudPaceHold, setCloudRefusalHold, setNodeWaking } from "./dispatch-block-signal";
+import type { CloudRepoRefusal } from "./task-dispatcher-types";
 import { defaultLifecycleHooks } from "./lifecycle-hooks";
 import { homedir } from "node:os";
 import { createSentLedger, effectiveRequires, needsMacBridge, effectiveSlots, machineFitsRequires, machineForbidden, machineLacksModel, machineMute, pickNodeToWake, pinBoundNote, pinBoundReason, macOnlyMatch, pickReassignTarget, reassignNote, OVERFLOW_MAX_PER_ROUND, overflowEligible, overflowNoteImmediate, pickOverflowMachine, textHoldNote, verdictHoldNote, TEXT_HOLD_OPENING, type MacBridgeCheck, type OverflowMachine } from "./dispatch-overflow";
@@ -119,7 +120,7 @@ export function createOverflow(ctx: DispatcherCtx) {
       cloudCredit,
       cloudPaced: safePaced(t),
       cloudFirst,
-      githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
+      githubOrigin: origin.github && !cloudRefusal(t),
       model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
       load: machineLoad,
       wakeBlocked: nodeBlocked,
@@ -133,15 +134,37 @@ export function createOverflow(ctx: DispatcherCtx) {
     log(`reassign: ${t.id} left ${pinned.name}, now ${target?.name ?? "local"}`);
     return true;
   }
-  /** Is the cloud known to refuse this project's repository for the account that would launch? Read fresh, never cached with the origin. */
-  function cloudRefusesProject(projectId: string): boolean {
-    try { return deps.cloudRefusesProject?.(projectId) ?? false; } catch { return false; }
+  /** The refusal each card last logged: one line per card per refusal, not one per round. */
+  const refusalLogged = new Map<string, string>();
+  /**
+   * Is the cloud known to refuse this card's repository with EVERY account that may launch?
+   * Read fresh, never cached with the origin. A refusal that discards the cloud writes its line
+   * (the accounts and their expiry): on 17/12/2026 it emptied the cloud all night in silence.
+   */
+  function cloudRefusal(t: Task): CloudRepoRefusal | null {
+    let r: CloudRepoRefusal | null = null;
+    try { r = deps.cloudRefusesProject?.(t.projectId) ?? null; } catch { r = null; }
+    if (!r || r.accounts.length === 0) { refusalLogged.delete(t.id); return null; }
+    const said = r.accounts.map((a) => `${a.account ?? "?"} until ${new Date(a.untilMs).toISOString()}`).join(", ");
+    if (refusalLogged.get(t.id) !== said) {
+      refusalLogged.set(t.id, said);
+      log(`overflow: cloud skipped for ${t.id}: GitHub app refuses ${r.repo} for every account (${said})`);
+    }
+    return r;
+  }
+  /** The chip's brake: the repository and when the first refusal expires (the cloud is a choice again). */
+  function refusalHold(r: CloudRepoRefusal | null): { repo: string; until: string } | null {
+    if (!r) return null;
+    return { repo: r.repo, until: new Date(Math.min(...r.accounts.map((a) => a.untilMs))).toISOString() };
   }
   function isRemoteTask(task: Task): boolean {
     if (!task.machineId) return false;
     // «This Mac only» beats a leftover machine from an earlier node run: the card starts here
     // from the next round (a card with a node run alive is not in todo, so it stays remote and is not touched).
     if (task.stayLocal && task.status === "todo") return false;
+    // A registry agent's workspace exists only on this machine (the node run body carries no agentId),
+    // so a card naming one never counts as remote, whatever machine the board defaults to.
+    if (task.agentId) return false;
     let localMachine: string | null = null;
     let address: string | null = null;
     try { localMachine = deps.node?.localMachineId?.() ?? null; } catch { /* Treat an unknown local id conservatively. */ }
@@ -388,8 +411,18 @@ export function createOverflow(ctx: DispatcherCtx) {
     t: Task,
     settings: { dispatchOverflow?: boolean; dispatchStayLocal?: boolean; dispatchModel?: string | null },
     round: { no: number; moved: number; byMachine?: Map<string, number> },
+    // A resume's own branch: the one its live worktree has checked out (it can differ from `prior_branch`).
+    liveBranch?: string | null,
   ): boolean {
     if (!deps.overflowMachines || !deps.node) return false;
+    // A card RESUMING its work (in progress, no live turn) moves only from a pushed branch: its
+    // worktree is not carried. (`claudeTaskId` is an idempotency key of the producers, not a live session.)
+    const isResume = t.status === "in_progress";
+    const live = isResume ? (liveBranch?.trim() || null) : null;
+    // The branch the node starts from: the live worktree's, else the one the card already carries.
+    const carried = live ?? carriedBranch(t, phantomBranches.get(t.id));
+    if (isResume && !carried) return false;
+    if (live) t = { ...t, deliveryBranch: null, priorBranch: live };
     let localId: string | null = null;
     try { localId = deps.node.localMachineId?.() ?? null; } catch { /* unknown: no move */ }
     // A delegated card's authority names THIS machine (`policy.machineId`):
@@ -420,11 +453,12 @@ export function createOverflow(ctx: DispatcherCtx) {
     const wantedModel = wantedModelOf(t, settings);
     // The first beat after a wake: the probe series restarts, so the node is not held by an old backoff.
     for (const m of machines) if (m.kind === "node") wakeProbe.settle(m.id);
+    const refused = origin.github && machines.some((m) => m.kind === "cloud") ? cloudRefusal(t) : null;
     const target = pickOverflowMachine(machines.filter((m) => !wakeFailedAsleep(m)), {
       cloudCredit,
       cloudPaced: safePaced(t),
       cloudFirst,
-      githubOrigin: origin.github && !cloudRefusesProject(t.projectId),
+      githubOrigin: origin.github && !refused,
       // The model the run would use: the card's, else the board's (`auto` = no choice).
       model: wantedModel,
       // Read after this round's own moves: they are written before the next card is asked.
@@ -435,14 +469,22 @@ export function createOverflow(ctx: DispatcherCtx) {
     if (!target) {
       // The most frequent pace case: the card stays in the local queue, and the strip says the cloud's pace is why.
       try { setCloudPaceHold(t.id, safePaced(t) ? (deps.cloudPaceReason?.(t) ?? null) : null); } catch { /* no line, the card still waits */ }
+      setCloudRefusalHold(t.id, refusalHold(refused));
       probeSleepingNode(t, machines, wantedModel);
       noteNodeWaking(t, machines);
       return false;
     }
     setNodeWaking(t.id, null);
     setCloudPaceHold(t.id, null);
+    setCloudRefusalHold(t.id, null);
     let moved: Task | null = null;
-    try { moved = deps.svc.overflowToMachine({ taskId: t.id, machineId: target.id, localMachineId: localId }); }
+    // A resume leaves in ONE write (unbound, queued, branch recorded): a refusal leaves it in progress, on its topic.
+    try {
+      moved = deps.svc.overflowToMachine({
+        taskId: t.id, machineId: target.id, localMachineId: localId,
+        ...(isResume ? { resume: { priorBranch: carried as string } } : {}),
+      });
+    }
     catch (err) { log(`overflow: move of ${t.id} failed`, err); return false; }
     if (!moved) return false;
     round.moved += 1;

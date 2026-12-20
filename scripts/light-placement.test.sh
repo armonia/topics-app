@@ -330,4 +330,26 @@ dreads() { rm -f "$1.reads"; local d; d=$(place "$1" 2>/dev/null); echo "$d/$(wc
 ok "one runner read: overflow path" "$(dreads "$tmp/ovf.json")" "permanent-overflow/1"
 ok "one runner read: release PR" "$(PR=2768 reads "$tmp/rel2.json")" "1"
 
+# The merge lane (18/12/2026, 17:16: five merge groups queued on 4 busy permanent-light runners behind 33 PR runs).
+# Taken only with MERGE_MIN_IDLE (2) merge runners online AND idle: a group runs ~4 light jobs at a time, one free runner
+# would serialize them (run 50552844487: 1465 s back to back against ~5.7 min in parallel).
+seed "online:false:permanent-light online:false:permanent-light online:false:permanent-merge online:false:permanent-merge" "$tmp/merge.json"
+queue "$tmp/merge.json" 30 5
+ok "merge group, two idle merge runners -> merge lane" "$(EVENT=merge_group place "$tmp/merge.json")" "permanent-merge"
+ok "pull request, same runners -> never the merge lane" "$(EVENT=pull_request place "$tmp/merge.json" | grep -c permanent-merge)" "0"
+ok "push, same runners -> never the merge lane" "$(EVENT=push place "$tmp/merge.json" 2>/dev/null | grep -c permanent-merge)" "0"
+ok "MERGE_POOL renames the lane" "$(MERGE_POOL=permanent-light EVENT=merge_group place "$tmp/merge.json")" "permanent-light"
+ok "MERGE_MIN_IDLE=3 is configuration" "$(MERGE_MIN_IDLE=3 EVENT=merge_group place "$tmp/merge.json" | grep -c permanent-merge)" "0"
+seed "online:false:permanent-light online:false:permanent-light online:true:permanent-merge online:false:permanent-merge" "$tmp/merge-one.json"
+queue "$tmp/merge-one.json" 30 5
+ok "one merge runner idle, one busy -> not the merge lane (GitHub rule)" "$(EVENT=merge_group place "$tmp/merge-one.json" | grep -c permanent-merge)" "0"
+seed "online:false:permanent-light online:false:permanent-light online:true:permanent-merge online:true:permanent-merge" "$tmp/merge-busy.json"
+queue "$tmp/merge-busy.json" 30 5
+ok "merge runners all busy -> not the merge lane" "$(EVENT=merge_group place "$tmp/merge-busy.json" | grep -c permanent-merge)" "0"
+seed "online:false:permanent-light online:false:permanent-light offline:false:permanent-merge offline:false:permanent-merge" "$tmp/merge-off.json"
+queue "$tmp/merge-off.json" 30 5
+ok "merge runners paused/offline -> not the merge lane" "$(EVENT=merge_group place "$tmp/merge-off.json" | grep -c permanent-merge)" "0"
+ok "empty MERGE_POOL turns the lane off" "$(MERGE_POOL= EVENT=merge_group place "$tmp/merge.json" | grep -c permanent-merge)" "0"
+ok "one runner read: merge lane" "$(EVENT=merge_group dreads "$tmp/merge.json")" "permanent-merge/1"
+
 exit "$fail"
