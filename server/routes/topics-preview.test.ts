@@ -142,12 +142,23 @@ describe("createTopicPreviews, loop yield (card 85900bf0)", () => {
       db.run("INSERT INTO topics (id, session_key) VALUES (?, ?)", [`t${i}`, `k${i}`]);
       db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?, 'user', 'hello', '2026-12-11T10:00:00Z', 1)", [`k${i}`]);
     }
-    const { topicPreviewsPayload } = createTopicPreviews(db);
-    let turns = 0;
-    const timer = setInterval(() => { turns++; }, 0);
+    let other = false;
+    setImmediate(() => { other = true; });
+    const seen: boolean[] = [];
+    const spy = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== "prepare") return Reflect.get(target, prop).bind?.(target) ?? Reflect.get(target, prop);
+        return (sql: string) => {
+          const st = target.prepare(sql);
+          if (!sql.includes("JOIN messages")) return st;
+          return { all: (...a: unknown[]) => { seen.push(other); return (st.all as (...x: unknown[]) => unknown)(...a); } };
+        };
+      },
+    });
+    const { topicPreviewsPayload } = createTopicPreviews(spy);
     const body = await topicPreviewsPayload(false);
-    clearInterval(timer);
     expect(Object.keys(body).length).toBe(120);
-    expect(turns).toBeGreaterThan(0);
+    expect(seen[0]).toBe(false);
+    expect(seen.at(-1)).toBe(true);
   });
 });
