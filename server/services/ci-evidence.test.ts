@@ -31,6 +31,7 @@ import {
   type GithubPort,
   type GithubRun,
   spawnCapped,
+  otherPullRequestHoldsScreenshotLabel,
 } from "./ci-evidence";
 import { ChecksInterruptedError } from "./checks-gate";
 import { formatChecksComment, formatChecksThreadSummary } from "./review-checks";
@@ -375,6 +376,13 @@ describe("awaitCiEvidence with the e2e row", () => {
     expect(carried).toHaveLength(1);
     expect(carried[0]!.pr).toBe(5);
     expect(carried[0]!.tag).toMatch(/^\(card [0-9a-z]{1,8}\)$/);
+  });
+
+  test("the label is carried only from another pull request that still wears it", () => {
+    const lab = [{ name: "aggiorna-screenshot" }];
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4390, labels: lab }], 4514)).toBe(true);
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4390, labels: [] }], 4514)).toBe(false);
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4514, labels: lab }], 4514)).toBe(false);
   });
 
   test("a gh auth error on the pull request is NOT MEASURED at once, without polling", async () => {
