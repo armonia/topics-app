@@ -36,7 +36,7 @@ export interface ConnectionsRouterOptions {
 }
 
 /** The push to every device of the person, loaded on first use so the router stays light in tests. */
-const pushToPerson = (p: RequestPush) => import("../push-service").then((m) => m.sendPushToAll(p));
+const pushToPerson = (p: RequestPush) => import("../push-service").then(({ sendPushToAll }) => sendPushToAll(p));
 
 export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouterOptions = {}): RouteHandler {
   const { json } = ctx;
