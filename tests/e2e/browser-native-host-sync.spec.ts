@@ -111,7 +111,7 @@ async function mirrorFrame(page: Page): Promise<Frame> {
  * be in the DOM before its layout is: a wheel turned in that window finds nothing
  * to move, and the mirror (rightly) stays put.
  */
-async function mirrorScrollable(page: Page): Promise<Frame> {
+async function mirrorOverflowing(page: Page): Promise<Frame> {
   const frame = await mirrorFrame(page);
   await expect.poll(
     () => frame.evaluate(() => { const el = document.scrollingElement; return el ? el.scrollHeight - el.clientHeight : 0; }),
@@ -218,7 +218,7 @@ test.describe("Native pane as the mirror host", () => {
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
     expect(box).not.toBeNull();
     const scale = box!.width / 800;
-    const frame = await mirrorScrollable(page);
+    const frame = await mirrorOverflowing(page);
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.wheel(0, 300);
 
@@ -249,7 +249,7 @@ test.describe("Native pane as the mirror host", () => {
 
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
     expect(box).not.toBeNull();
-    const frame = await mirrorScrollable(page);
+    const frame = await mirrorOverflowing(page);
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.wheel(0, 300);
     const scrolled = () => frame.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
