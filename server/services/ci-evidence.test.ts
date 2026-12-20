@@ -31,6 +31,7 @@ import {
   type GithubPort,
   type GithubRun,
   spawnCapped,
+  otherPullRequestHoldsScreenshotLabel,
 } from "./ci-evidence";
 import { ChecksInterruptedError } from "./checks-gate";
 import { formatChecksComment, formatChecksThreadSummary } from "./review-checks";
@@ -366,6 +367,24 @@ describe("spawnCapped", () => {
 });
 
 describe("awaitCiEvidence with the e2e row", () => {
+  test("a new draft of the card inherits the screenshot-regeneration label (417e8c5e)", async () => {
+    const carried: Array<{ tag: string; pr: number }> = [];
+    const { port } = fakePort({
+      carryScreenshotLabel: async (_cwd, _repo, tag, pr) => { carried.push({ tag, pr }); return { ok: true, value: "carried" }; },
+    });
+    await e2eRow(input, { port, ...fakeClock(), stopping: () => false });
+    expect(carried).toHaveLength(1);
+    expect(carried[0]!.pr).toBe(5);
+    expect(carried[0]!.tag).toMatch(/^\(card [0-9a-z]{1,8}\)$/);
+  });
+
+  test("the label is carried only from another pull request that still wears it", () => {
+    const lab = [{ name: "aggiorna-screenshot" }];
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4390, labels: lab }], 4514)).toBe(true);
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4390, labels: [] }], 4514)).toBe(false);
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4514, labels: lab }], 4514)).toBe(false);
+  });
+
   test("a gh auth error on the pull request is NOT MEASURED at once, without polling", async () => {
     const { port, calls } = fakePort({ draftPullRequest: async () => ({ ok: false, error: "gh: not logged in" }) });
     const row = await e2eRow(input, { port, ...fakeClock(), stopping: () => false });
