@@ -29,6 +29,7 @@ import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
 import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
 import { PASSKEY_HEADER, passkeyAssertionIsValid } from "./person-passkey";
+import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -163,8 +164,12 @@ export function isPersonByInterface(req: Request, db: Database | null | undefine
 
 /** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
 const PERSON_ONLY_CODE = "person_only";
-export function personOnlyBody(what: string): { error: string; code: string } {
-  return { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+export function personOnlyBody(what: string): { error: string; code: string; link?: string } {
+  // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the relay's
+  // address when the installation has one, nothing otherwise (no address is ever written in the code).
+  const link = leggiRelayUrl(process.env) ?? undefined;
+  const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+  return link ? { ...body, error: `${body.error}. From a phone, open ${link} and approve it with the passkey`, link } : body;
 }
 
 export type EnrollOutcome = { ok: true; replaced: boolean } | { ok: false; status: number; error: string };
