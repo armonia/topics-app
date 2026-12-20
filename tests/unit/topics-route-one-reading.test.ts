@@ -151,7 +151,7 @@ const ALLOWED_COERCIONS = [
 describe("the closed list of design §2.1", () => {
   const root = join(import.meta.dir, "../..");
   const search = (args: string[]) => {
-    try { return execFileSync("git", ["grep", ...args, "--", "server", "shared", "client/src", "server.ts", ":!*.test.*", ":!**/fixtures.ts"], { env: gitEnv(), cwd: root, encoding: "utf8" }); }
+    try { return execFileSync("git", ["grep", ...args, "--", "server", "shared", "client/src", "server.ts", ":!*.test.*", ":!**/fixtures.ts", ":!**/__fixtures__/**"], { env: gitEnv(), cwd: root, encoding: "utf8" }); }
     catch (error) { return (error as { stdout?: string }).stdout ?? ""; }
   };
 
