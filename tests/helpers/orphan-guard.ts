@@ -31,7 +31,8 @@
  * code one import-free file next to what it protects.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { testTmpBase } from "./test-tmp-base";
 
 /**
  * Where the registries live: one JSON file per watched test process. Nested
@@ -42,15 +43,21 @@ import { join } from "node:path";
  * The watchdog removes this directory once it empties the last registry out
  * of it, so a run that registered nobody leaves no trace there either.
  */
-export const ORPHAN_GUARD_DIR = "/tmp/topics-test/.guards";
+export function orphanGuardDir(): string {
+  return join(testTmpBase(), ".guards");
+}
 
 /**
- * Only paths under this prefix are ever removed by the watchdog. `testTmpDir`
- * hands out `/tmp/topics-test/<label>-<random>`; a registry naming anything
- * else is ignored, so a corrupt or hand-edited file cannot turn the watchdog
- * into an `rm -rf` of somewhere that matters.
+ * Only paths under the base the registry itself sits in are ever removed by the
+ * watchdog. `testTmpDir` hands out `<base>/<label>-<random>` and the registry
+ * is `<base>/.guards/<pid>.json`; a registry naming anything else is ignored,
+ * so a corrupt or hand-edited file cannot turn the watchdog into an `rm -rf`
+ * of somewhere that matters. Derived from the registry path and not from the
+ * watchdog's own environment, which holds nothing but `PATH`.
  */
-const REMOVABLE_PREFIX = "/tmp/topics-test/";
+function removablePrefixOf(registryPath: string): string {
+  return dirname(dirname(registryPath)) + "/";
+}
 
 /** How often the watchdog looks at the runner and at its registry. */
 const POLL_MS = 250;
@@ -71,14 +78,14 @@ interface Registry {
   roots: string[];
 }
 
-export function orphanGuardRegistryPath(ownerPid: number): string {
-  return join(ORPHAN_GUARD_DIR, `${ownerPid}.json`);
+export function orphanGuardRegistryPath(ownerPid: number, dir: string = orphanGuardDir()): string {
+  return join(dir, `${ownerPid}.json`);
 }
 
 /** Reads a registry, or null when it is missing or unreadable. */
-export function readOrphanGuardRegistry(ownerPid: number): Registry | null {
+export function readOrphanGuardRegistry(ownerPid: number, dir: string = orphanGuardDir()): Registry | null {
   try {
-    const parsed = JSON.parse(readFileSync(orphanGuardRegistryPath(ownerPid), "utf8")) as Registry;
+    const parsed = JSON.parse(readFileSync(orphanGuardRegistryPath(ownerPid, dir), "utf8")) as Registry;
     if (typeof parsed.owner !== "number" || !Array.isArray(parsed.groups) || !Array.isArray(parsed.roots)) return null;
     return parsed;
   } catch {
@@ -105,7 +112,7 @@ function flush(): void {
   if (!localState) return;
   const target = orphanGuardRegistryPath(localState.owner);
   const temporary = `${target}.${process.pid}.tmp`;
-  mkdirSync(ORPHAN_GUARD_DIR, { recursive: true });
+  mkdirSync(orphanGuardDir(), { recursive: true });
   writeFileSync(temporary, JSON.stringify(localState));
   renameSync(temporary, target);
 }
@@ -188,7 +195,7 @@ export function retireOrphanGuard(): void {
     unlinkSync(orphanGuardRegistryPath(localState.owner));
   } catch { /* never flushed, or already gone */ }
   try {
-    rmdirSync(ORPHAN_GUARD_DIR);
+    rmdirSync(orphanGuardDir());
   } catch { /* other registries still inside, or already gone */ }
   localState = null;
   // The watchdog this process spawned is about to find its registry gone and
@@ -227,7 +234,7 @@ export async function runOrphanWatchdog(registryPath: string): Promise<void> {
     } catch { /* already gone, or never a group leader */ }
   }
   for (const root of registry.roots) {
-    if (!root.startsWith(REMOVABLE_PREFIX)) continue;
+    if (!root.startsWith(removablePrefixOf(registryPath))) continue;
     try {
       rmSync(root, { recursive: true, force: true });
     } catch { /* a root the run already removed */ }
@@ -238,7 +245,7 @@ export async function runOrphanWatchdog(registryPath: string): Promise<void> {
   try {
     // Only succeeds once this was the LAST registry in the directory: another
     // watched process still has its own file in there otherwise.
-    rmdirSync(ORPHAN_GUARD_DIR);
+    rmdirSync(dirname(registryPath));
   } catch { /* other registries still inside, or already gone */ }
 }
 
