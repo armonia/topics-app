@@ -32,7 +32,7 @@ const ok = { result: "success" };
 const skipped = { result: "skipped" };
 
 /** What every job of the run sees: `changes` answered like a small diff that touches neither e2e-critical nor tauri files. */
-function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; wide?: string; screens?: string } = {}): Ctx {
+function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: boolean; wide?: string; screens?: string; e2eFull?: string } = {}): Ctx {
   return {
     github: {
       event_name: event,
@@ -57,12 +57,13 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
           proven: "false",
           superseded: "",
           screens: over.screens ?? "false",
+          e2e_full: over.e2eFull ?? "false",
         },
       },
       hcloud: skipped,
       "unit-scope": event === "pull_request" ? { ...ok, outputs: { wide: over.wide ?? "false" } } : skipped,
       // On a pull request prepare-e2e and client-bundle are skipped: it runs no e2e.
-      "prepare-e2e": event === "pull_request" ? skipped : { ...ok, outputs: { "plan-ok": "true", shards: "" } },
+      "prepare-e2e": event === "pull_request" && over.e2eFull !== "true" ? skipped : { ...ok, outputs: { "plan-ok": "true", shards: "" } },
       "client-bundle": event === "pull_request" ? skipped : ok,
       "process-groups": ok,
       "unit-shard": ok,
@@ -459,13 +460,13 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
 
 
   it("mutation: prepare-e2e skipped on merge_group, red", () => {
-    const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' && github.event_name == 'push' }}");
+    const m = TEXT.replace("needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}", "needs.changes.result == 'success' && github.event_name == 'push' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: prepare-e2e does not run");
   });
 
   it("mutation: the e2e job taken off merge_group with the PR, red", () => {
-    const m = TEXT.replace("if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && github.event_name == 'push' && needs.prepare-e2e.result == 'success' }}");
+    const m = TEXT.replace("if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && github.event_name == 'push' && needs.prepare-e2e.result == 'success' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: e2e does not run");
   });
@@ -526,7 +527,7 @@ describe("a pull request takes the fast path", () => {
 
   // The fix itself: put back the e2e of a pull request and this goes red.
   it("mutation: the e2e shards back on the PR, red", () => {
-    const m = TEXT.replace("if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}");
+    const m = TEXT.replace("if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("e2e runs on a PR");
   });
@@ -566,7 +567,7 @@ describe("a pull request takes the fast path", () => {
 
 
   it("mutation: prepare-e2e back on the PR, red", () => {
-    const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' }}");
+    const m = TEXT.replace("needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}", "needs.changes.result == 'success' }}");
     expect(pullRequestGaps(m)).toContain("prepare-e2e runs on a PR");
   });
 
@@ -791,5 +792,19 @@ describe("merge_group and push are the same as on main", () => {
     const m = TEXT.replace("    needs: [changes, prepare-e2e, hcloud, e2e-lane]\n", "    needs: [changes, prepare-e2e, hcloud, e2e-lane, gates]\n");
     expect(m).not.toBe(TEXT);
     expect(queueDrift(TEXT, m)).toContain("push: e2e waits for other jobs");
+  });
+});
+
+describe("a Playwright bump in bun.lock takes the whole e2e tier on the pull request (card 0c27b44f)", () => {
+  const doc = parse(TEXT);
+  it("the e2e shards and their plan run on a PR when changes says e2e_full", () => {
+    const full = ctx("pull_request", { e2eFull: "true" });
+    expect(runs(doc, "prepare-e2e", full)).toBe(true);
+    expect(runs(doc, "e2e", full)).toBe(true);
+  });
+  it("any other PR still runs none of them", () => {
+    const plain = ctx("pull_request");
+    expect(runs(doc, "prepare-e2e", plain)).toBe(false);
+    expect(runs(doc, "e2e", plain)).toBe(false);
   });
 });
