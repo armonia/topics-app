@@ -29,6 +29,7 @@ import {
   previousPushIsGreen,
   pullRequestFiles,
   pushFiles,
+  playwrightBumped,
   renderOutputs,
   type Fetcher,
 } from "./ci-changes.ts";
@@ -158,8 +159,8 @@ describe("classify: what each kind of change reaches", () => {
   });
 
   it("renders the outputs the workflow reads, and the systems as JSON", () => {
-    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false", "screens=false"]);
-    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false", "screens=false"]);
+    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false", "screens=false", "e2e_full=false"]);
+    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false", "screens=false", "e2e_full=false"]);
     expect(renderOutputs(classify(["client/src/App.tsx"], OS_CLOSURE))).toContain("screens=true");
   });
 
@@ -183,7 +184,7 @@ function fakeApi(replies: Array<{ match: string; ok?: boolean; body: unknown }>)
     asked.push(url);
     const reply = replies.find((r) => url.includes(r.match));
     if (!reply) throw new Error(`unexpected request: ${url}`);
-    return { ok: reply.ok ?? true, json: async () => reply.body };
+    return { ok: reply.ok ?? true, json: async () => reply.body, text: async () => String(reply.body) };
   };
   return { fetcher, asked };
 }
@@ -244,6 +245,47 @@ describe("pushFiles and previousPushIsGreen", () => {
     // a superseded run is green but judged nothing (scripts/ci-supersede.ts)
     expect(await asks([run({})], true, [{ context: "ci/superseded", state: "success" }])).toBe(false);
     expect(await asks([run({})], true, [{ context: "other", state: "success" }])).toBe(true);
+  });
+});
+
+/** @covers GATE-44 */
+describe("a Playwright bump in bun.lock (card 0c27b44f)", () => {
+  const lock = (v: string) => `"@playwright/test": ["@playwright/test@${v}", "", {}],\n"playwright-core": ["playwright-core@${v}", "", {}],\n"react": ["react@19.0.0", "", {}],`;
+  const payload = { pull_request: { number: 9, base: { sha: "base1" }, head: { sha: "head1" } } };
+  const ask = (files: string[], baseLock: string, headLock: string, ok = true) =>
+    judgeEvent(
+      { repo: "o/r", token: "t", event: "pull_request", payload },
+      fakeApi([
+        { match: "/pulls/9/files", body: files.map((filename) => ({ filename })) },
+        { match: "ref=base1", body: baseLock, ok },
+        { match: "ref=head1", body: headLock, ok },
+      ]).fetcher,
+    );
+
+  it("playwrightBumped sees a version change and ignores other packages", () => {
+    expect(playwrightBumped(lock("1.59.1"), lock("1.60.0"))).toBe(true);
+    expect(playwrightBumped(lock("1.59.1"), lock("1.59.1").replace("react@19.0.0", "react@19.1.0"))).toBe(false);
+  });
+
+  it("a PR that moves the Playwright pin in bun.lock runs the whole e2e tier", async () => {
+    const v = await ask(["bun.lock"], lock("1.59.1"), lock("1.60.0"));
+    expect(v.e2eFull).toBe(true);
+    expect(v.run.e2e).toBe(true);
+    expect(renderOutputs(v)).toContain("e2e_full=true");
+  });
+
+  it("a PR that moves only another package in bun.lock does not", async () => {
+    const v = await ask(["bun.lock"], lock("1.59.1"), lock("1.59.1").replace("react@19.0.0", "react@19.1.0"));
+    expect(v.e2eFull).toBe(false);
+  });
+
+  it("a PR that does not touch bun.lock never reads it", async () => {
+    const v = await ask(["docs/a.md"], "", "");
+    expect(v.e2eFull).toBe(false);
+  });
+
+  it("a lockfile that cannot be read counts as a bump", async () => {
+    expect((await ask(["bun.lock"], "", "", false)).e2eFull).toBe(true);
   });
 });
 

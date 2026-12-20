@@ -57,6 +57,7 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
           proven: "false",
           superseded: "",
           screens: over.screens ?? "false",
+          e2e_full: "false",
         },
       },
       hcloud: skipped,
@@ -459,13 +460,13 @@ describe("the merge queue runs the whole suite whatever the diff", () => {
 
 
   it("mutation: prepare-e2e skipped on merge_group, red", () => {
-    const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' && github.event_name == 'push' }}");
+    const m = TEXT.replace("needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}", "needs.changes.result == 'success' && github.event_name == 'push' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: prepare-e2e does not run");
   });
 
   it("mutation: the e2e job taken off merge_group with the PR, red", () => {
-    const m = TEXT.replace("if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && github.event_name == 'push' && needs.prepare-e2e.result == 'success' }}");
+    const m = TEXT.replace("if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && github.event_name == 'push' && needs.prepare-e2e.result == 'success' }}");
     expect(m).not.toBe(TEXT);
     expect(mergeGroupGaps(m)).toContain("merge_group: e2e does not run");
   });
@@ -526,7 +527,7 @@ describe("a pull request takes the fast path", () => {
 
   // The fix itself: put back the e2e of a pull request and this goes red.
   it("mutation: the e2e shards back on the PR, red", () => {
-    const m = TEXT.replace("if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}");
+    const m = TEXT.replace("if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') && needs.prepare-e2e.result == 'success' }}", "if: ${{ !cancelled() && (needs.prepare-e2e.result == 'success' || (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.prepare-e2e.result == 'skipped')) }}");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("e2e runs on a PR");
   });
@@ -566,7 +567,7 @@ describe("a pull request takes the fast path", () => {
 
 
   it("mutation: prepare-e2e back on the PR, red", () => {
-    const m = TEXT.replace("needs.changes.result == 'success' && github.event_name != 'pull_request' }}", "needs.changes.result == 'success' }}");
+    const m = TEXT.replace("needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}", "needs.changes.result == 'success' }}");
     expect(pullRequestGaps(m)).toContain("prepare-e2e runs on a PR");
   });
 
