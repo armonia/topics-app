@@ -4,7 +4,7 @@
  * open. It is a view preference only: the goal itself still reaches the agent
  * through the context envelope whatever is stored here.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 export interface GoalBarPrefs {
   hidden: boolean;
@@ -44,10 +44,8 @@ export function useGoalBarPrefs(topicId: string): GoalBarPrefs & {
   setExpanded: (expanded: boolean) => void;
 } {
   const [state, setState] = useState(() => ({ topicId, prefs: readGoalBarPrefs(topicId) }));
-  // The pane can be reused for another topic: read that topic's own choice.
-  useEffect(() => {
-    setState((s) => (s.topicId === topicId ? s : { topicId, prefs: readGoalBarPrefs(topicId) }));
-  }, [topicId]);
+  // The pane can be reused for another topic: a state kept for another topic is
+  // ignored and that topic's own stored choice is read instead.
   const prefs = state.topicId === topicId ? state.prefs : readGoalBarPrefs(topicId);
   const update = useCallback((patch: Partial<GoalBarPrefs>) => {
     const next = { ...readGoalBarPrefs(topicId), ...patch };
