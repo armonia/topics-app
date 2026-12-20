@@ -1863,10 +1863,27 @@ pub(crate) fn work_of(db: &Db, j: &Job) -> Work {
     let row = db.lock().unwrap().query_row(
         "SELECT COALESCE(work_started, started), work_label, COALESCE(eta_min, eta_inherited), said_eta, said_left, said_at FROM bg_jobs WHERE id = ?1",
         [j.id],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     );
     match row {
-        Ok((started, label, eta, said_eta, said_left, said_at)) => {
+        Ok((started, label, mut eta, said_eta, said_left, said_at)) => {
+            // 19/12, Practice Flows: a job that joined the work 8 h after its sibling ended carried no estimate of its own, and
+            // eleven ⏳ lines said «stima non data» on a work the chat had been given «manca circa 5 min» for. The work's
+            // estimate lives on any sibling of the same work: the latest one given counts.
+            if eta.is_none() {
+                eta = db
+                    .lock()
+                    .unwrap()
+                    .query_row(
+                        &format!(
+                            "SELECT COALESCE(eta_min, eta_inherited) FROM bg_jobs
+                             WHERE {SAME_WORK} AND COALESCE(eta_min, eta_inherited) IS NOT NULL ORDER BY id DESC LIMIT 1"
+                        ),
+                        rusqlite::params![j.channel, j.chat, j.thread, started],
+                        |r| r.get(0),
+                    )
+                    .ok();
+            }
             let label = label.map(|l| l.trim().to_string()).filter(|l| !is_weak_label(l)).unwrap_or_else(|| j.label.clone());
             Work { started, label, eta, said_eta, said_left, said_at }
         }
@@ -2202,5 +2219,40 @@ mod weak_label_tests {
         assert!(is_weak_label("il lavoro lanciato"));
         assert!(is_weak_label("12)"));
         assert!(!is_weak_label("Editorial changes for the forum"));
+    }
+}
+
+#[cfg(test)]
+mod work_estimate_tests {
+    use super::{work_of, Job, Meta};
+
+    fn row(db: &crate::store::Db, id: i64, started: i64, eta: Option<i64>) {
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO bg_jobs (id, turn_id, key, channel, chat, thread, chat_type, topic_id, kind, ref, label, eta_min, meta, started, work_started, state)
+                 VALUES (?1, ?1, 'k', 'discord', 'c', 't', 'group', 'tp', 'agent', ?2, 'Practice Flows', ?3, '{}', ?4, 1000, 'running')",
+                rusqlite::params![id, format!("r{id}"), eta, started],
+            )
+            .unwrap();
+    }
+
+    /// 19/12, Practice Flows: job 3176 had said «manca circa 5 min» (86 min), job 3182 joined the same work hours later
+    /// without an estimate and every line said «stima non data».
+    #[test]
+    fn a_job_joining_a_work_without_an_estimate_reads_the_one_a_sibling_gave() {
+        let dir = std::env::temp_dir().join(format!("work-eta-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&dir);
+        let db = crate::store::open(dir.to_str().unwrap()).unwrap();
+        row(&db, 1, 1_000, Some(86));
+        row(&db, 2, 30_000_000, None);
+        let j = Job {
+            id: 2, turn_id: 2, key: "k".into(), channel: "discord".into(), chat: "c".into(), thread: Some("t".into()), chat_type: "group".into(),
+            topic_id: "tp".into(), kind: "agent".into(), reference: "r2".into(), label: "Practice Flows".into(), eta_min: None, meta: Meta::default(),
+            wakes: true, started: 30_000_000, state: "running".into(), exit_code: None, notified: 0, ended: None, registered: None, pid: None,
+            root: 2, attempt: 1, wake_msg: None,
+        };
+        assert_eq!(work_of(&db, &j).eta, Some(86));
+        let _ = std::fs::remove_file(&dir);
     }
 }
