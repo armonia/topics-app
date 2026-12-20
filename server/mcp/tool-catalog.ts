@@ -9,6 +9,7 @@ import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
+import { PHONE_TEST_TOOL } from "./phone-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -417,13 +418,14 @@ export const TOOLS = [
   {
     name: "wait_for_condition",
     description:
-      "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+      "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
     inputSchema: {
       type: "object",
       properties: {
         task_id: { type: "string", description: "Your task id." },
         reason: { type: "string", description: "What you are waiting for (shown as the note on the card)." },
         minutes: { type: "number", description: "Retry-after window in minutes (default 15, clamped 1–1440)." },
+        until_task_id: { type: "string", description: "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done." },
       },
       required: ["task_id", "reason"],
     },
@@ -617,6 +619,7 @@ export const TOOLS = [
     annotations: { ...SOLA_LETTURA, title: "Chiedi all'umano (pannello in chat)" },
   },
   SHOW_VIEW_TOOL,
+  PHONE_TEST_TOOL,
   {
     // IL CANALE DI PERMESSO. Non lo chiama il modello: lo chiama la CLI, al
     // posto del prompt interattivo, perché lo spawn passa

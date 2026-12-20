@@ -39,7 +39,8 @@ import { subagentWakeOwed } from "../lib/subagent-runtime";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
 import { createSwapHistory, macMemoryPressureFromSamples, macMemoryPressureVerdict, stagedMacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
-import { totalmem as osTotalmem } from "node:os";
+import { homedir, totalmem as osTotalmem } from "node:os";
+import { readAgents, registryHome } from "../agents/registry";
 import { readDelegatedNodeToken } from "../services/node-client";
 import { appendDelegatedRunAudit, delegatedPolicyForTask } from "../lib/delegated-agent-start";
 import { isCloudBaseUrl, resolveGithubSlug } from "../providers/claude-cloud/node";
@@ -196,6 +197,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Must match the catch-all dir tasks.ts scaffolds (join(workspaceDir,
     // "generale")): a session resolved here renders standalone, not as a project.
     catchAllProjectPath: join(DISPATCH_WORKSPACE_DIR, "generale"),
+    // A card born from a recurring agent job runs in that registry agent's own workspace.
+    agentWorkspace: (agentId) => readAgents(registryHome(), (p) => p.replace(/^~(?=\/|$)/, homedir())).find((a) => a.id === agentId)?.workspace ?? null,
     // Private per-task cwd for a catch-all task: a unique dir under the workspace
     // so the task's topic gets a unique projectPath (→ its own splittable
     // workspace claims the agent's browser panes). Non-git, like the shared
@@ -547,7 +550,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     },
     cloudRefusesProject: (projectId) => {
       const slug = projectSlugs.get(projectId);
-      return !!slug && cloudNode.repoRefused(slug);
+      return slug ? cloudNode.repoRefusal(slug) : null;
     },
     // The cloud row is online only while the account has an active cloud
     // environment (the heartbeat asks, `tickHeartbeat`); a node asleep is still a
@@ -557,7 +560,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     overflowMachines: () => overflowMachinesFrom({
       rows: ctx.machineStore.list(),
       isCloud: isCloudBaseUrl,
-      cloudEnabled,
+      cloudEnabled: cloudEnabled(),
       environmentOk: cloudNode.environmentReady()?.ok ?? null,
       cloudSlots: cloudNode.slots.slots(),
       wakeable: defaultLifecycleHooks().declares?.("node-run") ?? false,

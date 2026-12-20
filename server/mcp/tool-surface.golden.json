@@ -1201,7 +1201,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1216,6 +1216,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -2193,6 +2197,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -3783,7 +3845,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3798,6 +3860,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -4775,6 +4841,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -6178,7 +6302,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6193,6 +6317,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -7170,6 +7298,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -8350,7 +8536,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8365,6 +8551,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -9342,6 +9532,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -10560,7 +10808,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -10575,6 +10823,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -11552,6 +11804,64 @@
           "idempotentHint": false,
           "openWorldHint": false,
           "title": "Show a view in the chat"
+        }
+      },
+      {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -12648,7 +12958,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12663,6 +12973,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -13643,6 +13957,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -14274,6 +14646,7 @@
     "open_browser_pane",
     "open_project",
     "pause_scheduled_job",
+    "phone_test",
     "read_agent",
     "read_chat_messages",
     "read_mail",
@@ -14345,6 +14718,7 @@
       "open_browser_pane",
       "open_project",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14404,6 +14778,7 @@
       "list_tasks",
       "open_browser_pane",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14458,6 +14833,7 @@
       "list_tasks",
       "open_browser_pane",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",

@@ -195,6 +195,13 @@ jobs:
           fi
           exit "$rc"
 
+      # The quarantined specs (scripts/e2e-quarantine.json) are out of the merge queue and run HERE, in
+      # the full suite above (no E2E_TIER): this step records the outcome of each one. It informs, it
+      # never fails the shard: the listed specs have the red they were quarantined for.
+      - name: Outcome of the quarantined specs
+        if: ${{ !cancelled() }}
+        run: bun run scripts/e2e-quarantine-cli.ts report test-results/results.json
+
       # Il results.json e' necessario al job update-durations per riscrivere le durate.
       # Si carica sempre (anche se la suite ha fallito): le durate dei test rossi sono
       # comunque valide, e non caricarle significherebbe perdere la misura di quella notte.

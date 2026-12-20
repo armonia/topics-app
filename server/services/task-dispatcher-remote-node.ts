@@ -354,7 +354,7 @@ export interface RemoteNodeHost {
     args: Parameters<TaskService["release"]>[0],
     opts?: { announce?: boolean },
   ) => Task;
-  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
+  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
@@ -1122,7 +1122,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     settings: { effort: string; model?: string; timeoutMin: number },
   ): Promise<void> | null {
     const claimedTask = svc.get(taskId)?.task;
-    if (!claimedTask?.machineId || claimedTask.machineId === localMachineId()) return null;
+    // A card naming a registry agent runs in that agent's workspace on THIS machine (SCHED-14), whatever machine the board defaults to.
+    if (!claimedTask?.machineId || claimedTask.agentId || claimedTask.machineId === localMachineId()) return null;
     // Its run is over and its visual proof is being written: launching it now would start the work over.
     if (proving.has(taskId)) return Promise.resolve();
     if (!host.client) {

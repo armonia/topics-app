@@ -236,7 +236,9 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261214010000: 'agent' when the server proved an agent wrote the human_ask, NULL otherwise.
   human_ask_by TEXT,
   -- 20261215223600: the card's own chat, stable across runs (KANBAN-150), NULL = none yet.
-  topic_id TEXT
+  topic_id TEXT,
+  -- 20261218183542: the registry agent a card runs as (NULL = an ordinary board card).
+  agent_id TEXT
 )`;
 
 /**
@@ -334,6 +336,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   finished_seen_after_hours INTEGER,
   production_checkout TEXT,
   finished_session_phrases TEXT,
+  agent_deletable_folders TEXT,
   mem_gate_compressor_pct INTEGER,
   mem_gate_pressure_level INTEGER,
   mem_gate_free_mb INTEGER,

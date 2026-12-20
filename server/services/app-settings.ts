@@ -195,6 +195,7 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  agentDeletableFolders: string | null; // absolute folders, one per line; NULL = none
   /** macOS pressure gate: compressor RAM, % of total RAM, above which nothing is admitted with free pages short. NULL = `DEFAULT_MEM_GATE_COMPRESSOR_PCT`. */
   memGateCompressorPct: number | null;
   /** macOS pressure gate: kernel pressure level at or above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_PRESSURE_LEVEL`. */
@@ -259,6 +260,7 @@ const EMPTY: AppSettings = {
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
+  agentDeletableFolders: null,
   memGateCompressorPct: null,
   memGatePressureLevel: null,
   memGateFreeMb: null,
@@ -318,6 +320,7 @@ interface Row {
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
+  agent_deletable_folders: string | null;
   mem_gate_compressor_pct: number | null;
   mem_gate_pressure_level: number | null;
   mem_gate_free_mb: number | null;
@@ -386,6 +389,7 @@ function rowToSettings(r: Row): AppSettings {
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
+    agentDeletableFolders: r.agent_deletable_folders ?? null,
     memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
     memGatePressureLevel: r.mem_gate_pressure_level ?? null,
     memGateFreeMb: r.mem_gate_free_mb ?? null,
@@ -422,7 +426,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases,
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, agent_deletable_folders,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
@@ -498,6 +502,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
+  agentDeletableFolders: "agent_deletable_folders",
   memGateCompressorPct: "mem_gate_compressor_pct",
   memGatePressureLevel: "mem_gate_pressure_level",
   memGateFreeMb: "mem_gate_free_mb",

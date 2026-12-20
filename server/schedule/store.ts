@@ -42,6 +42,8 @@ export interface CardJobAction {
   labels: string[];
   prompt?: string;
   model?: string;
+  /** The registry agent each card runs as: in its workspace, with no worktree. */
+  agentId?: string;
 }
 
 export type JobAction =
