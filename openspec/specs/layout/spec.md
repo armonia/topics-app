@@ -4719,7 +4719,10 @@ margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
 bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
 navigazione glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
 SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
-dal centro della sua voce.
+dal centro della sua voce. Le tre voci SHALL avere la stessa struttura: glifo in
+alto, poi nome, poi riga di stato. Un badge SHALL stare appeso all'angolo del
+glifo senza coprirlo (i due rettangoli non si intersecano), e nessun altro
+indicatore (conteggi, «Frenato», cerchio di chiusura) SHALL coprire il glifo.
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 

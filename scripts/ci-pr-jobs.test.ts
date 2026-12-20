@@ -772,6 +772,7 @@ describe("merge_group and push are the same as on main", () => {
   const base = queueBase();
   const baseText = showAt(base, ".github/workflows/ci.yml") ?? TEXT;
 
+  // A deliberate change to the queue is declared in .github/ci-queue-changes.txt (the PR screens job sets SIDEBAR_ISLAND_SHOTS, card 76c69af7).
   it("every job and step that runs on the queue and on push is what its merge base with origin/main runs, or is declared", () => {
     expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges(undefined, base))).toEqual([]);
   });

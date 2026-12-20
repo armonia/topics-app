@@ -154,6 +154,8 @@ merge_group: gates step Typecheck (client + server ratchet + e2e) changed
 push: gates step Typecheck (client + server ratchet + e2e) changed
 
 # The PR-only screens job hands the red-spec lookup its token and PR number; the queue and push do not run it.
+
+# The PR screens job hands the sidebar spec a folder for its 390 and 1440 shots (card 76c69af7); only the artifact changes.
 merge_group: pr-screens step touched changed
 push: pr-screens step touched changed
 
