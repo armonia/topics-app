@@ -14,7 +14,7 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
-import { buildOutputInWorktree, proveSshRm, underErasableFolder } from "./rm-guard-allow";
+import { buildOutputInWorktree, hasForcedFlag, legacyRmTargets, proveSshRm, underErasableFolder } from "./rm-guard-allow";
 
 /** True when the absolute path `abs` sits inside (or is) `dir`. */
 function insideDir(abs: string, dir: string): boolean {
@@ -563,21 +563,6 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
  * something this floor stopped. So a command this floor refuses passes only
  * when `provenSafe` shows, in the strict sense below, that it is safe.
  */
-/**
- * A recursive or forced rm in any spelling GNU rm accepts: a short cluster holding r, R or f, or a long option
- * abbreviated to any unique prefix (`--r`, `--rec`, `--f`), wherever it sits among the arguments (rm permutes them).
- */
-function hasForcedFlag(args: string[]): boolean {
-  for (const raw of args) {
-    const a = raw.replace(/["']/g, "");
-    if (a === "--") return false;
-    if (/^-[a-zA-Z]*[rRf]/.test(a) && !a.startsWith("--")) return true;
-    const long = /^--([a-z]+)(?:=.*)?$/.exec(a)?.[1];
-    if (long && ("recursive".startsWith(long) || "force".startsWith(long))) return true;
-  }
-  return false;
-}
-
 const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
 const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
 
@@ -588,22 +573,6 @@ function legacyTargetAllowed(target: string, scope?: TurnScope): boolean {
   if (LEGACY_TEMP_ROOT.test(abs)) return true;
   if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
   return scope?.createdPaths?.has(abs) ?? false;
-}
-
-function legacyRmTargets(args: string[]): string[] {
-  const targets: string[] = [];
-  let afterDashes = false;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (!a) continue;
-    if (/^\d*>>?$/.test(a)) { i++; continue; }
-    if (/^\d*>>?\S/.test(a)) continue;
-    const bare = a.replace(/["']/g, "");
-    if (!afterDashes && bare === "--") { afterDashes = true; continue; }
-    if (!afterDashes && bare.startsWith("-")) continue;
-    targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
-  }
-  return targets;
 }
 
 function legacySegmentReason(segment: string, scope?: TurnScope): string | null {

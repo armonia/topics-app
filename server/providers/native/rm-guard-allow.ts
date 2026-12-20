@@ -68,3 +68,34 @@ export function proveSshRm(values: string[], scope?: TurnScope): boolean {
   }
   return targets > 0;
 }
+
+/**
+ * A recursive or forced rm in any spelling GNU rm accepts: a short cluster holding r, R or f, or a long option
+ * abbreviated to any unique prefix (`--r`, `--rec`, `--f`), wherever it sits among the arguments (rm permutes them).
+ */
+export function hasForcedFlag(args: string[]): boolean {
+  for (const raw of args) {
+    const a = raw.replace(/["']/g, "");
+    if (a === "--") return false;
+    if (/^-[a-zA-Z]*[rRf]/.test(a) && !a.startsWith("--")) return true;
+    const long = /^--([a-z]+)(?:=.*)?$/.exec(a)?.[1];
+    if (long && ("recursive".startsWith(long) || "force".startsWith(long))) return true;
+  }
+  return false;
+}
+
+export function legacyRmTargets(args: string[]): string[] {
+  const targets: string[] = [];
+  let afterDashes = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (!a) continue;
+    if (/^\d*>>?$/.test(a)) { i++; continue; }
+    if (/^\d*>>?\S/.test(a)) continue;
+    const bare = a.replace(/["']/g, "");
+    if (!afterDashes && bare === "--") { afterDashes = true; continue; }
+    if (!afterDashes && bare.startsWith("-")) continue;
+    targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
+  }
+  return targets;
+}
