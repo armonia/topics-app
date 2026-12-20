@@ -36,8 +36,12 @@ for (const width of [1440, 375]) {
         await expect(toggle).toBeVisible({ timeout: 15_000 });
         await expect(tabSlot).toBeVisible({ timeout: 15_000 });
         const t = (await toggle.boundingBox())!;
-        const s = (await page.locator('[data-testid^="pane-tab-"]:not([data-testid="pane-tab-close"]):visible').first().boundingBox())!;
-        expect(s.x, "the title starts under the sidebar button").toBeGreaterThanOrEqual(t.x + t.width);
+        const titleX = await tabSlot.evaluate((bar) => {
+          // Left edge of the first visible leaf that carries text: the title itself, not the full-width bar.
+          const leaves = [...bar.querySelectorAll("*")].filter((el) => el.children.length === 0 && (el.textContent ?? "").trim() !== "" && (el as HTMLElement).offsetWidth > 0);
+          return leaves.length ? Math.min(...leaves.map((el) => el.getBoundingClientRect().x)) : -1;
+        });
+        expect(titleX, "the title starts under the sidebar button").toBeGreaterThanOrEqual(t.x + t.width);
       }
 
       // The indicators strip never pushes the title under its minimum width.
