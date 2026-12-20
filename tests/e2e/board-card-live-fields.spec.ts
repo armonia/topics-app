@@ -35,9 +35,9 @@ test.describe("Board: a frame's field reaches the card", () => {
   const stamp = Date.now();
   const created: string[] = [];
 
-  async function seed(page: Page, text: string): Promise<string> {
+  async function seed(page: Page, text: string, status = "backlog"): Promise<string> {
     const res = await page.request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
-      data: { text, status: "backlog" },
+      data: { text, status },
     });
     expect(res.ok(), `the board API refused to seed "${text}"`).toBe(true);
     const { id } = (await res.json()) as { id: string };
@@ -56,7 +56,8 @@ test.describe("Board: a frame's field reaches the card", () => {
     const text = `Live ${label} ${stamp}`;
     const target = await seed(page, text);
     const otherText = `Live ${label} other ${stamp}`;
-    const other = await seed(page, otherText);
+    // In todo: a blocker parked in backlog is refused (it would never start).
+    const other = await seed(page, otherText, "todo");
     for (let i = 0; i < 4; i++) await seed(page, `Live ${label} filler ${i} ${stamp}`);
     await resetPaneStore(page.request, ["__board__"]);
     await page.goto("/");

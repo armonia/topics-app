@@ -151,7 +151,7 @@ test.describe("Scelte sempre presenti sulla card", () => {
     expect((await request.post(`${API}/test/tasks/${taskIds.corso}/dispatch-state`, { data: { state: "working" } })).ok()).toBe(true);
 
     // 4d. Card BLOCCATA da un'altra card aperta.
-    taskIds.bloccante = await createTask(request, { text: BLOCKING_T, status: "backlog" });
+    taskIds.bloccante = await createTask(request, { text: BLOCKING_T, status: "todo" });
     taskIds.bloccata = await createTask(request, { text: BLOCKED_T, status: "backlog", blockedByTaskId: taskIds.bloccante });
   });
 
