@@ -11,6 +11,7 @@ import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
 import { freshDb } from "./tasks-test-db";
+import { writeWorkflowRules } from "./board-workflow";
 
 /** Mirrors the cap in tasks/review-bounce.ts, which stays private so no export is used only by tests. */
 const MAX_REVIEW_BOUNCES = 3;
@@ -52,6 +53,14 @@ describe("tetto ai rimbalzi review → lavoro", () => {
     expect(lines(t.id)[0]).toMatch(/^aspetta: attilio/);
   });
 
+  test("i rimandi in lavoro di una persona non consumano il tetto", () => {
+    const t = s.create({ projectId: PID, text: "Rimandata da una persona" });
+    mv(t.id, "todo"); mv(t.id, "in_progress");
+    for (let i = 0; i < MAX_REVIEW_BOUNCES; i++) { mv(t.id, "review"); mv(t.id, "in_progress"); }
+    mv(t.id, "review");
+    expect(bot(t.id, "in_progress").status).toBe("in_progress");
+  });
+
   test("sotto il tetto il rimbalzo passa", () => {
     bounced(1);
   });
@@ -77,7 +86,7 @@ describe("tetto ai rimbalzi review → lavoro", () => {
     mv(t.id, "review");
     bot(t.id, "in_progress");
     mv(t.id, "in_progress");
-    for (let i = 1; i < MAX_REVIEW_BOUNCES; i++) {
+    for (let i = 1; i <= MAX_REVIEW_BOUNCES; i++) {
       mv(t.id, "review");
       expect(bot(t.id, "in_progress").status).toBe("in_progress");
     }
@@ -108,6 +117,33 @@ describe("tetto ai rimbalzi review → lavoro", () => {
       expect(lines(t.id)).toHaveLength(1);
       expect(persona(t.id).status).toBe("in_progress");
       expect(lines(t.id)).toHaveLength(0);
+    });
+  });
+
+  describe("board il cui reviewer copre classi", () => {
+    beforeEach(() => {
+      db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, reviewer_covers TEXT, updated_at TEXT NOT NULL)");
+      writeWorkflowRules(db, "*", { reviewerCovers: ["decision"] }, new Date().toISOString());
+    });
+    const system = (id: string) => s.reviewDecision({ taskId: id, by: "system", decision: "reject", comment: "rosso" });
+    const director = (id: string) => s.reviewDecision({ taskId: id, by: "agent:unknown", decision: "reject", comment: "rifai" });
+
+    test("il rimando per rosso della CI (firma system) non si ferma e non consuma il tetto", () => {
+      const t = s.create({ projectId: PID, text: "Rosso ripetuto" });
+      mv(t.id, "todo"); mv(t.id, "in_progress");
+      for (let i = 0; i < MAX_REVIEW_BOUNCES + 2; i++) { mv(t.id, "review"); expect(system(t.id).status).toBe("in_progress"); }
+      expect(lines(t.id)).toHaveLength(0);
+      mv(t.id, "review");
+      expect(director(t.id).status).toBe("in_progress");
+    });
+
+    test("la Regia e gli agenti restano sotto il tetto", () => {
+      const t = s.create({ projectId: PID, text: "Rimbalzo Regia" });
+      mv(t.id, "todo"); mv(t.id, "in_progress");
+      for (let i = 0; i < MAX_REVIEW_BOUNCES; i++) { mv(t.id, "review"); director(t.id); }
+      mv(t.id, "review");
+      expect(director(t.id).status).toBe("review");
+      expect(lines(t.id)).toHaveLength(1);
     });
   });
 });

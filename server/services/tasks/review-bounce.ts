@@ -14,6 +14,12 @@ const BOUNCE_RESET_NOTE = "Tetto ai rimbalzi azzerato: una persona ha rimandato 
 const RESET_LIKE = "Tetto ai rimbalzi azzerato%";
 const NOT_A_PERSON = new Set(["system", "dispatcher", "schedule"]);
 
+/** Whether a status row was written by a person (a reserved role, an agent identity or the verifier is not one). */
+const isPersonAuthor = (author: string | null | undefined): boolean => {
+  const a = (author ?? "").trim();
+  return recordedActor("human", a) === "human" && !NOT_A_PERSON.has(a) && a !== "verifier";
+};
+
 const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(ASK_MARKER);
 
 /**
@@ -22,7 +28,9 @@ const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(ASK_MAR
  * refused: the card stays in review with the question for the owner, and a person decides.
  * The cap binds only non-human moves (Regia, agents, dispatcher): a person's move is the answer to the question, always
  * passes, drops the question line and restarts the count.
- * A board whose reviewer covers classes is exempt: its bounces never become a question for a person.
+ * Only non-human moves are counted: a person's own send backs never use up the cap.
+ * On a board whose reviewer covers classes the red-CI send-back (signed "system", capped by its own rounds) is exempt
+ * and not counted; Regia and agents stay under the cap there too.
  * Returns the patch to apply (unchanged when the cap does not trigger).
  */
 export function capReviewBounce<P extends { status?: unknown; stage?: unknown; description?: string | null }>(
@@ -46,13 +54,18 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
     } catch { /* best-effort */ }
     return { ...patch, description: lines.filter((l) => !isAskLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim() };
   }
-  const bounces = (db.prepare(
-    "SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND kind = 'status' AND content LIKE ? "
+  // A board whose reviewer covers classes never turns a red-CI send-back (signed "system") into a question for a person:
+  // that path has its own cap of rounds and the log goes back to the agent. Regia and agents stay under this cap.
+  let exemptSystem = false;
+  try { exemptSystem = !!row.project_id && (readWorkflowRules(db, row.project_id).reviewerCovers ?? []).length > 0; } catch { /* rules unreadable: the cap applies */ }
+  // Only moves made by a non-human signer count: a person's send back is a decision, not a bounce.
+  const authors = db.prepare(
+    "SELECT author FROM task_comments WHERE task_id = ? AND kind = 'status' AND content LIKE ? "
     + "AND rowid > COALESCE((SELECT MAX(rowid) FROM task_comments WHERE task_id = ? AND kind = 'service' AND content LIKE ?), 0)",
-  ).get(taskId, "review→in_progress%", taskId, RESET_LIKE) as { n: number }).n;
+  ).all(taskId, "review→in_progress%", taskId, RESET_LIKE) as { author: string | null }[];
+  const bounces = authors.filter((r) => !isPersonAuthor(r.author) && !(exemptSystem && (r.author ?? "").trim() === "system")).length;
   if (bounces < MAX_REVIEW_BOUNCES) return patch;
-  // A board whose reviewer covers classes never turns a CI outcome into a question for a person: the log goes back to the agent.
-  try { if (row.project_id && (readWorkflowRules(db, row.project_id).reviewerCovers ?? []).length > 0) return patch; } catch { /* rules unreadable: the cap applies */ }
+  if (exemptSystem && (by ?? "").trim() === "system") return patch;
   const owner = resolveOwnerNames()[0] ?? "attilio";
   const line = `aspetta: ${owner}${ASK_MARKER} ${bounces} volte dalla review: come si procede?`; // allow-italian: the question a person reads
   const lines = description.split("\n");

@@ -12,7 +12,13 @@ hanno colonne di review, NON SHALL essere toccate.
 La mossa di una PERSONA review → `in_progress` NON SHALL mai essere fermata dal
 tetto: è la risposta alla domanda. Quando passa, la riga `aspetta` del tetto
 SHALL essere tolta e il conteggio SHALL ripartire da lì: contano solo i rimbalzi
-successivi all'ultimo sblocco.
+successivi all'ultimo sblocco. I rimandi in lavoro fatti da una persona NON
+SHALL mai essere contati: il conteggio guarda l'autore di ogni riga di stato.
+
+Su una board il cui reviewer copre classi (`reviewerCovers` non vuoto) il solo
+rimando per rosso della CI (firma `system`, che ha già il suo tetto di giri) NON
+SHALL essere fermato né contato: il log torna all'agente e nessuno è interrogato.
+Regia e agenti restano sotto il tetto anche su quelle board.
 
 #### Scenario: il quarto rimbalzo dell'agente
 - **GIVEN** una card tornata in lavoro 3 volte dalla review
@@ -24,4 +30,15 @@ successivi all'ultimo sblocco.
 - **WHEN** una persona la porta in `in_progress`
 - **THEN** la mossa SHALL passare, la riga SHALL sparire e il conteggio SHALL ripartire
 
-> Tests: `server/services/tasks.review-bounce-cap.test.ts`.
+#### Scenario: i rimandi di una persona non consumano il tetto
+- **GIVEN** una card che una persona ha rimandato in lavoro 3 volte dalla review
+- **WHEN** un agente la rimanda in lavoro
+- **THEN** il rimando SHALL passare
+
+#### Scenario: board con reviewer che copre classi
+- **GIVEN** una board con `reviewerCovers` non vuoto
+- **WHEN** il rosso della CI rimanda la card all'agente una quarta volta
+- **THEN** la card SHALL tornare in lavoro senza domanda a una persona
+- **AND** il quarto rimando della Regia SHALL restare in review con `aspetta`
+
+> Tests: `server/services/tasks.review-bounce-cap.test.ts`, `server/routes/tasks.red-bounce.test.ts`.
