@@ -15,7 +15,7 @@ import { execFileSync } from "child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { createTaskAutoMerge, type AutoMergeDeps } from "./task-automerge";
+import { createTaskAutoMerge, declaredDeliveryFor, type AutoMergeDeps } from "./task-automerge";
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -92,5 +92,58 @@ describe("a card branch held in part by its own earlier round", () => {
     expect(git(repo, "rev-parse", "main")).not.toBe(mainBefore);
     // Every file of the card is on main, the fix included.
     expect(git(repo, "diff", "main", BRANCH, "--", "src/fix.ts", "src/other.ts", "tests/spec.ts")).toBe("");
+  }, WITH_REAL_GIT);
+});
+
+/**
+ * 20/12: three cards refused with «porta N commit raggiungibili anche da altri
+ * rami». The other branches were the card's own earlier deliveries: the node
+ * re-delivered the same commits under a new branch name and the old one stayed.
+ */
+describe("a card re-delivered on a new branch while the old one is still around", () => {
+  function redeliveryRepo(): { repo: string; origin: string } {
+    const { repo } = incidentRepo();
+    const origin = mkdtempSync(join(tmpdir(), "land-origin-"));
+    created.push(origin);
+    git(origin, "init", "-q", "--bare", "-b", "main");
+    git(repo, "remote", "add", "origin", origin);
+    git(repo, "push", "-q", "origin", "main", ROUND);
+    return { repo, origin };
+  }
+
+  const declared = (task: { deliveryBranch: string | null; priorBranch?: string | null; pastDeliveryBranches?: string[] }) =>
+    declaredDeliveryFor({
+      getTask: () => ({ projectId: "p", ...task }),
+      resolveRepoPath: () => null,
+    });
+
+  test("the earlier branch is registered as past delivery: the land merges the new branch whole", async () => {
+    const { repo } = redeliveryRepo();
+    const mainBefore = git(repo, "rev-parse", "main");
+    const land = landOn(repo, {
+      declaredDelivery: (id) => {
+        const d = declared({ deliveryBranch: BRANCH, pastDeliveryBranches: [ROUND] })(id);
+        return d ? { ...d, repoPath: repo } : d;
+      },
+    });
+    const landed = await land.tryMerge("t-card", "Card re-delivered");
+    expect(landed.status).toBe("merged");
+    expect(git(repo, "rev-parse", "main")).not.toBe(mainBefore);
+    expect(git(repo, "diff", "main", BRANCH, "--", "src/fix.ts", "src/other.ts", "tests/spec.ts")).toBe("");
+  }, WITH_REAL_GIT);
+
+  test("a branch of ANOTHER card holding a commit of this one stays refused", async () => {
+    const { repo } = redeliveryRepo();
+    const mainBefore = git(repo, "rev-parse", "main");
+    const land = landOn(repo, {
+      declaredDelivery: (id) => {
+        const d = declared({ deliveryBranch: BRANCH, pastDeliveryBranches: ["topics/unrelated"] })(id);
+        return d ? { ...d, repoPath: repo } : d;
+      },
+    });
+    const refused = await land.tryMerge("t-card", "Card re-delivered");
+    if (refused.status !== "skipped") throw new Error(`expected skipped, got ${refused.status}`);
+    expect(refused.code).toBe("foreign-commits");
+    expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
   }, WITH_REAL_GIT);
 });

@@ -418,6 +418,8 @@ export interface DeclaredTask {
   projectId: string;
   deliveryBranch?: string | null;
   priorBranch?: string | null;
+  /** Earlier delivery branches of the card (`past_delivery_branches`). */
+  pastDeliveryBranches?: string[] | null;
 }
 
 /**
@@ -442,7 +444,10 @@ export function declaredDeliveryFor(deps: {
     const branch = carriedBranch(task);
     let repoPath: string | null = null;
     try { repoPath = deps.resolveRepoPath(task.projectId); } catch (err) { deps.log?.(`[land] checkout non risolto per ${taskId}`, err); }
-    const ownRefs = [...new Set([task.deliveryBranch, task.priorBranch]
+    // Earlier deliveries are the card's own history too: a node that re-delivers the
+    // same commits under a new branch name leaves the old one behind (20/12, 4a486099,
+    // 157b364b, bc2000d5: refused as «raggiungibili anche da altri rami»).
+    const ownRefs = [...new Set([task.deliveryBranch, task.priorBranch, ...(task.pastDeliveryBranches ?? [])]
       .map((b) => b?.trim() || "")
       .filter((b) => b !== "" && isPlainBranchName(b)))];
     return { repoPath, branch, ownRefs };
