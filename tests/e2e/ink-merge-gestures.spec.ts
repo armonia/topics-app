@@ -70,7 +70,27 @@ test.describe("INK: click to ink on the everyday gestures", () => {
       for (let i = 0; i < SAMPLES; i++) {
         await resetPaneStore(request, [topic.id, "__board__"]);
         const context = await browser.newContext({ baseURL });
+        // The client merges the panes it opened back from its own storage, so each page starts clean.
+        await context.addInitScript(() => {
+          try {
+            localStorage.clear();
+            sessionStorage.clear();
+          } catch {
+            // Storage not available on this origin.
+          }
+        });
         try {
+          // Untimed warm-up in the same context: the pane's code is a lazy chunk, and its first download
+          // (a cold start, 376 ms on the hosted runner) is not what "open a pane" costs every other time.
+          const warm = await context.newPage();
+          await warm.goto("/");
+          await warm.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
+          await warm.getByTestId("pane-add-menu-trigger").first().click();
+          await warm.getByTestId("pane-add-menu-dashboard").click();
+          await expect(warm.getByTestId("dashboard-pane")).toBeVisible({ timeout: 20_000 });
+          await warm.close();
+          await resetPaneStore(request, [topic.id, "__board__"]);
+
           const fresh2 = await context.newPage();
           await fresh2.goto("/");
           await fresh2.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
