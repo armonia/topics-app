@@ -70,6 +70,8 @@ export interface NativeSubagentDeps {
   waitPollMs?: number;
   /** How long a waiting child may go without news before it is closed (default `SUBAGENT_WAIT_DEADLINE_MS`). */
   waitDeadlineMs?: number;
+  /** How often a working child's spend is checked against its ceiling (default 15 s). */
+  spendWatchMs?: number;
   log?(msg: string): void;
   /** Whether the boot's resume can still resend the chat's cut turn (`cutTurnResumable`). Absent: it cannot. */
   cutTurnResumable?(sessionKey: string): Promise<boolean>;
@@ -610,7 +612,7 @@ function watchSpend(id: string): () => void {
       deps?.log?.(`${id}: ${v.detail}`);
       void stopNativeChild(row, { archive: false });
     } catch { /* the next tick looks again */ }
-  }, SPEND_WATCH_MS);
+  }, deps?.spendWatchMs ?? SPEND_WATCH_MS);
   (timer as { unref?: () => void }).unref?.();
   return () => clearInterval(timer);
 }

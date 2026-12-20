@@ -7,6 +7,13 @@
  * under `/api/live`, no alarm. Each finished turn now files one row (the
  * project is the child's cwd), and a child, or the chain of grandchildren under
  * it, that passes its ceiling is stopped and the parent is told.
+ *
+ * WHO READS THE ROWS. The row is the ledger's record of a child's spend. The
+ * per-project totals (`project-usage`, `project-calls`, `person-usage`) skip
+ * `purpose = 'subagent'` on purpose: the same turn already counts there from
+ * `messages`, and reading both doubled it. The hub's `/api/live` lives outside
+ * this repo and also counts `messages`, so a child's project shows there with
+ * no help from this row.
  */
 import type { Database } from "bun:sqlite";
 import type { StoredMessage } from "../types";
