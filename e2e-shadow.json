@@ -12912,6 +12912,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50651167298",
       "shard": "6",
       "at": "2026-12-20T16:55:55.888Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')\nExpected: \"3\"\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 20000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "2",
+      "at": "2026-12-20T16:54:13.494Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "2",
+      "at": "2026-12-20T16:54:13.494Z"
+    },
+    {
+      "file": "chat-first-send-smooth.spec.ts",
+      "title": "first send in a new topic is smooth",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"f2 +88ms composer: 72.0px down 26ms after the first frame past the key (a descent started there reaches 66.4), and 2 frames after it\",\n+   \"f3 +187ms empty state: opacity 0.173 125ms after the first frame past the key (a fade started there is at 0.21)\",\n+ ]",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "3",
+      "at": "2026-12-20T17:02:14.477Z"
+    },
+    {
+      "file": "grid-split.spec.ts",
+      "title": "no duplicate tabs in initial state",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.textContent: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[role=\"main\"] [data-testid=\"pane-tab-label\"]').nth(1)",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "3",
+      "at": "2026-12-20T17:02:14.477Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"9d8a727c-d856-429e-b13a-9cc66c41f4b2\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797785852666\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "3",
+      "at": "2026-12-20T17:02:14.477Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1280: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=760\nat rest the right edge should fade and the left not: {\"s\":true,\"e\":false,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at rest the right edge should fade and the left not: {\\\"s\\\":true,\\\"e\\\":false,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "5",
+      "at": "2026-12-20T16:59:02.952Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"27d06083-c807-4168-b4f7-a4fe61bd5628\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"27d06083-c807-4168-b4f7-a4fe61bd5628\"]')",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "5",
+      "at": "2026-12-20T16:59:02.952Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/olive-coral` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/olive-coral` (il ramo è intatto).\", \"createdAt\": \"2026-12-20T16:43:18.142Z\", \"id\": \"257208de-7b1b-4118-8817-d6e6f8995c62\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"61562959-7eee-4223-9085…",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "5",
+      "at": "2026-12-20T16:59:02.952Z"
+    },
+    {
+      "file": "browser-process.spec.ts",
+      "title": "BROWSER-05: the address typed in the tab's dropdown navigates",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"https://test.example.com\"\nReceived: \"https://example.com\"",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "5",
+      "at": "2026-12-20T16:59:02.952Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "cb72ae60fece3e88ffc5162a25732d535d145d26",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50651175466",
+      "shard": "5",
+      "at": "2026-12-20T16:59:02.952Z"
     }
   ]
 }
