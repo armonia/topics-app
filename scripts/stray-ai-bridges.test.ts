@@ -16,12 +16,19 @@ const ROOT = join(import.meta.dir, "..");
 const FIXTURE = "./scripts/stray-ai-bridges.leaves-daemon.fixture.ts";
 
 function runSuite(extraEnv: Record<string, string>) {
+  // The inner runner's "entries appeared in the real temp folder" check is on
+  // under GITHUB_ACTIONS and snapshots /tmp/topics-test, the base every other
+  // file of the OUTER run shares. A neighbour running at the same time shows up
+  // there as a leak of the fixture and turns the inner run red (unit job of
+  // PR 4624). That check is not what this file proves, so it is switched off.
+  const env = { ...process.env };
+  delete env.GITHUB_ACTIONS;
   const run = spawnSync(process.execPath, ["scripts/test-unit-shards.ts", FIXTURE], {
     cwd: ROOT,
     encoding: "utf8",
     // Already inside this run's slot: the inner `bun test` must not queue for another.
     // One shard: the fixture races no neighbour while it is proven.
-    env: { ...process.env, [GATE_HELD_ENV]: "stray-ai-bridges.test", TOPICS_UNIT_SHARDS: "1", ...extraEnv },
+    env: { ...env, [GATE_HELD_ENV]: "stray-ai-bridges.test", TOPICS_UNIT_SHARDS: "1", ...extraEnv },
   });
   return { code: run.status, stderr: run.stderr };
 }
@@ -37,7 +44,7 @@ describe("the check at the end of a unit run", () => {
   test("the same run is green when the test stops its daemon", () => {
     const { code, stderr } = runSuite({ STRAY_FIXTURE_STOP: "1" });
     expect(stderr).not.toContain("still alive");
-    expect(code).toBe(0);
+    expect(code, stderr).toBe(0);
   }, slackMs(60_000));
 });
 
