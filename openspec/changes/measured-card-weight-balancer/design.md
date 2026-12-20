@@ -49,3 +49,10 @@ Not changed here: it alters what every session loads, and that is a decision, no
 - **Builds go to the node too**: `isHeavyCheck` matches `build`.
 
 Still not measured (follow-up card 1e23ed90-f791-45b2-baf2-868cbc01cebb, needs a controlled run of parallel cards): the local-run threshold (p50 peak), network per card (no per-process source; machine-wide per interface only), `ps` during a queue, before/after with cards in parallel, RSS at rest.
+
+## Closing of card 1e23ed90 (20/12/2026)
+
+1. **Process tree per card without a check: already done.** The dispatcher beat attributes the whole process table to cards (`session-attribution.ts`) and feeds `cardLiveWeights.record` (`card-live-weight.ts`): memory, CPU and disk per card tree whether or not a check runs. The check tree is only an extra field (`checkMB`). Nothing to add.
+2. **`ps` on this macOS host, 20/12/2026, 10 `claude` processes and 16 `bun` processes.** `claude` 220 MB RSS in total; `bun` 2.9 GB in total (server, dev tools, workers). 0 stdio MCP bridges alive: the cards of this host run on the native runtime, which calls tools in-process through `/api/mcp/call`. The ~50 MB bridge exists only with CLI agent sessions, so its per-card figure (PSS ~20 MB, measured 18/12) stands and is not re-measured here.
+3. **Local threshold and before/after with parallel cards: not measured.** It needs a controlled run (N cards started together, RSS at rest before and after) that would load the host the reviewer works on; the sampler is in place, so the numbers will accumulate in `card-memory-peaks.json` from real use. The p50 threshold is to be read from it once 3 completed rounds exist (the rule of decision 0), not invented.
+4. **MCP over HTTP**: moved to its own card (below), because it changes what every CLI session loads.
