@@ -200,7 +200,7 @@ jobs:
       # never fails the shard: the listed specs have the red they were quarantined for.
       - name: Outcome of the quarantined specs
         if: ${{ !cancelled() }}
-        run: bun run scripts/e2e-quarantine.ts report test-results/results.json
+        run: bun run scripts/e2e-quarantine-cli.ts report test-results/results.json
 
       # Il results.json e' necessario al job update-durations per riscrivere le durate.
       # Si carica sempre (anche se la suite ha fallito): le durate dei test rossi sono

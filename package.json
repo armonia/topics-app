@@ -77,7 +77,7 @@
     "check:eslint-disable": "bun run scripts/check-eslint-disable.ts",
     "check:test-skips": "bun run scripts/check-test-skips.ts",
     "check:sleeps": "bun run scripts/check-e2e-sleeps.ts",
-    "check:e2e-quarantine": "bun run scripts/e2e-quarantine.ts check",
+    "check:e2e-quarantine": "bun run scripts/e2e-quarantine-cli.ts check",
     "check:tmp-canonical": "bun run scripts/check-tmp-canonical.ts",
     "check:module-mock-restore": "bun run scripts/check-module-mock-restore.ts",
     "check:e2e-no-verdict": "bun run scripts/check-e2e-no-verdict.ts",

@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 /**
  * The e2e QUARANTINE WITH AN EXPIRY: a versioned list (`scripts/e2e-quarantine.json`) of specs that
  * are out of the tier which blocks the merge queue and still run, every night, in e2e-nightly.yml.
@@ -16,23 +15,26 @@
  *     the list or the entry is renewed with a new `reason` and a later `expires`.
  * UNDO: revert the commit which added the entry.
  *
- * USAGE
- *   bun run scripts/e2e-quarantine.ts check [--today YYYY-MM-DD]   exit 1: expired or malformed entry
- *   bun run scripts/e2e-quarantine.ts report <results.json>...     outcome of each listed spec (never fails)
+ * THIS FILE IS A LIBRARY and must stay free of the ESM-only meta property: playwright.config.ts imports it and runs
+ * on Node 20 in CI, where that property turns the CJS-transformed module into an ES module and
+ * `playwright test --list` dies with "exports is not defined in ES module scope". The commands are in
+ * scripts/e2e-quarantine-cli.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export type QuarantineEntry = { spec: string; reason: string; card: string; expires: string };
 
-const LIST_PATH = resolve(__dirname, "e2e-quarantine.json");
-const SPEC_DIR = resolve(__dirname, "../tests/e2e");
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const LIST_PATH = resolve(__dirname, "e2e-quarantine.json");
+export const SPEC_DIR = resolve(__dirname, "../tests/e2e");
+export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The list. A missing file or a missing `entries` array is an error, never "nothing is quarantined". */
 export function loadQuarantine(path: string = LIST_PATH): QuarantineEntry[] {
-  if (!existsSync(path)) return [];
-  const json = JSON.parse(readFileSync(path, "utf8")) as { entries?: QuarantineEntry[] };
-  return json.entries ?? [];
+  if (!existsSync(path)) throw new Error(`e2e quarantine: ${path} does not exist`);
+  const json = JSON.parse(readFileSync(path, "utf8")) as { entries?: unknown };
+  if (!Array.isArray(json.entries)) throw new Error(`e2e quarantine: ${path} has no "entries" array`);
+  return json.entries as QuarantineEntry[];
 }
 
 /** Basenames of the quarantined specs. */
@@ -116,46 +118,4 @@ export function check(entries: readonly QuarantineEntry[], today: string, specEx
   }
   if (!lines.length) lines.push(`e2e quarantine: ${entries.length} spec(s), none expired on ${today}.`);
   return { code: bad.length || old.length ? 1 : 0, lines };
-}
-
-if (import.meta.main) {
-  const [cmd, ...rest] = process.argv.slice(2);
-  if (cmd === "check") {
-    const i = rest.indexOf("--today");
-    const today = i >= 0 ? rest[i + 1] : new Date().toISOString().slice(0, 10);
-    if (!today || !ISO_DAY.test(today)) {
-      console.error("e2e quarantine: --today needs YYYY-MM-DD");
-      process.exit(2);
-    }
-    const r = check(loadQuarantine(), today, (s) => existsSync(resolve(SPEC_DIR, s)));
-    for (const l of r.lines) (r.code ? console.error : console.log)(l);
-    process.exit(r.code);
-  } else if (cmd === "report") {
-    const entries = loadQuarantine();
-    const seen = new Map<string, Record<string, number>>();
-    for (const f of rest) {
-      try {
-        for (const [spec, row] of outcomes(JSON.parse(readFileSync(f, "utf8")), entries)) {
-          const totals = seen.get(spec) ?? {};
-          for (const [k, v] of Object.entries(row)) totals[k] = (totals[k] ?? 0) + v;
-          seen.set(spec, totals);
-        }
-      } catch (err) {
-        console.log(`::warning title=e2e quarantine::cannot read ${f}: ${(err as Error).message}`);
-      }
-    }
-    let any = false;
-    for (const e of entries) {
-      const row = seen.get(e.spec);
-      if (!row) continue;
-      any = true;
-      const text = Object.entries(row).map(([k, v]) => `${v} ${k}`).join(", ");
-      console.log(`e2e quarantine: ${e.spec} (expires ${e.expires}, card ${e.card}): ${text}`);
-    }
-    if (!any) console.log("e2e quarantine: no quarantined spec in the report(s) given (another shard runs them).");
-    process.exit(0);
-  } else {
-    console.error("usage: e2e-quarantine.ts check [--today YYYY-MM-DD] | report <results.json>...");
-    process.exit(2);
-  }
 }

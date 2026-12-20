@@ -1,39 +1,9 @@
 {
   "entries": [
     {
-      "spec": "browser-native-host-sync.spec.ts",
-      "reason": "Red on 4 distinct merge queue pull requests in 44 h with no change to the spec in any of their diffs.",
-      "card": "34f1a0dd",
-      "expires": "2026-12-27"
-    },
-    {
-      "spec": "tab-switch-instant.spec.ts",
-      "reason": "Red on 3 distinct merge queue pull requests in 44 h with no change to the spec in any of their diffs.",
-      "card": "34f1a0dd",
-      "expires": "2026-12-27"
-    },
-    {
-      "spec": "project-tabs.spec.ts",
-      "reason": "PROJECT-TABS-PIN (line 746) red on 3 distinct merge queue pull requests in 44 h with no change to the spec in any of their diffs.",
-      "card": "34f1a0dd",
-      "expires": "2026-12-27"
-    },
-    {
       "spec": "sidebar-motion.spec.ts",
-      "reason": "Red on 2 distinct merge queue pull requests in 44 h with no change to the spec in any of their diffs.",
-      "card": "34f1a0dd",
-      "expires": "2026-12-27"
-    },
-    {
-      "spec": "cloud-session-server.spec.ts",
-      "reason": "Line 91 red on 2 distinct merge queue pull requests in 44 h with no change to the spec in any of their diffs.",
-      "card": "34f1a0dd",
-      "expires": "2026-12-27"
-    },
-    {
-      "spec": "lan-same-origin.spec.ts",
-      "reason": "Line 115 red on 2 distinct merge queue pull requests in 44 h with no change to the spec in any of their diffs.",
-      "card": "34f1a0dd",
+      "reason": "1 real red in the merge queue over 14 runs, no change to the spec in the diff; the cure is in progress in card fdd2fab5.",
+      "card": "fdd2fab5",
       "expires": "2026-12-27"
     }
   ]
