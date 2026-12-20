@@ -47,6 +47,8 @@ const EN = {
   'usage.todayTail': 'today {tokens} tok · {eur}',
   'accounts.hot.week': 'week {pct}%',
   'accounts.hot.fiveH': '5h {pct}%',
+  'accounts.hot.named': '{provider} {pct}%',
+  'accounts.hot.others': 'Other plans in use: {list}',
   'accounts.hot.title': 'Hottest quota: {who}, {window} {pct}%',
   'accounts.window.week': 'week',
   'accounts.window.fiveH': '5 hours',

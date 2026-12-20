@@ -8,7 +8,7 @@
  * Point the `free-router` endpoint in Settings (and jcode's OpenAI-compatible
  * base) at `<server>/api/providers/endpoints/free-router/v1` and `free-auto`
  * runs here instead of on the standalone router. Nothing switches over on its
- * own: until somebody repoints the endpoint, the standalone one keeps serving.
+ * own.
  */
 import { createFreeRouter, type FreeRouter } from "../providers/free-router/router";
 import { createFreeUsageStore } from "../providers/free-router/usage";
@@ -28,11 +28,6 @@ export function sharedFreeRouter(): FreeRouter {
     log: (line) => console.log(`[free-router] ${line}`),
   });
   return shared;
-}
-
-/** True when an endpoint base URL is this server's own router rather than an external one. */
-export function isInServerFreeRouter(baseUrl: string): boolean {
-  return baseUrl.replace(/\/+$/, "").endsWith(FREE_ROUTER_PATH);
 }
 
 export async function handleFreeRouterRequest(
