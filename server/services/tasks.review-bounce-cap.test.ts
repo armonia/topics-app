@@ -10,7 +10,7 @@
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
-import { MAX_REVIEW_BOUNCES } from "./tasks/status";
+import { MAX_REVIEW_BOUNCES } from "./tasks/review-bounce";
 import { freshDb } from "./tasks-test-db";
 
 const PID = "topics-app-abc123";

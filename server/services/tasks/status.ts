@@ -5,15 +5,14 @@ import { collectFeedback, formatFeedbackList, unansweredFeedback } from "../deli
 import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
-import type { createTasksShared } from "./shared";
-import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
+import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY, type createTasksShared } from "./shared";
 import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
-import { resolveOwnerNames } from "../app-settings";
+import { capReviewBounce } from "./review-bounce";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
@@ -25,9 +24,6 @@ import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
 import { reportClosesItself } from "../../schedule/recurring-report";
 import { waitNote, waitedOutNote } from "../../../shared/person-copy";
-
-/** Sends back from review to work a card may take before the next one goes to a person. */
-export const MAX_REVIEW_BOUNCES = 3;
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -276,31 +272,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (!row || (projectId && row.project_id !== projectId)) {
         throw new TaskServiceError("not_found", `task ${taskId} not found`);
       }
-      const current: TaskStatus = row.status;
-
-      // A CARD THAT BOUNCES review → in_progress TOO MANY TIMES GOES TO A PERSON. Card 468346c5 came back to review 23 times
-      // in two days, each return waking the coordinator with a full turn. After MAX_REVIEW_BOUNCES sends back the next one is
-      // refused: the card stays in review with the question for the owner, and a person decides.
-      if (!row.parent_task_id && current === "review" && patch.status === "in_progress") {
-        const bounces = (db.prepare(
-          "SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND kind = 'status' AND content LIKE ?",
-        ).get(taskId, `review→in_progress%`) as { n: number }).n;
-        if (bounces >= MAX_REVIEW_BOUNCES) {
-          const owner = resolveOwnerNames()[0] ?? "attilio";
-          const ask = `Questa card è già tornata in lavoro ${bounces} volte dalla review: come si procede?`; // allow-italian: the question a person reads
-          const line = `aspetta: ${owner} — ${ask}`; // allow-italian: the parked-wait prefix is data written into task text
-          const description = patch.description ?? row.description ?? "";
-          patch = {
-            ...patch,
-            status: undefined,
-            stage: undefined,
-            description: description.includes(line) ? description : `${description}${description ? "\n\n" : ""}${line}`,
-          };
-          try {
-            this.addComment({ taskId, author: "system", kind: "service", content: `Rimbalzo review → lavoro bloccato dopo ${bounces} giri: la card resta in review e aspetta ${owner}.` }); // allow-italian: thread note a person reads
-          } catch { /* best-effort */ }
-        }
-      }
+      const current: TaskStatus = row.status; patch = capReviewBounce(this, db, row, current, taskId, patch);
 
       // A task model choice configures its next new session. Updating this
       // field cannot migrate an already-bound conversation to another agent.
