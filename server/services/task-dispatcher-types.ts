@@ -44,6 +44,8 @@ export interface DispatcherDeps {
    * tests / hosts without a workspace.
    */
   catchAllProjectPath?: string;
+  /** The workspace folder of a registry agent (null = not in the registry). A card that names an agent runs there, with no worktree. */
+  agentWorkspace?: (agentId: string) => string | null;
   /** Create a detached, project-bound chat topic (no focus steal). */
   createTopic: (opts: { name: string; projectPath: string; worktreeId?: string; systemPrompt: string; effort?: string; model?: string; provider?: string; /** AICTRL-01 routing switch */ topicsRouting?: boolean | null; standalone?: boolean; mcpPolicy?: string; autonomyLevel?: "ask" | "auto-apply" | "yolo" }) => {
     topicId: string;

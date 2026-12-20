@@ -162,6 +162,9 @@ export function createOverflow(ctx: DispatcherCtx) {
     // «This Mac only» beats a leftover machine from an earlier node run: the card starts here
     // from the next round (a card with a node run alive is not in todo, so it stays remote and is not touched).
     if (task.stayLocal && task.status === "todo") return false;
+    // A registry agent's workspace exists only on this machine (the node run body carries no agentId),
+    // so a card naming one never counts as remote, whatever machine the board defaults to.
+    if (task.agentId) return false;
     let localMachine: string | null = null;
     let address: string | null = null;
     try { localMachine = deps.node?.localMachineId?.() ?? null; } catch { /* Treat an unknown local id conservatively. */ }

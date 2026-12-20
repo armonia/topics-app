@@ -423,6 +423,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       // Only while it still runs where the overflow sent it.
       ...(r.overflowed_at && r.machine_id ? { overflowedAt: r.overflowed_at } : {}),
       ...(r.base_branch ? { baseBranch: r.base_branch } : {}),
+      ...(r.agent_id ? { agentId: r.agent_id } : {}),
       ...(r.prior_branch ? { priorBranch: r.prior_branch } : {}),
       ...(r.past_delivery_branches ? { pastDeliveryBranches: String(r.past_delivery_branches).split(/\s+/).filter(Boolean) } : {}),
       ...(r.prior_uncommitted_files ? { priorUncommittedFiles: r.prior_uncommitted_files } : {}),

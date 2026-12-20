@@ -251,6 +251,7 @@ export interface Task {
    * along by `CreateRunBody.baseBranch`).
    */
   baseBranch?: string;
+  agentId?: string;
   /**
    * ON THE WIRE only when set: the delivery branch the card had when it went
    * back to the queue (review/done -> todo, a reject). Going back clears
@@ -524,6 +525,7 @@ export interface CreateTaskInput {
   projectId: string;
   text: string;
   description?: string | null;
+  agentId?: string | null;
   priority?: number;
   assignedTo?: string | null;
   status?: TaskStatus;
