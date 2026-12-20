@@ -77,6 +77,10 @@ push: light-placement step lane changed
 push: gates-2 step Corsia riservata ai gruppi di merge (light-placement.merge-lane) runs differently
 merge_group: e2e step Upload card evidence runs differently
 push: e2e step Upload card evidence runs differently
+merge_group: unit-shard matrix differs
+merge_group: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
+push: unit-shard matrix differs
+push: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
 merge_group: e2e step e2e-screens runs differently
 merge_group: screens runs differently
 merge_group: unit-shard step Setup Node (node-pty native bridge used by server tests) runs differently
@@ -130,3 +134,19 @@ merge_group: gates step Static guard rails (any in 6 ratcheted files / NUL / unr
 push: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
 merge_group: gates step Judge the shared budgets against the merge group base runs differently
 push: gates step Judge the shared budgets against the merge group base runs differently
+
+# Unit shards no longer install Chromium: no unit test launches a browser (card a4f0218e).
+merge_group: unit-shard step Install Playwright browsers (Chromium) runs differently
+push: unit-shard step Install Playwright browsers (Chromium) runs differently
+
+# pr-unit (card 9ef4b88e): pull requests only, skipped on the queue and on push; the waits on it are not drift (NEW_JOBS in ci-pr-jobs.test.ts).
+merge_group: check step Unit + integration tests changed
+push: check step Unit + integration tests changed
+
+# pr-guards (card 9ef4b88e): the CI script guards of a PR, a job of its own; `check` reads its result in place of gates-2's on a PR.
+merge_group: check step Gates (typecheck, lint, guard rails, budgets) changed
+push: check step Gates (typecheck, lint, guard rails, budgets) changed
+
+# The lint of a PR diffs against the first parent of the merge commit; the queue branch of the step is unchanged.
+merge_group: gates step Lint client + relay worker + server (eslint) changed
+push: gates step Lint client + relay worker + server (eslint) changed
