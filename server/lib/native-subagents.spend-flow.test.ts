@@ -44,12 +44,13 @@ function engineTurn(sessionKey: string, turnId: string, text: string, cents: num
     .run(row.id, sessionKey, now, cents);
 }
 
-interface Wired { notices: Array<{ childId: string; outcome: { status: string; reason?: { code: string; detail?: string } }; stoppedByParent?: boolean }>; finish(end: "end_turn" | "cancelled"): void }
+interface Wired { notices: Array<{ childId: string; outcome: { status: string; reason?: { code: string; detail?: string } }; stoppedByParent?: boolean }>; finish(end: "end_turn" | "cancelled"): void; chatCalls(): number }
 
 function wire(opts: { cents: number }): Wired {
   const log: StoredMessage[] = [];
   const notices: Wired["notices"] = [];
   let release: (() => void) | null = null;
+  let chatCalls = 0;
   let current: { sessionKey: string; turnId: string } | null = null;
   const topics = new Map<string, unknown>();
   configureSubagentRuntime({
@@ -65,6 +66,7 @@ function wire(opts: { cents: number }): Wired {
   configureNativeSubagents({
     route: async (req, _url, pathname) => {
       if (pathname === "/api/chat/abort") { finish("cancelled"); return new Response("{}", { status: 200 }); }
+      chatCalls += 1;
       const body = await req.json() as { sessionKey: string; messages: Array<{ content: string }>; clientMessageId: string };
       const turnId = body.clientMessageId;
       current = { sessionKey: body.sessionKey, turnId };
@@ -81,7 +83,7 @@ function wire(opts: { cents: number }): Wired {
     spendWatchMs: 20,
     log: () => {},
   });
-  return { notices, finish };
+  return { notices, finish, chatCalls: () => chatCalls };
 }
 
 const spawn = (id: string, cwd: string) => spawnNativeChild({
@@ -111,5 +113,22 @@ describe("a native child, spawned and driven for real", () => {
     expect(w.notices[0]!.outcome).toMatchObject({ status: "failed", reason: { code: "api-error" } });
     expect(w.notices[0]!.outcome.reason?.detail).toContain("spend cap");
     expect(w.notices[0]!.stoppedByParent).toBeUndefined();
+  });
+
+  test("a chat whose children spent its ceiling starts no other one: the result is failed and the engine is never called", async () => {
+    process.env.TOPICS_SUBAGENT_PARENT_CAP_USD = "1";
+    try {
+      const db = getDatabase();
+      db.query("INSERT INTO subagents (id, parent_session_key, name, cwd, created_at, runtime, session_key, state) VALUES ('spent-sib', 'topic:parent-chat', 'sib', '/p', ?, 'topics', 'topic:spentsib', 'retired')").run(new Date().toISOString());
+      db.query("INSERT INTO messages (id, session_key, role, content, timestamp, cost_cents) VALUES (?, 'topic:spentsib', 'assistant', 'x', ?, 500)").run(crypto.randomUUID(), new Date().toISOString());
+      const w = wire({ cents: 10 });
+      spawn("flow-refused-child", "/work/darkroom");
+      await until(() => w.notices.length > 0);
+      expect(w.notices[0]!.outcome.status).toBe("failed");
+      expect(JSON.stringify(w.notices[0]!.outcome)).toContain("parent chat");
+      expect(w.chatCalls()).toBe(0);
+    } finally {
+      delete process.env.TOPICS_SUBAGENT_PARENT_CAP_USD;
+    }
   });
 });

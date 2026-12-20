@@ -643,6 +643,9 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   capHits.delete(id);
   const stopWatching = watchSpend(id);
   try {
+    // A chat whose children already spent its ceiling starts no other one.
+    const pre = spendCapVerdict(db, sessionKey);
+    if (pre.over) throw new Error(pre.detail);
     const url = new URL("http://localhost/api/chat");
     const resp = await d.route(
       internalRequest(url, {

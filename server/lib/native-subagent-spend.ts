@@ -23,6 +23,10 @@ export const DEFAULT_CHILD_CAP_USD = 15;
 /** Per chain (a child and every descendant), in USD; `TOPICS_SUBAGENT_CHAIN_CAP_USD`. */
 export const DEFAULT_CHAIN_CAP_USD = 40;
 
+/** Per parent chat, in USD, over `PARENT_WINDOW_MS`; `TOPICS_SUBAGENT_PARENT_CAP_USD`. Siblings add up: 42 children at 5.7 USD each stay under every per-child ceiling. */
+export const DEFAULT_PARENT_CAP_USD = 50;
+export const PARENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 function capFrom(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === "") return fallback;
@@ -30,6 +34,7 @@ function capFrom(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 export const childCapUsd = (): number => capFrom("TOPICS_SUBAGENT_CAP_USD", DEFAULT_CHILD_CAP_USD);
+export const parentCapUsd = (): number => capFrom("TOPICS_SUBAGENT_PARENT_CAP_USD", DEFAULT_PARENT_CAP_USD);
 export const chainCapUsd = (): number => capFrom("TOPICS_SUBAGENT_CHAIN_CAP_USD", DEFAULT_CHAIN_CAP_USD);
 
 /** One row in `usage_records` for the assistant rows of a finished turn. Returns whether it wrote. */
@@ -61,10 +66,11 @@ export function recordChildTurnUsage(
   return true;
 }
 
-function spentUsd(db: Database, sessionKeys: string[]): number {
+function spentUsd(db: Database, sessionKeys: string[], sinceMs?: number): number {
   if (sessionKeys.length === 0) return 0;
   const marks = sessionKeys.map(() => "?").join(",");
-  const r = db.query(`SELECT COALESCE(SUM(cost_cents), 0) c FROM messages WHERE role = 'assistant' AND session_key IN (${marks})`).get(...sessionKeys) as { c: number };
+  const since = sinceMs === undefined ? "" : " AND timestamp >= ?";
+  const r = db.query(`SELECT COALESCE(SUM(cost_cents), 0) c FROM messages WHERE role = 'assistant' AND session_key IN (${marks})${since}`).get(...sessionKeys, ...(sinceMs === undefined ? [] : [new Date(sinceMs).toISOString()])) as { c: number };
   return r.c / 100;
 }
 
@@ -80,6 +86,13 @@ function descendants(db: Database, sessionKey: string): string[] {
     for (const r of rows) if (!seen.has(r.sk)) { seen.add(r.sk); out.push(r.sk); frontier.push(r.sk); }
   }
   return out;
+}
+
+/** The chat that started the chain: the first ancestor that is not a child. */
+function chatAbove(db: Database, sessionKey: string): string | null {
+  const top = chainRoot(db, sessionKey);
+  const r = db.query("SELECT parent_session_key p FROM subagents WHERE session_key = ?").get(top) as { p: string | null } | null;
+  return r?.p ?? null;
 }
 
 /** The root of the chain: the topmost ancestor that is itself a child (the chat above it is not one). */
@@ -102,7 +115,7 @@ export interface CapVerdict { over: boolean; detail: string }
  * child's own spend counts with its descendants: a grandchild's burn is its
  * parent's too, so a chain cannot slip under a per-child ceiling by fanning out.
  */
-export function spendCapVerdict(db: Database, sessionKey: string, caps: { child: number; chain: number } = { child: childCapUsd(), chain: chainCapUsd() }): CapVerdict {
+export function spendCapVerdict(db: Database, sessionKey: string, caps: { child: number; chain: number; parent?: number } = { child: childCapUsd(), chain: chainCapUsd(), parent: parentCapUsd() }): CapVerdict {
   if (caps.child > 0) {
     const own = spentUsd(db, [sessionKey, ...descendants(db, sessionKey)]);
     if (own > caps.child) return { over: true, detail: `spend cap of $${caps.child} per sub-agent reached ($${own.toFixed(2)} spent, grandchildren included)` };
@@ -111,6 +124,14 @@ export function spendCapVerdict(db: Database, sessionKey: string, caps: { child:
     const root = chainRoot(db, sessionKey);
     const total = spentUsd(db, [root, ...descendants(db, root)]);
     if (total > caps.chain) return { over: true, detail: `spend cap of $${caps.chain} per chain of sub-agents reached ($${total.toFixed(2)} spent)` };
+  }
+  const parentCap = caps.parent ?? 0;
+  if (parentCap > 0) {
+    const chat = chatAbove(db, sessionKey);
+    if (chat) {
+      const total = spentUsd(db, descendants(db, chat), Date.now() - PARENT_WINDOW_MS);
+      if (total > parentCap) return { over: true, detail: `spend cap of $${parentCap} per parent chat in 24 hours reached ($${total.toFixed(2)} spent by its sub-agents)` };
+    }
   }
   return { over: false, detail: "" };
 }

@@ -1,4 +1,4 @@
-/** @covers SUBAGENT-37, SUBAGENT-39 */
+/** @covers SUBAGENT-37, SUBAGENT-39, SUBAGENT-40 */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,13 +64,55 @@ describe("spend ceiling", () => {
   });
 });
 
-describe("no double count", () => {
-  test("project totals skip the child ledger rows, the messages already count", async () => {
+describe("child turns in the project totals, counted once", () => {
+  const msg = (sk: string, id: string, ts: string) => getDatabase().query(
+    "INSERT INTO messages (id, session_key, role, content, timestamp, cost_cents, usage_prompt_tokens, usage_completion_tokens, cache_read_tokens, cache_creation_tokens) VALUES (?, ?, 'assistant', 'x', ?, 50, 1000, 100, 800, 0)",
+  ).run(id, sk, ts);
+
+  test("the turn moves from the chat's project to the folder the child worked in, and the total does not change", async () => {
     const { projectUsage } = await import("../usage/project-usage");
     const db = getDatabase();
-    const before = projectUsage(db).totals.totalTokens;
-    recordChildTurnUsage(db, { sessionKey: "topic:dup1", cwd: "/work/dup", model: "claude-sonnet-5-5" }, [turn(500)]);
-    const after = projectUsage(db).totals.totalTokens;
-    expect(after).toBe(before);
+    db.query("INSERT INTO topics (id, name, slug, created_at, updated_at, session_key, project_path, provider) VALUES ('dd1', 'dd1', 'dd1', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z', 'topic:dd1', '/work/chat-project', 'topics')").run();
+    msg("topic:dd1", "dd-m1", new Date(Date.now() - 5000).toISOString());
+    const at = (path: string) => projectUsage(db).projects.find((p) => p.projectPath === path)?.totalTokens ?? 0;
+    const before = { chat: at("/work/chat-project"), dark: at("/work/darkroom"), all: projectUsage(db).totals.totalTokens };
+    expect(before.chat).toBeGreaterThan(0);
+    expect(before.dark).toBe(0);
+
+    recordChildTurnUsage(db, { sessionKey: "topic:dd1", cwd: "/work/darkroom", model: "claude-sonnet-5-5" }, [turn(50)]);
+
+    expect(at("/work/darkroom")).toBeGreaterThan(0);
+    expect(at("/work/chat-project")).toBe(0);
+    expect(projectUsage(db).totals.totalTokens).toBe(before.all);
+  });
+
+  test("a turn still running (a message after the last ledger row) stays on messages", async () => {
+    const { projectUsage } = await import("../usage/project-usage");
+    const db = getDatabase();
+    const all = projectUsage(db).totals.totalTokens;
+    msg("topic:dd1", "dd-m2", new Date(Date.now() + 60_000).toISOString());
+    expect(projectUsage(db).totals.totalTokens).toBeGreaterThan(all);
+  });
+});
+
+describe("one chat spawning many children (the 14 December case)", () => {
+  test("42 siblings under 15 USD each pass no per-child ceiling, the chat's ceiling stops them", () => {
+    for (let i = 0; i < 42; i++) {
+      addChild(`sib-${i}`, `topic:sib${i}`, "topic:mother");
+      addMsg(`topic:sib${i}`, 570);
+    }
+    const db = getDatabase();
+    expect(spendCapVerdict(db, "topic:sib0", { child: 15, chain: 40 }).over).toBe(false);
+    const v = spendCapVerdict(db, "topic:sib41", { child: 15, chain: 40, parent: 50 });
+    expect(v.over).toBe(true);
+    expect(v.detail).toContain("parent chat");
+  });
+
+  test("spend older than the window does not count against the chat", () => {
+    const db = getDatabase();
+    addChild("old-1", "topic:old1", "topic:quiet-mother");
+    db.query("INSERT INTO messages (id, session_key, role, content, timestamp, cost_cents) VALUES (?, 'topic:old1', 'assistant', 'x', ?, 9000)")
+      .run(crypto.randomUUID(), new Date(Date.now() - 3 * 86_400_000).toISOString());
+    expect(spendCapVerdict(db, "topic:old1", { child: 0, chain: 0, parent: 50 }).over).toBe(false);
   });
 });
