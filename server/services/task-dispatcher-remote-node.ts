@@ -354,7 +354,7 @@ export interface RemoteNodeHost {
     args: Parameters<TaskService["release"]>[0],
     opts?: { announce?: boolean },
   ) => Task;
-  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }) => Task;
+  deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
