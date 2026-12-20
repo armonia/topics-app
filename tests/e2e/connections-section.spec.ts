@@ -8,14 +8,16 @@ import { goToApp } from "./helpers";
 import { E2E_BASE } from "./helpers/test-server";
 import { openHomePanel } from "./helpers/user-menu";
 
-test("the Access section lists each connection with state and last check", async ({ page, request }) => {
+for (const width of [375, 768, 1440, 3440]) {
+test(`the Access section lists each connection with state and last check at ${width}px`, async ({ page, request }) => {
+  await page.setViewportSize({ width, height: 900 });
   test.info().annotations.push({ type: "spec", description: "CONN-03" });
   const add = (name: string, check: string) =>
     request.post(`${E2E_BASE}/api/connections`, {
       data: { name, kind: "cli-token", checkCommand: [check], renewCommand: ["true"], usedBy: "e2e" },
       ignoreHTTPSErrors: true,
     });
-  for (const [name, check] of [["E2E token ok", "true"], ["E2E token broken", "false"]]) {
+  for (const [name, check] of [[`E2E token ok ${width}`, "true"], [`E2E token broken ${width}`, "false"]]) {
     const res = await add(name, check);
     expect(res.ok()).toBeTruthy();
     const { connection } = (await res.json()) as { connection: { id: string } };
@@ -26,10 +28,11 @@ test("the Access section lists each connection with state and last check", async
   await goToApp(page);
   const panel = await openHomePanel(page, "connections");
   const rows = panel.getByTestId("connection-row");
-  await expect(rows).toHaveCount(2);
-  await expect(rows.filter({ hasText: "E2E token ok" }).getByTestId("connection-status")).toHaveText("Valid");
-  await expect(rows.filter({ hasText: "E2E token broken" }).getByTestId("connection-status")).toHaveText("Expired, renewing");
-  await expect(rows.filter({ hasText: "E2E token ok" }).getByTestId("connection-last-check")).toContainText("Last check");
+  await expect(rows.filter({ hasText: `E2E token ok ${width}` }).getByTestId("connection-status")).toHaveText("Valid");
+  await expect(rows.filter({ hasText: `E2E token broken ${width}` }).getByTestId("connection-status")).toHaveText("Expired, renewing");
+  await expect(rows.filter({ hasText: `E2E token ok ${width}` }).getByTestId("connection-last-check")).toContainText("Last check");
   await expect(rows.first().getByTestId("connection-renew")).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath("connections-section.png") });
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: `test-results/visual-proof/connections-section-${width}.png` });
 });
+}
