@@ -115,4 +115,13 @@ describe("pickEvidencePreview", () => {
     expect(pickEvidencePreview(["a/sidebar-row/x.png"], ["client/src/components/Board/Card.tsx"])).toBeNull();
     expect(pickEvidencePreview(["a/board/x.png"], ["server/x.ts"])).toBeNull();
   });
+  test("a related spec's own shot beats a component-name match from another spec", () => {
+    const shots = ["model-panels-providers/providers-level-1440.png", "visual-proof/machine-health-checks-375.png", "visual-proof/machine-health-checks-1440.png"];
+    const specs = [{ file: "tests/e2e/machine-health-checks.spec.ts", text: "path: `test-results/visual-proof/machine-health-checks-${w}.png`", rank: 1 }];
+    expect(pickEvidencePreview(shots, ["client/src/components/Settings/ProvidersLevel.tsx"], specs)).toBe("visual-proof/machine-health-checks-1440.png");
+  });
+  test("related specs whose shots are absent give null, not a lookalike", () => {
+    const specs = [{ file: "tests/e2e/other.spec.ts", text: "nothing here", rank: 1 }];
+    expect(pickEvidencePreview(["model-panels-providers/providers-level-1440.png"], ["client/src/components/Settings/ProvidersLevel.tsx"], specs)).toBeNull();
+  });
 });

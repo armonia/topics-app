@@ -3,12 +3,13 @@
  * as the `card-evidence-<shard>` artifact. A card delivered from a node whose agent cannot reach
  * its own scratch folder would otherwise show none of them: this brings them onto the card.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { readFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { TaskService } from "./tasks";
 import { topicsHome } from "./daemon-state";
 import { pickPreviewView } from "../../shared/preview-view";
+import { selectSpecs } from "../../scripts/check-e2e-touched";
 
 export const CARD_EVIDENCE_ARTIFACT = "card-evidence-*";
 /** The merged shots of every e2e shard; the shots of a spec the card did not write live here. */
@@ -51,9 +52,22 @@ const fold = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
  * touched client component; no match means the card says so instead of showing the
  * generic example topic. The 1440 width wins among equals.
  */
-export function pickEvidencePreview(paths: readonly string[], touched: readonly string[]): string | null {
+export function pickEvidencePreview(paths: readonly string[], touched: readonly string[], specs: readonly { file: string; text: string; rank: number }[] = []): string | null {
   const ui = touched.filter((f) => f.startsWith("client/src/") && !/\.(test|spec)\./.test(f));
   if (!ui.length) return null;
+  // First choice: the shots a related spec WRITES. A shot belongs to a spec when the spec source
+  // names its stem (`visual-proof/<stem>`, width suffix dropped); specs come strongest link first.
+  if (specs.length) {
+    const pngs = [...paths].filter((p) => /\.png$/i.test(p)).sort();
+    for (const spec of [...specs].sort((a, b) => a.rank - b.rank)) {
+      const mine = pngs.filter((p) => {
+        const stem = basename(p, extname(p)).replace(/-\d{3,4}$/, "");
+        return stem.length >= 5 && spec.text.includes(stem);
+      });
+      if (mine.length) return mine.find((p) => /1440/.test(p)) ?? mine[0]!;
+    }
+    return null;
+  }
   const tokens = new Set<string>();
   const view = pickPreviewView(ui);
   if (view) tokens.add(view === "tabs" ? "tab" : view);
@@ -102,7 +116,7 @@ export async function fetchCardEvidence(input: { cwd: string; sha: string; outDi
     }
     if (!all.length) return [];
     // The choice is made over EVERY file; the cap only trims what is attached next to the chosen one.
-    const chosen = input.touched ? pickEvidencePreview(all, input.touched) : null;
+    const chosen = input.touched ? pickEvidencePreview(all, input.touched, relatedSpecs(cwd, input.touched)) : null;
     const files = [...(chosen ? [chosen] : []), ...all.filter((f) => f !== chosen && !/\.txt$|\.json$/.test(f))].slice(0, CARD_EVIDENCE_MAX_FILES);
     mkdirSync(outDir, { recursive: true });
     const seen = new Set<string>();
@@ -121,6 +135,18 @@ export async function fetchCardEvidence(input: { cwd: string; sha: string; outDi
     return copied;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** The e2e specs related to the touched files (same selection as `check:e2e-touched`), with their source. */
+function relatedSpecs(cwd: string, touched: readonly string[]): { file: string; text: string; rank: number }[] {
+  try {
+    const dir = join(cwd, "tests/e2e");
+    const all = readdirSync(dir).filter((n) => n.endsWith(".spec.ts")).map((n) => ({ file: `tests/e2e/${n}`, text: readFileSync(join(dir, n), "utf8") }));
+    const text = new Map(all.map((s) => [s.file, s.text]));
+    return selectSpecs([...touched], all, (f) => readFileSync(join(cwd, f), "utf8")).map((p) => ({ file: p.file, text: text.get(p.file) ?? "", rank: p.rank }));
+  } catch {
+    return [];
   }
 }
 
@@ -154,7 +180,7 @@ export async function attachCardEvidence(o: {
       return;
     }
     o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Foto e video dei test della CI su ${sha.slice(0, 8)}.`, media: files });
-    if (result.preview) o.svc.update({ taskId: o.taskId, actor: "agent", by: "verifier", patch: { previewImage: result.preview } });
+    if (result.preview && o.svc.get(o.taskId)?.task.previewImage) { /* an agent's own preview is never overwritten */ } else if (result.preview) o.svc.update({ taskId: o.taskId, actor: "agent", by: "verifier", patch: { previewImage: result.preview } });
     else if (touchesUi) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: "Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio." });
   } catch (err) { console.warn("[ci-card-evidence]", err); }
 }
