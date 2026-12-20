@@ -1,10 +1,3 @@
 {
-  "entries": [
-    {
-      "spec": "sidebar-motion.spec.ts",
-      "reason": "1 real red in the merge queue over 14 runs, no change to the spec in the diff; the cure is in progress in card fdd2fab5.",
-      "card": "fdd2fab5",
-      "expires": "2026-12-27"
-    }
-  ]
+  "entries": []
 }
