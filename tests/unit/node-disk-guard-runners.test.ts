@@ -19,9 +19,9 @@ test("the guard prunes _diag after 3 days and dedups files of at least 1 MB, alw
   expect(guard).toMatch(/hardlink -n -o -t -s 1M/);
 });
 
-const hasSharedInode = process.platform === "linux" && spawnSync("sh", ["-c", "command -v hardlink"]).status === 0;
+const hasSameFile = process.platform === "linux" && spawnSync("sh", ["-c", "command -v hardlink"]).status === 0;
 
-if (hasSharedInode) {
+if (hasSameFile) {
   test("the runner basins script passes against the repo guard", () => {
     const r = spawnSync("bash", [join(dir, "test-node-disk-guard-runners.sh")], {
       env: { ...process.env, G: join(dir, "node-disk-guard.sh") },
