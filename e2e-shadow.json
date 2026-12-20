@@ -6660,6 +6660,114 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50564335755",
       "shard": "6",
       "at": "2026-12-20T01:38:14.000Z"
+    },
+    {
+      "file": "layout-navigation.spec.ts",
+      "title": "LAYOUT-04: ProjectWindow opens with sub-panels and add-pane menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('button').filter({ hasText: /topics-app/i }).first()",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "2",
+      "at": "2026-12-20T01:39:05.506Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "3",
+      "at": "2026-12-20T01:34:42.990Z"
+    },
+    {
+      "file": "chat-infinite-scroll.spec.ts",
+      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    Infinity",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "1",
+      "at": "2026-12-20T01:41:48.646Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "1",
+      "at": "2026-12-20T01:41:48.646Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"bf96c1aa-a46a-40ea-a79d-cbaef15512c8\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"bf96c1aa-a46a-40ea-a79d-cbaef15512c8\"]').getByTestId('preview-card').locator('img')",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "1",
+      "at": "2026-12-20T01:41:48.646Z"
+    },
+    {
+      "file": "topic-visited-first-frame.spec.ts",
+      "title": "al ricarico i messaggi arrivano dalla copia locale, senza aspettare il server",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the pane never paints empty: skeleton or rows from its first frame. seq=------------------------------...SSSSSSSCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC trace=31.:it=-1 32.:it=-1 33.:it=-1 34S:it=0 st=0/800 hid cur 35S:it=0 st=2560/3360 hid cur 36S:it=0 st=2560/3360 hid cur 37S:it=0 st=2560/3360 cur 38S:it=14 st=2560/3556 cur 39S:it=12 st=2756/3556 cur 40S:it=12 st=2756/3556 cur 41C:it=12@580.0 st=2756/3556 42C:it=12@580.0 st=2756/3556 43C:it=12@580.0 st=2756/3556 44C:it=12@580.0 st=2756/3556 45C:it=12@580.0 st=2756/3556 46C:it=12@580.0 st=2756/3556 47C:it=12@580.0 st=2756/3556 48C:it=12@580.0 s…",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "1",
+      "at": "2026-12-20T01:41:48.646Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"4c7dad7e-b561-43a9-9911-9df881c9961d\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797730298285\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "5",
+      "at": "2026-12-20T01:40:06.264Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "5",
+      "at": "2026-12-20T01:40:06.264Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "6c0b8cbf350583473fc0c010ccdfe3a77fa01478",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50564328863",
+      "shard": "6",
+      "at": "2026-12-20T01:39:30.911Z"
     }
   ]
 }
