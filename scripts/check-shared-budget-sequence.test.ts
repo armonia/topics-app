@@ -19,6 +19,7 @@ import { spawnSync } from "child_process";
 import { tmpdir } from "os";
 import { join, resolve, dirname } from "path";
 import { gzipSync } from "zlib";
+import { gitEnv } from "../tests/setup/bun-test-preload";
 
 const BUNDLE = resolve(import.meta.dir, "check-bundle-size.ts");
 const BLOAT = resolve(import.meta.dir, "check-bloat.ts");
@@ -28,7 +29,7 @@ afterAll(() => {
 });
 
 function git(dir: string, ...args: string[]): string {
-  const r = spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8" });
+  const r = spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", env: gitEnv() });
   expect(r.status).toBe(0);
   return r.stdout;
 }
