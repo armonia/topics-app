@@ -8,6 +8,7 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
+import { withPasskeyRetry } from './passkey';
 import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
@@ -115,7 +116,10 @@ async function noticeIdentityRefusal(res: Response): Promise<Response> {
  * `EventSource` (no status to read).
  */
 export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  return globalThis.fetch(serverHttpBase() + path, init).then(noticeIdentityRefusal);
+  const send = (p: string, i?: RequestInit) => globalThis.fetch(serverHttpBase() + p, i);
+  // Outside Tauri the phone signs with a passkey on a `person_only` refusal (inside, the shell signs).
+  const sent = isTauri ? send(path, init) : withPasskeyRetry(path, init, send);
+  return sent.then(noticeIdentityRefusal);
 }
 
 let shimInstalled = false;
