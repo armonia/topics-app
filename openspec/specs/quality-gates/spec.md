@@ -1667,3 +1667,14 @@ Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi pas
 #### Scenario: in ombra nessun esito cambia
 - **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
 - **THEN** esce 0 e non scrive `quarantine.json`
+
+### Requirement: QG-E2E-QUARANTINE-01 - La quarantena e2e ha una scadenza e fuori dalla coda le spec girano di notte
+Un elenco versionato (`scripts/e2e-quarantine.json`) SHALL nominare, per ogni spec in quarantena, il file, il motivo, la card di cura e la data di scadenza (7 giorni). Le spec in elenco SHALL NOT girare nel livello e2e che blocca la merge queue (piano, `testIgnore` e `check:e2e-touched`), e SHALL girare sempre in `e2e-nightly.yml`, dove il loro esito è registrato. Passata la scadenza il controllo `check:e2e-quarantine`, nei gates, SHALL uscire 1 finché la spec non esce dall'elenco o non è rinnovata con un motivo.
+
+#### Scenario: una spec in elenco
+- **WHEN** una spec è nell'elenco
+- **THEN** manca dal comando e2e della coda ed è nel comando di `e2e-nightly.yml`
+
+#### Scenario: scadenza passata
+- **WHEN** la scadenza di una spec in elenco è prima di oggi
+- **THEN** `check:e2e-quarantine` esce 1 e nomina la spec
