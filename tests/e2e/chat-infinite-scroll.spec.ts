@@ -687,7 +687,14 @@ test.describe("Infinite scroll della chat", () => {
       await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
       const row = list.locator('[data-testid="message-meta-row"]').last();
       await expect(row).toHaveCount(1);
-      await row.scrollIntoViewIfNeeded();
+      // Layout may still shift after the resize: keep the row in view until it is inside the viewport.
+      const pillBtn = page.getByTestId("scroll-to-bottom");
+      if (await pillBtn.isVisible()) await pillBtn.click();
+      await expect.poll(async () => {
+        await row.scrollIntoViewIfNeeded();
+        const b = await row.boundingBox();
+        return !!b && b.y >= 0 && b.y + b.height <= height;
+      }).toBe(true);
       const opacity = () => row.evaluate((el) => Number(getComputedStyle(el).opacity));
       await page.mouse.move(2, 2);
       await expect.poll(opacity).toBe(0);
