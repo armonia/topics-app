@@ -13716,6 +13716,30 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50658704420",
       "shard": "8",
       "at": "2026-12-20T18:04:31.694Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-05: nel tema chiaro i chip delle card si leggono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "cda861a281a2e2058fd6635acf209c54036f2263",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50658706616",
+      "shard": "1",
+      "at": "2026-12-20T18:02:40.349Z"
+    },
+    {
+      "file": "account-quotas.spec.ts",
+      "title": "a cap written and read back; the proxy's alerts in Notifications",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toContainEqual(expected) // deep equality\n\nExpected value: {\"path\": \"settings\", \"usageCap7d\": 97}\nReceived array: []",
+      "sha": "cda861a281a2e2058fd6635acf209c54036f2263",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50658706616",
+      "shard": "6",
+      "at": "2026-12-20T18:04:19.637Z"
     }
   ]
 }
