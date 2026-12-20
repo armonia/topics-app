@@ -37,8 +37,8 @@ for (const width of [1440, 375]) {
         await expect(tabSlot).toBeVisible({ timeout: 15_000 });
         const t = (await toggle.boundingBox())!;
         const titleX = await tabSlot.evaluate((bar) => {
-          // Left edge of the first visible leaf that carries text: the title itself, not the full-width bar.
-          const leaves = [...bar.querySelectorAll("*")].filter((el) => el.children.length === 0 && (el.textContent ?? "").trim() !== "" && (el as HTMLElement).offsetWidth > 0);
+          // Left edge of the first visible leaf (icon or text): the title itself, not the full-width bar.
+          const leaves = [...bar.querySelectorAll("*")].filter((el) => el.children.length === 0 && el.getBoundingClientRect().width > 0);
           return leaves.length ? Math.min(...leaves.map((el) => el.getBoundingClientRect().x)) : -1;
         });
         expect(titleX, "the title starts under the sidebar button").toBeGreaterThanOrEqual(t.x + t.width);
