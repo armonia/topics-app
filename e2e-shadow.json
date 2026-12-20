@@ -8064,6 +8064,42 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50579161893",
       "shard": "6",
       "at": "2026-12-20T04:24:19.148Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "6e2ddc81c44daec5efb28fe21ed753abdbdbb46c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50579163660",
+      "shard": "3",
+      "at": "2026-12-20T04:23:27.904Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "6e2ddc81c44daec5efb28fe21ed753abdbdbb46c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50579163660",
+      "shard": "3",
+      "at": "2026-12-20T04:23:27.904Z"
+    },
+    {
+      "file": "chat-compaction-fold.spec.ts",
+      "title": "folds the compaction recap; before-content stays visible; expands on click",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "6e2ddc81c44daec5efb28fe21ed753abdbdbb46c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50579163660",
+      "shard": "6",
+      "at": "2026-12-20T04:24:52.761Z"
     }
   ]
 }
