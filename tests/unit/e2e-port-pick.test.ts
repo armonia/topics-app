@@ -8,6 +8,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { createServer, type Server } from "node:net";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import {
   candidatePorts,
   DERIVED_PORT_OFFSETS,
@@ -92,6 +93,8 @@ describe("with a real listener on the preferred port", () => {
     const env: Record<string, string | undefined> = { ...process.env };
     delete env.E2E_PORT;
     delete env.E2E_PORT_PICKED;
+    // Not a dispatch worktree whatever the checkout path: the home decides that.
+    env.HOME = env.USERPROFILE = tmpdir();
     const r = spawnSync(process.execPath, ["-e", `const m = require("./tests/e2e/helpers/test-server.ts"); console.log(JSON.stringify([m.E2E_PORT, m.E2E_PORT_ORIGIN, process.env.E2E_PORT]));`], { env, encoding: "utf8", cwd: process.cwd() });
     const [port, origin, exported] = JSON.parse(r.stdout.trim().split("\n").pop()!);
     if (held13334) {
@@ -117,6 +120,8 @@ describe("a free preferred port is written to E2E_PORT too", () => {
       const env: Record<string, string | undefined> = { ...process.env };
       delete env.E2E_PORT;
       delete env.E2E_PORT_PICKED;
+    // Not a dispatch worktree whatever the checkout path: the home decides that.
+    env.HOME = env.USERPROFILE = tmpdir();
       const r = spawnSync(process.execPath, ["-e", `const m = require("./tests/e2e/helpers/test-server.ts"); console.log(JSON.stringify([m.E2E_PORT, m.E2E_PORT_ORIGIN, process.env.E2E_PORT]));`], { env, encoding: "utf8", cwd: process.cwd() });
       const [port, origin, exported] = JSON.parse(r.stdout.trim().split("\n").pop()!);
       if (origin === "worktree") return;
