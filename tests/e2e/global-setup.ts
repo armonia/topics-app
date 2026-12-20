@@ -435,6 +435,12 @@ async function globalSetup() {
         `DATA_DIR ${TEST_DATA_DIR}. Forzala con E2E_PORT=<porta> se serve.`,
     );
   }
+  if (E2E_PORT_ORIGIN === "picked") {
+    console.log(
+      `[global-setup] La 13334 è occupata da un'altra run di questa macchina: porta ${TEST_SERVER_PORT} ` +
+        `scelta libera per questa run. DATA_DIR ${TEST_DATA_DIR}.`,
+    );
+  }
   acquireRunLock(TEST_SERVER_PORT);
   runLockHeld = true;
   // Il PID scritto nel lock, passato ai worker via env (come __TEST_SERVER_PID).
