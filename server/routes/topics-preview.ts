@@ -1,4 +1,5 @@
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { readableErrorText } from "../../shared/error-text";
 
 /** Quanti caratteri grezzi leggere per ricavarne {@link PREVIEW_MAX_CHARS} puliti.
  *  Largo abbastanza da sopravvivere a un blocco di codice in testa al messaggio,
@@ -50,7 +51,8 @@ const NOT_MACHINE_ROW_SQL = `NOT ${MACHINE_ROW_SQL}`;
  * e finché solo una aveva un test potevano divergere in silenzio.
  */
 export function topicPreviewText(raw: string): string {
-  let s = raw;
+  // Old rows hold the provider's raw JSON body: the row shows its sentence.
+  let s = readableErrorText(raw);
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a 600 caratteri.

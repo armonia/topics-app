@@ -5,7 +5,7 @@
  * itself and the reattach of a turn that survived a restart.
  */
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
+import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
 import { daySpendSentence, heldResumeBlock, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
@@ -70,6 +70,7 @@ export function createResume(ctx: DispatcherCtx) {
       // `docs/board-protocol.md` names the envelopes and the two `options`
       // descriptions as carriers of one string: the resume is an envelope.
       RECOMMENDED_OPTION_RULE,
+      `- ${REAL_DATA_RULE}`,
       // The clock of the person NOW: the agent comes back after hours, maybe after a border.
       userClockLine(),
       `If you committed landable code, offer ONLY options=["${LAND_ACTION_LABEL}"] → the system does the LOCAL merge onto main (no push). You never do a git merge/push. Publishing online is separate, the human does it from the board's "Pubblica" control: do NOT propose it. No option at all if there is no committed code.`,
@@ -539,5 +540,5 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.runs.endRun(taskId, runId);
     }
   }
-  return { reattachTask, resume, resumeInBackground, dispose: () => { offResumed(); personWrote.clear(); } };
+  return { reattachTask, resume, resumeInBackground, buildResume, dispose: () => { offResumed(); personWrote.clear(); } };
 }
