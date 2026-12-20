@@ -15,8 +15,8 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
-import type { ChannelRecall } from "../lib/channel-recall";
-import type { ChatTurnScope } from "./chat-turn-scope";
+import { resolveFullIdSessionKey } from "./chat-session-key";
+import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
 import { assembleTurnContext } from "./chat-context";
 import { resolveTurnProvider } from "./chat-provider";
@@ -651,7 +651,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       }
       // A dispatched turn is a person's when a trusted channel sender says so (`sender.kind`), not a cron, steer or recall.
       const personDispatch = senderTrusted && isPersonSender(body);
-      const sessionKey = body.sessionKey;
+      const sessionKey = body.sessionKey = resolveFullIdSessionKey(ctx, body.sessionKey); if (sessionKey === null) return json({ error: "chat not found" }, 404);
       turn.sessionKey = sessionKey;
       // A trusted sender names where the message came from (CHAT-RECALL-01); registered only once it reaches a turn, never while held.
       const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
