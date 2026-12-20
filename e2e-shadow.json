@@ -13200,6 +13200,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50655522808",
       "shard": "6",
       "at": "2026-12-20T17:33:12.701Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a long name keeps its letters before the hint keeps its words",
+      "project": "webkit",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "b79c7363ea24a9dad0da660de7bb6ac7db0e307f",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50656200605",
+      "shard": "2",
+      "at": "2026-12-20T17:43:01.346Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "b79c7363ea24a9dad0da660de7bb6ac7db0e307f",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50656200605",
+      "shard": "2",
+      "at": "2026-12-20T17:43:01.346Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "b79c7363ea24a9dad0da660de7bb6ac7db0e307f",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50656200605",
+      "shard": "4",
+      "at": "2026-12-20T17:38:27.597Z"
+    },
+    {
+      "file": "chat-silent-tool-live.spec.ts",
+      "title": "the viewer keeps the Stop through the silence, and loses it only when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "b79c7363ea24a9dad0da660de7bb6ac7db0e307f",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50656200605",
+      "shard": "5",
+      "at": "2026-12-20T17:41:17.465Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "b79c7363ea24a9dad0da660de7bb6ac7db0e307f",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50656200605",
+      "shard": "5",
+      "at": "2026-12-20T17:41:17.465Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "b79c7363ea24a9dad0da660de7bb6ac7db0e307f",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50656200605",
+      "shard": "5",
+      "at": "2026-12-20T17:41:17.465Z"
     }
   ]
 }
