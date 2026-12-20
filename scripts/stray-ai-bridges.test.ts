@@ -49,8 +49,8 @@ describe("a neighbour run on the same host", () => {
   const foreignRows = () =>
     execFileSync("ps", ["-A", "-ww", "-o", "pid=,args="], { encoding: "utf8" })
       .split("\n")
-      .filter((l) => /--socket \/tmp\/topics-test\/foreign-run-\S+\/ai-bridge\.sock/.test(l))
-      .map((l) => ({ pid: Number(l.trim().split(/\s+/)[0]), dir: /(\/tmp\/topics-test\/foreign-run-[^/\s]+)\//.exec(l)![1]! }));
+      .filter((l) => /--socket \S*\/foreign-run-\S+\/ai-bridge\.sock/.test(l))
+      .map((l) => ({ pid: Number(l.trim().split(/\s+/)[0]), dir: /(\S*\/foreign-run-[^/\s]+)\/ai-bridge\.sock/.exec(l)![1]! }));
 
   afterAll(() => {
     for (const { pid, dir } of foreignRows()) {
