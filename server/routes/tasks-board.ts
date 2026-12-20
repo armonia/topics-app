@@ -701,11 +701,20 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           }
           // The card says which one it blocks: the note is where that card's thread learns it.
           const blocksId = typeof body?.blocks === "string" ? body.blocks.trim() : "";
+          let blocksError: string | null = null;
           if (blocksId && isAutomationCreator(createdBy)) {
             try {
               const wired = noteAndWireBlocker(svc, { blockedId: blocksId, blockerId: task.id, projectId: effectiveProjectId, by: createdBy });
               if (wired) broadcastToAll({ type: "task:updated", projectId: effectiveProjectId, task: wired });
-            } catch (err) { console.warn(`[Tasks] blocks note failed for ${task.id}:`, err); }
+            } catch (err) {
+              // The block was refused (e.g. this card is born in backlog and would never start):
+              // say so on the new card and in the response instead of answering 200 in silence.
+              console.warn(`[Tasks] blocks note failed for ${task.id}:`, err);
+              blocksError = err instanceof Error ? err.message : String(err);
+              try {
+                svc.addComment({ taskId: task.id, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId, content: `The block on card ${blocksId} was not set: ${blocksError}` });
+              } catch { /* the response still carries the reason */ }
+            }
           }
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
           //
@@ -775,7 +784,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               }
             }
           } catch { /* best-effort — the step itself is already created */ }
-          return json(task, 201);
+          return json(blocksError ? { ...task, blocksError } : task, 201);
         } catch (e) { return fail(e); }
       }
       return null;

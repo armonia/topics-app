@@ -113,6 +113,13 @@ describe("wait with until_task_id", () => {
     expect(() => s.deferForWait({ taskId: waiter.id, reason: "waiting", by: "claude", untilTaskId: blocker.id })).toThrow(/already closed/);
   });
 
+  test("a card parked in backlog is refused: it would never start", () => {
+    const parked = s.create({ projectId: PID, text: "J parked", status: "backlog" });
+    const waiter = s.create({ projectId: PID, text: "J", status: "todo" });
+    s.claim({ taskId: waiter.id, cap: 5, maxAttempts: 2 });
+    expect(() => s.deferForWait({ taskId: waiter.id, reason: "waiting", by: "claude", untilTaskId: parked.id })).toThrow(/backlog/);
+  });
+
   test("a card of another project is refused", () => {
     const foreign = s.create({ projectId: PID, text: "I foreign", status: "todo" });
     db.prepare("UPDATE tasks SET project_id = 'other-project' WHERE id = ?").run(foreign.id);

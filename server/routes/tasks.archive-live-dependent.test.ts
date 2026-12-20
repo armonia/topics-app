@@ -33,7 +33,7 @@ describe("DELETE on a card that still blocks a live dependent", () => {
     });
     db.run(`INSERT INTO topics (id) VALUES ('top-live')`);
 
-    const blocker = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "blocker" }))!.json();
+    const blocker = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "blocker", status: "todo" }))!.json();
     const child = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "open child", parentTaskId: blocker.id }))!.json();
     const dependent = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "dependent", blockedByTaskId: blocker.id }))!.json();
     // Give the blocker a live agent, exactly the state `detachLiveAgent` tears down.

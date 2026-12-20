@@ -2687,7 +2687,7 @@ describe("doppioni: il cancello alla creazione e la fusione", () => {
     const mk = async (text: string, extra: object = {}) =>
       (await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text, createdBy: "agent:jarvis", ...extra }))!.json());
     const blocked = await mk("Sonda della CPU vera sotto carico");
-    const blocker = await mk("Cache dei token da rifare", { blocks: blocked.id });
+    const blocker = await mk("Cache dei token da rifare", { blocks: blocked.id, status: "todo" });
     const got = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
     expect(got.task.blockedByTaskId).toBe(blocker.id);
 
@@ -2695,6 +2695,16 @@ describe("doppioni: il cancello alla creazione e la fusione", () => {
     await mk("Migrazione degli indici da rivedere", { blocks: blocked.id });
     const again = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
     expect(again.task.blockedByTaskId).toBe(blocker.id);
+  });
+
+  test("blocks da una card nata in backlog: il blocco non c'è e la risposta dice perché", async () => {
+    const mk = async (text: string, extra: object = {}) =>
+      (await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text, createdBy: "agent:jarvis", ...extra }))!.json());
+    const blocked = await mk("Sonda della CPU vera sotto carico");
+    const blocker = await mk("Cache dei token da rifare", { blocks: blocked.id });
+    expect(String(blocker.blocksError)).toContain("backlog");
+    const got = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
+    expect(got.task.blockedByTaskId ?? null).toBeNull();
   });
 
   test("il cancello guarda la PROPRIA board: due progetti non si intralciano", async () => {

@@ -22,7 +22,7 @@ describe("session route POST /tasks forwards blockedByTaskId", () => {
   test("the created card carries the link", async () => {
     const db = freshDb();
     const r = createTasksRouter(makeCtx(db, []));
-    const blocker = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "blocker" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
+    const blocker = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "blocker", status: "todo" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
 
     const res = await rawCall(
       r, "POST", "/api/sessions/s1/tasks",
@@ -42,7 +42,7 @@ describe("session route PATCH /tasks/:id accepts blockedByTaskId from an agent",
   test("the link is persisted, not rejected as unapplicable_field", async () => {
     const db = freshDb();
     const r = createTasksRouter(makeCtx(db, []));
-    const blocker = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "blocker" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
+    const blocker = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "blocker", status: "todo" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
     const dependent = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "step" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
 
     const res = await rawCall(
