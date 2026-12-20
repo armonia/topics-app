@@ -29,7 +29,7 @@ export function BreadcrumbSeparator() {
 }
 
 /** One segment: a button when it leads somewhere, text when it is where you are. */
-export function BreadcrumbSegmentButton({ label, title, isLast, onClick, ref }: {
+function BreadcrumbSegmentButton({ label, title, isLast, onClick, ref }: {
   label: string;
   title?: string;
   isLast: boolean;
