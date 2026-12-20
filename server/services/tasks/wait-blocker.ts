@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 const ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?";
 const ID_G = new RegExp(`\\b${ID}\\b`, "gi");
 
-/** A wait verb that takes the card as its object: "aspetta la card X", "in attesa che la card X", "waiting for card X". */
+/** A wait verb that takes the card as its object (Italian or English forms, e.g. "waiting for card X"). */
 const WAIT_HEAD = String.raw`(?:in\s+attesa(?:\s+(?:di|che))?\s*:?|attesa\s*:|aspett\w*|attend\w*|wait(?:ing)?(?:\s+for)?)\s+(?:che\s+|that\s+)?(?:la\s+|the\s+)?card\s+(${ID})\b`;
 /** What may follow the card in a wait that is ONLY that card: an aside in parentheses, then "is on main"-like words. */
 const WAIT_TAIL = String.raw`(?:\s*\(([^)]*)\))?(?:\s+(?:sia(?:\s+stata)?|venga|è|sarà|is|gets)?\s*(?:su\s+main|in\s+main|on\s+main|unita(?:\s+su\s+main)?|chiusa|in\s+done|done|mergiata(?:\s+su\s+main)?|completata|finita|consegnata|closed|merged|landed))?\s*[.;]?\s*$`;
@@ -15,9 +15,9 @@ const CONNECTIVE = /\b(?:e|poi|dopo|quando|and|then|after|when|once)\b|\+/i;
 
 /**
  * What a free-text wait says about a card. `ref` is set only when the wait takes ONE card as the object of
- * a wait verb ("aspetta la card X"); a card that is merely cited ("consegna pronta (card X aperta)") or one of
- * several ("aspetta le figlie X, Y") is none. `pure` is set only when the whole wait is that card closing:
- * anything else after it ("... e l'accesso al pc", "... a 48 ore") is a second condition.
+ * a wait verb ("waiting for card X"); a card that is merely cited ("delivery ready (card X open)") or one of
+ * several ("waiting for children X, Y") is none. `pure` is set only when the whole wait is that card closing:
+ * anything else after it ("... and the pc access", "... at 48 hours") is a second condition.
  */
 export function parseCardWait(text: string): { ref: string; pure: boolean } | null {
   const m = WAIT_BLOCK_RE.exec(text);
