@@ -535,7 +535,7 @@ function sweepDormantChildRows(now = Date.now()): void {
  * from the `running` rows, which a restart does not reset, together with the
  * live map for children born before the table; a retired child holds no slot.
  */
-export function subagentLimitRefusal(parentKey: string, live: { depth: number; childIds: readonly string[] }): string | null {
+export function subagentLimitRefusal(parentKey: string, live: { depth: number; childIds: readonly string[] }, opts: { skipMemory?: boolean } = {}): string | null {
   const db = getDatabase();
   // Depth: the in-memory walk, or the persisted one when the map was reset.
   // The persisted one also crosses native children, keyed by their chat.
@@ -545,6 +545,7 @@ export function subagentLimitRefusal(parentKey: string, live: { depth: number; c
   }
   const mine = new Set([...runningSubagents(db, parentKey).filter((r) => !isAdoptedSubagent(db, r.id)).map((r) => r.id), ...live.childIds]); // an adopted chat holds no slot (card 43ff321b)
   if (mine.size >= MAX_CHILDREN_PER_PARENT) return `max ${MAX_CHILDREN_PER_PARENT} live sub-agents per session`;
+  if (opts.skipMemory) return null; // a child on a node spends no memory of this machine
   let room: { admit: boolean; reason: string } | null = null;
   try { room = configured?.machineRoom?.() ?? null; } catch { /* unmeasurable: lets it through */ }
   if (room && !room.admit) {
