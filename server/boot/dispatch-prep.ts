@@ -71,7 +71,8 @@ import { CloudApi, cloudApiIsReal } from "../providers/claude-cloud/api";
 import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
 import { createMacBridgeWiring } from "./mac-bridge-wiring";
-import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsPresent, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { createCloudGate } from "../providers/claude-cloud/gate";
+import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsProbe, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
@@ -527,7 +528,9 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   );
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
-  const cloudEnabled = cloudCredentialsPresent() && !quietSkip("Claude cloud node");
+  // Re-read at every heartbeat while it is off: a login Keychain not yet available at boot must not switch the cloud off until the next restart.
+  const cloudGate = createCloudGate({ read: cloudCredentialsProbe, quiet: () => quietSkip("Claude cloud node") });
+  const cloudEnabled = cloudGate.enabled;
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({
@@ -538,7 +541,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     slotsReason: cloudNode.slots.snapshot().reason,
     pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
     offReason: cloudOffReason({
-      enabled: cloudEnabled,
+      enabled: cloudEnabled(),
       switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
       configDirs: cloudConfigDirs().length,
       env: cloudNode.environmentReady(),
@@ -546,14 +549,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     }),
   }));
 
-  if (cloudEnabled) {
+  const ensureCloudRow = () => {
     // Un nodo accoppiato che si chiama proprio «claude-cloud» resta suo: non gli si riscrive l'indirizzo.
     const existing = ctx.machineStore.getByHostname(CLOUD_NODE_HOST);
     if (!existing || isCloudBaseUrl(existing.baseUrl)) {
       try { ctx.machineStore.upsertNode({ hostname: CLOUD_NODE_HOST, name: existing?.name ?? CLOUD_NODE_NAME, baseUrl: CLOUD_NODE_BASE_URL }); }
       catch (err) { console.warn("[claude-cloud] riga della macchina cloud non scritta", err); }
     }
-  }
+  };
+  cloudGate.onEnabled(ensureCloudRow);
+  if (cloudEnabled()) ensureCloudRow();
 
 
   /**
@@ -730,5 +735,5 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Owned here so the quiescence wait can see lands still queued or running.
   const landingQueue = createLandingQueue({ log: (m) => console.warn(m) });
 
-  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleDelivery, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
+  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudGate, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleDelivery, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
 }
