@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 /**
- * @covers PHONETEST-01
+ * @covers PHONETEST-01, PHONETEST-03
  */
 import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
@@ -64,6 +64,23 @@ describe("phone_test", () => {
     expect(webkitScript("http://x", "/o.png", 0, "/pw/index.js")).toContain('require("/pw/index.js")');
     const { env: e } = env("linux", () => ({ stdout: "[]" }), true);
     expect(await phoneTest(e, { action: "open", url: "http://x" })).toContain("Page: http://x\n[media:");
+  });
+
+  test("iOS open returns the page console from the Web Inspector", async () => {
+    const { env: e } = env("darwin", MAC);
+    e.inspectConsole = async () => ({ page: "http://localhost:3000/", lines: ["[log] hello"] });
+    const out = await phoneTest(e, { action: "open", url: "http://localhost:3000" });
+    expect(out).toContain("from the Web Inspector");
+    expect(out).toContain("[log] hello");
+    expect(await phoneTest(e, { action: "console" })).toContain("[log] hello");
+  });
+
+  test("iOS console falls back to the system log and says why the inspector failed", async () => {
+    const { env: e } = env("darwin", MAC);
+    e.inspectConsole = async () => { throw new Error("socket gone"); };
+    const out = await phoneTest(e, { action: "console" });
+    expect(out).toContain("System log of Safari/WebContent");
+    expect(out).toContain("socket gone");
   });
 
   test("Android takes the screenshot without a shell", async () => {
