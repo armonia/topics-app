@@ -35,15 +35,15 @@ const calm: MacMemoryPressureReading = {
   pageSize: PAGE,
   totalRamBytes: RAM_32,
   pressureLevel: 1,
-  freeMB: 4096,
+  availMB: 4096,
 };
 
 /** The 18/12/2026 16:40 swap reading: 4.7 of 6 GB used, up from 3.5 GB ten minutes before, 110 MB free. */
-const swap1640 = { swapUsedMB: 4.7 * 1024, swapTotalMB: 6 * 1024, swapGrowthMB: 1.2 * 1024, freeMB: 110 };
+const swap1640 = { swapUsedMB: 4.7 * 1024, swapTotalMB: 6 * 1024, swapGrowthMB: 1.2 * 1024, availMB: 110 };
 
 /** The calm 17:05 reading of the same Mac: 2.4 GB free, 24.5% compressed (514887 pages), swap 61% and still, level 1. */
 const calm1705: MacMemoryPressureReading = {
-  ...calm, swapUsedMB: 2500.5, swapTotalMB: 4096, swapGrowthMB: 0, compressorPages: 514887, freeMB: 2.4 * 1024, pressureLevel: 1,
+  ...calm, swapUsedMB: 2500.5, swapTotalMB: 4096, swapGrowthMB: 0, compressorPages: 514887, availMB: 2.4 * 1024, pressureLevel: 1,
 };
 
 describe("the macOS pressure gate on fake readings", () => {
@@ -72,7 +72,7 @@ describe("the macOS pressure gate on fake readings", () => {
   test("the whole 16:40 reading (110 MB free, 26% compressed, swap 78%): closed", () => {
     const v = macMemoryPressureVerdict({ ...calm, ...swap1640, swapGrowthMB: 0, compressorPages: pagesOf(0.26 * 32) });
     expect(v?.cause).toBe("compressor");
-    expect(v?.reason).toContain("110 MB liberi");
+    expect(v?.reason).toContain("110 MB disponibili");
   });
 
   test("(a) through the resource floor: 110 MB held, swap growing, the floor speaks of swap and grants no first-card exemption", () => {
@@ -92,18 +92,18 @@ describe("the macOS pressure gate on fake readings", () => {
   });
 
   test("(b) 8.5 GB compressed of 32 with the 16:40 free pages (830 MB): closed, cause compressor", () => {
-    const v = macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 830 });
+    const v = macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), availMB: 830 });
     expect(v?.cause).toBe("compressor");
     expect(v?.reason).toContain("8,5 GB");
-    expect(v?.reason).toContain("830 MB liberi");
+    expect(v?.reason).toContain("830 MB disponibili");
   });
 
   test("the same compression with free pages to spare is this Mac's ordinary state: open", () => {
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 2.4 * 1024 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), availMB: 2.4 * 1024 })).toBeNull();
     // Free pages unreadable (an older sample): the compressor stays quiet.
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: null })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), availMB: null })).toBeNull();
     // Free pages short but little compressed: open.
-    expect(macMemoryPressureVerdict({ ...calm, freeMB: 110 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, availMB: 110 })).toBeNull();
   });
 
   test("(c) kernel pressure level 2: closed, cause pressure", () => {
@@ -125,15 +125,15 @@ describe("the macOS pressure gate on fake readings", () => {
 
   test("off macOS nothing changes, whatever the readings", () => {
     expect(macMemoryPressureVerdict({
-      ...calm, platform: "linux", swapGrowthMB: 5000, pressureLevel: 4, compressorPages: pagesOf(20), freeMB: 10,
+      ...calm, platform: "linux", swapGrowthMB: 5000, pressureLevel: 4, compressorPages: pagesOf(20), availMB: 10,
     })).toBeNull();
   });
 
   test("thresholds come from the settings", () => {
     const t = DEFAULT_MAC_MEMORY_PRESSURE_THRESHOLDS;
     expect(macMemoryPressureVerdict({ ...calm, ...swap1640 }, { ...t, swapGrowthMB: 2048 })).toBeNull();
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 830 }, { ...t, freeMB: 500 })).toBeNull();
-    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), freeMB: 830 }, { ...t, compressorPct: 30 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), availMB: 830 }, { ...t, freeMB: 500 })).toBeNull();
+    expect(macMemoryPressureVerdict({ ...calm, compressorPages: pagesOf(8.5), availMB: 830 }, { ...t, compressorPct: 30 })).toBeNull();
     expect(macMemoryPressureVerdict({ ...calm, pressureLevel: 2 }, { ...t, pressureLevel: 4 })).toBeNull();
     expect(macMemoryPressureVerdict({ ...calm, ...swap1640 }, { ...t, swapGrowthMin: 5 })?.reason).toContain("ultimi 5 minuti");
   });
@@ -147,6 +147,53 @@ describe("the macOS pressure gate on fake readings", () => {
       memoryPressure: () => macMemoryPressureVerdict({ ...calm, pressureLevel: 4 }),
     });
     expect(floor({ cardGB: 0.4, reservedGB: 0, reservedCards: 0, spendingHere: false, ourWorkRunning: true }).kind).toBe("disk");
+  });
+});
+
+/**
+ * vm_stat of 20/12/2026 18:40 on the 32 GB Mac, healthy: kernel level 1, swap 0.
+ * Free 4300 pages = ~70 MB; speculative + purgeable + file-backed bring the
+ * available total to ~8.6 GB; 7 GB sit in the compressor (21.9% of 32 GB).
+ */
+const VM_STAT_1840 = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                4300.
+Pages active:                            700000.
+Pages inactive:                          611000.
+Pages speculative:                        20000.
+Pages purgeable:                          30000.
+File-backed pages:                       470000.
+Pages occupied by compressor:            ${Math.round((7 * GiB) / PAGE)}.
+Swapins:                                      0.
+Swapouts:                                     0.`;
+
+describe("the compressor check on the vm_stat of 20/12/2026 18:40", () => {
+  const probe = (vm: string, level = "1\n") => probeVm(async (argv) => {
+    if (argv[0] === "/usr/bin/vm_stat") return vm;
+    if (argv.includes("kern.memorystatus_vm_pressure_level")) return level;
+    return "total = 0.00M  used = 0.00M  free = 0.00M";
+  }, "darwin");
+  const verdictOf = async (vm: string, level?: string) => {
+    const got = await probe(vm, level);
+    const now = 1_000_000;
+    return macMemoryPressureFromSamples([{ at: now - 1_000, ...got! }], now, "darwin", RAM_32);
+  };
+
+  test("healthy Mac, 70 MB free but 8.6 GB available and 22% compressed: open", async () => {
+    const got = await probe(VM_STAT_1840);
+    expect(got!.freeMB!).toBeLessThan(100);
+    expect(got!.availGB!).toBeGreaterThan(8);
+    expect(await verdictOf(VM_STAT_1840)).toBeNull();
+  });
+
+  test("the same compression with little really available memory: closed, cause compressor", async () => {
+    const tight = VM_STAT_1840.replace("File-backed pages:                       470000.", "File-backed pages:                         2000.");
+    const v = await verdictOf(tight);
+    expect(v?.cause).toBe("compressor");
+    expect(v?.reason).toContain("MB disponibili");
+  });
+
+  test("a real crisis is still caught by the kernel level, whatever the pages say", async () => {
+    expect((await verdictOf(VM_STAT_1840, "2\n"))?.cause).toBe("pressure");
   });
 });
 
@@ -206,6 +253,7 @@ describe("the gate on the memory signal", () => {
       const s = sample(at, { compressorPages: pagesOf(8.5), ...extra });
       delete (s as Partial<MemSample>).pressureLevel;
       delete (s as Partial<MemSample>).freeMB;
+      delete (s as Partial<MemSample>).availGB;
       return s;
     };
     expect(macMemoryPressureFromSamples([old(now - 1_000, {})], now, "darwin", RAM_32)).toBeNull();
