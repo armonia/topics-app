@@ -8,6 +8,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { TaskService } from "./tasks";
 import { topicsHome } from "./daemon-state";
+import { pickPreviewView } from "../../shared/preview-view";
 
 export const CARD_EVIDENCE_ARTIFACT = "card-evidence-*";
 const EVIDENCE_EXT = new Set([".png", ".jpg", ".jpeg", ".webm", ".mp4"]);
@@ -39,11 +40,43 @@ export function collectEvidenceFiles(dir: string): string[] {
   return [...found.keys()].sort().slice(0, CARD_EVIDENCE_MAX_FILES).map((k) => found.get(k)!);
 }
 
+/** Folds a path or name to lowercase letters and digits, so `BoardCard` matches `board-card`. */
+const fold = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The picture, among the CI ones, that shows the surface the card touched, or null.
+ * A shot qualifies when its path names the view of the diff (`pickPreviewView`) or a
+ * touched client component; no match means the card says so instead of showing the
+ * generic example topic. The 1440 width wins among equals.
+ */
+export function pickEvidencePreview(paths: readonly string[], touched: readonly string[]): string | null {
+  const ui = touched.filter((f) => f.startsWith("client/src/") && !/\.(test|spec)\./.test(f));
+  if (!ui.length) return null;
+  const tokens = new Set<string>();
+  const view = pickPreviewView(ui);
+  if (view) tokens.add(view === "tabs" ? "tab" : view);
+  for (const f of ui) {
+    const base = fold((f.split("/").pop() ?? "").replace(/\.[^.]+$/, ""));
+    if (base.length >= 5) tokens.add(base);
+  }
+  let best: { path: string; score: number } | null = null;
+  for (const path of [...paths].sort()) {
+    if (!/\.png$/i.test(path)) continue;
+    const name = fold(path);
+    let score = 0;
+    for (const t of tokens) if (name.includes(t)) score += 1;
+    if (score === 0) continue;
+    if (name.includes("1440")) score += 0.5;
+    if (!best || score > best.score) best = { path, score };
+  }
+  return best?.path ?? null;
+}
+
 /**
  * Downloads the evidence artifacts of the CI run of `sha` and copies the files to `outDir`.
  * Best-effort: no run, no artifact, no `gh` all answer an empty list.
  */
-export async function fetchCardEvidence(input: { cwd: string; sha: string; outDir: string; run: Run }): Promise<string[]> {
+export async function fetchCardEvidence(input: { cwd: string; sha: string; outDir: string; run: Run; touched?: string[]; result?: { preview: string | null } }): Promise<string[]> {
   const { cwd, sha, outDir, run } = input;
   const list = await run(["gh", "run", "list", "--commit", sha, "--workflow", "ci.yml", "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], cwd);
   const id = list.out.trim();
@@ -56,23 +89,34 @@ export async function fetchCardEvidence(input: { cwd: string; sha: string; outDi
     if (!files.length) return [];
     mkdirSync(outDir, { recursive: true });
     const seen = new Set<string>();
-    return files.map((f, i) => {
+    const chosen = input.touched && input.result ? pickEvidencePreview(files, input.touched) : null;
+    let previewDest: string | null = null;
+    const copied = files.map((f, i) => {
       let name = basename(f);
       if (seen.has(name)) name = `${basename(dirname(f))}-${name}`;
       if (seen.has(name)) name = `${i}-${name}`;
       seen.add(name);
       const dest = join(outDir, name);
       copyFileSync(f, dest);
+      if (f === chosen) previewDest = dest;
       return dest;
     });
+    if (input.result) input.result.preview = previewDest;
+    return copied;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 }
 
+/** Files the delivery commit changes against main. Empty when git cannot tell. */
+async function touchedFiles(run: Run, cwd: string, sha: string): Promise<string[]> {
+  const r = await run(["git", "diff", "--name-only", `origin/main...${sha}`], cwd).catch(() => ({ code: 1, out: "" }));
+  return r.code === 0 ? r.out.split("\n").map((l) => l.trim()).filter(Boolean) : [];
+}
+
 /** Pictures and clips of the card's specs land in the card's file list once its CI is green. Best-effort. */
 export async function attachCardEvidence(o: {
-  svc: Pick<TaskService, "get" | "addComment">;
+  svc: Pick<TaskService, "get" | "addComment" | "update">;
   repoOf?: (taskId: string) => Promise<string | null>;
   taskId: string;
   run: Run;
@@ -85,8 +129,16 @@ export async function attachCardEvidence(o: {
     if (!sha || !cwd) return;
     const outDir = join(topicsHome(), "media", "ci-evidence", o.taskId, sha.slice(0, 12));
     if (existsSync(outDir)) return;
-    const files = await fetchCardEvidence({ cwd, sha, outDir, run: o.run });
-    if (!files.length) return;
+    const touched = await touchedFiles(o.run, cwd, sha);
+    const result = { preview: null as string | null };
+    const files = await fetchCardEvidence({ cwd, sha, outDir, run: o.run, touched, result });
+    const touchesUi = touched.some((f) => f.startsWith("client/src/"));
+    if (!files.length) {
+      if (touchesUi) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Nessuno scatto e2e della CI su ${sha.slice(0, 8)}: l'anteprima non mostra la parte di app toccata dalla card.` });
+      return;
+    }
     o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Foto e video dei test della CI su ${sha.slice(0, 8)}.`, media: files });
+    if (result.preview) o.svc.update({ taskId: o.taskId, actor: "agent", by: "verifier", patch: { previewImage: result.preview } });
+    else if (touchesUi) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: "Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio." });
   } catch (err) { console.warn("[ci-card-evidence]", err); }
 }
