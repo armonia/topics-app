@@ -1,7 +1,7 @@
 /**
  * The opt-in process reaper rule: who may be signalled, and above all who may not.
  *
- * @covers MACHINE-47
+ * @covers MACHINE-81
  */
 import { describe, expect, test } from "bun:test";
 import {
