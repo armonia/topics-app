@@ -7,7 +7,7 @@ export const WAIT_SOURCE_CARD = "card";
 /**
  * Resolve the card a wait declares it is waiting for (`until_task_id`: a full id or its 8-char prefix).
  * Throws `invalid_input` when it cannot be a block: unknown or ambiguous, another project, the waiter
- * itself, archived, already done (nothing to wait for), or blocked by the waiter (a two-card loop).
+ * itself, archived, already done (nothing to wait for), parked in backlog (never starts), or blocked by the waiter (a two-card loop).
  * Free text never gets here: only the explicit field makes a block.
  */
 export function resolveUntilCard(db: Database, waiterId: string, ref: string): string {
@@ -21,6 +21,9 @@ export function resolveUntilCard(db: Database, waiterId: string, ref: string): s
   const b = hit[0];
   if (b.project_id !== waiter.project_id) throw new TaskServiceError("invalid_input", `until_task_id '${ref}' is a card of another project`);
   if (b.archived === 1 || b.status === "done") throw new TaskServiceError("invalid_input", `card ${ref} is already closed: there is nothing to wait for, carry on`);
+  // Parked in backlog = never dispatched: the waiter would wait forever. Same rule as `assertBlockerValid`
+  // (a subtask has no column of its own, so it is exempt).
+  if (b.status === "backlog" && !b.parent_task_id) throw new TaskServiceError("invalid_input", `card ${ref} is in backlog and will never start: move it to todo first, or do not wait for it`);
   if (b.blocked_by_task_id === waiterId) throw new TaskServiceError("invalid_input", `card ${ref} is blocked by this one: waiting for it would be a loop`);
   return b.id as string;
 }

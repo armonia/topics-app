@@ -48,7 +48,7 @@ describe("A is the primary at epoch 2, B is not: the quiet window", () => {
     // A card waiting on a blocker: the blocker reaches done through the real
     // route, which calls onBlockerDone and arms the grace timer.
     const chainBoard = await autoDispatchBoard(serverB, "chain-board");
-    const blocker = await createCard(serverB, chainBoard, { text: "blocker card", status: "backlog" });
+    const blocker = await createCard(serverB, chainBoard, { text: "blocker card", status: "todo" });
     const dependent = await createCard(serverB, chainBoard, { text: "dependent card", status: "todo", blockedByTaskId: blocker.id });
     await api(serverB, "PATCH", `/api/boards/${blocker.projectId}/tasks/${blocker.id}`, { status: "done" });
     expect((await readCard(serverB, blocker)).status).toBe("done");

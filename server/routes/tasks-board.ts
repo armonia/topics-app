@@ -701,11 +701,25 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           }
           // The card says which one it blocks: the note is where that card's thread learns it.
           const blocksId = typeof body?.blocks === "string" ? body.blocks.trim() : "";
+          // Why the block was NOT wired, when it was refused (e.g. the new card is in backlog and
+          // would never start): said in the response and on the blocked card, never swallowed.
+          let blocksRefused: string | null = null;
           if (blocksId && isAutomationCreator(createdBy)) {
             try {
               const wired = noteAndWireBlocker(svc, { blockedId: blocksId, blockerId: task.id, projectId: effectiveProjectId, by: createdBy });
               if (wired) broadcastToAll({ type: "task:updated", projectId: effectiveProjectId, task: wired });
-            } catch (err) { console.warn(`[Tasks] blocks note failed for ${task.id}:`, err); }
+            } catch (err) {
+              console.warn(`[Tasks] blocks note failed for ${task.id}:`, err);
+              if (err instanceof TaskServiceError && err.code === "invalid_input") {
+                blocksRefused = err.message;
+                try {
+                  svc.addComment({
+                    taskId: blocksId, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId,
+                    content: `Card ${task.id} was opened as a blocker of this one but the block was NOT set: ${err.message}`,
+                  });
+                } catch { /* the response still carries the reason */ }
+              }
+            }
           }
           // THE BIRTH ATTACHMENTS, BEFORE THE DISPATCH.
           //
@@ -775,7 +789,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               }
             }
           } catch { /* best-effort — the step itself is already created */ }
-          return json(task, 201);
+          return json(blocksRefused ? { ...task, blocksRefused } : task, 201);
         } catch (e) { return fail(e); }
       }
       return null;

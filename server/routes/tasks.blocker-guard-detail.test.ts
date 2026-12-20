@@ -31,7 +31,7 @@ describe("a dependent on another board", () => {
   test("blocks the archive, and the refusal says on which board it is", async () => {
     const db = freshDb();
     const r = router(db);
-    const blocker = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "blocker" }))!.json();
+    const blocker = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "blocker", status: "todo" }))!.json();
     const far = await (await call(r, "POST", "/api/boards/pOther/tasks", { text: "ship the client update", blockedByTaskId: blocker.id }))!.json();
 
     const res = await call(r, "DELETE", `/api/boards/pX/tasks/${blocker.id}`);
@@ -45,7 +45,7 @@ describe("a dependent on another board", () => {
   test("a dependent on the same board is named without a board", async () => {
     const db = freshDb();
     const r = router(db);
-    const blocker = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "blocker" }))!.json();
+    const blocker = await (await call(r, "POST", "/api/boards/pX/tasks", { text: "blocker", status: "todo" }))!.json();
     await call(r, "POST", "/api/boards/pX/tasks", { text: "near dependent", blockedByTaskId: blocker.id });
 
     const res = await call(r, "DELETE", `/api/boards/pX/tasks/${blocker.id}`);

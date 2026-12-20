@@ -102,6 +102,7 @@ describe("a repeated request lands on the open card instead of making a twin", (
    */
   test("a repeated request carrying blockedByTaskId wires it onto the twin it absorbs into", async () => {
     const blocker = await create({ text: "Theta blocker" });
+    db.prepare("UPDATE tasks SET status = 'todo' WHERE id = ?").run(blocker.body.id);
     const first = await create({ text: "Theta job" });
     expect(first.body.blockedByTaskId ?? first.body.blocked_by_task_id ?? null).toBeFalsy();
 
@@ -115,7 +116,9 @@ describe("a repeated request lands on the open card instead of making a twin", (
   });
 
   test("the REST body also accepts blocked_by_task_id snake_case", async () => {
-    const created = await create({ text: "snake case job", blocked_by_task_id: (await create({ text: "snake blocker" })).body.id });
+    const snakeBlocker = (await create({ text: "snake blocker" })).body.id;
+    db.prepare("UPDATE tasks SET status = 'todo' WHERE id = ?").run(snakeBlocker);
+    const created = await create({ text: "snake case job", blocked_by_task_id: snakeBlocker });
     expect(created.status).toBe(201);
     const row = db.prepare("SELECT blocked_by_task_id FROM tasks WHERE id = ?").get(created.body.id) as { blocked_by_task_id: string | null };
     expect(row.blocked_by_task_id).not.toBeNull();

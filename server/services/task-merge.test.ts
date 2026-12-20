@@ -68,8 +68,8 @@ beforeEach(() => {
 
 /** Due card vere della board, riscritte due volte con parole diverse. */
 function twoCards() {
-  const survivor = svc.create({ projectId: PID, text: "store: UserMemoryStore.update() + test" });
-  const dupe = svc.create({ projectId: PID, text: "store: UserMemoryStore.update() + unit test" });
+  const survivor = svc.create({ projectId: PID, text: "store: UserMemoryStore.update() + test", status: "todo" });
+  const dupe = svc.create({ projectId: PID, text: "store: UserMemoryStore.update() + unit test", status: "todo" });
   return { survivor, dupe };
 }
 
