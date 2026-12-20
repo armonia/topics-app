@@ -78,16 +78,21 @@ function fileStore(home: string): PublicKeyStore {
 
 const MAC_ROOT_FILE = "/Library/Application Support/Topics/person-key.pub";
 
+let anchorOverride: string | null | undefined;
 /**
- * The root-owned file that anchors the key, or null when this installation has none. `TOPICS_PERSON_KEY_ROOT_FILE`
- * names another path, `off` disables the anchor; unset it is on for macOS and off elsewhere.
+ * The root-owned file that anchors the key, or null where this installation has none. On macOS it is always
+ * on and no environment switch turns it off: the server's environment is a file of the user, so a switch
+ * there is a switch an agent can flip.
  */
 export function rootAnchorPath(): string | null {
-  const configured = process.env.TOPICS_PERSON_KEY_ROOT_FILE?.trim();
-  if (configured === "off") return null;
-  if (configured) return configured;
+  if (anchorOverride !== undefined) return anchorOverride;
+  // The test preload sets this on the global object: it cannot come from an environment variable or a file.
+  if ((globalThis as Record<string, unknown>).__topicsTestNoRootAnchor === true) return null;
   return process.platform === "darwin" ? MAC_ROOT_FILE : null;
 }
+
+/** @internal tests name another anchor path, or `null` for none; `undefined` restores the real rule. */
+export function setRootAnchorForTests(path: string | null | undefined): void { anchorOverride = path; }
 
 let trustedOwnerUid = 0;
 /** @internal tests cannot create a file owned by root: they name the uid they run as. */

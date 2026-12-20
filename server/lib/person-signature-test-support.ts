@@ -40,6 +40,14 @@ export function clearTestKey(): void {
   rmSync(join(topicsHome(), "person-key.pub"), { force: true });
 }
 
+/** The old key's proof that the person replaces it with `next`: `<ts>.<nonce>.<signature>`, as the app builds it. */
+export function replaceProof(oldKey: KeyObject, next: string, opts: { ts?: number; nonce?: string } = {}): string {
+  const ts = String(opts.ts ?? Date.now());
+  const nonce = opts.nonce ?? randomBytes(16).toString("hex");
+  const signature = sign(oldKey.asymmetricKeyType === "ec" ? "sha256" : null, Buffer.from(`enroll\n${next}\n${ts}\n${nonce}`), oldKey).toString("base64");
+  return `${ts}.${nonce}.${signature}`;
+}
+
 export interface SignOptions { ts?: number; nonce?: string; signedMethod?: string; signedTarget?: string; signedBody?: string }
 
 /** The signature header for a request, with any part of what is signed overridable to forge a mismatch. */
