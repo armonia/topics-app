@@ -1,8 +1,8 @@
 import { cloudConfigDirs, pickDirLogin } from "./creds";
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 
 // Opened once: a dlopen per read leaks a few MB a day while the cloud stays off.
-type Sec = { SecKeychainCopyDefault: (out: Parameters<typeof ptr>[0]) => number; SecKeychainGetStatus: (k: bigint, out: Parameters<typeof ptr>[0]) => number; CFRelease: (k: bigint) => void };
+type Sec = { SecKeychainCopyDefault: (out: Pointer) => number; SecKeychainGetStatus: (k: bigint, out: Pointer) => number; CFRelease: (k: bigint) => void };
 let sec: Sec | null | undefined;
 function security(): Sec | null {
   if (sec !== undefined) return sec;
