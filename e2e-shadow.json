@@ -9108,6 +9108,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50591323237",
       "shard": "5",
       "at": "2026-12-20T06:47:35.620Z"
+    },
+    {
+      "file": "tab-sheet.spec.ts",
+      "title": "a level carries out its command: Layout splits a browser tab, Tab renames a chat",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-layout-menu').getByTestId('tab-sheet-split-right')\n    - locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-sheet-split-right\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py-1.5 text-compact coarse:py-3 coarse:text-body-lg  \">…</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n  - element was detached from the DOM, retrying",
+      "sha": "3b3bfcea475bf4d983f27996749e11c8fdbb876a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591324952",
+      "shard": "2",
+      "at": "2026-12-20T06:48:32.064Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "3b3bfcea475bf4d983f27996749e11c8fdbb876a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591324952",
+      "shard": "3",
+      "at": "2026-12-20T06:46:40.050Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "3b3bfcea475bf4d983f27996749e11c8fdbb876a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591324952",
+      "shard": "4",
+      "at": "2026-12-20T06:47:53.798Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"a24d6bc2-538f-4ee2-9d35-03bce56339dc\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797748866689\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "3b3bfcea475bf4d983f27996749e11c8fdbb876a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591324952",
+      "shard": "5",
+      "at": "2026-12-20T06:48:56.023Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "3b3bfcea475bf4d983f27996749e11c8fdbb876a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591324952",
+      "shard": "1",
+      "at": "2026-12-20T06:45:34.966Z"
     }
   ]
 }
