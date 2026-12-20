@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, Fragment } from 'react';
 import { ChevronRight, Folder } from 'lucide-react';
 import { filesApi } from '../../lib/api';
 import { getFileIconDef } from '../../lib/fileIcons';
@@ -40,6 +40,7 @@ function BreadcrumbSegment({ segment, parentDir, currentChild, isLast, isOpen, o
       <button
         ref={btnRef}
         onClick={onToggle}
+        title={segment}
         className={`text-mini hover:text-primary hover:underline transition-colors flex-shrink-0 ${
           isLast ? 'text-app-text-secondary' : 'text-app-text-muted'
         }`}
@@ -95,30 +96,73 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
   const [openSegmentIndex, setOpenSegmentIndex] = useState<number | null>(null);
   const relativePath = filePath.replace(projectPath, '').replace(/^\//, '');
   const segments = relativePath.split('/');
+  const fileName = segments[segments.length - 1];
+  const folders = segments.slice(0, -1);
+
+  // When the folders do not fit next to the file name, the group clips from the
+  // LEFT (it is end-justified) and an ellipsis overlay marks the cut. Measured,
+  // not guessed: the overlay is absolute, so showing it never changes the layout.
+  const foldersRef = useRef<HTMLDivElement>(null);
+  const chainRef = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
+  const foldersKey = folders.join('/');
+  useLayoutEffect(() => {
+    const el = foldersRef.current;
+    const chain = chainRef.current;
+    if (!el || !chain) return;
+    // Overflow on the left of an end-justified box is not scrollable, so
+    // `scrollWidth` cannot see it: compare the chain's own width with the box.
+    const measure = () => setClipped(chain.offsetWidth > el.clientWidth + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    ro.observe(chain);
+    return () => ro.disconnect();
+  }, [foldersKey, fileName]);
+
+  const renderSegment = (seg: string, i: number, isLast = false) => {
+    const parentDir = i === 0 ? projectPath : projectPath + '/' + segments.slice(0, i).join('/');
+    return (
+      <Fragment key={i}>
+        {i > 0 && !isLast && <ChevronRight size={10} className="text-app-text-faint mx-0.5 flex-shrink-0" />}
+        <BreadcrumbSegment
+          segment={seg}
+          parentDir={parentDir}
+          currentChild={seg}
+          isLast={isLast}
+          isOpen={openSegmentIndex === i}
+          onToggle={() => setOpenSegmentIndex(prev => prev === i ? null : i)}
+          openFile={openFile}
+        />
+      </Fragment>
+    );
+  };
 
   return (
     <div data-testid="breadcrumb-nav" className="flex items-center px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 overflow-hidden">
-      {segments.map((seg, i) => {
-        const parentDir = i === 0 ? projectPath : projectPath + '/' + segments.slice(0, i).join('/');
-        const isLast = i === segments.length - 1;
-        return (
-          <Fragment key={i}>
-            {i > 0 && <ChevronRight size={10} className="text-app-text-faint mx-0.5 flex-shrink-0" />}
-            <BreadcrumbSegment
-              segment={seg}
-              parentDir={parentDir}
-              currentChild={seg}
-              isLast={isLast}
-              isOpen={openSegmentIndex === i}
-              onToggle={() => setOpenSegmentIndex(prev => prev === i ? null : i)}
-              openFile={openFile}
-            />
-          </Fragment>
-        );
-      })}
+      <div className="flex items-center min-w-0 flex-1 overflow-hidden">
+        {folders.length > 0 && (
+          <div ref={foldersRef} className="relative flex items-center justify-end min-w-0 shrink overflow-hidden">
+            {clipped && (
+              <span
+                data-testid="breadcrumb-ellipsis"
+                aria-hidden="true"
+                className="absolute left-0 top-0 bottom-0 z-10 flex items-center pr-1 text-mini text-app-text-muted bg-elevated dark:bg-app-panel"
+              >
+                …
+              </span>
+            )}
+            <div ref={chainRef} className="flex items-center flex-shrink-0">
+              {folders.map((seg, i) => renderSegment(seg, i))}
+            </div>
+          </div>
+        )}
+        {folders.length > 0 && <ChevronRight size={10} className="text-app-text-faint mx-0.5 flex-shrink-0" />}
+        {renderSegment(fileName, segments.length - 1, true)}
+      </div>
 
       {actions && (
-        <div className="ml-auto flex items-center gap-1 flex-shrink-0">
+        <div className="ml-2 flex items-center gap-1 flex-shrink-0">
           {actions}
         </div>
       )}
