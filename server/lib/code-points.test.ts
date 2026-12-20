@@ -57,7 +57,7 @@ describe("headUnits / tailUnits (surrogate-safe cuts)", () => {
   test("never leaves a lone surrogate at the cut, JSON stays valid", () => {
     for (let n = 0; n <= text.length; n++) {
       for (const out of [headUnits(text, n), tailUnits(text, n)]) {
-        expect(out.isWellFormed()).toBe(true);
+        expect(/[\ud800-\udfff]/.test(out.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ""))).toBe(false);
         expect(() => JSON.parse(JSON.stringify({ v: out }))).not.toThrow();
       }
     }
