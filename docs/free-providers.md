@@ -1,6 +1,6 @@
 # Provider LLM gratuiti (verifica del 07/12/2026)
 
-Cosa usa `free-router` (127.0.0.1:18791, codice in `~/.claude/setup/bin/free-router`) e cosa è rimasto fuori.
+Cosa usa `free-router` (dentro il server, /api/providers/endpoints/free-router/v1) e cosa è rimasto fuori.
 Ordine della catena `free-auto` = indice di intelligenza Artificial Analysis (`aa-top`, scala del 07/12).
 Chiavi solo nel Portachiavi (servizio tra parentesi), mai nei file.
 
