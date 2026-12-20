@@ -1,6 +1,7 @@
-/** Extra removal allowance of the rm guard: regenerable folders inside a worktree copy. */
+/** Extra removal allowances of the rm guard: regenerable folders in a worktree, and the folders the person listed. */
 
-import { isAbsolute, relative, resolve } from "path";
+import { isAbsolute, posix, relative, resolve } from "path";
+import type { TurnScope } from "./permissions";
 
 /** Folders a build or install brings back, so removing one inside a worktree loses nothing. */
 const BUILD_OUTPUT_DIRS: ReadonlySet<string> = new Set(["node_modules", ".next", "dist", "target", "test-results", "playwright-report"]);
@@ -12,4 +13,58 @@ export function buildOutputInWorktree(abs: string, root: string | undefined): bo
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
   const parts = rel.split("/");
   return parts.length >= 2 && BUILD_OUTPUT_DIRS.has(parts[parts.length - 1]!);
+}
+
+/** True when `abs` sits strictly under one of the listed folders (never the folder itself, never `/`). */
+export function underErasableFolder(abs: string, folders: readonly string[] | undefined): boolean {
+  for (const raw of folders ?? []) {
+    if (!isAbsolute(raw)) continue;
+    const folder = resolve(raw);
+    if (folder === resolve("/")) continue;
+    const rel = relative(folder, abs);
+    if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return true;
+  }
+  return false;
+}
+
+/** Remote paths are POSIX whatever this machine is: strictly under a listed folder. */
+function underRemoteFolder(abs: string, folders: readonly string[] | undefined): boolean {
+  for (const raw of folders ?? []) {
+    if (!raw.startsWith("/")) continue;
+    const folder = posix.resolve(raw);
+    if (folder === "/") continue;
+    const rel = posix.relative(folder, abs);
+    if (rel && !rel.startsWith("..") && !posix.isAbsolute(rel)) return true;
+  }
+  return false;
+}
+
+/** What the remote shell reads as syntax or expands: any of these in an argument and the command is not proven. */
+const REMOTE_SHELL_SYNTAX = /[\s\p{Cc};<>|&`$"'\\*?[\]{}()!#~]/u;
+
+/**
+ * `ssh [flags] host rm [-rRfvd] /abs/path...` where every path sits strictly under a listed
+ * folder. The remote shell parses the joined arguments again, so an argument carrying shell
+ * syntax (`a;reboot`, `a>x`, `a|sh`) is refused, and the remote cwd is unknown, so only
+ * absolute literal paths count.
+ */
+export function proveSshRm(values: string[], scope?: TurnScope): boolean {
+  let i = 0;
+  while (i < values.length && /^-[46AaCqTtvx]+$/.test(values[i]!)) i++;
+  const host = values[i++];
+  if (!host || host.startsWith("-") || REMOTE_SHELL_SYNTAX.test(host) || values[i++] !== "rm") return false;
+  let optionsOver = false;
+  let targets = 0;
+  for (; i < values.length; i++) {
+    const v = values[i]!;
+    if (!optionsOver && v === "--") { optionsOver = true; continue; }
+    if (!optionsOver && v.startsWith("-")) {
+      if (!/^-[rRfvd]+$/.test(v)) return false;
+      continue;
+    }
+    if (!v.startsWith("/") || v.split("/").includes("..") || REMOTE_SHELL_SYNTAX.test(v)) return false;
+    if (!underRemoteFolder(posix.resolve(v), scope?.deletableFolders)) return false;
+    targets++;
+  }
+  return targets > 0;
 }

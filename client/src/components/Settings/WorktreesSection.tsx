@@ -49,6 +49,7 @@ export function WorktreesSection() {
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
   const [phrases, setPhrases] = useState('');
+  const [deletable, setDeletable] = useState('');
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
 
@@ -59,6 +60,7 @@ export function WorktreesSection() {
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
       setPhrases(s.finishedSessionPhrases ?? '');
+      setDeletable(s.agentDeletableFolders ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
@@ -67,11 +69,12 @@ export function WorktreesSection() {
     setError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); setDeletable(next.agentDeletableFolders ?? ''); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
-      if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : failure ?? t('worktrees.saveFailed'));
+      const own = 'agentDeletableFolders' in body ? t('worktrees.deletable.refused') : null;
+      if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : own ?? failure ?? t('worktrees.saveFailed'));
       return false;
     }
   }, [t]);
@@ -188,6 +191,14 @@ export function WorktreesSection() {
         onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
       >
         <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} />
+      </div>
+
+      <div
+        className="border-t border-app-border pt-3"
+        data-testid="agent-deletable-folders"
+        onBlur={() => { if (deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
+      >
+        <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} />
       </div>
 
       <WorktreesMachines />
