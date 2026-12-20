@@ -106,6 +106,9 @@ test.describe("Board · checks with the e2e deferred", () => {
       await expect(line).toBeVisible({ timeout: 10000 });
       await expect(drawer.getByText(/Checks (ROSSI|NON MISURATI)/)).toHaveCount(0);
       await line.scrollIntoViewIfNeeded();
+      // The text must be fully visible, not clipped by an ellipsis.
+      const clipped = await line.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
+      expect(clipped).toBe(false);
       await page.screenshot({ path: testInfo.outputPath(`checks-deferred-${width}.png`) });
     });
   }
