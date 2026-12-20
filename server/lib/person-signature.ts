@@ -28,6 +28,7 @@ import { resolveIdentity } from "./identity";
 import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
 import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
+import { PASSKEY_HEADER, passkeyAssertionIsValid } from "./person-passkey";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -98,9 +99,27 @@ export function isPairedOwnerDevice(req: Request, db: Database | null | undefine
   } catch { return false; }
 }
 
+/** A passkey assertion on this request (the PWA on a phone): same payload, same nonce store as the Mac key. */
+async function passkeyIsValid(req: Request, now: number): Promise<boolean> {
+  const header = req.headers.get(PASSKEY_HEADER)?.trim();
+  if (!header) return false;
+  const [tsText, nonce] = header.split(".");
+  if (!tsText || !nonce || !/^\d{1,16}$/.test(tsText) || !NONCE_SHAPE.test(nonce)) return false;
+  const digest = await rememberRequestBody(req);
+  if (digest === null) return false;
+  const url = new URL(req.url);
+  const verdict = passkeyAssertionIsValid(header, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), Number(tsText), now);
+  if (!verdict || usedNonces.has(nonce)) return false;
+  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
+  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
+  return true;
+}
+
 async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {
   if (resolveRequestSigner(req, db, home).kind !== "human") return false;
-  if (isInternalRequest(req) || isPairedOwnerDevice(req, db)) return true;
+  // Behind the root anchor a cookie proves nothing (the devices table is the user's to write): the phone signs.
+  if (isInternalRequest(req) || (rootAnchorPath() === null && isPairedOwnerDevice(req, db))) return true;
+  if (await passkeyIsValid(req, now)) return true;
   const registered = await currentPersonKey(home);
   if (!registered) return !noKeyRefuses();
   return signatureIsValid(req, registered.key, now);

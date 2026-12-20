@@ -125,7 +125,7 @@ function rootStore(path: string, install: RootInstaller | null): PublicKeyStore 
 }
 
 /** Puts the key at `path` as a root-owned file; it resolves only if the person confirmed. */
-export type RootInstaller = (path: string, rawKey: string) => Promise<void>;
+export type RootInstaller = (path: string, rawKey: string, prompt?: string) => Promise<void>;
 
 /**
  * macOS: `osascript` asks for the administrator password (Touch ID or the Mac password) and installs the
@@ -137,13 +137,13 @@ export function adminPromptText(rawKey: string): string {
   return `Topics: register the key that signs your actions. Key fingerprint ${keyFingerprint(rawKey)}`;
 }
 
-export const installBehindAdminPrompt: RootInstaller = async (path, rawKey) => {
+export const installBehindAdminPrompt: RootInstaller = async (path, rawKey, prompt) => {
   if (process.platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
-  if (!/^[A-Za-z0-9+/=]+$/.test(rawKey) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
+  if (!/^[A-Za-z0-9+/=_:,.-]+$/.test(rawKey) || (prompt !== undefined && !/^[A-Za-z0-9 .,:()-]+$/.test(prompt)) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
   const dir = dirname(path);
   const tmp = `${dir}/.person-key.tmp`;
   const shell = `mkdir -p "${dir}" && printf '%s\\n' '${rawKey}' > "${tmp}" && chown root:wheel "${tmp}" && chmod 644 "${tmp}" && chmod 755 "${dir}" && mv -f "${tmp}" "${path}"`;
-  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "${adminPromptText(rawKey)}" with administrator privileges`;
+  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "${prompt ?? adminPromptText(rawKey)}" with administrator privileges`;
   const proc = Bun.spawn({ cmd: ["/usr/bin/osascript", "-e", script], stdout: "ignore", stderr: "ignore", timeout: 120_000 });
   if ((await proc.exited) !== 0) throw new Error("the administrator prompt was not confirmed");
 };
@@ -151,6 +151,28 @@ export const installBehindAdminPrompt: RootInstaller = async (path, rawKey) => {
 let rootInstaller: RootInstaller | null = process.platform === "darwin" ? installBehindAdminPrompt : null;
 /** @internal tests stand in for the person who confirms the prompt (or does not). */
 export function setRootInstallerForTests(next: RootInstaller | null): void { rootInstaller = next; }
+
+/** The folder of the root-owned files, or null where no root anchor exists. */
+export function rootFolder(): string | null {
+  const anchor = rootAnchorPath();
+  return anchor ? dirname(anchor) : null;
+}
+
+/** The text of a root-owned file of the folder, only when file and folder are root-owned and closed. */
+export function readRootFile(name: string): string | null {
+  const dir = rootFolder();
+  if (!dir) return null;
+  const path = join(dir, name);
+  if (!ownedAndClosed(path, "file") || !ownedAndClosed(dir, "dir")) return null;
+  try { return readFileSync(path, "utf8").trim(); } catch { return null; }
+}
+
+/** Writes a root-owned file of the folder, behind the administrator prompt. Throws when the person does not confirm. */
+export async function writeRootFile(name: string, content: string, prompt: string): Promise<void> {
+  const dir = rootFolder();
+  if (!dir || !rootInstaller) throw new Error("no way to install a root-owned file on this system");
+  await rootInstaller(join(dir, name), content, prompt);
+}
 
 /** The store this server uses: the root-owned file where the anchor is on, else one file in the home. */
 export function personKeyStore(home: string = topicsHome()): PublicKeyStore {

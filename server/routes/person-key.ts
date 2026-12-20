@@ -13,6 +13,7 @@ import { sendPersonKeyCode } from "../lib/person-key-code";
 import { enrollPersonKey, isPairedOwnerDevice, personKeyStatus } from "../lib/person-signature";
 import { approvePersonKey, onEnrollRequest } from "../lib/person-key-approval";
 import { onPersonKeyChange, rootAnchorPath } from "../lib/person-key-store";
+import { readPasskeys, registerPasskey } from "../lib/person-passkey";
 import { sendPushToAll } from "../push-service";
 import { resolveRequestSigner } from "../lib/request-signer";
 import { topicsHome } from "../services/daemon-state";
@@ -51,6 +52,17 @@ export function createPersonKeyRoutes(ctx: AppContext): RouteHandler {
       if (resolveRequestSigner(req, db, home).kind !== "human") return json({ error: "only the app asks for a code", code: "person_only" }, 403);
       const sent = await sendPersonKeyCode();
       return sent.ok ? json({ sent: true }, 202) : json({ error: sent.error }, sent.status);
+    }
+    if (pathname === "/api/person-passkey") {
+      if (method === "GET") return json({ passkeys: readPasskeys().map((k) => ({ credentialId: k.credentialId, rpId: k.rpId })) });
+      if (method !== "POST") return null;
+      // The phone's PWA registers its passkey; the person confirms it on the Mac (administrator prompt naming it).
+      if (resolveRequestSigner(req, db, home).kind !== "human" || !isPairedOwnerDevice(req, db)) return json({ error: "only the paired phone registers a passkey", code: "person_only" }, 403);
+      if (!rootAnchorPath()) return json({ error: "passkeys are kept in a root-owned file, which this system does not have" }, 501);
+      const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;
+      const outcome = await registerPasskey(body);
+      if (outcome.ok) pushToPhone({ title: "Topics: passkey registered", body: `A passkey (${outcome.fingerprint}) can now approve reserved actions.`, tag: "person-key" });
+      return outcome.ok ? json({ registered: true, fingerprint: outcome.fingerprint }) : json({ error: outcome.error }, outcome.status);
     }
     if (pathname !== "/api/person-key") return null;
     if (method === "GET") return json(await personKeyStatus(home));

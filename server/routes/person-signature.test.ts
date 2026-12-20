@@ -17,7 +17,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type KeyObject } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
@@ -454,5 +454,95 @@ describe("administrator prompt text", () => {
   test("names the fingerprint of the key being registered", () => {
     const raw = Buffer.alloc(64, 7).toString("base64");
     expect(adminPromptText(raw)).toContain(keyFingerprint(raw));
+  });
+});
+
+// @covers PERSON-SIG-12
+describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned file", () => {
+  let dir = "";
+  const b64u = (b: Uint8Array | Buffer) => Buffer.from(b).toString("base64url");
+  const sha = (d: string | Uint8Array) => createHash("sha256").update(d).digest();
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const publicKeyDer = b64u(publicKey.export({ type: "publicKeyDer", format: "der" }));
+  const credentialId = b64u(Buffer.from("credential-one"));
+  const rpId = "phone.example.test";
+  const entry = `${credentialId}:${publicKeyDer}:${rpId}`;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "passkey-"));
+    setRootAnchorForTests(join(dir, "person-key.pub"));
+    trustFileOwnerForTests(null);
+    setRootInstallerForTests(async () => { throw new Error("the person did not confirm"); });
+  });
+  afterEach(() => {
+    setRootAnchorForTests(undefined);
+    trustFileOwnerForTests(null);
+    setRootInstallerForTests(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  /** The passkey file as the administrator prompt leaves it: owned by the trusted owner, closed to the others. */
+  const installPasskeyFile = (content = entry) => {
+    trustFileOwnerForTests(process.getuid?.() ?? 0);
+    chmodSync(dir, 0o755);
+    writeFileSync(join(dir, "person-passkeys"), `${content}\n`, { mode: 0o644 });
+  };
+  /** What the PWA sends: the assertion over exactly this request. */
+  function assertion(target: string, opts: { flags?: number; challengeFor?: string; ts?: number; nonce?: string; origin?: string } = {}): Record<string, string> {
+    const ts = String(opts.ts ?? Date.now());
+    const nonce = opts.nonce ?? randomBytes(16).toString("hex");
+    const payload = `v2\nPUT\n${opts.challengeFor ?? target}\n${sha("").toString("hex")}\n${ts}\n${nonce}`;
+    const authData = Buffer.concat([sha(rpId), Buffer.from([opts.flags ?? 0x05]), Buffer.alloc(4)]);
+    const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: b64u(sha(payload)), origin: opts.origin ?? `https://${rpId}` }));
+    const signature = sign("sha256", Buffer.concat([authData, sha(clientData)]), privateKey);
+    return { "X-Topics-Passkey": [ts, nonce, credentialId, b64u(authData), b64u(clientData), b64u(signature)].join(".") };
+  }
+  const at = async (headers: Record<string, string>, target = "/x") => verified(await personRequest("PUT", target, { headers: { ...INTERFACE_MARK, ...headers } }));
+
+  test("a paired phone's cookie alone no longer opens a reserved action behind the root anchor", async () => {
+    const phone = pair("phone-12", "owner-person");
+    expect(await at({ cookie: phone.cookie })).toBe(false);
+  });
+
+  test("a valid assertion passes, once; another path, a missing user verification, a stale time or another origin do not", async () => {
+    installPasskeyFile();
+    const ok = assertion("/x");
+    expect(await at(ok)).toBe(true);
+    expect(await at(ok)).toBe(false);
+    expect(await at(assertion("/y"))).toBe(false);
+    expect(await at(assertion("/x", { challengeFor: "/y" }))).toBe(false);
+    expect(await at(assertion("/x", { flags: 0x01 }))).toBe(false);
+    expect(await at(assertion("/x", { ts: Date.now() - 61_000 }))).toBe(false);
+    expect(await at(assertion("/x", { origin: "https://evil.example.test" }))).toBe(false);
+  });
+
+  test("a passkey file written by a process of the user is ignored", async () => {
+    installPasskeyFile();
+    trustFileOwnerForTests(null); // the file is now owned by someone who is not root
+    expect(await at(assertion("/x"))).toBe(false);
+  });
+
+  describe("registering a passkey from the paired phone", () => {
+    const register = async (headers: Record<string, string>) => {
+      const ctx = { db, json: (d: unknown, s = 200) => Response.json(d, { status: s }), readJSON: async (r: Request) => r.json() } as unknown as AppContext;
+      const clientDataJSON = b64u(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: "x", origin: `https://${rpId}` })));
+      const req = await personRequest("POST", "/api/person-passkey", { headers: { ...INTERFACE_MARK, ...headers }, body: { credentialId, publicKey: publicKeyDer, clientDataJSON } });
+      return createPersonKeyRoutes(ctx)(req, new URL(req.url), "/api/person-passkey", "POST") as Promise<Response>;
+    };
+    test("an agent, or a cookie that is not a paired owner's, gets 403 and nothing is installed", async () => {
+      expect((await register(DAEMON_TOKEN)).status).toBe(403);
+      expect((await register({})).status).toBe(403);
+      expect(existsSync(join(dir, "person-passkeys"))).toBe(false);
+    });
+    test("without the person's confirmation on the Mac the passkey is not registered", async () => {
+      expect((await register({ cookie: pair("phone-reg", "owner-person").cookie })).status).toBe(403);
+      expect(existsSync(join(dir, "person-passkeys"))).toBe(false);
+    });
+    test("with the confirmation the file lands and the passkey signs", async () => {
+      trustFileOwnerForTests(process.getuid?.() ?? 0);
+      chmodSync(dir, 0o755);
+      setRootInstallerForTests(async (path, content) => { writeFileSync(path, `${content}\n`, { mode: 0o644 }); });
+      expect((await register({ cookie: pair("phone-ok", "owner-person").cookie })).status).toBe(200);
+      expect(await at(assertion("/x"))).toBe(true);
+    });
   });
 });
