@@ -2,6 +2,9 @@
  * @covers CI-DYNAMIC-01
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   alert,
   billedHours,
@@ -184,7 +187,7 @@ const PRICE_LIST = {
   },
 };
 type Call = { method: string; url: string; body?: unknown };
-function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; deleteFails?: boolean; pricingFails?: boolean; runners?: { id: number; name: string; status?: string }[] } = {}) {
+function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; createLimit?: boolean; deleteFails?: boolean; pricingFails?: boolean; runners?: { id: number; name: string; status?: string }[] } = {}) {
   const calls: Call[] = [];
   const created: unknown[] = [];
   const f = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -199,6 +202,7 @@ function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record
     if (url.endsWith("/firewalls") && method === "POST") return json({ firewall: { id: 55, labels: body.labels } }, 201);
     if (url.includes("/firewalls/") && method === "PUT") return json({ firewall: { id: 55 } });
     if (url.endsWith("/v1/servers") && method === "POST") {
+      if (opts.createLimit) return json({ error: { code: "resource_limit_exceeded", message: "server limit reached" } }, 403);
       if (opts.createFailsFor?.includes(body.server_type)) return json({ error: { code: "resource_unavailable", message: "error during placement" } }, 412);
       created.push(body);
       return json({ server: { id: 99, name: body.name, status: "initializing", created: new Date().toISOString(), labels: body.labels } }, 201);
@@ -230,6 +234,29 @@ describe("tick against the API", () => {
   test("a failure that is not capacity does not fall through to the next type", async () => {
     const api = fakeApi({ queue: longWait(NOW), createFailsFor: ["big", "alt"] });
     await expect(tick({ ...cfg, typeNames: ["big"], types: [] }, "gh", NOW, false, api.f)).rejects.toThrow("resource_unavailable");
+  });
+  test("403 resource_limit_exceeded: no exception, state file says the limit is reached", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ci-dyn-"));
+    const stateFile = join(dir, "state.json");
+    const api = fakeApi({ queue: longWait(NOW), createLimit: true });
+    const a = await tick({ ...cfg, stateFile }, "gh", NOW, false, api.f);
+    expect(a).toMatchObject({ kind: "none" });
+    expect((a as { reason: string }).reason).toContain("limite raggiunto");
+    const st = JSON.parse(await readFile(stateFile, "utf8"));
+    expect(st.state).toBe("limit_reached");
+    expect(st.reason).toContain("resource_limit_exceeded");
+    await rm(dir, { recursive: true });
+  });
+  test("the state goes back to ok after a successful creation", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ci-dyn-"));
+    const stateFile = join(dir, "state.json");
+    await tick({ ...cfg, stateFile }, "gh", NOW, false, fakeApi({ queue: longWait(NOW), createLimit: true }).f);
+    expect(JSON.parse(await readFile(stateFile, "utf8")).state).toBe("limit_reached");
+    const api = fakeApi({ queue: longWait(NOW) });
+    const a = await tick({ ...cfg, stateFile }, "gh", NOW + M, false, api.f);
+    expect(a.kind).toBe("create");
+    expect(JSON.parse(await readFile(stateFile, "utf8")).state).toBe("ok");
+    await rm(dir, { recursive: true });
   });
   test("dry run never writes to Hetzner and never asks for a runner token", async () => {
     const api = fakeApi({ queue: longWait(NOW) });
