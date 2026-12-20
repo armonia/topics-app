@@ -156,7 +156,15 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       nodes: childNodeCandidates(),
       baseUrlOf: road().baseUrlOf, tokenOf: road().tokenOf, createRun: road().createRun, nodeModels: road().codingModels,
     });
-    if (!remote) return null;
+    if (!remote) {
+      // An explicit machine "node" is never silently answered with a local child: the caller learns why.
+      if (input.machine === "node") {
+        const nodes = childNodeCandidates();
+        if (nodes.length === 0) return { ok: false, reason: "no node is online (no paired node with a free seat): machine \"node\" cannot be honoured" };
+        return { ok: false, reason: "no online node could take this child (no git origin, model missing on the node, bundle too large or run refused): machine \"node\" cannot be honoured" };
+      }
+      return null;
+    }
     if (!remote.ok) return { ok: false, reason: remote.reason };
     insertSubagent(getDatabase(), {
       id, parentSessionKey: input.parentSessionKey, name: input.name, model: input.model, agentType: input.agentType,
