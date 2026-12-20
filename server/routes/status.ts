@@ -3,7 +3,7 @@ import { existsSync, statSync, readFileSync } from "fs";
 import { join } from "path";
 import net from "net";
 import type { AppContext, RouteHandler } from "../types";
-import { readAvailableMemoryMb } from "../lib/available-memory";
+import { readAvailableMemoryMbOffLoop } from "../lib/available-memory";
 import { buildNodeVersionReport } from "../lib/node-version-report";
 import { nodeWorktreeDiskRoots } from "../services/worktree-root";
 import { getFleetUsage } from "../lib/fleet-usage";
@@ -249,7 +249,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
       const report = buildNodeVersionReport({
         version: readAppVersion(),
         hostname: os.hostname(),
-        freeMemoryMb: readAvailableMemoryMb(),
+        freeMemoryMb: await readAvailableMemoryMbOffLoop(),
         cpuBusyPercent: await readNodeCpuBusy(),
         diskRoots: nodeWorktreeDiskRoots(ctx),
       });
