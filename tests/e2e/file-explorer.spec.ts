@@ -347,7 +347,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
 
     // Check that CodeEditor content shows the correct file content
     // CodeMirror renders text in .cm-content
-    const cmContent = page.locator('.cm-content');
+    const cmContent = page.locator('.cm-content:visible');
     await expect(cmContent).toContainText('hello', { timeout: 5000 });
   });
 
