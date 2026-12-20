@@ -3,7 +3,7 @@
  *
  * A WAIT THAT NAMES A CARD IS A BLOCK ON THAT CARD (card 0882596d).
  *
- * The agent wrote "aspetta la card X" as free text; X closed hours before and
+ * The agent wrote "wait for card X" as free text; X closed hours before and
  * the wait sat out its window. The named card now becomes `blocked_by_task_id`,
  * and when it reaches done the wait clears and the card is queued again.
  */
