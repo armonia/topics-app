@@ -23,7 +23,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 
 export const TEST_RUN_ENV = "TOPICS_TEST_RUN_ID";
 
@@ -86,6 +86,55 @@ export function aiBridgesOfRun(runId: string): StrayDaemon[] {
   if (process.platform === "linux") return daemonsOnLinux(runId);
   // Windows starts no ai-bridge by default (`aiBridgeEnabled()`).
   return [];
+}
+
+/**
+ * The paths in `paths` that a live process of ANOTHER run is using.
+ *
+ * WHY. `/tmp/topics-test` is one folder per host, not per run. The check at the
+ * end of a unit run diffs it and calls whatever appeared "a test writes outside
+ * TMPDIR", but two runs on the same server write there at the same time: the
+ * merge queue of 20/12 failed `stray-ai-bridges.test.ts` on two runners with
+ * exit 1 and no stray daemon at all, because the entry the diff blamed was the
+ * scratch of a neighbour run. A process is another run's when it carries a
+ * run marker that is not `ownRunId`; it uses a path when the path is in its
+ * command line or is its working directory. A process with no marker (an
+ * editor, production, a system service) excuses nothing: only a run that is
+ * provably someone else's does, so a real leak of ours is still judged.
+ */
+function pathsHeldByOtherRuns(ownRunId: string, paths: readonly string[]): Set<string> {
+  const held = new Set<string>();
+  if (paths.length === 0) return held;
+  const claim = (text: string) => {
+    for (const p of paths) if (text.includes(p)) held.add(p);
+  };
+  if (process.platform === "linux") {
+    for (const name of readdirSync("/proc")) {
+      if (!/^\d+$/.test(name)) continue;
+      try {
+        const env = readFileSync(`/proc/${name}/environ`, "utf8").split("\0");
+        const mine = env.find((e) => e.startsWith(`${TEST_RUN_ENV}=`));
+        if (!mine || mine === `${TEST_RUN_ENV}=${ownRunId}`) continue;
+        claim(readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0").join(" "));
+        try { claim(readlinkSync(`/proc/${name}/cwd`)); } catch { /* no cwd to read */ }
+      } catch { /* gone between readdir and read, or not ours */ }
+    }
+  } else if (process.platform === "darwin") {
+    let out = "";
+    try {
+      out = execFileSync("ps", ["-E", "-ww", "-axo", "pid=,command="], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    } catch {
+      return held;
+    }
+    const own = ` ${TEST_RUN_ENV}=${ownRunId}`;
+    for (const line of out.split("\n")) {
+      if (!line.includes(` ${TEST_RUN_ENV}=`)) continue;
+      const at = line.indexOf(own);
+      if (at >= 0 && [undefined, "", " "].includes(line.charAt(at + own.length))) continue;
+      claim(line);
+    }
+  }
+  return held;
 }
 
 /**
@@ -190,4 +239,10 @@ if (/stray-ai-bridges\.ts$/.test(process.argv[1] ?? "")) {
     await reportAndEndStrays(strays);
     process.exit(strays.length > 0 ? 1 : 0);
   })();
+}
+
+/** The paths no live process of another run is using: what is left is this run's leak. */
+export function withoutPathsOfOtherRuns(ownRunId: string, paths: readonly string[]): string[] {
+  const held = pathsHeldByOtherRuns(ownRunId, paths);
+  return paths.filter((path) => !held.has(path));
 }

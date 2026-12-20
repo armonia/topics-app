@@ -54,7 +54,7 @@
  *   bun run scripts/slot.ts test:unit -- 'bun run scripts/test-unit-shards.ts'
  */
 
-import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, lstatSync } from "fs";
+import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "fs";
 import { resolve, join } from "path";
 import { tmpdir, loadavg, cpus } from "os";
 import { randomBytes } from "crypto";
@@ -64,7 +64,8 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-sl
 import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
-import { TEST_TMP_BASE_NAME } from "../tests/helpers/test-tmp-base.ts";
+import { OUTER_TEMP_ROOTS, escapedTempEntries, snapshotEntries } from "./escaped-temp-entries.ts";
+export { isOtherRunRoot, isOtherUsersEntry, isSystemTempEntry, newEntries, snapshotEntries } from "./escaped-temp-entries.ts";
 import { parseState } from "../shared/ci-quarantine.ts";
 import { MAX_ATTEMPTS, QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, QUARANTINE_MAIN_ENV, judgeReds, watchedIds, type RedFile, type Event } from "./ci-quarantine-rules.ts";
 
@@ -519,71 +520,6 @@ export function shuffleSeedOf(argv: readonly string[]): number | null {
   return Number.isInteger(given) && given >= 0 ? given : randomBytes(4).readUInt32BE(0);
 }
 
-/**
- * Where a test can leave something in spite of the private `TMPDIR` of its
- * file: the real temp folder (a hard-coded path). The base of `testTmpDir` is
- * NOT judged: it lives under the `TMPDIR` of the file (tests/helpers/test-tmp-base.ts),
- * so what a run puts there is removed with the run, and what another run on the
- * same host puts in the shared `/tmp/topics-test` is not this run's to answer
- * for (merge group of #4651, 19/12: `primary-a-gYUIHm` failed a run with no red test).
- */
-const OUTER_TEMP_ROOTS: readonly string[] = [tmpdir()];
-
-/** The names directly under `dir`, or none when it cannot be read. */
-export function snapshotEntries(dir: string): Set<string> {
-  try {
-    return new Set(readdirSync(dir));
-  } catch {
-    return new Set();
-  }
-}
-
-/** The names under `dir` now that were not in `before`, sorted. */
-export function newEntries(before: ReadonlySet<string>, dir: string): string[] {
-  return [...snapshotEntries(dir)].filter((name) => !before.has(name)).sort();
-}
-
-/**
- * Entries a self-hosted runner's own system services leave in the real temp
- * folder, not a test: `systemd-private-*` is `PrivateTmp` for a systemd unit
- * (e.g. systemd-timedated), `snap-private-tmp` is the snap equivalent. A
- * agent CLIs running on the same runner (`cc-socks`, `claude-<uid>`). A
- * closed, name-only list (rule zero): no machine name, and an unlisted entry
- * still fails the check.
- */
-const SYSTEM_TEMP_ENTRY_PATTERNS: readonly RegExp[] = [/^systemd-private-/, /^snap-private-tmp/, /^cc-socks$/, /^claude-\d+$/];
-
-/**
- * The run root of ANOTHER runner on the same host: `mkdtempSync(tmpdir()/tu-)`
- * at the start of `main`. This run's own root is already removed when the check
- * looks, so a `tu-*` entry that appeared meanwhile belongs to a concurrent run
- * (seen on 19/12 with two runs started together), not to a test.
- */
-export function isOtherRunRoot(name: string): boolean {
-  return /^tu-[A-Za-z0-9]{6}$/.test(name);
-}
-
-/** Whether `name` is a known system entry (a CI runner's own service), not a test leak. */
-export function isSystemTempEntry(name: string): boolean {
-  return SYSTEM_TEMP_ENTRY_PATTERNS.some((pattern) => pattern.test(name));
-}
-
-/**
- * Whether `path` belongs to another user. The tests run as the runner's user and cannot create an entry
- * owned by someone else, so such an entry is another tenant of the server: on 13/12 the Topics node on
- * the same host wrote `/tmp/topics-mcp` (user `topics`) during a merge-queue run and failed it.
- * An entry that cannot be read stays judged (false): it may be a test's. The entry itself is asked
- * (`lstat`), never what a symlink points to: a test's link to a root-owned file is still the test's.
- */
-export function isOtherUsersEntry(path: string, userId: number | undefined = process.getuid?.()): boolean {
-  if (userId === undefined) return false;
-  try {
-    return lstatSync(path).uid !== userId;
-  } catch {
-    return false;
-  }
-}
-
 // ── CLI ──────────────────────────────────────────────────────────────────────
 if (import.meta.main) {
   const argv = process.argv.slice(2);
@@ -620,6 +556,11 @@ if (import.meta.main) {
   }
   // Every file inherits it, and so does every daemon a test starts: the check
   // at the end finds this run's leftovers by it (scripts/stray-ai-bridges.ts).
+  // A run started from inside a test of ANOTHER run inherits that run's marker:
+  // the shared temp roots are then the outer run's to judge (it sees whatever
+  // this one leaves behind), not this one's, which would blame the outer run's
+  // sibling tests for entries they write at the same time.
+  const nestedInRun = Boolean(process.env[TEST_RUN_ENV]);
   const runId = newTestRunId();
   process.env[TEST_RUN_ENV] = runId;
 
@@ -755,18 +696,7 @@ if (import.meta.main) {
   // and `CI` stays required so a caller that unsets it still switches the check off.
   // The snapshot is taken only now: the children of this run (a daemon, a test
   // server) are closed above, so none of them can create an entry after it.
-  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true"
-    ? OUTER_TEMP_ROOTS.flatMap((dir, i) =>
-        newEntries(outerBefore[i]!, dir)
-          // A `topics-test` folder in the real temp root is another run's (or a developer's): this run's own lives under its private TMPDIR.
-          .filter((name) => !(dir === tmpdir() && name === TEST_TMP_BASE_NAME))
-          // A self-hosted runner is a whole server with its own services.
-          .filter((name) => !isSystemTempEntry(name))
-          // Another run's private root, not this run's: only own entries are judged.
-          .filter((name) => !isOtherRunRoot(name))
-          .map((name) => join(dir, name))
-          .filter((path) => !isOtherUsersEntry(path)))
-    : [];
+  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true" && !nestedInRun ? escapedTempEntries(runId, outerBefore) : [];
   if (escaped.length) {
     console.error(`voci apparse nella cartella temporanea vera durante il giro (${escaped.length}): un test scrive fuori da TMPDIR`);
     for (const name of escaped.slice(0, MAX_NAMED)) console.error(`  ✗ ${name}`);
