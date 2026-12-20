@@ -539,7 +539,7 @@ export async function initProviders(): Promise<AIProvider[]> {
   if (!_providers.has("claude-cloud")) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded only to probe the credential
-      const { cloudCredentialsPresent } = require("./claude-cloud/keychain-status");
+      const { cloudCredentialsPresent } = require("./claude-cloud/keychain-boot-probe");
       if (cloudCredentialsPresent()) {
         const p = createProvider({ type: "claude-cloud", account: process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined });
         p.start();
