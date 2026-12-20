@@ -117,11 +117,13 @@ export class ProviderSnapshotManager extends EventEmitter {
     try {
       // The plan labels come from the credential store (the Keychain on macOS): read them here,
       // off the loop and with a deadline, so `subscription()` below only answers from memory.
-      await (provider as { refreshSubscription?: () => Promise<void> }).refreshSubscription?.();
+      // It runs beside the probes (not before them) so `diagnose()` starts in the same tick.
       const [diag, models] = await Promise.all([
         provider.diagnose ? provider.diagnose() : Promise.resolve(null),
         provider.listModels ? provider.listModels().catch(() => [] as string[]) : Promise.resolve([] as string[]),
-      ]);
+        // A failed plan read only leaves the plan labels empty; it never fails the snapshot.
+        Promise.resolve((provider as { refreshSubscription?: () => Promise<void> }).refreshSubscription?.()).catch(() => {}),
+      ]).then(([d, m]) => [d, m] as const);
       const requirements: ProviderRequirement[] = diag?.requirements ?? [];
       entry = {
         name,
