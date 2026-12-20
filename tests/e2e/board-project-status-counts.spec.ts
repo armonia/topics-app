@@ -106,8 +106,10 @@ test.describe("project Board tab: per-status counts", () => {
       await page.goto("/");
       await page.getByTestId("pane-add-menu-trigger").first().click();
       await page.getByTestId("pane-add-menu-board").click();
-      await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-      await expect(page.getByTestId("kanban-column-count-in_progress")).toBeVisible({ timeout: 15000 });
+      // The project window may still be restored on reload: pick the board that is not inside it.
+      const globalBoard = page.locator('[data-testid="kanban-board"]:not([data-testid="project-window"] *)');
+      await expect(globalBoard).toBeVisible({ timeout: 15000 });
+      await expect(globalBoard.getByTestId("kanban-column-count-in_progress")).toBeVisible({ timeout: 15000 });
       await shot(page, info, `global-board-${width}`);
     });
   }
