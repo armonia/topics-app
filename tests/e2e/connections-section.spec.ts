@@ -28,9 +28,9 @@ test(`the Access section lists each connection with state and last check at ${wi
   await goToApp(page);
   const panel = await openHomePanel(page, "connections");
   const rows = panel.getByTestId("connection-row");
-  await expect(rows.filter({ hasText: `E2E token ok ${width}` }).getByTestId("connection-status")).toHaveText("Valid");
-  await expect(rows.filter({ hasText: `E2E token broken ${width}` }).getByTestId("connection-status")).toHaveText("Expired, renewing");
-  await expect(rows.filter({ hasText: `E2E token ok ${width}` }).getByTestId("connection-last-check")).toContainText("Last check");
+  await expect(rows.filter({ hasText: `E2E token ok ${width}` }).getByTestId("connection-status")).toHaveText("Valida");
+  await expect(rows.filter({ hasText: `E2E token broken ${width}` }).getByTestId("connection-status")).toHaveText("Scaduta, rinnovo in corso");
+  await expect(rows.filter({ hasText: `E2E token ok ${width}` }).getByTestId("connection-last-check")).toContainText("Ultimo controllo");
   await expect(rows.first().getByTestId("connection-renew")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `test-results/visual-proof/connections-section-${width}.png` });
