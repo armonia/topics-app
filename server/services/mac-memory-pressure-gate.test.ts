@@ -17,7 +17,7 @@ import {
 } from "./mac-memory-pressure-gate";
 import { createDispatchResourceBlock } from "./dispatch-resource-block";
 import { probeVm } from "./dispatch-capacity";
-import type { HeldMemory, MemSample } from "./mem-signal";
+import { swapVerdict, type HeldMemory, type MemSample } from "./mem-signal";
 
 const GiB = 1024 ** 3;
 const PAGE = 16384;
@@ -194,6 +194,45 @@ describe("the compressor check on the vm_stat of 20/12/2026 18:40", () => {
 
   test("a real crisis is still caught by the kernel level, whatever the pages say", async () => {
     expect((await verdictOf(VM_STAT_1840, "2\n"))?.cause).toBe("pressure");
+  });
+});
+
+/**
+ * The command freezer reads the same Mac through `swapVerdict`. 20/12/2026 19:38:
+ * swap 0,00M, kernel level 1, and a Bash command was frozen "con il Mac in swap".
+ * The series below is a minute of the vm_stat above with the counters moving the
+ * way a thrash moves them; only swap used and the kernel level change the answer.
+ */
+describe("the command freezer on the vm_stat of 20/12/2026 18:40", () => {
+  const probe = (level: string, swapLine: string) => probeVm(async (argv) => {
+    if (argv[0] === "/usr/bin/vm_stat") return VM_STAT_1840;
+    if (argv.includes("kern.memorystatus_vm_pressure_level")) return level;
+    return swapLine;
+  }, "darwin");
+  const T = 1_000_000_000;
+  const minute = async (level: string, swapLine: string): Promise<MemSample[]> => {
+    const got = await probe(level, swapLine);
+    // Swap-in counter and compressor both climbing: the rate rules would say "sustained".
+    return Array.from({ length: 13 }, (_, i) => ({
+      ...got!,
+      at: T + i * 5_000,
+      swapins: (got!.swapins ?? 0) + i * 5_000,
+      compressorPages: (got!.compressorPages ?? 0) + i * 40_000,
+    }));
+  };
+  const EMPTY = "total = 0.00M  used = 0.00M  free = 0.00M";
+  const IN_USE = "total = 6144.00M  used = 4800.00M  free = 1344.00M";
+
+  test("healthy Mac (swap 0, level 1): the command is not frozen", async () => {
+    expect(swapVerdict(await minute("1\n", EMPTY), T + 60_000).sustained).toBe(false);
+  });
+
+  test("kernel level 2: the same counters freeze, even with swap still empty", async () => {
+    expect(swapVerdict(await minute("2\n", EMPTY), T + 60_000).sustained).toBe(true);
+  });
+
+  test("swap in use and read back: it freezes", async () => {
+    expect(swapVerdict(await minute("1\n", IN_USE), T + 60_000).sustained).toBe(true);
   });
 });
 
