@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 
 /**
- * The card a free-text wait names ("aspetta la card 978bcf9b"): a full id or its 8-char prefix, only if it
+ * The card a free-text wait names ("wait for card 978bcf9b"): a full id or its 8-char prefix, only if it
  * is a live, open card of the same project that is not blocked by the waiter (no two-card loop).
  */
 export function namedWaitBlocker(db: Database, text: string, waiterId: string): string | null {
