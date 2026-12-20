@@ -6156,6 +6156,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50558247300",
       "shard": "6",
       "at": "2026-12-20T00:35:38.469Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"4e438127-9f34-4cce-9eb9-2cde6e80b5ea\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"4e438127-9f34-4cce-9eb9-2cde6e80b5ea\"]')",
+      "sha": "e015dbd789729afb9706edad96e725862e078d67",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50560158949",
+      "shard": "7",
+      "at": "2026-12-20T00:55:43.216Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "e015dbd789729afb9706edad96e725862e078d67",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50560158949",
+      "shard": "3",
+      "at": "2026-12-20T00:54:33.656Z"
+    },
+    {
+      "file": "tab-switch-instant.spec.ts",
+      "title": "with a server that answers in 5 s a tab switch is still final on the first frame and under 100 ms",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: to B again: click to first content under 100 ms, with the server 5 s away\n\nexpect(received).toBeLessThan(expected)\n\nExpected: < 100\nReceived:   105",
+      "sha": "e015dbd789729afb9706edad96e725862e078d67",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50560158949",
+      "shard": "3",
+      "at": "2026-12-20T00:54:33.656Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "e015dbd789729afb9706edad96e725862e078d67",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50560158949",
+      "shard": "1",
+      "at": "2026-12-20T00:52:03.454Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"a61a6050-d928-4bc4-897a-9b7a94aa9e3c\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797727600071\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "e015dbd789729afb9706edad96e725862e078d67",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50560158949",
+      "shard": "5",
+      "at": "2026-12-20T00:54:43.016Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "e015dbd789729afb9706edad96e725862e078d67",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50560158949",
+      "shard": "5",
+      "at": "2026-12-20T00:54:43.016Z"
     }
   ]
 }
