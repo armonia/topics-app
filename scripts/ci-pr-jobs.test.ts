@@ -795,6 +795,7 @@ describe("merge_group and push are the same as on main", () => {
   });
 });
 
+/** @covers GATE-44 */
 describe("a Playwright bump in bun.lock takes the whole e2e tier on the pull request (card 0c27b44f)", () => {
   const doc = parse(TEXT);
   it("the e2e shards and their plan run on a PR when changes says e2e_full", () => {

@@ -248,6 +248,7 @@ describe("pushFiles and previousPushIsGreen", () => {
   });
 });
 
+/** @covers GATE-44 */
 describe("a Playwright bump in bun.lock (card 0c27b44f)", () => {
   const lock = (v: string) => `"@playwright/test": ["@playwright/test@${v}", "", {}],\n"playwright-core": ["playwright-core@${v}", "", {}],\n"react": ["react@19.0.0", "", {}],`;
   const payload = { pull_request: { number: 9, base: { sha: "base1" }, head: { sha: "head1" } } };
