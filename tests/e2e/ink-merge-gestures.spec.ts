@@ -1,5 +1,5 @@
 /**
- * ink-gestures.spec.ts: click to ink on the everyday gestures that
+ * ink-merge-gestures.spec.ts: click to ink on the everyday gestures that
  * `ink-latency.spec.ts` and `ink-scale.spec.ts` do not cover.
  *
  *   menu-open   click the add-pane "+" -> its menu rows are painted
