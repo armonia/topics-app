@@ -5796,6 +5796,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50556080722",
       "shard": "8",
       "at": "2026-12-20T00:07:33.796Z"
+    },
+    {
+      "file": "settings-api-providers.spec.ts",
+      "title": "a GPT choice remains selected and reaches the outgoing chat request",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toMatchObject(expected)\n\nMatcher error: received value must be a non-null object\n\nReceived has value: null\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "2",
+      "at": "2026-12-20T00:30:59.715Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "8",
+      "at": "2026-12-20T00:30:10.793Z"
+    },
+    {
+      "file": "chat-scroll-down-jitter.spec.ts",
+      "title": "scrolling down again when already at the bottom",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "8",
+      "at": "2026-12-20T00:30:10.793Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "3",
+      "at": "2026-12-20T00:34:37.256Z"
+    },
+    {
+      "file": "sub-agent-description-cut.spec.ts",
+      "title": "the same 90-character description at 900 px: the body carries it whole exactly when the row cuts it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "3",
+      "at": "2026-12-20T00:34:37.256Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"fb6319f2-4d4c-4d27-8d16-f71cc7fbad45\"\nReceived string:        \"{\\\"2dbbb092-a65f-48d9-a03c-45fc91b3a57f\\\":{\\\"id\\\":\\\"2dbbb092-a65f-48d9-a03c-45fc91b3a57f\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:2dbbb092\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-20T00:18:31.913Z\\\",\\\"updatedAt\\\":\\\"2026-12-20T00:18:31.913Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"d9ada6b9-0126-419d-b9c9-0b7d6e77…",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "5",
+      "at": "2026-12-20T00:32:18.314Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "646309b3dcaaaa6c229448ebbc502ef6b01d701c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50558237895",
+      "shard": "5",
+      "at": "2026-12-20T00:32:18.314Z"
     }
   ]
 }
