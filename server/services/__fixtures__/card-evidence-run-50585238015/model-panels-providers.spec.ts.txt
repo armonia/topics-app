@@ -64,7 +64,7 @@ async function mockSettings(page: Page) {
 }
 
 async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0], snapshot: ProvidersSnapshot) {
-  await request.patch(`/api/topics/${topicId}`, { data: { provider: "claude-code", model: null, topicsRouting: true } });
+  await request.patch(`/api/topics/${topicId}`, { data: { provider: "claude-code", model: null, routing: true } });
   await resetPaneStore(request, [topicId]);
   await mockSnapshot(page, snapshot);
   const writes = await mockSettings(page);
