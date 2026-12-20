@@ -230,7 +230,7 @@ function collectRecords(db: Database, owners: Owners, o: CollectOptions, push: P
     `SELECT u.timestamp ts, u.session_key sk, u.topic_id topic_id, u.model model, u.project_path folder,
         COALESCE(u.input_tokens,0) i, COALESCE(u.output_tokens,0) o, COALESCE(u.cache_read_tokens,0) cr,
         COALESCE(u.cache_creation_tokens,0) cw, COALESCE(u.cache_creation_1h_tokens,0) cw1h
-     FROM usage_records u WHERE u.timestamp > ? AND u.timestamp <= ? AND u.measured = 1`,
+     FROM usage_records u WHERE u.timestamp > ? AND u.timestamp <= ? AND u.measured = 1 AND COALESCE(u.purpose, '') <> 'subagent'`,
   ).all(o.sinceMs, o.untilMs) as Array<{ ts: number; sk: string; topic_id: string | null; model: string; folder: string | null; i: number; o: number; cr: number; cw: number; cw1h: number }>;
   for (const r of records) {
     const topic = (r.topic_id ? owners.topicById.get(r.topic_id) : null) ?? owners.rootOf(r.sk).topic;

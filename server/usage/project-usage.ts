@@ -139,7 +139,7 @@ export function projectUsage(db: Database, opts: ProjectUsageOptions = {}): Proj
               SUM(CASE WHEN u.cost_usd IS NULL THEN 1 ELSE 0 END) AS uncounted
          FROM usage_records u
          LEFT JOIN topics tp ON tp.id = u.topic_id
-        WHERE COALESCE(NULLIF(u.project_path, ''), tp.project_path) IS NOT NULL
+        WHERE COALESCE(u.purpose, '') <> 'subagent' AND COALESCE(NULLIF(u.project_path, ''), tp.project_path) IS NOT NULL
           AND COALESCE(NULLIF(u.project_path, ''), tp.project_path) <> ''${ledgerWindow}
         GROUP BY COALESCE(NULLIF(u.project_path, ''), tp.project_path)`,
     )

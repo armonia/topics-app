@@ -242,7 +242,7 @@ export function collectCalls(db: Database, o: CollectOptions): Call[] {
   // Registry rows: calls outside the engine (sandboxed channels, service calls).
   const records = db.query(`SELECT timestamp ts, session_key sk, author_person_id pid, purpose, label, COALESCE(input_tokens,0) i, COALESCE(output_tokens,0) o,
       COALESCE(cache_read_tokens,0) cr, COALESCE(cache_creation_tokens,0) cw
-    FROM usage_records WHERE timestamp > ? AND timestamp <= ? AND measured = 1`)
+    FROM usage_records WHERE timestamp > ? AND timestamp <= ? AND measured = 1 AND COALESCE(purpose, '') <> 'subagent'`)
     .all(o.sinceMs, o.untilMs) as Array<{ ts: number; sk: string; pid: string | null; purpose: string | null; label: string | null; i: number; o: number; cr: number; cw: number }>;
   for (const r of records) {
     const weight = weighTokens({ input: r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr });

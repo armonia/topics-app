@@ -63,3 +63,14 @@ describe("spend ceiling", () => {
     expect(v.detail).toContain("chain");
   });
 });
+
+describe("no double count", () => {
+  test("project totals skip the child ledger rows, the messages already count", async () => {
+    const { projectUsage } = await import("../usage/project-usage");
+    const db = getDatabase();
+    const before = projectUsage(db).totals.totalTokens;
+    recordChildTurnUsage(db, { sessionKey: "topic:dup1", cwd: "/work/dup", model: "claude-sonnet-5-5" }, [turn(500)]);
+    const after = projectUsage(db).totals.totalTokens;
+    expect(after).toBe(before);
+  });
+});
