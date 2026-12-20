@@ -1,5 +1,15 @@
 [
   {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Chat/ChatPane.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -7,7 +17,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/ReasoningRow.tsx",
@@ -17,7 +27,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/PaneTabBar.tsx",
@@ -27,7 +37,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/OriginFilterBar.tsx",
@@ -37,7 +47,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/ProjectTabIndicators.tsx",
@@ -47,17 +57,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/Card.tsx",
@@ -67,7 +67,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/ColumnCount.tsx",
@@ -77,7 +77,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/BoardTabCounts.tsx",
@@ -87,7 +87,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/KanbanTabStatusTrail.tsx",
@@ -97,7 +97,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Editor/BreadcrumbNav.tsx",
@@ -107,7 +107,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Shared/BreadcrumbTrail.tsx",
@@ -117,7 +117,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/InlineFilters.tsx",
@@ -127,7 +127,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/KanbanBoardPane.tsx",
@@ -137,7 +137,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/ProjectFilterPicker.tsx",
@@ -147,7 +147,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/BoardStatusTrail.tsx",
@@ -157,7 +157,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Layout/TabSlot.tsx",
@@ -167,7 +167,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/TopicTree.tsx",
@@ -177,7 +177,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Board/TaskCountdown.tsx",
@@ -187,6 +187,6 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   }
 ]
