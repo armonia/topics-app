@@ -48,4 +48,5 @@ export function consumePersonKeyCode(code: unknown, now: number = Date.now()): b
   return ok;
 }
 
+/** @internal test-only reset of the pending code */
 export function resetPersonKeyCodeForTests(): void { pending = null; }
