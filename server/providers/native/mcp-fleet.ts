@@ -313,24 +313,19 @@ export interface RemoteFleet {
   specs: () => ToolSpec[];
   call: (name: string, input: Record<string, unknown>) => Promise<ToolResult>;
 }
-let remote: RemoteFleet | null = null;
-export function setRemoteMcpFleet(fleet: RemoteFleet | null): void {
-  remote = fleet;
-}
 
 /**
- * The same proxy, scoped to ONE turn. A host that serves several turns at once
- * (`turn-host.ts`, pool mode) cannot hold a process-wide fleet: each turn has
- * its own tool list and its own Stop signal. The scope follows the turn's
- * async calls; outside any scope the process-wide proxy (or the real fleet)
- * answers, as before.
+ * The proxy is scoped to ONE turn, never to the process. A host serves several
+ * turns at once (`turn-host.ts`, pool mode), and each has its own tool list and
+ * its own Stop signal. The scope follows the turn's async calls; outside any
+ * scope the real fleet answers (the server).
  */
 const remoteScope = new AsyncLocalStorage<RemoteFleet>();
 export function runWithRemoteMcpFleet<T>(fleet: RemoteFleet, fn: () => T): T {
   return remoteScope.run(fleet, fn);
 }
 function activeRemote(): RemoteFleet | null {
-  return remoteScope.getStore() ?? remote;
+  return remoteScope.getStore() ?? null;
 }
 
 /**
