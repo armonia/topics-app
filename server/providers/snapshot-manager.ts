@@ -115,6 +115,9 @@ export class ProviderSnapshotManager extends EventEmitter {
 
     let entry: ProviderSnapshotEntry;
     try {
+      // The plan labels come from the credential store (the Keychain on macOS): read them here,
+      // off the loop and with a deadline, so `subscription()` below only answers from memory.
+      await (provider as { refreshSubscription?: () => Promise<void> }).refreshSubscription?.();
       const [diag, models] = await Promise.all([
         provider.diagnose ? provider.diagnose() : Promise.resolve(null),
         provider.listModels ? provider.listModels().catch(() => [] as string[]) : Promise.resolve([] as string[]),

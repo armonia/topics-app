@@ -13,10 +13,19 @@ import { join } from "node:path";
 import { createCloudGate } from "../providers/claude-cloud/gate";
 import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
 import { runBounded } from "../lib/bounded-spawn";
+import { refreshClaudeSubscription, readClaudeSubscription, resetClaudeSubscriptionForTests } from "../providers/claude/subscription";
+import { setKeychainRunnerForTests } from "../providers/native/auth";
 
 const SERVER = join(import.meta.dir, "..");
 /** Modules the heartbeat runs through: the beat itself, the gate it re-reads, and the probe behind it. */
-const HEARTBEAT_MODULES = ["boot/heartbeat.ts", "providers/claude-cloud/gate.ts", "providers/claude-cloud/keychain-status.ts"];
+const HEARTBEAT_MODULES = [
+  "boot/heartbeat.ts",
+  "providers/claude-cloud/gate.ts",
+  "providers/claude-cloud/keychain-status.ts",
+  // The snapshot the beat broadcasts: refresh → plan labels.
+  "providers/snapshot-manager.ts",
+  "providers/claude/subscription.ts",
+];
 
 describe("heartbeat with a system command that does not answer for 30 s", () => {
   test("the loop stays free, and the beat logs the skip", async () => {
@@ -51,6 +60,47 @@ describe("heartbeat with a system command that does not answer for 30 s", () => 
     } finally {
       Object.defineProperty(process, "platform", { value: prevPlatform });
       if (prevDirs !== undefined) process.env.TOPICS_CLAUDE_CLOUD_CONFIG_DIRS = prevDirs;
+    }
+  }, 15_000);
+
+  test("the snapshot's plan read does not ask the Keychain on the loop, and logs the skip", async () => {
+    const prevPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    const prevKc = process.env.TOPICS_CREDENTIALS_KEYCHAIN;
+    process.env.TOPICS_CREDENTIALS_KEYCHAIN = "1";
+    const warns: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...a: unknown[]) => { warns.push(a.join(" ")); };
+    let syncCalls = 0;
+    resetClaudeSubscriptionForTests();
+    // The sync runner must never be asked; the async one is a `security` that sleeps 30 s, cut by a short deadline.
+    setKeychainRunnerForTests(
+      () => { syncCalls++; return { status: 0, stdout: "", stderr: "" }; },
+      async () => {
+        const r = await runBounded(["sleep", "30"], { stdout: "pipe", stderr: "pipe", timeoutMs: 1_500 });
+        if (r.timedOut) console.warn("[auth] Keychain read skipped: no answer within deadline");
+        return { status: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+      },
+    );
+    try {
+      let worst = 0;
+      let last = performance.now();
+      const ticker = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last - 50); last = n; }, 50);
+      const t0 = performance.now();
+      const done = refreshClaudeSubscription();
+      expect(performance.now() - t0).toBeLessThan(100);
+      readClaudeSubscription(); // the snapshot's synchronous read: memory/files only
+      await done;
+      clearInterval(ticker);
+      expect(worst).toBeLessThan(1_000);
+      expect(syncCalls).toBe(0);
+      expect(warns.some((w) => w.includes("skipped"))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+      setKeychainRunnerForTests(null);
+      resetClaudeSubscriptionForTests();
+      Object.defineProperty(process, "platform", { value: prevPlatform });
+      if (prevKc === undefined) delete process.env.TOPICS_CREDENTIALS_KEYCHAIN; else process.env.TOPICS_CREDENTIALS_KEYCHAIN = prevKc;
     }
   }, 15_000);
 

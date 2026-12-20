@@ -163,6 +163,7 @@ const defaultRunner: KeychainRunner = (cmd, args) => {
 // `status: null`, as it did from `spawnSync`.
 const defaultAsyncRunner: KeychainRunnerAsync = async (cmd, args) => {
   const r = await runBounded([cmd, ...args], { stdout: "pipe", stderr: "pipe", timeoutMs: 5_000 });
+  if (r.timedOut) console.warn("[auth] Keychain read skipped: no answer within 5 s");
   return { status: r.exitCode, stdout: r.stdout, stderr: r.stderr };
 };
 let _runner: KeychainRunner = defaultRunner;
@@ -316,8 +317,18 @@ export function writeKeychainCredentials(next: OAuthCredentials): void {
  * token vivo è l'unica prova non ambigua che quella catena di credenziali è
  * ancora buona.
  */
-export function readCredentials(): OAuthCredentials | null {
-  const kc = keychainEnabled() ? readKeychainCredentials() : null;
+export function readCredentials(opts: { keychain?: boolean } = {}): OAuthCredentials | null {
+  const kc = keychainEnabled() && opts.keychain !== false ? readKeychainCredentials() : null;
+  return pickCredentials(kc ? [kc, ...fileCredentials()] : fileCredentials());
+}
+
+/**
+ * `readCredentials` for the snapshot (provider diagnosis, plan labels): the same candidates in the
+ * same order, the Keychain asked without stopping the loop and with a deadline. A Keychain that does
+ * not answer reads as "no item" for this beat, and the skip is logged by the runner.
+ */
+export async function readCredentialsOffLoop(): Promise<OAuthCredentials | null> {
+  const kc = keychainEnabled() ? await readKeychainCredentialsAsync() : null;
   return pickCredentials(kc ? [kc, ...fileCredentials()] : fileCredentials());
 }
 
