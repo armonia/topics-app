@@ -114,4 +114,30 @@ describe("sub-agent results", () => {
     expect(h.posted[0]).not.toContain('agent_id="a1"');
     expect(h.rows).toContain("a1");
   });
+  test("a calm result naming a card whose outcome was delivered and whose margin expired wakes", async () => {
+    const cards = cardHarness();
+    const h = subHarness();
+    cards.wake.observe(frame("deadbeef-1234"));
+    await cards.wake.idle();
+    expect(cards.posted).toHaveLength(1);
+    await sleep(90); // past the quiet-window margin (60 ms)
+    h.ask(res({ agentId: "a1", text: "Card deadbeef: da rimandare." }));
+    await h.wake.idle();
+    expect(h.posted).toHaveLength(1);
+    expect(h.posted[0]).toContain('agent_id="a1"');
+  });
+
+  test("an outcome held back by the project pause covers nothing: the result wakes", async () => {
+    const posted: string[] = [];
+    const cards = createCardOutcomeWake({
+      ...W, isBusy: () => false, sessionKeyOfTopic: (t) => `session:${t}`, canWake: () => "wake",
+      pausedProject: () => "project-1",
+      route: async (req) => { posted.push(String(req.url)); return new Response("data: [DONE]\n\n"); },
+    });
+    const h = subHarness();
+    cards.observe(frame("deadbeef-1234"));
+    h.ask(res({ agentId: "a1", text: "Card deadbeef: da rimandare." }));
+    await h.wake.idle();
+    expect(h.posted).toHaveLength(1);
+  });
 });

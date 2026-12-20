@@ -272,7 +272,7 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
       const queued = pending.get(sessionKey) ?? [];
       // A calm result that reports a card the chat gets a card outcome for adds no turn.
       const rowsOnly = queued.filter((r) => !resultWakesParent(r.result)
-        || (!isUrgentResult(r.result) && textNamesNotedCard(sessionKey, r.result.text ?? "")));
+        || (!isUrgentResult(r.result) && textNamesNotedCard(sessionKey, r.result.text ?? "", { maxPendingMs: CALM_WAKE_MAX_MS, deliveredGraceMs: quietMs }, Date.now())));
       if (rowsOnly.length) {
         pending.set(sessionKey, queued.filter((r) => !rowsOnly.includes(r)));
         asRows(rowsOnly);

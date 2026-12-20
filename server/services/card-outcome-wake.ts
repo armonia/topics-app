@@ -28,7 +28,7 @@ import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
 import { CALM_WAKE_MAX_MS, CALM_WAKE_QUIET_MS, wakeDeadline } from "../lib/wake-window";
-import { noteCardOutcomeQueued } from "../lib/card-outcome-registry";
+import { forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -157,6 +157,7 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       // The pause comes before the batch is cut: held outcomes are not dropped.
       const pausedProject = live.length ? deps.pausedProject?.(sessionKey) : null;
       if (pausedProject) {
+        for (const x of live) forgetCardOutcome(sessionKey, x.frame.id);
         parked.set(sessionKey, [...(parked.get(sessionKey) ?? []), ...live]);
         pending.delete(sessionKey);
         holdUntilResumed(pausedProject, `card-outcome-wake:${sessionKey}`, () => {
@@ -167,6 +168,7 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       }
       // A card whose chat cannot take a turn is dropped; the others go together.
       const batch = live.filter((_, i) => verdicts[i] === "wake");
+      live.forEach((x, i) => { if (verdicts[i] !== "wake") forgetCardOutcome(sessionKey, x.frame.id); });
       pending.delete(sessionKey);
       if (!batch.length) return;
       const url = new URL("http://localhost/api/chat");
@@ -192,7 +194,12 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
         await sleep(pollMs);
         continue;
       }
-      if (!resp?.ok) { deps.log?.(`${sessionKey}: the chat route answered ${resp?.status ?? "nothing"}`); return; }
+      if (!resp?.ok) {
+        for (const b of batch) forgetCardOutcome(sessionKey, b.frame.id);
+        deps.log?.(`${sessionKey}: the chat route answered ${resp?.status ?? "nothing"}`);
+        return;
+      }
+      for (const b of batch) noteCardOutcomeDelivered(sessionKey, b.frame.id);
       if (resp.body) void resp.body.cancel().catch(() => {});
       deps.log?.(`${sessionKey}: woken with ${batch.length} card outcome(s)`);
       if (!pending.get(sessionKey)?.length) return;
@@ -202,8 +209,9 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
   function enqueue(sessionKey: string, frame: CardFrame, outcome: CardOutcome, at = Date.now()): void {
     const list = pending.get(sessionKey) ?? [];
     list.push({ frame, outcome, at, urgent: isUrgent(frame, outcome) });
-    // The sub-agent wake reads this: a result about this card adds no turn of its own.
-    noteCardOutcomeQueued(sessionKey, frame.id);
+    // The sub-agent wake reads this: a result about this card adds no turn of its
+    // own, but only while the outcome is held for a real wake (not paused, not dropped).
+    if (!deps.pausedProject?.(sessionKey)) noteCardOutcomeQueued(sessionKey, frame.id);
     pending.set(sessionKey, list);
     if (workers.has(sessionKey)) return;
     const job = work(sessionKey)
