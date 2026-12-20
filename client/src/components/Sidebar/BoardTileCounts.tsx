@@ -6,29 +6,49 @@ import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { NotificationBadge } from '../Shared/NotificationBadge';
+import { useDispatchBrakes } from '../../state/dispatchBrakes';
+import { holdingBrakes } from '../Board/brakeText';
+import { BoardBrakeTag } from './BoardBrakeTag';
 
-/**
- * The Board tile's counts, beside its glyph: the three numbers of every board
- * (`boardWorkCounts`): what needs you (ATTN-16, the lit cards the inbox
- * counts), what works, what waits on something that is not you. Zeros are
- * left out. The per-project chips the old Board row drew are gone
- * (LAYOUT-43): each project's own Board sub-tab says whose tasks they are.
- */
-export function BoardTileCounts() {
+/** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
+function useTileCounts() {
   const rows = useAttentionRows();
   const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
-  const counts = useBoardWorkCounts(undefined, lit);
-  // Three numbers do not fit on one side of a glyph centred in a third of the
-  // column (about 48px a side at 1440): what needs you hangs on its left, what
-  // works and what waits on its right, both out of the flow so the glyph stays
-  // centred like its siblings'.
-  const left = counts.filter((c) => c.kind === 'needsYou');
-  const right = counts.filter((c) => c.kind !== 'needsYou');
+  return useBoardWorkCounts(undefined, lit);
+}
+
+/**
+ * The Board tile's badge: what needs you (ATTN-16, the lit cards the inbox
+ * counts), in the amber of a wait, hung on the glyph's corner the way
+ * Automazioni hangs its own (card 76c69af7: badges small, attached to the
+ * glyph, never over it). The caller places it (`NAV_TILE_BADGE`).
+ */
+export function BoardTileBadge({ className }: { className: string }) {
+  const tr = useT();
+  const needs = useTileCounts().find((c) => c.kind === 'needsYou');
+  if (!needs) return null;
+  const label = tr('attention.board.waiting', { n: needs.n });
+  return <NotificationBadge count={needs.n} variant="needsYou" title={label} ariaLabel={label} className={className} testId="board-count-review" />;
+}
+
+/**
+ * The tile's status line under its name, there only when it has something to
+ * say (an empty line took a row's height): what works and what waits, then
+ * the brake tag. The per-project chips the old Board row drew are gone
+ * (LAYOUT-43): each project's own Board sub-tab says whose tasks they are.
+ */
+export function BoardTileDetail({ className }: { className: string }) {
+  const counts = useTileCounts().filter((c) => c.kind !== 'needsYou');
+  const holding = holdingBrakes(useDispatchBrakes());
+  if (counts.length === 0 && holding.length === 0) return null;
   return (
-    <>
-      {left.length > 0 && <span className="absolute right-full top-1/2 mr-1 -translate-y-1/2"><WorkCountChips counts={left} testIdPrefix="board" /></span>}
-      {right.length > 0 && <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><WorkCountChips counts={right} testIdPrefix="board" /></span>}
-    </>
+    <span data-testid="sidebar-board-tail" className={className}>
+      <span className="inline-flex max-w-full items-center gap-1">
+        <WorkCountChips counts={counts} testIdPrefix="board" />
+        <BoardBrakeTag />
+      </span>
+    </span>
   );
 }
 

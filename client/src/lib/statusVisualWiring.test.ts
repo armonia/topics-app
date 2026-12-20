@@ -130,11 +130,11 @@ describe('statusVisual wiring', () => {
       expect(el, file).not.toMatch(ROSE);
     }
 
-    // The lit count of the Board tile: the review slot counts "awaiting you".
+    // The lit count of the Board tile: the review slot counts "awaiting you", drawn
+    // as the amber `needsYou` badge (amber fill, dark text, no glyph of its own).
     const counts = read('Sidebar/BoardTileCounts.tsx');
-    const lit = counts.slice(counts.indexOf("kind === 'needsYou'\n"), counts.indexOf('<SparkLoader size={size} state={kind}'));
-    expect(lit).toContain('<STATUS_ICON.wait');
-    expect(lit).toContain('STATUS_INK.wait');
+    const lit = counts.slice(counts.indexOf('export function BoardTileBadge'), counts.indexOf('export function BoardTileDetail'));
+    expect(lit).toContain('variant="needsYou"');
 
     const sections = objectOf(read('Sidebar/TopicTree.tsx'), 'STATE_SECTIONS');
     expect(sections).toMatch(/key: 'needs-you', icon: STATUS_ICON\.wait\b/);
