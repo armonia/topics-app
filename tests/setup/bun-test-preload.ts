@@ -101,6 +101,8 @@ process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`)
 // On macOS "no key registered" refuses the reserved actions (lib/person-signature.ts); tests that are not about
 // that regime keep the old open door.
 process.env.TOPICS_PERSON_COMPAT ||= "1";
+// The root-owned anchor is for the real macOS install; tests use the file in their own home unless they say otherwise.
+process.env.TOPICS_PERSON_KEY_ROOT_FILE ||= "off";
 
 /**
  * The server's GitHub queue (server/services/github-gate.ts) paces every `gh`

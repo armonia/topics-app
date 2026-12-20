@@ -12,7 +12,7 @@
  * screen and not only in a file.
  */
 import { createHash, createPublicKey, type KeyObject } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { topicsHome } from "../services/daemon-state";
 
@@ -23,7 +23,7 @@ export interface RegisteredKey { raw: string }
 export interface PublicKeyStore {
   /** The registered key, or null when there is none or it cannot be read (an error never means "enrolled"). */
   read(): Promise<RegisteredKey | null> | RegisteredKey | null;
-  write(raw: string, replace: boolean): void;
+  write(raw: string, replace: boolean): Promise<void> | void;
 }
 
 function personKeyPath(home: string = topicsHome()): string {
@@ -69,9 +69,83 @@ function fileStore(home: string): PublicKeyStore {
   };
 }
 
-/** The store this server uses: one file in the home, the same on every platform. */
+// --- Root anchor (card b08e24b5) ---
+//
+// A file in the user's home is writable by every process of the user, agents included: one that writes its
+// own key there would sign as the person. On macOS the public key therefore lives in a file only root can
+// write, installed behind the administrator prompt (Touch ID or the Mac password): a gesture an agent cannot
+// make. The server READS it only when the file and its folder belong to root and nobody else may write them.
+
+const MAC_ROOT_FILE = "/Library/Application Support/Topics/person-key.pub";
+
+/**
+ * The root-owned file that anchors the key, or null when this installation has none. `TOPICS_PERSON_KEY_ROOT_FILE`
+ * names another path, `off` disables the anchor; unset it is on for macOS and off elsewhere.
+ */
+export function rootAnchorPath(): string | null {
+  const configured = process.env.TOPICS_PERSON_KEY_ROOT_FILE?.trim();
+  if (configured === "off") return null;
+  if (configured) return configured;
+  return process.platform === "darwin" ? MAC_ROOT_FILE : null;
+}
+
+let trustedOwnerUid = 0;
+/** @internal tests cannot create a file owned by root: they name the uid they run as. */
+export function trustFileOwnerForTests(uid: number | null): void { trustedOwnerUid = uid ?? 0; }
+
+/** True when `path` is a plain entry of the trusted owner that no group or other user can write. */
+function ownedAndClosed(path: string, kind: "file" | "dir"): boolean {
+  try {
+    const st = lstatSync(path);
+    if (st.isSymbolicLink() || (kind === "file" ? !st.isFile() : !st.isDirectory())) return false;
+    return st.uid === trustedOwnerUid && (st.mode & 0o022) === 0;
+  } catch { return false; }
+}
+
+function rootStore(path: string, install: RootInstaller | null): PublicKeyStore {
+  return {
+    read() {
+      if (!ownedAndClosed(path, "file") || !ownedAndClosed(dirname(path), "dir")) return null;
+      try {
+        const raw = readFileSync(path, "utf8").trim();
+        // Only the Secure Enclave curve is accepted here: a 32-byte Ed25519 key is a software key.
+        return Buffer.from(raw, "base64").length === 64 && toPublicKey(raw) ? { raw } : null;
+      } catch { return null; }
+    },
+    async write(raw) {
+      if (!install) throw new Error("no way to install the key behind an administrator prompt on this system");
+      await install(path, raw);
+    },
+  };
+}
+
+/** Puts the key at `path` as a root-owned file; it resolves only if the person confirmed. */
+export type RootInstaller = (path: string, rawKey: string) => Promise<void>;
+
+/**
+ * macOS: `osascript` asks for the administrator password (Touch ID or the Mac password) and installs the
+ * file as root. The key travels inside the command, never through a file the user owns, so a process of the
+ * user cannot swap it between the prompt and the install.
+ */
+export const installBehindAdminPrompt: RootInstaller = async (path, rawKey) => {
+  if (process.platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
+  if (!/^[A-Za-z0-9+/=]+$/.test(rawKey) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
+  const dir = dirname(path);
+  const tmp = `${dir}/.person-key.tmp`;
+  const shell = `mkdir -p "${dir}" && printf '%s\\n' '${rawKey}' > "${tmp}" && chown root:wheel "${tmp}" && chmod 644 "${tmp}" && chmod 755 "${dir}" && mv -f "${tmp}" "${path}"`;
+  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "Topics: register the key that signs your actions" with administrator privileges`;
+  const proc = Bun.spawn({ cmd: ["/usr/bin/osascript", "-e", script], stdout: "ignore", stderr: "ignore", timeout: 120_000 });
+  if ((await proc.exited) !== 0) throw new Error("the administrator prompt was not confirmed");
+};
+
+let rootInstaller: RootInstaller | null = process.platform === "darwin" ? installBehindAdminPrompt : null;
+/** @internal tests stand in for the person who confirms the prompt (or does not). */
+export function setRootInstallerForTests(next: RootInstaller | null): void { rootInstaller = next; }
+
+/** The store this server uses: the root-owned file where the anchor is on, else one file in the home. */
 export function personKeyStore(home: string = topicsHome()): PublicKeyStore {
-  return fileStore(home);
+  const anchor = rootAnchorPath();
+  return anchor ? rootStore(anchor, rootInstaller) : fileStore(home);
 }
 
 // --- Change observation ---

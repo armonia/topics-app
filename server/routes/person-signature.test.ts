@@ -10,18 +10,19 @@
  * @covers PERSON-SIG-03
  * @covers PERSON-SIG-04
  * @covers PERSON-SIG-05
+ * @covers PERSON-SIG-11
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sign } from "node:crypto";
+import { sign, type KeyObject } from "node:crypto";
 import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
 import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
-import { onPersonKeyChange } from "../lib/person-key-store";
+import { onPersonKeyChange, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, newSecureEnclaveKey, personRequest, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
 import { topicsHome } from "../services/daemon-state";
 import { createPersonKeyRoutes } from "./person-key";
@@ -315,5 +316,77 @@ describe("PERSON-SIG-05: the Secure Enclave key, and a process of the same user 
     const wrong = right === "000000" ? "111111" : "000000";
     for (let i = 0; i < 5; i++) expect((await enrollPersonKey(topicsHome(), newSecureEnclaveKey().raw, undefined, wrong)).ok).toBe(false);
     expect((await enrollPersonKey(topicsHome(), newSecureEnclaveKey().raw, undefined, right)).ok).toBe(false);
+  });
+});
+
+describe("PERSON-SIG-11: the public key is anchored in a file only root can write", () => {
+  let dir = "";
+  let anchor = "";
+  const savedRoot = process.env.TOPICS_PERSON_KEY_ROOT_FILE;
+  const savedOpenDoor = process.env.TOPICS_PERSON_COMPAT;
+  const mark = async (key?: KeyObject) => verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key }));
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "anchor-"));
+    anchor = join(dir, "person-key.pub");
+    process.env.TOPICS_PERSON_KEY_ROOT_FILE = anchor;
+    delete process.env.TOPICS_PERSON_COMPAT;
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    trustFileOwnerForTests(null); // the real rule: the owner must be root, and a test does not run as root
+    setRootInstallerForTests(async () => { throw new Error("the person did not confirm"); });
+  });
+  afterEach(() => {
+    if (savedRoot === undefined) delete process.env.TOPICS_PERSON_KEY_ROOT_FILE; else process.env.TOPICS_PERSON_KEY_ROOT_FILE = savedRoot;
+    if (savedOpenDoor === undefined) delete process.env.TOPICS_PERSON_COMPAT; else process.env.TOPICS_PERSON_COMPAT = savedOpenDoor;
+    delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
+    trustFileOwnerForTests(null);
+    setRootInstallerForTests(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a process of the user writes its own P-256 key at the anchor path and signs: refused", async () => {
+    const mine = newSecureEnclaveKey();
+    writeFileSync(anchor, `${mine.raw}\n`, { mode: 0o644 }); // owned by the user running the test, not by root
+    expect(await mark(mine.privateKey)).toBe(false);
+    expect(await mark()).toBe(false);
+  });
+
+  test("the same with a 32-byte Ed25519 key: refused, even where the file would be trusted", async () => {
+    const mine = newKey();
+    writeFileSync(anchor, `${mine.raw}\n`, { mode: 0o644 });
+    trustFileOwnerForTests(process.getuid?.() ?? 0);
+    expect(await mark(mine.privateKey)).toBe(false);
+  });
+
+  test("without the person at the administrator prompt no key is installed, the API cannot do it for the agent", async () => {
+    const mine = newSecureEnclaveKey();
+    const outcome = await enrollPersonKey(topicsHome(), mine.raw, undefined);
+    expect(outcome.ok).toBe(false);
+    expect(existsSync(anchor)).toBe(false);
+    expect(await mark(mine.privateKey)).toBe(false);
+    expect((await enrollPersonKey(topicsHome(), newKey().raw, undefined)).ok).toBe(false); // Ed25519 never accepted here
+  });
+
+  test("a file group- or world-writable, or in a folder anyone can write, is not trusted", async () => {
+    const key = newSecureEnclaveKey();
+    trustFileOwnerForTests(process.getuid?.() ?? 0);
+    writeFileSync(anchor, `${key.raw}\n`, { mode: 0o644 });
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o755);
+    expect(await mark(key.privateKey)).toBe(true);
+    chmodSync(anchor, 0o666);
+    expect(await mark(key.privateKey)).toBe(false);
+    chmodSync(anchor, 0o644);
+    chmodSync(dir, 0o777);
+    expect(await mark(key.privateKey)).toBe(false);
+  });
+
+  test("the person confirms the prompt: the key is installed and its signatures pass", async () => {
+    const mine = newSecureEnclaveKey();
+    trustFileOwnerForTests(process.getuid?.() ?? 0);
+    setRootInstallerForTests(async (path, raw) => { writeFileSync(path, `${raw}\n`, { mode: 0o644 }); });
+    chmodSync(dir, 0o755);
+    expect(await enrollPersonKey(topicsHome(), mine.raw, undefined)).toEqual({ ok: true, replaced: false });
+    expect(await mark(mine.privateKey)).toBe(true);
+    expect(await mark(newSecureEnclaveKey().privateKey)).toBe(false);
   });
 });

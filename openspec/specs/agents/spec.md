@@ -1205,7 +1205,7 @@ The server keeps the public key in one file of its home. The first key wins; a d
 
 ### Requirement: PERSON-SIG-05 — On macOS the key lives in the Secure Enclave and replacing it needs the person
 
-On macOS the person's private key SHALL be a P-256 key in the Secure Enclave whose every signature asks for Touch ID or the Mac password; the server verifies ECDSA SHA-256 against the raw public key (64 bytes). With no key registered the reserved actions are refused (unless `TOPICS_PERSON_COMPAT=1`), so deleting the key file reopens nothing. Replacing the key needs the current key's signature or a code sent through the command in `TOPICS_PERSON_KEY_CODE_COMMAND` (the code on its stdin, valid 10 minutes, once, 5 tries, one send per 30 s, never returned by the API); with a channel configured the first key needs the code too. With no channel no code can be valid. The server's own files stay writable by a process of the same user: this requirement closes the API and the signature, not a direct edit of the home.
+On macOS the person's private key SHALL be a P-256 key in the Secure Enclave whose every signature asks for Touch ID or the Mac password; the server verifies ECDSA SHA-256 against the raw public key (64 bytes). With no key registered the reserved actions are refused (unless `TOPICS_PERSON_COMPAT=1`), so deleting the key file reopens nothing. Replacing the key needs the current key's signature or a code sent through the command in `TOPICS_PERSON_KEY_CODE_COMMAND` (the code on its stdin, valid 10 minutes, once, 5 tries, one send per 30 s, never returned by the API); with a channel configured the first key needs the code too. With no channel no code can be valid. A direct edit of the home is closed by PERSON-SIG-11.
 
 #### Scenario: A process of the same user without the gesture
 - **GIVEN** a registered key and an agent holding its own key pair
@@ -1221,6 +1221,15 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 - **GIVEN** a channel is configured
 - **WHEN** the person asks for a code and sends it back with the new key
 - **THEN** the key is replaced once, and the same code does not work again
+
+### Requirement: PERSON-SIG-11 — The public key sits in a file only root can write
+
+On macOS (or wherever `TOPICS_PERSON_KEY_ROOT_FILE` names a path; `off` disables it) the server SHALL read the person's public key only from a root-owned file in a root-owned folder that no group or other user can write, never from the user's home, and SHALL accept only a P-256 key (64 raw bytes). Registering or replacing it SHALL happen only behind the administrator prompt (Touch ID or the Mac password); with no confirmed prompt nothing is installed. A file written by the user's own process, of any curve, SHALL NOT count.
+
+#### Scenario: An agent writes its own key where the server looks
+- **GIVEN** a process of the same user writes its P-256 or Ed25519 key at the anchor path
+- **WHEN** it signs a reserved action with it, or posts its key to the API
+- **THEN** the action answers 403 and no key is installed
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 

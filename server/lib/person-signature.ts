@@ -26,7 +26,7 @@ import { isInternalRequest } from "./abort-cause";
 import { readSessionCookie } from "./device-auth";
 import { resolveIdentity } from "./identity";
 import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
-import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, toPublicKey } from "./person-key-store";
+import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -148,6 +148,8 @@ export type EnrollOutcome = { ok: true; replaced: boolean } | { ok: false; statu
 export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown, code?: unknown): Promise<EnrollOutcome> {
   if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 (Ed25519) or 64 (P-256) raw bytes in base64" };
   const next = publicKey.trim();
+  // Behind the root anchor only the Secure Enclave curve counts: a 32-byte Ed25519 key is a software key.
+  if (rootAnchorPath() && Buffer.from(next, "base64").length !== 64) return { ok: false, status: 400, error: "on this system the key must be a P-256 key (64 raw bytes) from the Secure Enclave" };
   const current = await currentPersonKey(home);
   if (current && current.raw === next) return { ok: true, replaced: false };
   const signed = !!current && typeof replaceSignature === "string" && checkSignature(current.key, `enroll\n${next}`, replaceSignature);
@@ -159,7 +161,8 @@ export async function enrollPersonKey(home: string, publicKey: unknown, replaceS
         : "enrolling a key needs the code sent on the verified channel" };
     }
   }
-  try { personKeyStore(home).write(next, !!current); } catch { return { ok: false, status: 409, error: "a key was registered a moment ago: retry" }; }
+  // The root anchor writes only if the person confirms the administrator prompt: an agent cannot.
+  try { await personKeyStore(home).write(next, !!current); } catch { return { ok: false, status: rootAnchorPath() ? 403 : 409, error: rootAnchorPath() ? "the key was not installed: it needs the person at the administrator prompt" : "a key was registered a moment ago: retry" }; }
   observePersonKey(next);
   return { ok: true, replaced: !!current };
 }
