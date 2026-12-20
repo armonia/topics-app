@@ -320,6 +320,13 @@ describe("perché questa card è ferma", () => {
     expect(r.title.toLowerCase()).toContain("done");
   });
 
+  test("tutti gli account cloud rifiutati sul repository: il chip lo dice, con l'ora in cui il rifiuto scade", () => {
+    const r = reason({}, { cloudRefusal: { repo: "armonia/topics-app", until: "2026-12-18T04:00:00.000Z" }, cloudPaceHold: "ritmo" } as Partial<typeof ctx>);
+    // Before the pace: while the repository is refused, the cloud is no choice at any pace.
+    expect(r).toMatchObject({ kind: "cloud_refused", tone: "waiting", head: "cloud rifiutato fino alle 06:40" });
+    expect(r.detail).toContain("armonia/topics-app");
+  });
+
   test("in review con la checklist CHIUSA non c'è niente da dire", () => {
     expect(deriveQueueReason({ ...base, status: "review" }, { ...ctx, openSubtasks: 0 })).toBeNull();
   });
