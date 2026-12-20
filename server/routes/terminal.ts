@@ -859,10 +859,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           }
         }
         // From here the child runs on this machine: its memory is what the gates price.
-        {
-          const gate = machineBudgetRefusal ?? localMemoryGate();
-          if (gate) return gate;
-        }
+        const localGate = machineBudgetRefusal ?? localMemoryGate();
+        if (localGate) return localGate;
         // subagent-nativi: the engine, and the CLI only when the call asks for it.
         const choice = childRuntimeFor(body.runtime, () => isolation === "worktree"
           ? { ok: true, projectPath: null, worktreeId: null } // decided once the worktree exists
