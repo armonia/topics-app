@@ -52,7 +52,7 @@ for (const width of [1440, 375]) {
       if (await crumb.count()) await expect(crumb.first()).toBeEnabled();
 
       const shot = await page.screenshot();
-      await testInfo.attach(`project-header-${width}`, { body: shot, contentType: "image/png" });
+      await testInfo.attach(`tab-area-chat-sidebar-${width}`, { body: shot, contentType: "image/png" });
     } finally {
       removeTmpDir(projectPath);
     }
