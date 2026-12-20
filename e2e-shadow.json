@@ -8592,6 +8592,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50586405926",
       "shard": "6",
       "at": "2026-12-20T05:48:21.056Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')\nExpected: \"3\"\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 20000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')",
+      "sha": "dee307ecc5861652714f0463ad0eaccfbcf909d4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586507183",
+      "shard": "4",
+      "at": "2026-12-20T05:49:42.739Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "dee307ecc5861652714f0463ad0eaccfbcf909d4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586507183",
+      "shard": "3",
+      "at": "2026-12-20T05:51:49.476Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "dee307ecc5861652714f0463ad0eaccfbcf909d4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586507183",
+      "shard": "1",
+      "at": "2026-12-20T05:49:08.896Z"
+    },
+    {
+      "file": "plan-surface.spec.ts",
+      "title": "PLANTAB-01: nessun piano si legge scorrendo di lato",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: la tab Piano non c'e': il server non ha puntato il commento del piano\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-tab-plan:0a424394-7175-4ab6-9517-ce855b35626c')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - la tab Piano non c'e': il server non ha puntato il commento del piano with timeout 15000ms\n  - waiting for getByTestId('pane-tab-plan:0a424394-7175-4ab6-9517-ce855b35626c')",
+      "sha": "dee307ecc5861652714f0463ad0eaccfbcf909d4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586507183",
+      "shard": "1",
+      "at": "2026-12-20T05:49:08.896Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"1cd22dab-97db-4a5d-8fcb-3c948a1b5478\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797745507083\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "dee307ecc5861652714f0463ad0eaccfbcf909d4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50586507183",
+      "shard": "5",
+      "at": "2026-12-20T05:54:48.558Z"
     }
   ]
 }
