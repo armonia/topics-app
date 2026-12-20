@@ -540,5 +540,5 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.runs.endRun(taskId, runId);
     }
   }
-  return { reattachTask, resume, resumeInBackground, dispose: () => { offResumed(); personWrote.clear(); } };
+  return { reattachTask, resume, resumeInBackground, buildResume, dispose: () => { offResumed(); personWrote.clear(); } };
 }
