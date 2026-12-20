@@ -476,7 +476,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       swapUsedMB: Math.round(4.7 * 1024),
       swapTotalMB: 6 * 1024,
       swapGrowthMB: Math.round(1.2 * 1024),
-      freeMB: 110,
+      availMB: 110,
     });
     expect(reason).toMatch(/^Memoria sotto pressione \(swap\): /);
     expect(reason).toContain("4,7 GB su 6,0");

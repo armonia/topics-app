@@ -509,7 +509,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         pageSize: r.pageSize ?? null,
         totalRamBytes: r.totalRamBytes ?? null,
         pressureLevel: r.pressureLevel ?? null,
-        freeMB: r.freeMB ?? null,
+        availMB: r.availMB ?? null,
       } : null;
       stageMacMemoryPressureReading(staged);
       // The sentence the gate composes for it, so the spec asserts the product's text, not a copy.
