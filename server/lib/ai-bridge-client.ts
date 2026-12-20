@@ -613,7 +613,7 @@ export class AiBridgeClient {
     this.spawnsInFlight.set(id, token);
     try {
       const m = await this.request(
-        { type: "spawn", id, cliPath: opts.cliPath, args: opts.args, cwd: opts.cwd, env: opts.env },
+        { type: "spawn", id, cliPath: opts.cliPath, args: opts.args, cwd: opts.cwd, env: opts.env, ...(opts.pool ? { pool: opts.pool } : {}) },
         (f) => (f.type === "spawned" || f.type === "error") && f.id === id,
         SPAWN_ACK_TIMEOUT_MS,
         `spawn ${id}`,
