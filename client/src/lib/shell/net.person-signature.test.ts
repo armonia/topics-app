@@ -194,15 +194,16 @@ describe('enrollPersonKey', () => {
     expect(calls.some((c) => c.url.endsWith('/api/person-key') && c.method === 'POST')).toBe(true);
   });
 
-  test('where the shell publishes the key itself (macOS) nothing is registered over HTTP', async () => {
-    managed = true;
-    net.installNetShim();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(false);
-    expect(calls.some((c) => c.url.endsWith('/api/person-key'))).toBe(false);
-    let called = false;
-    expect(await key.enrollPersonKey(async () => { called = true; return new Response('{}'); })).toBe(false);
-    expect(called).toBe(false);
+  test('a 403 on enrolment publishes the need for the code, or for a channel when none is configured', async () => {
+    const needs: Array<string | null> = [];
+    const off = key.subscribeEnrollNeed((n) => needs.push(n));
+    const refuse = (codeChannel: boolean) => async (_path: string, init?: RequestInit) =>
+      init?.method === 'POST' ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ codeChannel }), { status: 200 });
+    expect(await key.enrollPersonKey(refuse(true))).toBe(false);
+    expect(await key.enrollPersonKey(refuse(false))).toBe(false);
+    expect(await key.enrollPersonKey(async () => new Response('{}', { status: 200 }), '123456')).toBe(true);
+    off();
+    expect(needs).toEqual([null, 'code', 'no_channel', null]);
   });
 
   test('posts the public key with the interface mark', async () => {

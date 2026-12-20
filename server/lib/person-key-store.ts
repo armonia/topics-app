@@ -1,14 +1,11 @@
 /**
- * Where the person's PUBLIC signing key lives, and who may change it (card 023cba88).
+ * Where the person's PUBLIC signing key lives, and who may change it (cards 023cba88, b08e24b5).
  *
- * The trust anchor is the place the key is registered, not the signature check
- * on top of it. A key kept in a file the server's own user can write is a key
- * any process of that user can register first (a bare curl before the app, or a
- * copied file), so on macOS the server holds no registration door at all:
- * the app writes its public half into the system keychain and the server only
- * READS it back. Elsewhere there is no such store, and the key stays in a file
- * private to the owner, registered by the route (first key wins, a change needs
- * the current key's signature).
+ * The server keeps the public half only, in a file of its own home. On macOS the private half sits in the
+ * Secure Enclave (P-256, every signature asks for Touch ID or the Mac password), so a process of the same
+ * user cannot sign. It could still try to REPLACE the public key, so a change needs the current key's
+ * signature or a code sent on the owner's verified channel (`person-key-code.ts`). Elsewhere the key is
+ * Ed25519 and the app holds it in the system keychain.
  *
  * Every observed change of the key (none to one, one to another, one to none)
  * is logged and broadcast, so a registration nobody expected is on the person's
@@ -21,60 +18,36 @@ import { topicsHome } from "../services/daemon-state";
 
 const ED25519_KEY_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
-/** The service and account the app stores the public key under in the system keychain. */
-const KEYCHAIN_SERVICE = "io.armonia.topics";
-const KEYCHAIN_ACCOUNT = "person-public-key";
-const KEYCHAIN_TIMEOUT_MS = 3_000;
-/** How long a keychain read is reused: the `security` tool costs a process per call. */
-const KEYCHAIN_CACHE_MS = 5_000;
-
 export interface RegisteredKey { raw: string }
 
 export interface PublicKeyStore {
   /** The registered key, or null when there is none or it cannot be read (an error never means "enrolled"). */
   read(): Promise<RegisteredKey | null> | RegisteredKey | null;
-  /** Present only where the server may register a key itself (not on macOS). */
-  write?(raw: string, replace: boolean): void;
+  write(raw: string, replace: boolean): void;
 }
 
 function personKeyPath(home: string = topicsHome()): string {
   return join(home, "person-key.pub");
 }
 
-/** The raw key as a verifying key, or null when it is not 32 bytes of base64. */
+const P256_KEY_PREFIX = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
+
+/**
+ * The raw key as a verifying key: 32 bytes are Ed25519, 64 bytes (x then y) are P-256 as the Secure
+ * Enclave exports them. Null for anything else.
+ */
 export function toPublicKey(rawBase64: string): KeyObject | null {
   try {
     const raw = Buffer.from(rawBase64.trim(), "base64");
-    if (raw.length !== 32) return null;
-    return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
+    if (raw.length === 32) return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
+    if (raw.length === 64) return createPublicKey({ key: Buffer.concat([P256_KEY_PREFIX, Buffer.from([4]), raw]), format: "der", type: "spki" });
+    return null;
   } catch { return null; }
 }
 
 /** The first 16 hex digits of the sha256 of the raw key: names a key without revealing it. */
 export function keyFingerprint(rawBase64: string): string {
   return createHash("sha256").update(Buffer.from(rawBase64.trim(), "base64")).digest("hex").slice(0, 16);
-}
-
-/**
- * The key this server has already trusted, kept in the owner's home. A key seen once is pinned: from then on
- * a keychain that reads empty or holds another key is a refusal, never the compat door (an agent can delete
- * or add a keychain item without a prompt, so "no key" must not mean "no check" once there was one).
- * Clearing the pin is the owner's gesture: remove this file and restart the server.
- */
-function pinPath(home: string): string {
-  return join(home, "person-key.pin");
-}
-
-export function readPinnedKey(home: string = topicsHome()): string | null {
-  try {
-    const raw = readFileSync(pinPath(home), "utf8").trim();
-    return toPublicKey(raw) ? raw : null;
-  } catch { return null; }
-}
-
-export function writePinnedKey(home: string, raw: string): void {
-  mkdirSync(home, { recursive: true });
-  writeFileSync(pinPath(home), `${raw.trim()}\n`, { mode: 0o600 });
 }
 
 function fileStore(home: string): PublicKeyStore {
@@ -96,43 +69,9 @@ function fileStore(home: string): PublicKeyStore {
   };
 }
 
-function keychainStore(bin: string): PublicKeyStore {
-  let cached: { at: number; value: RegisteredKey | null } | null = null;
-  return {
-    async read() {
-      const now = Date.now();
-      if (cached && now - cached.at < KEYCHAIN_CACHE_MS) return cached.value;
-      let value: RegisteredKey | null = null;
-      try {
-        const proc = Bun.spawn({
-          cmd: [bin, "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
-          stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: KEYCHAIN_TIMEOUT_MS,
-        });
-        const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-        const raw = out.trim();
-        if (code === 0 && toPublicKey(raw)) value = { raw };
-      } catch { /* any failure reads as no key */ }
-      cached = { at: Date.now(), value };
-      return value;
-    },
-  };
-}
-
-let keychain: { bin: string; store: PublicKeyStore } | null = null;
-
-/**
- * The store this machine uses. macOS reads the keychain; every other platform
- * keeps the file. `TOPICS_PERSON_KEY_STORE` (`file` or `keychain`) and
- * `TOPICS_PERSON_KEY_SECURITY_BIN` exist so tests can exercise either one on any
- * machine without touching the real keychain.
- */
+/** The store this server uses: one file in the home, the same on every platform. */
 export function personKeyStore(home: string = topicsHome()): PublicKeyStore {
-  const forced = process.env.TOPICS_PERSON_KEY_STORE;
-  const useKeychain = forced === "keychain" || (forced !== "file" && process.platform === "darwin");
-  if (!useKeychain) return fileStore(home);
-  const bin = process.env.TOPICS_PERSON_KEY_SECURITY_BIN || "security";
-  if (!keychain || keychain.bin !== bin) keychain = { bin, store: keychainStore(bin) };
-  return keychain.store;
+  return fileStore(home);
 }
 
 // --- Change observation ---

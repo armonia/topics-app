@@ -12,20 +12,17 @@
 //! it single use (the server remembers it for the 60 s window).
 //!
 //! Where the key lives:
-//! - macOS: the keychain only (service `io.armonia.topics`, account
-//!   `person-signing-key`). No file fallback: a file readable by the user is
-//!   exactly what an agent as the same user could read. If the keychain fails
-//!   (a "Deny" included) there is no key, `person_sign` errors, the app sends
-//!   unsigned requests and the client shows an alarm. The failure is cached for
-//!   the session: nothing retries in a loop, only an explicit request does.
-//!   The app also writes the PUBLIC key to the keychain (account
-//!   `person-public-key`), which is how the server learns it (it only reads).
-//!   A registered key that differs from ours is never overwritten silently:
-//!   state "mismatch", replaced only by `person_key_replace` (the alarm button).
+//! - macOS: the Secure Enclave (card b08e24b5, `person_key_se.rs`): a P-256 key
+//!   whose every signature asks for Touch ID or the Mac password, so a process of
+//!   the same user cannot sign. The page registers the PUBLIC half with the
+//!   server over HTTP; replacing it needs the old key's signature or a code on
+//!   the owner's verified channel. The Keychain code below is not used there.
 //! - Elsewhere: the system keychain, then a 0600 file in the app data dir when
 //!   no keychain answers. The client enrols the public key over HTTP.
 //!
 //! The key is generated on first use and kept in memory afterwards.
+
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use std::sync::Mutex;
 
@@ -138,7 +135,7 @@ fn encode_public(key: &SigningKey) -> String {
 }
 
 /// The exact bytes the server verifies (v2).
-fn signed_payload(method: &str, path: &str, body_hash: &str, ts_ms: u128, nonce: &str) -> String {
+pub(crate) fn signed_payload(method: &str, path: &str, body_hash: &str, ts_ms: u128, nonce: &str) -> String {
     format!("v2\n{}\n{}\n{}\n{}\n{}", method.to_uppercase(), path, body_hash, ts_ms, nonce)
 }
 
@@ -149,14 +146,14 @@ fn sign_request(key: &SigningKey, method: &str, path: &str, body_hash: &str, ts_
 }
 
 /// 16 random bytes as 32 lower-case hex characters.
-fn new_nonce() -> String {
+pub(crate) fn new_nonce() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A body hash the page computed: 64 hex characters, normalised to lower case.
-fn clean_body_hash(raw: &str) -> Result<String, String> {
+pub(crate) fn clean_body_hash(raw: &str) -> Result<String, String> {
     let hash = raw.trim().to_ascii_lowercase();
     if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(hash)
@@ -359,9 +356,19 @@ fn with_session<T>(f: impl FnOnce(&mut Option<Session>) -> T) -> Result<T, Strin
     Ok(f(&mut slot))
 }
 
-/// Opens the keys at launch, off the main thread: the public key reaches the
-/// keychain (macOS) before the first write needs it.
+/// What the page is told about the Secure Enclave key: present or not.
+#[cfg(target_os = "macos")]
+pub(crate) fn secure_enclave_status(present: bool) -> PersonKeyStatus {
+    let state = if present { KeyState::Ok } else { KeyState::Missing };
+    PersonKeyStatus { state: state.name(), remedy: state.remedy(), managed: false }
+}
+
+/// Opens the keys at launch, off the main thread. On macOS nothing to do: the Secure
+/// Enclave key is created on the person's explicit request, never at launch.
 pub fn warm_up(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app;
+    #[cfg(not(target_os = "macos"))]
     std::thread::spawn(move || {
         let store = system_store(&app);
         let _ = with_session(|slot| {
@@ -370,7 +377,15 @@ pub fn warm_up(app: tauri::AppHandle) {
     });
 }
 
-/// The 32 raw bytes of the PUBLIC key, base64.
+/// The raw bytes of the PUBLIC key, base64 (32 for Ed25519, 64 for the Secure Enclave P-256 key).
+/// On macOS the key is created here when there is none: that is the person's choice to enrol.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
+    crate::person_key_se::public_key(&app, true)
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
     let store = system_store(&app);
@@ -385,20 +400,60 @@ pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
 
 /// Signs a request: `"{ts_ms}.{nonce}.{base64 signature}"` over the v2 payload.
 /// `path` is pathname+search, `body_hash` the sha256 hex of the body bytes.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String) -> Result<String, String> {
+    crate::person_key_se::sign_request(&app, &method, &path, &body_hash)
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String) -> Result<String, String> {
     let store = system_store(&app);
     with_session(|slot| sign_with(slot, &store, &method, &path, &body_hash))?
 }
 
-/// The verdict on the key, for the alarm. `retry` opens the keychain again.
+/// Signs `enroll\n<new key>` with the current key: the proof that the person, not an agent, replaces the key.
+#[tauri::command(async)]
+pub fn person_sign_enroll(app: tauri::AppHandle, public_key: String) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    return crate::person_key_se::sign_raw(&app, format!("enroll\n{}", public_key.trim()).as_bytes());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let store = system_store(&app);
+        with_session(|slot| {
+            let session = current(slot, &store, false);
+            let key = session.key.as_ref().ok_or_else(|| "no signing key".to_string())?;
+            Ok(STANDARD.encode(key.sign(format!("enroll\n{}", public_key.trim()).as_bytes()).to_bytes()))
+        })?
+    }
+}
+
+/// The verdict on the key, for the alarm. `retry` opens the keychain again (off macOS).
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_key_status(app: tauri::AppHandle, retry: Option<bool>) -> Result<PersonKeyStatus, String> {
+    let _ = retry;
+    Ok(secure_enclave_status(crate::person_key_se::exists(&app)?))
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_key_status(app: tauri::AppHandle, retry: Option<bool>) -> Result<PersonKeyStatus, String> {
     let store = system_store(&app);
     with_session(|slot| current(slot, &store, retry.unwrap_or(false)).status())
 }
 
-/// The person's explicit choice to trust THIS app's key (the alarm button).
+/// The person's explicit choice to trust THIS app's key (the alarm button). On macOS it makes the
+/// Secure Enclave key when there is none; the page then registers it with the server.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_key_replace(app: tauri::AppHandle) -> Result<PersonKeyStatus, String> {
+    crate::person_key_se::public_key(&app, true)?;
+    Ok(secure_enclave_status(true))
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_key_replace(app: tauri::AppHandle) -> Result<PersonKeyStatus, String> {
     let store = system_store(&app);

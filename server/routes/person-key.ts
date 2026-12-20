@@ -1,13 +1,15 @@
 /**
- * POST /api/person-key  {publicKey, replaceSignature?}
- *   The desktop app registers the PUBLIC half of its signing key (card 023cba88), where the server has a
- *   registration door at all. On macOS it has none (409): the app writes the key into the system keychain
- *   and the server reads it from there. Elsewhere the first key wins and a change needs the current key's
- *   signature (`lib/person-signature.ts`).
+ * POST /api/person-key  {publicKey, replaceSignature?, code?}
+ *   The app registers the PUBLIC half of its signing key (cards 023cba88, b08e24b5). The same key again is a
+ *   no-op; another key needs the current key's signature or a code from the owner's verified channel; the
+ *   first key needs the code too when a channel is configured (`lib/person-signature.ts`).
+ * POST /api/person-key/code
+ *   Sends a one-time code on the configured channel (`lib/person-key-code.ts`). 501 when none is configured.
  * GET  /api/person-key
- *   `{enrolled, fingerprint}`: the app uses it to know signing is live. Never returns the key.
+ *   `{enrolled, fingerprint, codeChannel}`: the app uses it to know signing is live. Never returns the key.
  */
 import type { AppContext, RouteHandler } from "../types";
+import { sendPersonKeyCode } from "../lib/person-key-code";
 import { enrollPersonKey, personKeyStatus } from "../lib/person-signature";
 import { onPersonKeyChange } from "../lib/person-key-store";
 import { resolveRequestSigner } from "../lib/request-signer";
@@ -18,13 +20,19 @@ export function createPersonKeyRoutes(ctx: AppContext): RouteHandler {
   // A change of the registered key reaches every screen, whoever observed it.
   onPersonKeyChange((change) => ctx.broadcastToAll?.(change));
   return async function personKeyRoutes(req, _url, pathname, method) {
-    if (pathname !== "/api/person-key") return null;
     const home = topicsHome();
+    if (pathname === "/api/person-key/code") {
+      if (method !== "POST") return null;
+      if (resolveRequestSigner(req, db, home).kind !== "human") return json({ error: "only the app asks for a code", code: "person_only" }, 403);
+      const sent = await sendPersonKeyCode();
+      return sent.ok ? json({ sent: true }, 202) : json({ error: sent.error }, sent.status);
+    }
+    if (pathname !== "/api/person-key") return null;
     if (method === "GET") return json(await personKeyStatus(home));
     if (method !== "POST") return null;
     if (resolveRequestSigner(req, db, home).kind !== "human") return json({ error: "only the app enrols its key", code: "person_only" }, 403);
     const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;
-    const outcome = await enrollPersonKey(home, body.publicKey, body.replaceSignature);
+    const outcome = await enrollPersonKey(home, body.publicKey, body.replaceSignature, body.code);
     return outcome.ok ? json({ enrolled: true, replaced: outcome.replaced }) : json({ error: outcome.error }, outcome.status);
   };
 }

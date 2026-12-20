@@ -15,7 +15,8 @@ import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import { isTauri } from '@/lib/shell';
-import { readPersonKeyStatus, replacePersonKey, type PersonKeyStatus } from '@/lib/shell/personKey';
+import { apiFetch } from '@/lib/shell/net';
+import { enrollPersonKey, readPersonKeyStatus, replacePersonKey, requestPersonKeyCode, subscribeEnrollNeed, type EnrollNeed, type PersonKeyStatus } from '@/lib/shell/personKey';
 import { subscribeFrames } from '@/lib/wsFrameBus';
 import { useT } from '@/hooks/useT';
 import { Button } from '@/ui/primitives/Button';
@@ -33,6 +34,9 @@ function PersonKeyAlarm() {
   const tr = useT();
   const { info } = useToast();
   const [alarm, setAlarm] = useState<PersonKeyStatus | null>(null);
+  const [need, setNeed] = useState<EnrollNeed>(null);
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState('');
   const show = useCallback((status: PersonKeyStatus | null) => {
     if (status) setAlarm(status.state === 'ok' ? null : status);
   }, []);
@@ -46,6 +50,7 @@ function PersonKeyAlarm() {
   useEffect(() => {
     // The verdict is the shell's: only the desktop app has a key to judge.
     if (isTauri) void readPersonKeyStatus().then(show);
+    const offNeed = subscribeEnrollNeed(setNeed);
     const off = subscribeFrames(
       (frame) => {
         const f = frame as { from?: string | null; to?: string | null };
@@ -58,10 +63,11 @@ function PersonKeyAlarm() {
     );
     return () => {
       off();
+      offNeed();
     };
   }, [show]);
 
-  const visible = alarm != null && alarm.state !== 'ok';
+  const visible = (alarm != null && alarm.state !== 'ok') || need != null;
   // The banner takes room in the layout: the app root pads itself by this height
   // (`--person-key-alarm-h`, read in App.tsx), so the sidebar head starts below it.
   useEffect(() => {
@@ -81,6 +87,52 @@ function PersonKeyAlarm() {
     };
   }, [visible, banner]);
 
+  if (need != null) {
+    const confirm = () => void enrollPersonKey(apiFetch, code.trim()).then(() => setCode(''));
+    return createElement(
+      'div',
+      {
+        ref: setBanner,
+        role: 'alert',
+        'data-testid': 'person-key-alarm',
+        className: 'fixed inset-x-0 top-0 z-[10000] flex flex-wrap items-center gap-2 px-3 py-2 border-b border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 text-mini font-medium shadow-lg',
+      },
+      createElement(ShieldAlert, { size: 14, className: 'flex-shrink-0' }),
+      createElement('span', { 'data-testid': 'person-key-alarm-text', className: 'flex-1 min-w-0 break-words' }, tr(need === 'code' ? 'personKey.need.code' : 'personKey.need.channel')),
+      need === 'code' && !sent
+        ? createElement(Button, {
+            variant: 'ghost',
+            size: 'sm',
+            testId: 'person-key-send-code',
+            className: 'flex-shrink-0 !text-amber-900 underline dark:!text-amber-100',
+            onClick: () => void requestPersonKeyCode(apiFetch).then((ok) => setSent(ok)),
+            children: tr('personKey.action.sendCode'),
+          })
+        : null,
+      need === 'code' && sent
+        ? createElement('input', {
+            'data-testid': 'person-key-code-input',
+            inputMode: 'numeric',
+            maxLength: 6,
+            value: code,
+            placeholder: '000000',
+            'aria-label': tr('personKey.need.codeLabel'),
+            onChange: (e: { target: { value: string } }) => setCode(e.target.value.replace(/\D/g, '')),
+            className: 'w-24 rounded border border-amber-400 bg-white/70 px-2 py-1 text-mini text-amber-950 dark:bg-black/30 dark:text-amber-50',
+          })
+        : null,
+      need === 'code' && sent
+        ? createElement(Button, {
+            variant: 'ghost',
+            size: 'sm',
+            testId: 'person-key-confirm-code',
+            className: 'flex-shrink-0 !text-amber-900 underline dark:!text-amber-100',
+            onClick: confirm,
+            children: tr('personKey.action.confirmCode'),
+          })
+        : null,
+    );
+  }
   if (!alarm || alarm.state === 'ok') return null;
   const canReplace = alarm.state !== 'keychain_error';
   return createElement(

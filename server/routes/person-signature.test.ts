@@ -13,15 +13,16 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sign } from "node:crypto";
 import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
+import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
 import { onPersonKeyChange } from "../lib/person-key-store";
-import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, personRequest, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, newSecureEnclaveKey, personRequest, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
 import { topicsHome } from "../services/daemon-state";
 import { createPersonKeyRoutes } from "./person-key";
 import type { AppContext } from "../types";
@@ -204,7 +205,7 @@ describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => 
     };
     const k = newKey();
     // The first look at a boot only records: nothing changed that this process knows of.
-    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null });
+    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null, codeChannel: false });
     expect((await call("POST", DAEMON_TOKEN, { publicKey: k.raw })).status).toBe(403);
     expect((await call("POST", INTERFACE_MARK, { publicKey: k.raw })).status).toBe(200);
     const got = await (await call("GET", {})).json() as { enrolled: boolean; fingerprint: string };
@@ -214,102 +215,105 @@ describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => 
     expect(sent).toEqual([{ type: "person-key:changed", from: null, to: got.fingerprint }]);
     // A key that disappears from under the server is seen on the next read.
     clearTestKey();
-    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null });
+    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null, codeChannel: false });
     expect(sent.at(-1)).toEqual({ type: "person-key:changed", from: got.fingerprint, to: null });
   });
 });
 
-describe("PERSON-SIG-05: macOS reads the key from the keychain and has no door to write it", () => {
-  const savedEnv = { store: process.env.TOPICS_PERSON_KEY_STORE, bin: process.env.TOPICS_PERSON_KEY_SECURITY_BIN };
+describe("PERSON-SIG-05: the Secure Enclave key, and a process of the same user without the gesture", () => {
+  const savedCommand = process.env.TOPICS_PERSON_KEY_CODE_COMMAND;
+  const savedCompat = process.env.TOPICS_PERSON_COMPAT;
   let dir = "";
-  /** A stand-in for `security`: prints the content of `key` (or fails) and records its arguments. */
-  function fakeSecurity(): { keyFile: string; calls: () => number } {
-    dir = mkdtempSync(join(tmpdir(), "fake-security-"));
-    const script = join(dir, "security");
-    const keyFile = join(dir, "key");
-    writeFileSync(script, `#!/bin/sh\necho "$@" >> "${dir}/args"\n[ -f "${keyFile}" ] || exit 44\ncat "${keyFile}"\n`);
-    chmodSync(script, 0o755);
-    process.env.TOPICS_PERSON_KEY_STORE = "keychain";
-    process.env.TOPICS_PERSON_KEY_SECURITY_BIN = script;
-    return { keyFile, calls: () => { try { return readFileSync(join(dir, "args"), "utf8").trim().split("\n").length; } catch { return 0; } } };
+  /** Gives the server a channel that appends what it receives (the code) to a file the test reads: the owner's phone. */
+  function phone(): () => string {
+    dir = mkdtempSync(join(tmpdir(), "phone-"));
+    const inbox = join(dir, "inbox");
+    const script = join(dir, "deliver.js");
+    writeFileSync(script, `require("node:fs").appendFileSync(${JSON.stringify(inbox)}, require("node:fs").readFileSync(0, "utf8"));`);
+    process.env.TOPICS_PERSON_KEY_CODE_COMMAND = `"${process.execPath}" "${script}"`;
+    return () => { try { return readFileSync(inbox, "utf8").slice(-6); } catch { return ""; } };
   }
+  const routeCall = async (method: string, target: string, headers: Record<string, string>, body?: unknown) => {
+    const ctx = { db, json: (d: unknown, s = 200) => Response.json(d, { status: s }), readJSON: async (r: Request) => r.json() } as unknown as AppContext;
+    const req = await personRequest(method, target, { headers, body });
+    return createPersonKeyRoutes(ctx)(req, new URL(req.url), new URL(req.url).pathname, method) as Promise<Response>;
+  };
+  beforeEach(() => { resetPersonKeyCodeForTests(); });
   afterEach(() => {
-    if (savedEnv.store === undefined) delete process.env.TOPICS_PERSON_KEY_STORE; else process.env.TOPICS_PERSON_KEY_STORE = savedEnv.store;
-    if (savedEnv.bin === undefined) delete process.env.TOPICS_PERSON_KEY_SECURITY_BIN; else process.env.TOPICS_PERSON_KEY_SECURITY_BIN = savedEnv.bin;
+    if (savedCommand === undefined) delete process.env.TOPICS_PERSON_KEY_CODE_COMMAND; else process.env.TOPICS_PERSON_KEY_CODE_COMMAND = savedCommand;
+    if (savedCompat === undefined) delete process.env.TOPICS_PERSON_COMPAT; else process.env.TOPICS_PERSON_COMPAT = savedCompat;
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = "";
   });
 
-  test("the registered key is read from the keychain tool with the service and account the app writes", async () => {
-    const fake = fakeSecurity();
-    const k = newKey();
-    writeFileSync(fake.keyFile, `${k.raw}\n`);
+  test("a P-256 signature (what the Secure Enclave makes) passes, another key's signature does not", async () => {
+    const se = await enrollTestKey(newSecureEnclaveKey());
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: se.privateKey }))).toBe(true);
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: newSecureEnclaveKey().privateKey }))).toBe(false);
     expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(false);
-    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: k.privateKey }))).toBe(true);
-    expect(readFileSync(join(dir, "args"), "utf8")).toContain("find-generic-password -s io.armonia.topics -a person-public-key -w");
   });
 
-  test("a read is reused for 5 s, then taken again", async () => {
-    const fake = fakeSecurity();
-    writeFileSync(fake.keyFile, `${newKey().raw}\n`);
-    const realNow = Date.now;
-    try {
-      await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }));
-      await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }));
-      expect(fake.calls()).toBe(1);
-      Date.now = () => realNow() + 6_000;
-      await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }));
-      expect(fake.calls()).toBe(2);
-    } finally { Date.now = realNow; }
+  test("without a key, macOS refuses the reserved actions: deleting the key file reopens nothing", async () => {
+    delete process.env.TOPICS_PERSON_COMPAT;
+    const onMac = process.platform === "darwin";
+    await enrollTestKey(newSecureEnclaveKey());
+    clearTestKey(); // what an agent of the same user can do to the files
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(!onMac);
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(false);
   });
 
-  test("a failing tool or a malformed value reads as no key: compat applies, never a half-enrolled state", async () => {
-    fakeSecurity(); // no key file: the tool exits 44
-    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(true);
-    const bad = fakeSecurity();
-    writeFileSync(bad.keyFile, "not a key\n");
-    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(true);
+  test("a process of the same user cannot replace the public key: no signature, a wrong signature, a guessed code", async () => {
+    const se = await enrollTestKey(newSecureEnclaveKey());
+    const read = phone();
+    const mine = newSecureEnclaveKey(); // the agent's own software key
+    const home = topicsHome();
+    expect((await enrollPersonKey(home, mine.raw, undefined)).ok).toBe(false);
+    expect((await enrollPersonKey(home, mine.raw, sign("sha256", Buffer.from(`enroll\n${mine.raw}`), mine.privateKey).toString("base64"))).ok).toBe(false);
+    expect((await enrollPersonKey(home, mine.raw, undefined, "000000")).ok).toBe(false);
+    expect(read()).toBe(""); // nothing was ever sent, so no code exists to guess
+    // Through the route too, with the interface mark an agent can write.
+    expect((await routeCall("POST", "/api/person-key", INTERFACE_MARK, { publicKey: mine.raw })).status).toBe(403);
+    // The agent cannot sign as the person either: it lacks the private half.
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: mine.privateKey }))).toBe(false);
+    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: se.privateKey }))).toBe(true);
   });
 
-  test("a key seen once is pinned: deleting it or swapping it for another refuses, never falls back to compat", async () => {
-    const fake = fakeSecurity();
-    const k = newKey();
-    writeFileSync(fake.keyFile, `${k.raw}\n`);
-    expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: k.privateKey }))).toBe(true);
-    const realNow = Date.now;
-    try {
-      Date.now = () => realNow() + 6_000;
-      rmSync(fake.keyFile);
-      expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(false);
-      const other = newKey();
-      writeFileSync(fake.keyFile, `${other.raw}\n`);
-      Date.now = () => realNow() + 12_000;
-      expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: other.privateKey }))).toBe(false);
-    } finally { Date.now = realNow; }
+  test.skipIf(process.platform === "win32")("the person replaces the key with the old key's signature, or with the code from the phone, once", async () => {
+    const old = await enrollTestKey(newSecureEnclaveKey());
+    const read = phone();
+    const next = newSecureEnclaveKey();
+    const home = topicsHome();
+    const proof = sign("sha256", Buffer.from(`enroll\n${next.raw}`), old.privateKey).toString("base64");
+    expect(await enrollPersonKey(home, next.raw, proof)).toEqual({ ok: true, replaced: true });
+    // Key lost: the code is the way, and it works once.
+    const lostFor = newSecureEnclaveKey();
+    expect((await routeCall("POST", "/api/person-key/code", INTERFACE_MARK)).status).toBe(202);
+    const code = read();
+    expect(code).toMatch(/^\d{6}$/);
+    expect((await routeCall("POST", "/api/person-key/code", INTERFACE_MARK)).status).toBe(429);
+    expect((await enrollPersonKey(home, lostFor.raw, undefined, code)).ok).toBe(true);
+    expect((await enrollPersonKey(home, newSecureEnclaveKey().raw, undefined, code)).ok).toBe(false);
   });
 
-  test("POST /api/person-key answers 409: the server has no registration door on macOS", async () => {
-    fakeSecurity();
-    const ctx = { db, json: (d: unknown, s = 200) => Response.json(d, { status: s }), readJSON: async (r: Request) => r.json() } as unknown as AppContext;
-    const req = await personRequest("POST", "/api/person-key", { headers: INTERFACE_MARK, body: { publicKey: newKey().raw } });
-    const res = await createPersonKeyRoutes(ctx)(req, new URL(req.url), "/api/person-key", "POST") as Response;
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: string }).error).toContain("system keychain");
+  test.skipIf(process.platform === "win32")("with a channel configured the first key needs the code; with none, a code can never be valid", async () => {
+    const read = phone();
+    const first = newSecureEnclaveKey();
+    expect((await enrollPersonKey(topicsHome(), first.raw, undefined)).ok).toBe(false);
+    await routeCall("POST", "/api/person-key/code", INTERFACE_MARK);
+    expect((await enrollPersonKey(topicsHome(), first.raw, undefined, read())).ok).toBe(true);
+    delete process.env.TOPICS_PERSON_KEY_CODE_COMMAND;
+    expect((await routeCall("POST", "/api/person-key/code", INTERFACE_MARK)).status).toBe(501);
+    expect((await enrollPersonKey(topicsHome(), newSecureEnclaveKey().raw, undefined, "123456")).ok).toBe(false);
   });
 
-  test("a change seen on a read is broadcast", async () => {
-    const seen: unknown[] = [];
-    const fake = fakeSecurity();
-    await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }));
-    onPersonKeyChange((c) => seen.push(c));
-    const k = newKey();
-    writeFileSync(fake.keyFile, `${k.raw}\n`);
-    const realNow = Date.now;
-    try {
-      Date.now = () => realNow() + 6_000;
-      await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }));
-    } finally { Date.now = realNow; }
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ type: "person-key:changed", from: null });
+  test.skipIf(process.platform === "win32")("five wrong codes void the code", async () => {
+    await enrollTestKey(newSecureEnclaveKey());
+    const read = phone();
+    await routeCall("POST", "/api/person-key/code", INTERFACE_MARK);
+    const right = read();
+    const wrong = right === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) expect((await enrollPersonKey(topicsHome(), newSecureEnclaveKey().raw, undefined, wrong)).ok).toBe(false);
+    expect((await enrollPersonKey(topicsHome(), newSecureEnclaveKey().raw, undefined, right)).ok).toBe(false);
   });
 });

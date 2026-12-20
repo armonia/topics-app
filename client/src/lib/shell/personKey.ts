@@ -1,7 +1,7 @@
 // The person's signature on the requests that change things (card 023cba88, v2).
 //
-// The desktop shell holds an Ed25519 private key in the system keychain (Rust:
-// `person_key.rs`). Every write to the data server carries a signature over
+// The desktop shell holds the private key (Rust: `person_key.rs`): in the Secure
+// Enclave on macOS (P-256, Touch ID at every signature), in the keychain elsewhere (Ed25519). Every write to the data server carries a signature over
 // `v2 / METHOD / path+query / sha256(body) / timestamp / nonce`, which the
 // server checks against the PUBLIC key registered once. An agent that runs on
 // this machine can add the interface mark to a curl, but it cannot read the key
@@ -108,16 +108,36 @@ export async function personSignatureHeader(method: string, path: string, body: 
 /** What `enrollPersonKey` needs to reach the server: `apiFetch`, injected so this file stays below `net.ts`. */
 type Send = (path: string, init?: RequestInit) => Promise<Response>;
 
+/** Why the server did not take this app's key: it wants the code from the owner's verified channel, or has no channel. */
+export type EnrollNeed = 'code' | 'no_channel' | null;
+
+let enrollNeed: EnrollNeed = null;
+const needListeners = new Set<(need: EnrollNeed) => void>();
+
+function setEnrollNeed(next: EnrollNeed): void {
+  if (next === enrollNeed) return;
+  enrollNeed = next;
+  for (const listener of needListeners) listener(next);
+}
+
+/** What the alarm shows about enrolment: the current need, and a subscription to its changes. */
+export function subscribeEnrollNeed(listener: (need: EnrollNeed) => void): () => void {
+  needListeners.add(listener);
+  listener(enrollNeed);
+  return () => {
+    needListeners.delete(listener);
+  };
+}
+
+const JSON_MARKED = { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' };
+
 /**
- * Registers the app's public key with the server where the page has to
- * (Linux, Windows: first one wins, the server keeps it). Safe to call at every
- * start: an already enrolled key answers ok. On macOS the shell writes the
- * key into the keychain itself and the server answers 409 to this POST, so the
- * page does not send it. Returns whether the server holds this app's key afterwards.
+ * Registers the app's public key with the server. Safe to call at every start: the key the server already
+ * holds answers ok. A different key, or a first key where a verified channel is configured, is refused (403)
+ * until the person sends back the code from that channel (`requestPersonKeyCode`, then `code` here); the
+ * refusal is published to `subscribeEnrollNeed`. Returns whether the server holds this app's key afterwards.
  */
-export async function enrollPersonKey(send: Send): Promise<boolean> {
-  const status = await readPersonKeyStatus();
-  if (status?.managed) return false;
+export async function enrollPersonKey(send: Send, code?: string): Promise<boolean> {
   let publicKey: string;
   try {
     publicKey = await tauriInvoke<string>('person_public_key');
@@ -128,10 +148,27 @@ export async function enrollPersonKey(send: Send): Promise<boolean> {
   try {
     const res = await send('/api/person-key', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
-      body: JSON.stringify({ publicKey }),
+      headers: JSON_MARKED,
+      body: JSON.stringify(code ? { publicKey, code } : { publicKey }),
     });
-    return res.ok;
+    if (res.ok) {
+      setEnrollNeed(null);
+      return true;
+    }
+    if (res.status === 403) {
+      const status = await send('/api/person-key').then((r) => r.json() as Promise<{ codeChannel?: boolean }>).catch(() => null);
+      setEnrollNeed(status?.codeChannel ? 'code' : 'no_channel');
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** Asks the server to send a one-time code on the owner's verified channel. True when it was sent. */
+export async function requestPersonKeyCode(send: Send): Promise<boolean> {
+  try {
+    return (await send('/api/person-key/code', { method: 'POST', headers: JSON_MARKED, body: '{}' })).ok;
   } catch {
     return false;
   }
