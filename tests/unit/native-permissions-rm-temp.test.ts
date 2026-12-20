@@ -68,3 +68,38 @@ describe("rm of regenerable folders in a worktree (card f6bfeb10)", () => {
     }
   });
 });
+
+/** @covers RT-14 */
+describe("rm under the folders the person listed (card 047a51be)", () => {
+  const decideWith = (command: string, deletableFolders: string[] = []) =>
+    decide("bash", { command }, "auto-apply", { deletableFolders, cwd: "/data/wt/proj/card" }).allow;
+  const folders = ["/srv/offload"];
+
+  test("an empty list refuses every recursive rm outside a worktree, local and over ssh", () => {
+    expect(decideWith("ssh host rm -rf /srv/offload/f02")).toBe(false);
+    expect(decideWith("rm -rf /srv/offload/f02")).toBe(false);
+    expect(decideWith("ssh host rm -rf /var/tmp/f02")).toBe(false);
+  });
+  test("an entry opens only its own subtree", () => {
+    expect(decideWith("ssh host rm -rf /srv/offload/f02", folders)).toBe(true);
+    expect(decideWith("ssh -q host rm -r -- /srv/offload/a /srv/offload/b/c", folders)).toBe(true);
+    expect(decideWith("ssh host rm -rf /srv/offload", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf /srv/offload2/x", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf /srv/offload/../etc", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf /srv/offload/a /srv/other/b", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf node_modules", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf /", ["/"])).toBe(false);
+  });
+  test("shell syntax in a remote argument is refused (the four review cases)", () => {
+    for (const arg of ["a;reboot", "a>/home/u/x.db", "a|sh", "a&b", "a<b", "a`id`", "a$x", "a$(id)"]) {
+      expect(decideWith(`ssh host rm -rf '/srv/offload/${arg}'`, folders)).toBe(false);
+    }
+    expect(decideWith(`ssh host rm -rf "/srv/offload/a;reboot"`, folders)).toBe(false);
+    expect(decideWith(`ssh host rm -rf '/srv/offload/a\nreboot'`, folders)).toBe(false);
+  });
+  test("unquoted syntax does not slip the remote command through either", () => {
+    expect(decideWith("ssh host rm -rf /srv/offload/a;reboot", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf /srv/offload/a>/home/u/x.db", folders)).toBe(false);
+    expect(decideWith("ssh host rm -rf /srv/offload/a|sh", folders)).toBe(false);
+  });
+});
