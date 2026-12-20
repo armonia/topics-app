@@ -45,6 +45,8 @@ const IT: Dict = {
   'usage.todayTail': 'oggi {tokens} tok · {eur}',
   'accounts.hot.week': 'sett. {pct}%',
   'accounts.hot.fiveH': '5h {pct}%',
+  'accounts.hot.named': '{provider} {pct}%',
+  'accounts.hot.others': 'Altri piani in uso: {list}',
   'accounts.hot.title': 'Quota più calda: {who}, {window} {pct}%',
   'accounts.window.week': 'settimana',
   'accounts.window.fiveH': '5 ore',

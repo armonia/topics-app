@@ -134,6 +134,7 @@ describe("MCP stdio server (subprocess)", () => {
       "create_scheduled_job", "list_scheduled_jobs", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "ask_user_question",
       "show_view",
+      "phone_test",
       // Il canale di permesso, pubblicato sempre: lo designa
       // `--permission-prompt-tool` e la CLI lo toglie da sé dall'elenco che
       // il modello vede. Non esiste una combinazione in cui la CLI lo cerchi
