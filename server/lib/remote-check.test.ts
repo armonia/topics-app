@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { CheckRun, ReviewCheck } from "../../shared/board-contract";
-import { remoteCommand, withRemoteFallback } from "./remote-check";
+import { isHeavyCheck, remoteCommand, withRemoteFallback } from "./remote-check";
 
 const TEMPLATE = "contact-node {cwd} {cmd}";
 const heavy: ReviewCheck = { name: "e2e", cmd: "bun run test:e2e" };
@@ -15,6 +15,12 @@ function run(over: Partial<CheckRun>): CheckRun {
 }
 
 describe("remote heavy checks", () => {
+  test("builds are heavy too; lint and typecheck stay local", () => {
+    expect(isHeavyCheck("bun run build")).toBe(true);
+    expect(isHeavyCheck("bun run typecheck")).toBe(false);
+    expect(isHeavyCheck("bun run lint")).toBe(false);
+  });
+
   test("contact exits 255: the check runs locally", async () => {
     const seen: string[] = [];
     const exec = withRemoteFallback<O>(async (c) => {
