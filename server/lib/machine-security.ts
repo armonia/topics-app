@@ -15,7 +15,11 @@ import { coded, WHY_CODE } from "./machine-security-msgs";
 import { assessFirewall, hasGlobalIpv6, parseListenSockets, type FirewallVerdict, type ListenSocket } from "./machine-firewall";
 import { zonedParts } from "./device-time-zone";
 import { compareVersions } from "../../shared/modelMergeKey";
-import type { CheckMsg, AccessFacts, CheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
+import { optionalHealthChecks } from "./machine-health-probes";
+import { clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner } from "./machine-probe-env";
+import type { CheckMsg, AccessFacts, CheckKey, SecurityCheckKey, CheckStatus, MachineSecurityReport, SecurityCheck, SecurityStatus } from "../../shared/machine-health";
+
+export { clip, whyNoAnswer, type ProbeEnv, type RunResult, type Runner };
 
 /** Deadline of a probe. */
 export const PROBE_TIMEOUT_MS = 5_000;
@@ -25,8 +29,6 @@ const MAC_LOG_TIMEOUT_MS = 20_000;
 export const PENDING_WARN_DAYS = 7;
 /** A Linux reboot-required flag older than this = warning (the patch is installed but not active). */
 const REBOOT_WARN_MS = 24 * 3_600_000;
-/** Maximum length of a check sentence (file contract). */
-export const DETAIL_MAX = 60;
 const DAY_MS = 86_400_000;
 /** Failed logins in 24 h above which even a key-only server deserves a warning. */
 const FAILED_LOGINS_WARN = 1000;
@@ -39,38 +41,9 @@ const XPROTECT_WARN_DAYS = 30;
 /** Ports that must not be reachable from outside: databases, telnet, remote desktop. */
 const RISKY_PORTS = new Set([21, 23, 3389, 5900, 3306, 5432, 6379, 11211, 27017, 9200]);
 
-export interface RunResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-  timedOut: boolean;
-  /** The command does not exist on this machine. */
-  missing: boolean;
-}
-
-export type Runner = (argv: string[], timeoutMs?: number) => Promise<RunResult>;
-
-export interface ProbeEnv {
-  platform: NodeJS.Platform;
-  run: Runner;
-  /** Text of a file, `null` if missing or unreadable. */
-  readFile: (path: string) => Promise<string | null>;
-  /** File names of a folder, `null` if missing or unreadable. */
-  listDir: (path: string) => Promise<string[] | null>;
-  /** Last modification of a file in ms, `null` if missing. */
-  mtimeMs: (path: string) => Promise<number | null>;
-  /** Topics' app data folder (where `harness-sync.json` lives). */
-  appDataDir: string;
-  now: () => number;
-}
 
 const SEVERITY: Record<CheckStatus, number> = { ok: 0, info: 0, unknown: -1, warn: 1, problem: 2 };
 
-/** Cuts a sentence to the contract maximum, with an ellipsis. */
-export function clip(text: string, max = DETAIL_MAX): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
-}
 
 /**
  * The worst of the checks, with `info` not counting. An `unknown` does not stain
@@ -90,13 +63,6 @@ export function worstStatus(checks: ReadonlyArray<Pick<SecurityCheck, "status">>
   return worst >= 2 ? "problem" : worst === 1 ? "warn" : "ok";
 }
 
-/** Why a command gave no answer, in a sentence. */
-export function whyNoAnswer(r: RunResult): string {
-  if (r.missing) return "comando non disponibile";
-  if (r.timedOut) return "nessuna risposta in tempo";
-  if (/permission denied|not permitted|operation not permitted|must be root|need to be root|access is denied|accesso negato/i.test(r.stderr)) return "permessi insufficienti";
-  return "lettura non riuscita";
-}
 
 function ok(r: RunResult): boolean {
   return !r.missing && !r.timedOut && r.code === 0;
@@ -689,13 +655,13 @@ export function composeAccess(f: AccessFacts): SecurityCheck {
 
 type Probe = (env: ProbeEnv) => Promise<SecurityCheck | AccessCheck>;
 
-const PROBES: Record<string, Record<CheckKey, Probe> | undefined> = {
+const PROBES: Record<string, Record<SecurityCheckKey, Probe> | undefined> = {
   darwin: { updates: macUpdates, disk: macDisk, access: macAccess, antivirus: macAntivirus },
   linux: { updates: linuxUpdates, disk: linuxDisk, access: linuxAccess, antivirus: linuxAntivirus },
   win32: { updates: winUpdates, disk: winDisk, access: winAccess, antivirus: winAntivirus },
 };
 
-const KEYS: CheckKey[] = ["updates", "disk", "access", "antivirus"];
+const KEYS: SecurityCheckKey[] = ["updates", "disk", "access", "antivirus"];
 
 /** A runner that does not repeat the same command within one round (two probes read the same register). */
 function memoRunner(run: Runner): Runner {
@@ -714,7 +680,7 @@ export function probeUnavailableReport(nowMs: number): MachineSecurityReport {
   return { checked_at: Math.floor(nowMs / 1000), status: "unknown", checks };
 }
 
-/** This machine's four probes, in parallel; every failure becomes an `unknown`, never an exception. */
+/** This machine's four probes, in parallel, then the optional health checks; every failure becomes an `unknown`, never an exception. */
 export async function probeMachineSecurity(env: ProbeEnv): Promise<MachineSecurityReport> {
   const probes = PROBES[env.platform];
   const shared: ProbeEnv = { ...env, run: memoRunner(env.run) };
@@ -727,5 +693,7 @@ export async function probeMachineSecurity(env: ProbeEnv): Promise<MachineSecuri
       return check;
     } catch { return unknown(key, "Controllo", "lettura non riuscita"); }
   }));
+  // Pressure, services, backup: present only where they apply, after the four security checks.
+  checks.push(...await optionalHealthChecks(shared));
   return { checked_at: Math.floor(env.now() / 1000), status: worstStatus(checks), checks, ...(accessFacts ? { access_facts: accessFacts } : {}) };
 }
