@@ -46,7 +46,7 @@ describe("rientro automatico delle card fermate dalla macchina", () => {
     expect(s.sweepMachineWaitedOut()).toEqual([]);
   });
 
-  test("an agent's repeated waits never park: the card stays in todo, waiting", () => {
+  test("an agent's repeated waits on the same condition park after the cap, and the machine sweep leaves them to a person", () => {
     const t = s.create({ projectId: PID, text: "card sul nodo", status: "todo" });
     for (let i = 0; i < WAIT_STREAK_CAP + 3; i++) {
       s.claim({ taskId: t.id, cap: 5, maxAttempts: 2 });
@@ -55,8 +55,8 @@ describe("rientro automatico delle card fermate dalla macchina", () => {
     }
     expect(s.sweepMachineWaitedOut()).toEqual([]);
     const now = s.get(t.id)!.task;
-    expect(now.status).toBe("todo");
-    expect(now.dispatchState).toBe("waiting");
+    expect(now.status).toBe("backlog");
+    expect(now.dispatchState).toBe(PARKED_WAITED_OUT);
   });
 
   test("tetto: dopo MACHINE_RETRY_CAP giri resta in backlog", () => {

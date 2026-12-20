@@ -67,3 +67,28 @@ describe("attesa riformulata", () => {
     expect(after.waitStreak).toBe(1);
   });
 });
+
+describe("attesa con data e ragione con numeri", () => {
+  let db: Database; let s: TaskService;
+  const clock = { t: Date.parse("2026-12-20T10:00:00.000Z") };
+  beforeEach(() => { clock.t = Date.parse("2026-12-20T10:00:00.000Z"); db = freshDb(); s = svc(db, clock); });
+
+  test("«ricontrollo dal 22/12»: una sola ripresa il 22/12", () => {
+    const t = s.create({ projectId: PID, text: "attesa datata", status: "todo" });
+    s.claim({ taskId: t.id, cap: 5, maxAttempts: 2 });
+    s.deferForWait({ taskId: t.id, reason: "ricontrollo dal 22/12", minutes: 15, by: "claude" });
+    expect(s.get(t.id)!.task.dispatchDeferredUntil).toBe("2026-12-22T00:00:00.000Z");
+  });
+
+  test("date e numeri non cambiano la chiave: la serie continua e parcheggia", () => {
+    const t = s.create({ projectId: PID, text: "picomatch", status: "todo" });
+    for (let i = 0; i < 8; i++) {
+      s.claim({ taskId: t.id, cap: 5, maxAttempts: 2 });
+      s.deferForWait({ taskId: t.id, reason: `Oggi è il ${10 + i}/12, picomatch 4.0.8 non uscito (${i} attese)`, minutes: 15, by: "claude" });
+      clock.t += 25 * 3600_000;
+      db.prepare("UPDATE tasks SET dispatch_deferred_until = NULL WHERE id = ?").run(t.id);
+      if (s.get(t.id)!.task.dispatchState === PARKED_WAITED_OUT) break;
+    }
+    expect(s.get(t.id)!.task.dispatchState).toBe(PARKED_WAITED_OUT);
+  });
+});

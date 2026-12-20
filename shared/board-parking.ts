@@ -149,7 +149,32 @@ export const WAIT_SERIES_MAX_MS = 4 * 60 * 60 * 1000;
  * giro. Cioè lo renderebbe un contatore che non conta niente.
  */
 export function waitReasonKey(reason: string): string {
-  return reason.trim().toLowerCase().replace(/\s+/g, ' ');
+  return reason
+    .toLowerCase()
+    // Dates, versions and counters ("19/12", "4.0.8", "54 attese") change on
+    // every restatement of the same wait, so they stay out of the identity.
+    .replace(/\d+(?:[/.:-]\d+)*/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?!\d)/i;
+
+/**
+ * «ricontrollo dal 22/12»: the date a wait names for itself, as epoch ms (UTC
+ * midnight), or null when there is none or it is not in the future. A wait with
+ * a date sleeps ONCE until then instead of being re-declared every window.
+ */
+export function parseWaitUntil(reason: string, nowMs: number): number | null {
+  const m = WAIT_UNTIL_RE.exec(reason);
+  if (!m) return null;
+  const day = Number(m[1]), month = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  let year = m[3] ? Number(m[3]) : new Date(nowMs).getUTCFullYear();
+  if (year < 100) year += 2000;
+  const at = Date.UTC(year, month - 1, day);
+  if (new Date(at).getUTCDate() !== day) return null;
+  return at > nowMs ? at : null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
