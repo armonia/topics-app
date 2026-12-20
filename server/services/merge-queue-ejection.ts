@@ -27,10 +27,30 @@ function stuckStep(job: GithubJob): { name: string; how: string } | null {
 }
 
 export type EjectionVerdict =
-  /** A job failed at a step of the code being merged: the agent has something to fix. */
+  /** A leaf job failed at a step of the code being merged: the agent has something to fix. */
   | { kind: "own"; job: GithubJob; step: string }
-  /** Only the runner's set-up broke (or no job says where): nothing points at the card. */
+  /** Only the infrastructure broke (runner set-up, lost runner, timeout, cancel): nothing points at the card. */
   | { kind: "environmental"; why: string };
+
+/**
+ * Jobs that only collect the result of other jobs (`needs:`): `unit` ("Every shard green"), `check`, `verdict`.
+ * They are red because a leaf job upstream was, so they never carry the blame: the leaf does.
+ * The 20/12 group of #4837 (run 50617962556) went back to the agent as `own unit Every shard green`
+ * while the shards had only lost their runner.
+ */
+const AGGREGATOR_JOB = /^(unit|check|verdict|inherited verdict)$/i;
+
+export const isAggregatorJob = (name: string): boolean => AGGREGATOR_JOB.test(name.trim());
+
+/** Why a leaf job is red for a reason that is not the code, or null when it may be the code's. */
+function infraCause(job: GithubJob, step: { name: string; how: string } | null): string | null {
+  if (job.conclusion === "cancelled") return `job ${job.name} cancelled (time limit, runner or superseded run)`;
+  if (job.conclusion === "timed_out") return `job ${job.name} timed out`;
+  if (step && isSetupStep(step.name)) return `job ${job.name} at the step "${step.name}" (${step.how})`;
+  // A failed job with no failing step never ran its code to a verdict: the runner lost communication with the server.
+  if (job.conclusion === "failure" && !step) return `job ${job.name} failed without a failing step (runner lost)`;
+  return null;
+}
 
 /** The rule, pure: the merge group's jobs in, whose red it is out. */
 export function classifyEjection(jobs: readonly GithubJob[]): EjectionVerdict {
@@ -38,8 +58,14 @@ export function classifyEjection(jobs: readonly GithubJob[]): EjectionVerdict {
   for (const job of jobs) {
     if (job.conclusion === "success" || job.conclusion === "skipped") continue;
     const step = stuckStep(job);
+    if (isAggregatorJob(job.name)) {
+      // Never the card's, but a hung runner set-up is still the environment's, whatever job carries it.
+      if (step && isSetupStep(step.name)) env.push(`job ${job.name} at the step "${step.name}" (${step.how})`);
+      continue;
+    }
     if (job.conclusion === "failure" && step && !isSetupStep(step.name)) return { kind: "own", job, step: step.name };
-    if (step && isSetupStep(step.name)) env.push(`job ${job.name} at the step "${step.name}" (${step.how})`);
+    const cause = infraCause(job, step);
+    if (cause) env.push(cause);
   }
   return { kind: "environmental", why: env.length ? env.join(", ") : "no job of the merge group names a step of the code" };
 }
