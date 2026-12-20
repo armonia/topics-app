@@ -4,6 +4,8 @@
  * Card 468346c5 came back to review 23 times in two days, each return waking
  * the coordinator. After MAX_REVIEW_BOUNCES sends back, the next one is refused:
  * the card stays in review and waits for the owner.
+ *
+ * @covers KANBAN-50
  */
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
