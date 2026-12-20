@@ -626,8 +626,8 @@ export interface TaskDispatcher {
    * down; onTurnEnd sees the `waiting` chip and leaves it be, and the periodic
    * tick re-dispatches once the window elapses. Returns the updated task.
    * `source: "machine"` is a wait no agent declared (a silent node): its retry
-   * opens no turn, so it keeps the wide streak cap, while an agent's wait stops
-   * at the second one (`AGENT_WAIT_STREAK_CAP`).
+   * opens no turn, so it keeps the wide streak cap, while an agent's wait parks
+   * only after its window ladder is spent and repeated (`AGENT_WAIT_STREAK_CAP`).
    */
   deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string): Task;
   /**
