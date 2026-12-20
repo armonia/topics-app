@@ -1810,10 +1810,10 @@ describe("attesa dichiarata: rimborso del tentativo e contatore separato", () =>
     expect(prima.dispatchState).toBe("waiting");
     expect(prima.dispatchAttempts).toBe(0);
     passa(16);
-    const seconda = attende(t.id, "la CI sta girando", 15, "agent");
-    expect(seconda.status).toBe("backlog");
-    expect(seconda.dispatchState).toBe(PARKED_WAITED_OUT);
-    expect(seconda.waitStreak).toBe(2);
+    const second = attende(t.id, "la CI sta girando", 15, "agent");
+    expect(second.status).toBe("backlog");
+    expect(second.dispatchState).toBe(PARKED_WAITED_OUT);
+    expect(second.waitStreak).toBe(2);
   });
 
   test("il tetto dell'agente è per ragione: una condizione NUOVA è un primo rimando", () => {
