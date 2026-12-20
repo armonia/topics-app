@@ -43,4 +43,35 @@ describe("attesa che nomina una card", () => {
     const row = db.query("SELECT dispatch_deferred_until AS d FROM tasks WHERE id = ?").get(waiter.id) as { d: string | null };
     expect(row.d).toBeNull();
   });
+
+  const released = (id: string) => {
+    const t = s.get(id)!.task;
+    const row = db.query("SELECT dispatch_deferred_until AS d FROM tasks WHERE id = ?").get(id) as { d: string | null };
+    return t.waitReason === null && t.waitStreak === 0 && t.dispatchState === "queued" && row.d === null;
+  };
+
+  test("la porta dell'approvazione in review scioglie l'attesa", () => {
+    const { blocker, waiter } = wait("C", (id) => `aspetta la card ${id.slice(0, 8)}`);
+    db.prepare("UPDATE tasks SET status = 'review', dispatch_state = NULL WHERE id = ?").run(blocker.id);
+    s.reviewDecision({ taskId: blocker.id, by: "umano", decision: "approve" });
+    expect(s.get(blocker.id)!.task.status).toBe("done");
+    expect(released(waiter.id)).toBe(true);
+  });
+
+  test("la porta del land (settleLanded) scioglie l'attesa", () => {
+    const { blocker, waiter } = wait("D", (id) => `aspetta la card ${id.slice(0, 8)}`);
+    db.prepare("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working' WHERE id = ?").run(blocker.id);
+    s.settleLanded({ taskId: blocker.id, by: "system", reason: "il codice è su main" });
+    expect(s.get(blocker.id)!.task.status).toBe("done");
+    expect(released(waiter.id)).toBe(true);
+  });
+
+  test("un'attesa composta («e la misura a 48 ore») tiene la sua finestra alla chiusura del blocco", () => {
+    const { blocker, waiter } = wait("E", (id) => `aspetta la card ${id.slice(0, 8)} e la misura a 48 ore`);
+    expect(s.get(waiter.id)!.task.blockedByTaskId).toBe(blocker.id);
+    s.update({ taskId: blocker.id, actor: "human", by: "test", patch: { status: "done" } });
+    const after = s.get(waiter.id)!.task;
+    expect(after.waitReason).toContain("48 ore");
+    expect(after.dispatchState).toBe("waiting");
+  });
 });

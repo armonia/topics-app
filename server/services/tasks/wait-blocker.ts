@@ -21,16 +21,31 @@ export function namedWaitBlocker(db: Database, text: string, waiterId: string): 
 }
 
 /**
+ * A wait that names a card AND another condition ("wait for card X and measure it at 48 hours") is
+ * compound: the card closing satisfies only the first part. Anything left once the card refs are
+ * stripped that carries a number or a time unit is read as such a second condition.
+ */
+function isCompoundWait(text: string): boolean {
+  const rest = text.replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\b/gi, " ");
+  return /\d|\b(?:ore|ora|giorni|giorno|minuti|settimane|hours?|days?|minutes?|weeks?)\b/i.test(rest);
+}
+
+/**
  * The block closed: a card that waited on it by words is released with it (the block itself clears by
- * `isDispatchBlocked`, the wait would otherwise sit out its window). Mail waits keep their own wake.
+ * `isDispatchBlocked`, the wait would otherwise sit out its window). Mail waits keep their own wake, and a
+ * compound wait keeps its window: only its first condition is met.
  */
 export function releaseWaitsOnBlocker(db: Database, blockerId: string, ts: string): void {
-  db.prepare(
-    `UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL,
-        dispatch_state = 'queued', dispatch_error = NULL, updated_at = ?
+  const rows = db.prepare(
+    `SELECT id, wait_reason FROM tasks
       WHERE blocked_by_task_id = ? AND status = 'todo' AND archived = 0
         AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%'`,
-  ).run(ts, blockerId);
+  ).all(blockerId) as Array<{ id: string; wait_reason: string }>;
+  const release = db.prepare(
+    `UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL,
+        dispatch_state = 'queued', dispatch_error = NULL, updated_at = ? WHERE id = ?`,
+  );
+  for (const r of rows) if (!isCompoundWait(r.wait_reason)) release.run(ts, r.id);
 }
 
 /** A wait that names a card IS a block on that card; the text stays as the note. */
