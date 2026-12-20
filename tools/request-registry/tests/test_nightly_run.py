@@ -1,15 +1,19 @@
 """Nightly run: Claude Code every day, incremental registry without duplicates, connection errors named correctly."""
 import collections
+import contextlib
 import datetime as dt
 import http.server
+import io
 import json
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import registry
@@ -200,6 +204,54 @@ class ProviderBreakerTest(unittest.TestCase):
         self.assertGreaterEqual(len(registry.make_batches(messages)), 8)
         self.assertGreater(calls.count("gemini"), 1)  # the second batch tries gemini again
         self.assertEqual(calls.count("groq"), 1)  # only the batch that timed out fell back
+
+class KeychainLookupTest(unittest.TestCase):
+    def ingest(self, keychain_results):
+        response = {
+            "choices": [{"message": {"content": json.dumps({"items": [
+                {"i": 0, "author": "user", "type": "request", "text": "Check the backup every morning"},
+            ]})}}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            messages = root / "messages.json"
+            messages.write_text(json.dumps([
+                {"ts": stamp(), "label": "dm", "text": "Please check the backup every morning"},
+            ]), encoding="utf-8")
+            output = root / "registry.jsonl"
+            stderr = io.StringIO()
+            with patch.object(registry, "PROVIDER_ORDER", ("gemini",)), patch.object(
+                registry, "REGISTRY", output
+            ), patch.object(registry, "CACHE", root / "cache.jsonl"), patch.object(
+                registry.subprocess, "run", side_effect=keychain_results
+            ) as lookup, patch.object(
+                registry.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(response).encode())
+            ) as provider, contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                status = registry.main(["ingest", "--file", str(messages)])
+            rows = output.read_text(encoding="utf-8").splitlines() if output.exists() else []
+            return status, rows, stderr.getvalue(), lookup.call_count, provider.call_count
+
+    def test_ingest_retries_a_keychain_timeout(self):
+        # @covers REQUEST-REGISTRY-01
+        timeout = subprocess.TimeoutExpired("security", 8)
+        success = subprocess.CompletedProcess("security", 0, stdout="test-key\n")
+        status, rows, error, lookups, calls = self.ingest([timeout, success])
+        self.assertEqual(status, 0, error)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((lookups, calls), (2, 1))
+
+    def test_ingest_names_keychain_unavailability(self):
+        # @covers REQUEST-REGISTRY-01
+        timeout = subprocess.TimeoutExpired("security", 8)
+        unavailable = subprocess.CompletedProcess("security", 36)
+        for results, reason in (([timeout, timeout], "Keychain lookup timed out"),
+                                ([unavailable], "Keychain lookup failed (exit 36)")):
+            with self.subTest(reason=reason):
+                status, rows, error, lookups, calls = self.ingest(results)
+                self.assertEqual(status, 4)
+                self.assertIn("gemini: " + reason, error)
+                self.assertEqual((rows, lookups, calls), ([], len(results), 0))
+
 
 class ConnectionFailureNameTest(unittest.TestCase):
     """A slow provider (read timeout) or a closed connection was reported as a missing network:
