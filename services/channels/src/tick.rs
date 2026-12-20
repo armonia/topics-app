@@ -63,7 +63,10 @@ pub const ALIVE_FRESH_MS: i64 = 15 * 60_000;
 const STALE_MAX_MIN: i64 = 240;
 /// Da quanto un agente che Topics dà vivo deve restare sullo stesso passo per essere chiuso come fermo (`TurnQueue::stale`).
 /// Non è `CAP_MS`: quello resta il tetto di ciò che Topics non vede. Il 23/11 i lavori 1177 e 1259 erano fermi da 9 ore.
-pub(crate) const STALE_STEP_MS: i64 = 2 * 3_600_000;
+pub(crate) const STALE_STEP_MS: i64 = 6 * 3_600_000;
+/// Un messaggio entro questo tempo dalla chiusura per fermo è il giro di ripresa stesso (`stale_prompt`), non un agente
+/// che era vivo: non vale come rientro (card 6653ccd5: 5 rientri su 24 a meno di un minuto dalla chiusura).
+pub(crate) const BACK_GRACE_MS: i64 = 2 * 60_000;
 /// Ogni quanto si rilegge un agente chiuso per fermo per vedere se è vivo (`TurnQueue::stale_back`).
 const BACK_EVERY_MS: i64 = 5 * 60_000;
 /// La nota di un agente chiuso perché fermo da `STALE_STEP_MS` sullo stesso passo (`close_stale`): l'esito è quel passo.
@@ -1129,7 +1132,7 @@ impl TurnQueue {
             let _ = self.db.lock().unwrap().execute("UPDATE bg_jobs SET step_checked = ?2 WHERE id = ?1", rusqlite::params![j.id, now]);
             let (p, agent) = (Arc::clone(probe), j.reference.clone());
             let Ok(Ok(Some(last))) = tokio::task::spawn_blocking(move || p.agent_last_activity(&agent)).await else { continue };
-            if last <= ended {
+            if last <= ended + BACK_GRACE_MS {
                 continue;
             }
             let c = self.db.lock().unwrap();
