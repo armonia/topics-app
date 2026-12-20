@@ -85,6 +85,23 @@ jobs:
   # The repository is PUBLIC (hcloud has the full rule, below): self-hosted only for a
   # push to main or a pull request from this repository; a fork's pull request never
   # reaches a machine of ours, because this `if` is false and the label stays empty.
+  #
+  # MERGE LANE (18/12/2026): from 17:16 nothing reached main. Five merge groups had their light
+  # jobs queued on `permanent-light` since 17:12Z behind 33 pull_request runs (oldest 14:50Z):
+  # its 4 runners were all busy and GitHub serves a label's jobs in arrival order, so the merge
+  # group, the only run that brings work to main, came last. So a merge group asks for a label
+  # reserved to it, `vars.MERGE_LIGHT_LABEL` (default `permanent-merge`), carried by extra runners
+  # that do not carry `permanent-light` (deploy/permanent-node/ci-runners.sh, N_MERGE_LIGHT, 4 by
+  # default: the permanent-light runners are untouched). Every light job below reads it through
+  # `needs.light-placement.outputs.label`, which is that label on merge_group while at least
+  # MERGE_MIN_IDLE (2) of its runners are online AND idle, and `permanent-light` (or GitHub, by
+  # the usual rule) on pull_request. Busy merge runners or none online: the usual rule, so a group
+  # never waits on a label nobody can serve now, and never funnels all its jobs onto one runner
+  # The merge runners are exempt from the ci-governor (CI_EXEMPT, ci-governor.py): it pauses idle runners and a paused one
+  # reads as offline, so a governed merge runner would never let the lane open.
+  # (run 50552844487: 1465 s back to back on one runner against ~5.7 min in parallel). The variable
+  # set to '-' turns the lane off. scripts/light-placement.merge-lane.test.ts evaluates the
+  # runs-on of every light job for both events.
   light-placement:
     name: light job placement
     # A release PR (label `rilascio`, read from the event payload) decides on node-0's
@@ -124,6 +141,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           # A pull request never takes the overflow runners main books (light-placement.sh).
           EVENT_NAME: ${{ github.event_name }}
+          # The merge lane (header above): '-' turns it off.
+          MERGE_POOL: ${{ vars.MERGE_LIGHT_LABEL != '-' && (vars.MERGE_LIGHT_LABEL || 'permanent-merge') || '' }}
         run: echo "label=$(bash .placement/scripts/light-placement.sh)" >> "$GITHUB_OUTPUT"
 
       # LIGHT LANE CHECK (card ba91c2b0, 17/12/2026): the decision above is made once, and a job's
@@ -359,7 +378,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v5
@@ -410,16 +429,8 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: client
 
-      # No file of test:unit launches a real Chromium today: the ones that do
-      # (server/browser-dom-cobrowse.test.ts and the rest of test:heavy) are
-      # skipped unless TOPICS_HEAVY_TESTS=1, which no workflow sets, and the
-      # other browser tests run against fakes. The step stays until someone
-      # decides to drop it or to run test:heavy here.
-      - name: Install Playwright browsers (Chromium)
-        # Cached .deb and browsers (.github/actions/playwright-browsers): uncached, apt took 7-19 min here (23/11/2026).
-        uses: ./.github/actions/playwright-browsers
-        with:
-          browsers: chromium
+      # No Chromium step here (card fbc2b70a): no file of test:unit launches a real browser
+      # (test:heavy is off), and the install cost ~21 s of every shard's critical path.
 
       # `main` as a ref, like `gates` has it (it
       # fetches it for the migrations gate). tests/unit/migration-number-
@@ -472,7 +483,7 @@ jobs:
         run: bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600
         env:
           TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
-          TOPICS_UNIT_SHARD_TOTAL: 4
+          TOPICS_UNIT_SHARD_TOTAL: 8
 
       - name: Unit + integration tests (one process per file, this shard's share)
         if: ${{ github.event_name != 'pull_request' }}
@@ -482,7 +493,7 @@ jobs:
         # on specflow.armonia.io. Same run, not a second one (scripts/test-unit-shards.ts).
         env:
           TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}
-          TOPICS_UNIT_SHARD_TOTAL: 4
+          TOPICS_UNIT_SHARD_TOTAL: 8
           TOPICS_UNIT_JUNIT_OUT: ${{ github.event_name != 'pull_request' && format('test-results/bun-junit-{0}.xml', matrix.shard) || '' }}
 
       # Each shard's share; `unit` merges the four into the one report the
@@ -742,10 +753,6 @@ jobs:
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
-    outputs:
-      # On a pull request: the outcome of the unit tests this job ran (see "Unit + integration
-      # tests of the files this pull request touches" below); `check` reads it as the unit row.
-      unit: ${{ steps.pr-unit.outcome }}
     steps:
       # Depth 2: the push form of check-names diffs against HEAD^1, the first parent. A
       # shallow checkout has none (main red after #3131, run 48853793984).
@@ -855,68 +862,6 @@ jobs:
         id: setup
         run: echo "preparation done"
 
-      # ONE JOB ON A PULL REQUEST (card: verdict of a PR in minutes). On a PR `unit-shard`,
-      # `unit` and `gates-2` are skipped and their PR share runs here: the unit tests the diff
-      # reaches (scripts/test-touched.ts, the same step unit-shard ran) and the cheap guard
-      # tests of gates-2. The landing demo and the graphify guards run only in gates-2, on
-      # merge group and push. `check` waited for four queued jobs (p50 min 12); now for one.
-      # scripts/ci-pr-jobs.test.ts keeps all of it on merge_group.
-      - name: Install age (pull request unit)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
-        run: |
-          bash scripts/ci-apt-drop-microsoft.sh
-          for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
-            sleep $((attempt * 10))
-          done
-          exit 1
-
-      - name: Unit + integration tests of the files this pull request touches
-        id: pr-unit
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
-        run: |
-          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main 2>/dev/null \
-            || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
-          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
-          export TOPICS_QUARANTINE_FILE="$RUNNER_TEMP/quarantine.json" TOPICS_QUARANTINE_BASE=HEAD^1 TOPICS_QUARANTINE_MAIN=
-          # --no-full: a wide diff is left to the unit shards (see `unit-scope`).
-          bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600 --no-full
-        env:
-          TOPICS_UNIT_SHARD_INDEX: 0
-          TOPICS_UNIT_SHARD_TOTAL: 1
-
-      # They test CI scripts, hooks and the permanent node: a diff that touches none of
-      # scripts/, deploy/ or .github/ cannot change their verdict. gates-2 runs them all on
-      # merge group and push.
-      - name: CI script guards (pull request; gates-2 runs them on merge group and push)
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
-        run: |
-          # A failed diff (shallow clone, base not fetched) runs every guard: it never skips them.
-          if files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD"); then
-            if ! printf '%s\n' "$files" | grep -qE '^(scripts|deploy|\.github)/'; then
-              echo "the diff touches no CI script, hook or node file: guards left to the merge queue"
-              exit 0
-            fi
-          else
-            echo "git diff failed: running every CI script guard"
-          fi
-          bash scripts/e2e-stop-on-red.test.sh
-          bash scripts/e2e-placement.test.sh
-          bash scripts/e2e-lane.test.sh
-          bash scripts/light-lane.test.sh
-          bash scripts/prep-lane.test.sh
-          bash scripts/ci-cancel-superseded.test.sh
-          python3 deploy/permanent-node/ci-governor.py --selftest
-          bash scripts/ci-permanent-reserve.test.sh
-          bash scripts/ci-rerun-starved.test.sh
-          bash scripts/ci-stranded-booking.test.sh
-          bash scripts/bot-push-main.queue.test.sh
-          bash scripts/light-placement.test.sh
-          bun test scripts/light-placement.jobs.test.ts
-          sh scripts/claude-hooks/worktree-hook.test.sh
-          sh scripts/claude-hooks/post-hook.test.sh
-          sh scripts/topics-worktree.test.sh
-
       # All three projects in one step. Each `typecheck:*` script uses the
       # LOCALLY pinned TypeScript 7 (alias `typescript7` in client/) — `bunx tsc` could fetch
       # another major whose deprecation handling differs and re-break the build gate.
@@ -970,7 +915,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            bun run scripts/lint.ts touched "origin/${{ github.base_ref }}"
+            # The checkout is the merge commit of the PR (depth 2 holds both parents): its first parent IS the
+            # base, so the diff needs no merge base. `origin/<base>` is a shallow ref here with none, the diff
+            # failed and the whole tree was linted (122 s of the 250 s of `gates`, run 50541847426).
+            base="origin/${{ github.base_ref }}"
+            if git rev-parse --verify --quiet HEAD^2 >/dev/null; then base=HEAD^1; fi
+            bun run scripts/lint.ts touched "$base"
           else
             bun run lint
           fi
@@ -1445,6 +1395,201 @@ jobs:
       #
       # Note that until the baseline is recorded this step costs nothing at all:
       # the script answers "never recorded" BEFORE spawning the bench.
+  # THE PR SHARE OF THE UNIT TESTS, parallel to `gates` (card 9ef4b88e: verdict p50 <= 3 min).
+  # They used to run in series with typecheck, lint and the static guard rails inside `gates`; now the jobs
+  # prepare and measure at the same time, and the verdict waits for the longest of them. The CI script guards are `pr-guards`. Merge group and push never run it:
+  # their unit shards and gates-2 judge the same things there.
+  pr-unit:
+    timeout-minutes: 15
+    needs: [changes, light-placement]
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    steps:
+      # Depth 2: the push form of check-names diffs against HEAD^1, the first parent. A
+      # shallow checkout has none (main red after #3131, run 48853793984).
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
+      - name: Setup Node (node-pty native bridge used by server tests)
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (node-pty native bridge used by server tests) (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      # The hash is computed by a step, not by the hash function of the expressions: in this job a step that reads files in
+      # its expressions must carry the measuring guard (ci-check-job-measures-everything.test.ts),
+      # and the preparation before `setup` must not. Same key as the other jobs.
+      - name: Hash the lockfiles
+        id: lockhash
+        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore node_modules
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            client/node_modules
+          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
+
+      - name: Install server deps (root)
+        # node-pty's postinstall runs under Bun, whose bundled undici lacks
+        # webidl.util.markAsUncloneable → the gyp build crashes ("is not a
+        # function"). Skip install scripts here; node-pty is (re)built right
+        # after via `npm rebuild` under real Node 20, which is unaffected. No
+        # other root dep needs its install script in CI.
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # node-pty ships no Linux prebuild — rebuild against the runner's Node.
+      - name: Rebuild node-pty (Linux)
+        run: npm rebuild node-pty
+
+      # `--ignore-scripts` qui sopra non salta solo i postinstall delle
+      # dipendenze: salta anche quello della RADICE, che e'
+      # `bun run scripts/fix-node-pty-exec-bit.ts`. E quel bit serve davvero: il
+      # tarball di node-pty spedisce gli `spawn-helper` a 644 (verificato con
+      # `npm pack`), nessuno script del pacchetto li chmoda, e `npm rebuild`
+      # ricostruisce `build/Release` senza toccare i `prebuilds/`. Su questa
+      # macchina sono 755 solo perche' il postinstall gira; sul runner no, e il
+      # test «ogni spawn-helper di node-pty e' eseguibile» diventava rosso.
+      - name: Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato)
+        run: bun run scripts/fix-node-pty-exec-bit.ts
+
+      - name: Install client deps
+        run: bun install --frozen-lockfile
+        working-directory: client
+
+      # `id: setup` gates every measuring step below: it is green only when every preparation
+      # step above is green (a skipped browser install on a pull request is not a failure).
+      - name: Preparation done
+        id: setup
+        run: echo "preparation done"
+
+      # ONE JOB ON A PULL REQUEST (card: verdict of a PR in minutes). On a PR `unit-shard`,
+      # `unit` and `gates-2` are skipped and their PR share runs here, beside `gates`: the unit tests the diff
+      # reaches (scripts/test-touched.ts, the same step unit-shard ran); the cheap guard
+      # tests of gates-2 run in `pr-guards`. The landing demo and the graphify guards run only in gates-2, on
+      # merge group and push. `check` waited for four queued jobs (p50 min 12); now for one.
+      # scripts/ci-pr-jobs.test.ts keeps all of it on merge_group.
+      - name: Install age (pull request unit)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
+        run: |
+          bash scripts/ci-apt-drop-microsoft.sh
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq age && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - name: Unit + integration tests of the files this pull request touches
+        id: pr-unit
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        run: |
+          git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main 2>/dev/null \
+            || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
+          git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
+          export TOPICS_QUARANTINE_FILE="$RUNNER_TEMP/quarantine.json" TOPICS_QUARANTINE_BASE=HEAD^1 TOPICS_QUARANTINE_MAIN=
+          # --no-full: a wide diff is left to the unit shards (see `unit-scope`).
+          bun run scripts/test-touched.ts --base "origin/${{ github.base_ref }}" --budget=600 --no-full
+        env:
+          TOPICS_UNIT_SHARD_INDEX: 0
+          TOPICS_UNIT_SHARD_TOTAL: 1
+
+  # THE PR SHARE OF `gates-2`: the CI script guards, in a job of their own so they run beside `gates` and `pr-unit`
+  # instead of after the unit tests (card 9ef4b88e: in `pr-unit` they were 94 s of the 188 s of that job, run
+  # 50541847426; e2e-stop-on-red.test.sh alone is ~55 s of real waits). Merge group and push never run it: `gates-2`
+  # runs every guard there. `check` reads its result in place of `gates-2`'s, which a PR skips.
+  pr-guards:
+    timeout-minutes: 10
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
+    # GitHub-hosted on purpose, off the light pool: a job of ~2 minutes that needs no cache of ours, and one place less
+    # for the placement to count (JOBS_PER_RUN, scripts/light-placement.sh).
+    runs-on: ubuntu-24.04
+    steps:
+      # Depth 2: the checkout is the merge commit of the PR, whose first parent is the base.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      # Same hash and key as `pr-unit`: a cache `gates` or `pr-unit` saved is restored here.
+      - name: Hash the lockfiles
+        id: lockhash
+        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore node_modules
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            client/node_modules
+          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
+
+      # Root deps only (`yaml` and the test runner of light-placement.jobs.test.ts); no node-pty, no client.
+      - name: Install server deps (root)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Preparation done
+        id: setup
+        run: echo "preparation done"
+
+      # They test CI scripts, hooks and the permanent node: a diff that touches none of
+      # scripts/, deploy/ or .github/ cannot change their verdict. gates-2 runs them all on
+      # merge group and push.
+      - name: CI script guards (pull request; gates-2 runs them on merge group and push)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          # The first parent of the merge commit is the base; a checkout that is not one diffs against the base ref.
+          base="origin/${{ github.base_ref }}"; if git rev-parse --verify --quiet HEAD^2 >/dev/null; then base=HEAD^1; fi
+          # A failed diff (shallow clone, base not fetched) runs every guard: it never skips them.
+          if files=$(git diff --name-only "$base...HEAD"); then
+            if ! printf '%s\n' "$files" | grep -qE '^(scripts|deploy|\.github)/'; then
+              echo "the diff touches no CI script, hook or node file: guards left to the merge queue"
+              exit 0
+            fi
+          else
+            echo "git diff failed: running every CI script guard"
+          fi
+          bash scripts/e2e-stop-on-red.test.sh
+          bash scripts/e2e-placement.test.sh
+          bash scripts/e2e-lane.test.sh
+          bash scripts/light-lane.test.sh
+          bash scripts/prep-lane.test.sh
+          bash scripts/ci-cancel-superseded.test.sh
+          python3 deploy/permanent-node/ci-governor.py --selftest
+          bash scripts/ci-permanent-reserve.test.sh
+          bash scripts/ci-rerun-starved.test.sh
+          bash scripts/ci-stranded-booking.test.sh
+          bash scripts/bot-push-main.queue.test.sh
+          bash scripts/light-placement.test.sh
+          bun test scripts/light-placement.jobs.test.ts
+          bun test scripts/light-placement.merge-lane.test.ts
+          sh scripts/claude-hooks/worktree-hook.test.sh
+          sh scripts/claude-hooks/post-hook.test.sh
+          sh scripts/topics-worktree.test.sh
+
   # I tre passi piu' lenti di `gates` che non dipendono dal suo bundle, su un
   # secondo runner in parallelo. Stessi comandi; `check` porta anche questo
   # verdetto.
@@ -1611,6 +1756,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun test scripts/light-placement.jobs.test.ts
 
+      # The merge lane: every light job asks for the label reserved to merge groups on merge_group and
+      # for permanent-light on pull_request, through the real placement chain. The failure it guards:
+      # merge groups queued behind 33 pull request runs on the 4 busy light runners (18/12). Under 1 s.
+      - name: Corsia riservata ai gruppi di merge (light-placement.merge-lane)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun test scripts/light-placement.merge-lane.test.ts
+
       # Where a worktree made outside Topics is born: the Claude Code
       # WorktreeCreate / WorktreeRemove hook and `topics-worktree`. The failures
       # they guard: a worktree outside the root nobody cleans, a removal with no
@@ -1730,7 +1882,7 @@ jobs:
 
   check:
     timeout-minutes: 30
-    needs: [changes, unit, gates, gates-2]
+    needs: [changes, unit, gates, pr-unit, pr-guards, gates-2]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
     # GitHub-hosted on purpose, never the permanent-light pool: this job runs for seconds
     # but queued 7-15 minutes behind the long jobs of every other run on the 7 shared
@@ -1740,8 +1892,8 @@ jobs:
       - name: Unit + integration tests
         env:
           UNIT_RESULT: ${{ needs.unit.result }}
-          # On a pull request `unit` is skipped and the unit tests run inside `gates`: their outcome.
-          PR_UNIT_RESULT: ${{ github.event_name == 'pull_request' && needs.unit.result == 'skipped' && (needs.gates.outputs.unit || 'skipped') || '' }}
+          # On a pull request `unit` is skipped and the unit tests run in `pr-unit`: its result.
+          PR_UNIT_RESULT: ${{ github.event_name == 'pull_request' && needs.unit.result == 'skipped' && needs.pr-unit.result || '' }}
         run: |
           if [ -n "${PR_UNIT_RESULT:-}" ]; then UNIT_RESULT=$PR_UNIT_RESULT; fi
           echo "unit job of this run: $UNIT_RESULT"
@@ -1755,10 +1907,10 @@ jobs:
         env:
           GATES_RESULT: ${{ needs.gates.result }}
           GATES2_RESULT: ${{ needs.gates-2.result }}
-          # On a pull request gates-2 is skipped and its PR share runs inside `gates`.
-          PR_GATES2_SKIPPED: ${{ github.event_name == 'pull_request' && needs.gates-2.result == 'skipped' && '1' || '' }}
+          # On a pull request gates-2 is skipped and its PR share runs in `pr-guards`: its result.
+          PR_GATES2_RESULT: ${{ github.event_name == 'pull_request' && needs.gates-2.result == 'skipped' && needs.pr-guards.result || '' }}
         run: |
-          if [ -n "${PR_GATES2_SKIPPED:-}" ]; then GATES2_RESULT=success; fi
+          if [ -n "${PR_GATES2_RESULT:-}" ]; then GATES2_RESULT=$PR_GATES2_RESULT; fi
           echo "gates jobs of this run: $GATES_RESULT / $GATES2_RESULT"
           if [ "$GATES2_RESULT" != "success" ]; then
             echo "::error title=Gates::the gates-2 job of this run concluded '$GATES2_RESULT': the red step is in its log"
@@ -1879,6 +2031,7 @@ jobs:
         # the diff reaches (plus a fixed smoke and `playwright test --only-changed`), and
         # the plan holds only those. Whatever it cannot link, or whatever fails, leaves the
         # whole tier. The push to main always plans the whole tier.
+        # E2E_TIER=pr also leaves out the specs of scripts/e2e-quarantine.json (they run in e2e-nightly.yml).
         run: |
           only=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -3274,7 +3427,7 @@ jobs:
   # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -3311,7 +3464,7 @@ jobs:
   # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
   verdict:
     name: verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

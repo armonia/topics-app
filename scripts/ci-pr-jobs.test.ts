@@ -22,125 +22,9 @@ type Doc = { jobs: Record<string, Job> };
 const TEXT = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(t);
 
-// ---- A small evaluator of GitHub Actions expressions (the subset ci.yml uses). ----
-type Value = string | number | boolean | null | Record<string, unknown> | unknown[];
-type Ctx = Record<string, unknown>;
+import { evaluate, truthy, type Ctx, type Value } from "./workflow-expression.ts";
 
-function tokenize(src: string): string[] {
-  const out: string[] = [];
-  const re = /\s*(?:(\x27(?:[^\x27]|\x27\x27)*\x27)|(==|!=|&&|\|\||<=|>=|[!()<>,[\].])|(-?\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_-]*))/y;
-  let i = 0;
-  while (i < src.length) {
-    if (/^\s*$/.test(src.slice(i))) break;
-    re.lastIndex = i;
-    const m = re.exec(src);
-    if (!m) throw new Error(`cannot tokenize at: ${src.slice(i)}`);
-    out.push(m[0].trim());
-    i = re.lastIndex;
-  }
-  return out;
-}
-
-const truthy = (v: Value) => !(v === false || v === null || v === 0 || v === "" || v === undefined);
-const loose = (v: Value) => (typeof v === "string" ? v.toLowerCase() : v);
-
-export function evaluate(expr: string, ctx: Ctx): Value {
-  const src = expr.trim().replace(/^\$\{\{/, "").replace(/\}\}$/, "");
-  const t = tokenize(src);
-  let p = 0;
-  const peek = () => t[p];
-  const eat = (s?: string) => {
-    const v = t[p++];
-    if (s !== undefined && v !== s) throw new Error(`expected ${s}, got ${v} in ${src}`);
-    return v!;
-  };
-  const functions: Record<string, (...a: Value[]) => Value> = {
-    always: () => true,
-    cancelled: () => Boolean(ctx.__cancelled),
-    success: () => !ctx.__failed,
-    failure: () => Boolean(ctx.__failed),
-    contains: (a, b) => (Array.isArray(a) ? a.map((x) => loose(x as Value)).includes(loose(b)) : String(a ?? "").toLowerCase().includes(String(b).toLowerCase())),
-    startsWith: (a, b) => String(a ?? "").toLowerCase().startsWith(String(b).toLowerCase()),
-    fromJSON: (a) => JSON.parse(String(a)),
-    toJSON: (a) => JSON.stringify(a),
-    // No file exists in the evaluation: a baseline-missing condition is taken as true.
-    hashFiles: () => "",
-    format: (f, ...a) => String(f).replace(/\{(\d+)\}/g, (_, n) => String(a[Number(n)] ?? "")),
-  };
-  const primary = (): Value => {
-    const token = eat();
-    if (token === "(") {
-      const v = or();
-      eat(")");
-      return post(v);
-    }
-    if (token === "!") return !truthy(primary());
-    if (token.startsWith("'")) return post(token.slice(1, -1).replace(/''/g, "'"));
-    if (/^-?\d/.test(token)) return Number(token);
-    if (token === "true") return true;
-    if (token === "false") return false;
-    if (token === "null") return null;
-    if (peek() === "(") {
-      eat("(");
-      const args: Value[] = [];
-      while (peek() !== ")") {
-        args.push(or());
-        if (peek() === ",") eat(",");
-      }
-      eat(")");
-      const fn = functions[token];
-      if (!fn) throw new Error(`unknown function ${token}`);
-      return post(fn(...args));
-    }
-    return post((ctx as Record<string, Value>)[token] ?? null);
-  };
-  const post = (v: Value): Value => {
-    for (;;) {
-      if (peek() === ".") {
-        eat(".");
-        const k = eat();
-        v = k === "*" ? v : v && typeof v === "object" ? ((v as Record<string, Value>)[k] ?? null) : null;
-      } else if (peek() === "[") {
-        eat("[");
-        const k = or();
-        eat("]");
-        v = v && typeof v === "object" ? ((v as Record<string, Value>)[String(k)] ?? null) : null;
-      } else return v;
-    }
-  };
-  const comparison = (): Value => {
-    let l = primary();
-    while (peek() === "==" || peek() === "!=") {
-      const op = eat();
-      const r = primary();
-      // GitHub casts null and '' alike (both 0): the output of a step that never ran equals ''.
-      const same = (l === null && r === "") || (l === "" && r === null) || loose(l) === loose(r);
-      l = op === "==" ? same : !same;
-    }
-    return l;
-  };
-  const and = (): Value => {
-    let l = comparison();
-    while (peek() === "&&") {
-      eat();
-      const r = comparison();
-      l = truthy(l) ? r : l;
-    }
-    return l;
-  };
-  const or = (): Value => {
-    let l = and();
-    while (peek() === "||") {
-      eat();
-      const r = and();
-      l = truthy(l) ? l : r;
-    }
-    return l;
-  };
-  const v = or();
-  if (p !== t.length) throw new Error(`trailing tokens in ${src}: ${t.slice(p).join(" ")}`);
-  return v;
-}
+export { evaluate };
 
 // ---- Scenarios. ----
 type Event = "pull_request" | "merge_group" | "push";
@@ -184,6 +68,7 @@ function ctx(event: Event, over: { e2e?: string; tauri?: string; tauriFiles?: bo
       "unit-shard": ok,
       unit: ok,
       gates: ok,
+      "pr-unit": event === "pull_request" ? ok : skipped,
       "gates-2": ok,
       growth: ok,
       check: ok,
@@ -258,7 +143,7 @@ const STUB_BUN = 'bun() { echo "bun $*"; }';
 
 /** The guard commands the PR step of gates runs after its diff check, one per line. */
 export function ciScriptGuards(doc: Doc): string[] {
-  const run = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const run = step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
   const tail = run.slice(run.indexOf("\nfi\n") + 4);
   return tail.split("\n").map((l) => l.trim()).filter(Boolean);
 }
@@ -291,14 +176,14 @@ export function touchedRunners(doc: Doc, c: Ctx): string[] {
 
 /**
  * Semantic comparison of the merge_group and push runs of `mineText` against `baseText`: every job
- * runs or not alike, waits for the same jobs (the old PR plan job aside, always skipped there), the
+ * runs or not alike, waits for the same jobs (the PR-only jobs aside (the old plan job, pr-unit), always skipped there), the
  * steps that run are the same text, and the e2e matrix is the same. One line per difference.
  */
 export function queueDrift(baseText: string, mineText: string): string[] {
   const base = parse(baseText);
   const mine = parse(mineText);
   const drift: string[] = [];
-  const NEW_JOBS = new Set(["pr-e2e-plan"]);
+  const NEW_JOBS = new Set(["pr-e2e-plan", "pr-unit", "pr-guards"]);
   const keyOf = (st: Step) => st.id ?? st.name ?? st.uses ?? "";
   for (const event of ["merge_group", "push"] as const) {
     const c = ctx(event);
@@ -425,10 +310,10 @@ export function pullRequestGaps(text: string): string[] {
   for (const st of doc.jobs.changes?.steps ?? []) {
     if (/tree-verdict --mark/.test(st.run ?? "") && truthy(evaluate(String(st.if ?? "true"), { ...c, steps: { impact: { outputs: { reduced: "false" } } } }))) gaps.push("changes marks the tree of a PR run as judged");
   }
-  // The touched tests run once: narrow diff = gates alone, wide diff = the shards alone (gates leaves it with --no-full).
+  // The touched tests run once: narrow diff = pr-unit alone, wide diff = the shards alone (gates leaves it with --no-full).
   const narrowRunners = JSON.stringify(touchedRunners(doc, c));
   const wideRunners = JSON.stringify(touchedRunners(doc, ctx("pull_request", { wide: "true" })));
-  if (narrowRunners !== '["gates"]') gaps.push(`touched tests on a narrow PR run in ${narrowRunners}`);
+  if (narrowRunners !== '["pr-unit"]') gaps.push(`touched tests on a narrow PR run in ${narrowRunners}`);
   if (wideRunners !== '["unit-shard"]') gaps.push(`touched tests on a wide PR run in ${wideRunners}`);
   if (JSON.stringify(matrix(doc, "process-groups", c, "os")) !== '["ubuntu-latest"]') gaps.push("process-groups macOS on a PR that touches no macOS file");
   if (runs(doc, "tauri", c)) gaps.push("tauri runs on a PR that touches none of its files");
@@ -447,9 +332,13 @@ export function pullRequestGaps(text: string): string[] {
   for (const job of ["unit-shard", "unit"]) if (!runs(doc, job, wide)) gaps.push(`${job} skipped on a wide PR`);
   if (!runs(doc, "unit-scope", c)) gaps.push("unit-scope does not run on a PR");
   if (needsClosure(doc, "unit-scope").has("changes")) gaps.push("unit-scope waits for changes");
-  if (!step(doc, "gates", "pr-unit")?.run?.includes("--budget=600 --no-full")) gaps.push("gates: runs a wide selection in one job");
+  if (!step(doc, "pr-unit", "pr-unit")?.run?.includes("--budget=600 --no-full")) gaps.push("gates: runs a wide selection in one job");
   if (!runs(doc, "gates", c)) gaps.push("gates does not run on a PR");
-  if (!step(doc, "gates", "pr-unit")?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
+  // The verdict path is the longer of gates and pr-unit, not their sum: neither waits for the other, `check` waits for both.
+  if (!runs(doc, "pr-unit", c)) gaps.push("pr-unit does not run on a PR");
+  if (needsClosure(doc, "pr-unit").has("gates") || needsClosure(doc, "gates").has("pr-unit")) gaps.push("gates and pr-unit run in series");
+  if (!(doc.jobs.check?.needs as string[] | undefined)?.includes("pr-unit")) gaps.push("check does not wait for pr-unit");
+  if (!step(doc, "pr-unit", "pr-unit")?.run?.includes("scripts/test-touched.ts")) gaps.push("gates: no unit tests of the touched files");
   // The fast gates: the queue-only steps and the browser install do not run on a PR.
   const prepared = { ...c, steps: { setup: { outcome: "success" } } };
   for (const name of QUEUE_ONLY_GATES) {
@@ -459,9 +348,9 @@ export function pullRequestGaps(text: string): string[] {
   const browsers = step(doc, "gates", "browsers");
   if (browsers && truthy(evaluate(String(browsers.if ?? "true"), c))) gaps.push("gates installs the browsers on a PR");
   if (!step(doc, "gates", "Lint client + relay worker + server (eslint)")?.run?.includes("scripts/lint.ts touched")) gaps.push("gates lints the whole tree on a PR");
-  if (!step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
+  if (!step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run?.includes("grep -qE '^(scripts|deploy|\\.github)/'")) gaps.push("gates runs the CI script guards on every PR");
   // The guard step run with git diff failing: every guard must run, never an early exit 0.
-  const guardStep = step(doc, "gates", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
+  const guardStep = step(doc, "pr-guards", "CI script guards (pull request; gates-2 runs them on merge group and push)")?.run ?? "";
   const stubs = 'git() { return 128; }\nbash() { echo "ran $*"; }\nsh() { echo "ran $*"; }\npython3() { echo "ran $*"; }\nbun() { echo "ran $*"; }';
   const failed = runShell(guardStep, c, stubs);
   if (failed.code !== 0 || failed.out.split("\n").filter((l) => l.startsWith("ran ")).length !== ciScriptGuards(doc).length) gaps.push("gates skips the CI script guards when git diff fails");
@@ -659,6 +548,12 @@ describe("a pull request takes the fast path", () => {
     expect(pullRequestGaps(m)).toContain(`unit-scope waits for ${what}`);
   });
 
+  it("mutation: pr-unit waits for gates again, red", () => {
+    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement, gates]");
+    expect(m).not.toBe(TEXT);
+    expect(pullRequestGaps(m)).toContain("gates and pr-unit run in series");
+  });
+
   it("mutation: gates runs the wide selection too (no --no-full), the touched tests run twice, red", () => {
     const m = TEXT.replace("--budget=600 --no-full", "--budget=600");
     expect(pullRequestGaps(m).some((g) => g.startsWith("touched tests on a wide PR run in"))).toBe(true);
@@ -713,7 +608,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(16);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(17);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {
@@ -804,7 +699,7 @@ describe("fast gates on a pull request, everything in the queue", () => {
   });
 
   it("mutation: the whole lint back on the PR, red", () => {
-    const m = TEXT.replace('bun run scripts/lint.ts touched "origin/${{ github.base_ref }}"', "bun run lint");
+    const m = TEXT.replace('bun run scripts/lint.ts touched "$base"', "bun run lint");
     expect(pullRequestGaps(m)).toContain("gates lints the whole tree on a PR");
   });
 });
@@ -829,7 +724,7 @@ describe("the queue holes the evergreen verifier found (M1, M3, M4, failed diff)
   });
 
   it("M3 mutation: the lint shortcut on every event but push, red on merge_group", () => {
-    const m = TEXT.replace('if [ "${{ github.event_name }}" = "pull_request" ]; then\n            bun run scripts/lint.ts', 'if [ "${{ github.event_name }}" != "push" ]; then\n            bun run scripts/lint.ts');
+    const m = TEXT.replace('if [ "${{ github.event_name }}" = "pull_request" ]; then\n            # The checkout', 'if [ "${{ github.event_name }}" != "push" ]; then\n            # The checkout');
     expect(m).not.toBe(TEXT);
     const g = mergeGroupGaps(m);
     expect(g.some((x) => x.startsWith("merge_group: gates does not lint the whole tree"))).toBe(true);

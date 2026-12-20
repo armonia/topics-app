@@ -23,6 +23,12 @@ name: Release (Tauri)
 #     workflow, and we deliberately use no repo PAT.
 #   • `scripts/ship.sh` (or a hand-pushed `tauri-vX.Y.Z` tag) — one-off release.
 #   • workflow_dispatch — manual (re-)run from the Actions tab.
+#
+# `publish: false` (dispatch / workflow_call) holds the release back: the publish
+# job still builds latest.json and checks the assets but skips the final step that
+# flips the draft, so the release stays a draft with every asset and latest.json, and
+# create-release makes the tag right away (see the step there). A tag push always
+# publishes. Publish by hand after the trial with `gh release edit <tag> --draft=false`.
 on:
   push:
     tags: ['tauri-v*']
@@ -36,6 +42,11 @@ on:
         description: 'Release tag, e.g. tauri-v2.1.9 (blank = this ref name)'
         required: false
         default: ''
+      publish:
+        description: 'Make the release public when every OS built (false = leave the draft, tag created now)'
+        required: false
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       ref:
@@ -46,6 +57,11 @@ on:
         description: 'Release tag to publish, e.g. tauri-v2.1.9'
         required: true
         type: string
+      publish:
+        description: 'Make the release public when every OS built (false = leave the draft, tag created now)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write # GITHUB_TOKEN creates + publishes the GitHub Release
@@ -81,6 +97,32 @@ jobs:
             echo "Release tag $TAG targets version $expected, but tauri.conf.json is $actual" >&2
             exit 1
           }
+
+      # Only with publish=false. A draft release has no tag yet: GitHub creates it
+      # when the release is published. Publishing by hand later would then create a
+      # NEW tag, and a tauri-v* tag push re-fires this workflow, which would make a
+      # second draft. So the tag is made now, through git/refs with GITHUB_TOKEN,
+      # whose pushes never start another workflow. HEAD is the checked-out commit
+      # (inputs.ref may be a branch name, and git/refs needs a SHA).
+      - name: Create the tag now (publish=false only)
+        if: ${{ format('{0}', inputs.publish) == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          have="$(gh api "repos/$REPO/git/matching-refs/tags/$TAG" \
+                    --jq "map(select(.ref==\"refs/tags/$TAG\")) | .[0].object.sha // empty")"
+          if [ -z "$have" ]; then
+            gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$sha" --jq .ref
+          elif [ "$have" != "$sha" ]; then
+            echo "Tag $TAG already exists at $have, not at $sha" >&2
+            exit 1
+          else
+            echo "Tag $TAG already at $sha"
+          fi
 
       - name: Create or reuse the draft release
         id: mk
@@ -449,6 +491,9 @@ jobs:
   # sua `release_id` non c'e' niente da misurare ne' da pubblicare.
   publish:
     needs: [create-release, build]
+    # The job always runs: with publish=false it still composes latest.json,
+    # checks signatures and the twelve assets on the draft. Only the last step
+    # (the PATCH draft=false) is conditional.
     if: ${{ always() && needs.create-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -520,7 +565,10 @@ jobs:
           ID: ${{ needs.create-release.outputs.release_id }}
         run: bun run scripts/assert-sig.ts "$ID"
 
+      # `format` and not `inputs.publish != false`: on a tag push `inputs` is empty
+      # and null == false in an expression, which would skip the publish there.
       - name: Publish the release
+        if: ${{ format('{0}', inputs.publish) != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
