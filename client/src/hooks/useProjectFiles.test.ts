@@ -190,4 +190,36 @@ describe('applyWSMessage coalescing', () => {
       store.subscribers = 0;
     }
   });
+
+  test('without seeding lastWatchLoadAt: push, timer fires, next push waits the gap', () => {
+    const path = '/tmp/coalesce-unseeded';
+    const store = getStore(path);
+    store.subscribers = 1;
+    const realSetTimeout = globalThis.setTimeout;
+    const realFetch = globalThis.fetch;
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    globalThis.fetch = (() => new Promise(() => {})) as unknown as typeof fetch;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      timers.push({ fn, ms: ms ?? 0 });
+      return realSetTimeout(() => {}, ms ?? 0);
+    }) as unknown as typeof setTimeout;
+    const push = () => applyWSMessage({ type: 'files:changed', projectPath: path } as never);
+    try {
+      push(); // first read runs at once and stamps lastWatchLoadAt
+      expect(timers.length).toBe(0);
+      push(); // inside the gap: one trailing read is scheduled
+      expect(timers.length).toBe(1);
+      expect(timers[0].ms).toBeGreaterThan(0);
+      timers[0].fn(); // the timer fires: that read must stamp the time too
+      push(); // so the next push waits the gap again
+      expect(timers.length).toBe(2);
+      expect(timers[1].ms).toBeGreaterThan(0);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.fetch = realFetch;
+      if (store.watchTimer) clearTimeout(store.watchTimer);
+      store.watchTimer = null;
+      store.subscribers = 0;
+    }
+  });
 });
