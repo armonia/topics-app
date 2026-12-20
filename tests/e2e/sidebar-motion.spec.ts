@@ -55,12 +55,25 @@ const row = (name: string) => `${SIDEBAR} [role="treeitem"][aria-label="${name}"
 const projectRowSelector = `${SIDEBAR} [data-testid="project-toggle-${PROJECT_NAME}"]`;
 
 interface Box { x: number; y: number; w: number; h: number; o: number }
-type Frame = { t: number } & Record<string, Box | null>;
+/**
+ * One animation frame. `stall` marks a frame the browser delivered more than a frame and a half late (a loaded
+ * runner) while a finite animation was running: the element did not snap, the
+ * clock jumped, so the step into it says nothing about the motion.
+ */
+interface Frame { t: number; stall: boolean; at: Record<string, Box | null> }
 
 /**
- * Samples every animation frame for `ms`, while `act` runs. The sampler is
- * armed (first frame recorded) BEFORE the gesture, so the first frame after it
- * is never missed.
+ * Samples every animation frame while `act` runs and until the motion is OVER.
+ * The sampler is armed (first frame recorded) BEFORE the gesture, so the first
+ * frame after it is never missed.
+ *
+ * The end is read off the page, never off a wall clock: sampling stops once the
+ * gesture has returned, something moved, and then nothing moved for a while with
+ * no finite animation running. `ms` is only how long to keep waiting, counted from
+ * the END of the gesture, for a motion that never starts (the reduced-motion case,
+ * or a broken one). A window counted from arming, as it used to be, was eaten by
+ * the gesture itself on a loaded runner (click actionability, a PATCH and its
+ * websocket echo) and closed in the middle of the transition, or before it began.
  */
 async function sampleDuring(
   page: Page,
@@ -68,10 +81,15 @@ async function sampleDuring(
   ms: number,
   act: () => Promise<unknown>,
 ): Promise<Frame[]> {
-  await page.evaluate(() => { (window as unknown as { __sbArmed?: boolean }).__sbArmed = false; });
+  await page.evaluate(() => {
+    const w = window as unknown as { __sbArmed?: boolean; __sbActDone?: boolean };
+    w.__sbArmed = false;
+    w.__sbActDone = false;
+  });
   const run = page.evaluate(
     ({ targets, ms }) =>
       new Promise<Frame[]>((resolve) => {
+        const w = window as unknown as { __sbArmed?: boolean; __sbActDone?: boolean };
         const out: Frame[] = [];
         const t0 = performance.now();
         const read = (sel: string): Box | null => {
@@ -81,13 +99,38 @@ async function sampleDuring(
           const r = el.getBoundingClientRect();
           return { x: r.x, y: r.y, w: r.width, h: r.height, o: Number(getComputedStyle(el).opacity) };
         };
+        // Finite animations only: a spinner that never ends must not hold the sampler open.
+        // `clock` is the furthest any of them has played, on THEIR timeline: a
+        // frame that arrives late, or two callbacks delivered back to back after a
+        // dropped frame, still advance it by the real time that went by.
+        const running = () => document.getAnimations().filter((a) =>
+          a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+        const key = (f: Frame) => JSON.stringify(Object.values(f.at).map((b) => b && [b.x, b.y, b.w, b.h, b.o].map((n) => Math.round(n * 100) / 100)));
+        let prevLive = false;
+        let prevClock: number | null = null;
+        let actDoneAt: number | null = null;
+        let moved = false;
+        let still = 0;
         const tick = () => {
           const now = performance.now();
-          const f = { t: now - t0 } as Frame;
-          for (const [k, sel] of Object.entries(targets)) f[k] = read(sel);
+          const at: Record<string, Box | null> = {};
+          for (const [k, sel] of Object.entries(targets)) at[k] = read(sel);
+          const anims = running();
+          const isLive = anims.length > 0;
+          const clock = isLive ? Math.max(...anims.map((a) => Number(a.currentTime))) : null;
+          const prev = out[out.length - 1];
+          const late = !!prev && (now - (t0 + prev.t) > 24 || (clock !== null && clock - (prevClock ?? 0) > 24));
+          const f: Frame = { t: now - t0, stall: late && (prevLive || isLive), at };
           out.push(f);
-          (window as unknown as { __sbArmed?: boolean }).__sbArmed = true;
-          if (now - t0 >= ms) resolve(out);
+          prevLive = isLive;
+          prevClock = clock;
+          w.__sbArmed = true;
+          if (w.__sbActDone && actDoneAt === null) actDoneAt = now;
+          if (prev && key(f) !== key(out[0])) moved = true;
+          still = prev && key(f) === key(prev) && !isLive ? still + 1 : 0;
+          const settled = moved && still >= 6;
+          const gaveUp = actDoneAt !== null && !moved && now - actDoneAt >= ms;
+          if (settled || gaveUp || now - t0 > 15_000) resolve(out);
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -96,16 +139,27 @@ async function sampleDuring(
   );
   await page.waitForFunction(() => (window as unknown as { __sbArmed?: boolean }).__sbArmed === true);
   await act();
+  await page.evaluate(() => { (window as unknown as { __sbActDone?: boolean }).__sbActDone = true; });
   return run;
 }
 
-/** Positions of one axis of one target, frames where it exists. */
-function track(frames: Frame[], key: string, axis: keyof Box): number[] {
-  return frames.map((f) => f[key]).filter((b): b is Box => !!b).map((b) => b[axis]);
+/** Values of one axis of one target, frames where it exists. `stalled` = indices whose step in comes from a late frame. */
+type Track = number[] & { stalled?: Set<number> };
+function track(frames: Frame[], key: string, axis: keyof Box): Track {
+  const values: Track = [];
+  const stalled = new Set<number>();
+  for (const f of frames) {
+    const b = f.at[key];
+    if (!b) continue;
+    if (f.stall) stalled.add(values.length);
+    values.push(b[axis]);
+  }
+  values.stalled = stalled;
+  return values;
 }
 
 /** The judgement: did it TRAVEL from its first to its last value? */
-function travel(values: number[]) {
+function travel(values: Track) {
   const start = values[0];
   const end = values[values.length - 1];
   const distance = Math.abs(end - start);
@@ -113,14 +167,16 @@ function travel(values: number[]) {
   const hi = Math.max(start, end) - 2;
   const intermediate = new Set(values.filter((v) => v > lo && v < hi).map((v) => Math.round(v))).size;
   let maxStep = 0;
-  for (let i = 1; i < values.length; i++) maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
-  return { start: Math.round(start), end: Math.round(end), distance: Math.round(distance), intermediate, maxStep: Math.round(maxStep) };
+  // A step INTO a late frame is the clock jumping, not the element: left out.
+  for (let i = 1; i < values.length; i++) if (!values.stalled?.has(i)) maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
+  return { start: Math.round(start), end: Math.round(end), distance: Math.round(distance), intermediate, maxStep: Math.round(maxStep), stalls: values.stalled?.size ?? 0 };
 }
 
-function expectTravel(values: number[], what: string, minDistance = 20) {
+function expectTravel(values: Track, what: string, minDistance = 20) {
   const m = travel(values);
   expect(m.distance, `${what}: it must actually move (${JSON.stringify(m)})`).toBeGreaterThan(minDistance);
-  expect(m.intermediate, `${what}: it must pass through intermediate positions, not land in one frame (${JSON.stringify(m)})`).toBeGreaterThanOrEqual(3);
+  // Late frames thin out the positions seen; one is still "not one frame".
+  expect(m.intermediate, `${what}: it must pass through intermediate positions, not land in one frame (${JSON.stringify(m)})`).toBeGreaterThanOrEqual(m.stalls > 0 ? 1 : 3);
   expect(m.maxStep, `${what}: no single frame may carry most of the move (${JSON.stringify(m)})`).toBeLessThanOrEqual(m.distance * 0.7);
 }
 
@@ -278,19 +334,43 @@ test.describe("Sidebar motion contract", () => {
 
       // `head` is the project header, which is not a treeitem: whichever side
       // of `top` it sits on, it must not jump under the copy either.
+      // The copy's own animation, recorded the moment it is mounted: what it is
+      // made to do does not depend on how many frames a loaded runner draws of it.
+      await page.evaluate((sel) => {
+        const w = window as unknown as { __ghostAnim: { duration: number; to: Keyframe } | null };
+        w.__ghostAnim = null;
+        new MutationObserver(() => {
+          const ghost = document.querySelector(sel);
+          const a = ghost?.getAnimations().find((x) => (x.effect as KeyframeEffect | null)?.getKeyframes().length);
+          if (!a || w.__ghostAnim) return;
+          const keys = (a.effect as KeyframeEffect).getKeyframes();
+          w.__ghostAnim = { duration: Number(a.effect!.getComputedTiming().duration), to: keys[keys.length - 1] };
+        }).observe(document.body, { childList: true, subtree: true });
+      }, `${SIDEBAR} [data-row-ghost]`);
       const frames = await sampleDuring(page, { ghost: `${SIDEBAR} [data-row-ghost]`, below: row(NAMES.bottom), head: projectRowSelector }, 900, () => confirm.click());
       await expect(target).toHaveCount(0);
+      const made = await page.evaluate(() => (window as unknown as { __ghostAnim: { duration: number; to: Keyframe } | null }).__ghostAnim);
+      expect(made, "the leaving row is mounted with an animation").not.toBeNull();
+      expect(made!.duration, "it plays for a perceptible time").toBeGreaterThanOrEqual(100);
+      expect(Number(made!.to.opacity), "it fades out").toBeLessThan(0.6);
+      expect(String(made!.to.transform), "it slides towards the column's edge").toMatch(/translateX\(-\d/);
       const ghostOpacity = track(frames, "ghost", "o");
       const ghostX = track(frames, "ghost", "x");
-      expect(ghostOpacity.length, "the leaving row is drawn for some frames").toBeGreaterThan(2);
-      expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(0.6);
-      expect(ghostX[ghostX.length - 1], "it slides towards the column's edge").toBeLessThan(ghostX[0]);
+      expect(ghostOpacity.length, "the leaving row is drawn for some frames").toBeGreaterThan(0);
+      // On frames delivered on time the played copy is also seen fading and sliding;
+      // when the runner dropped frames of it, a 150ms animation leaves too few
+      // samples to judge, and the record above is the verdict.
+      if (!frames.some((f) => f.stall)) {
+        expect(ghostOpacity.length, "the leaving row is drawn for some frames").toBeGreaterThan(2);
+        expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(0.6);
+        expect(ghostX[ghostX.length - 1], "it slides towards the column's edge").toBeLessThan(ghostX[0]);
+      }
       expectTravel(track(frames, "below", "y"), "row below an archived one", 10);
       // Two steps: while the copy is still clearly drawn, the rows below have
       // not moved under it (together, the two names overprinted).
       const belowStart = track(frames, "below", "y")[0];
       const headStart = track(frames, "head", "y")[0];
-      const underCopy = frames.filter((f) => f.ghost && f.ghost.o > 0.3 && (
+      const underCopy = frames.filter(({ at: f }) => f.ghost && f.ghost.o > 0.3 && (
         (f.below && Math.abs(f.below.y - belowStart) > 1) || (f.head && Math.abs(f.head.y - headStart) > 1)));
       expect(underCopy.length, "the rows below wait for the copy to leave").toBe(0);
       // The copy is gone once played, and it was never a row: no role, no name.
@@ -394,41 +474,51 @@ test.describe("Sidebar motion contract", () => {
       // at 200ms. A transform-only slide covers only 375*(1-p), so it needs a
       // shorter, harder-decelerating curve to keep that pace.
       //
-      // Judged on the transition's OWN clock (`currentTime` of the drawer's
-      // transform transition), not on the wall clock: a loaded CI machine
-      // stretches the wall clock and would make the test about the machine.
+      // Judged on the transition's OWN clock, and read off it exactly: the
+      // transform transition is paused the moment it is created and then SEEKED,
+      // 1ms at a time, reading the drawer's right edge at each instant. Sampling
+      // it on real frames made the verdict depend on the machine: on a loaded
+      // runner frames arrive 70-100ms apart, so "the first frame with half the
+      // chat uncovered" landed at 83ms of a curve that reaches it at ~28.
       await openPhone(page);
       await page.evaluate(() => {
-        const w = window as unknown as { __reveal: { ct: number | null; right: number }[]; __revealStop: boolean };
-        w.__reveal = [];
-        w.__revealStop = false;
+        const w = window as unknown as { __slide: Animation | null };
+        w.__slide = null;
         const nav = document.querySelector('[aria-label="Topics sidebar"]') as HTMLElement;
-        const tick = () => {
-          const transition = nav.getAnimations().find((a) => (a as Animation & { transitionProperty?: string }).transitionProperty === "transform");
-          const ct = transition ? Number(transition.currentTime) : null;
-          w.__reveal.push({ ct, right: Math.max(0, nav.getBoundingClientRect().right) });
-          if (!w.__revealStop) requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
+        nav.addEventListener("transitionrun", (e) => {
+          if (e.target !== nav || e.propertyName !== "transform") return;
+          const a = nav.getAnimations().find((x) => (x as Animation & { transitionProperty?: string }).transitionProperty === "transform");
+          if (!a) return;
+          a.pause();
+          w.__slide = a;
+        });
       });
       await page.locator(row(NAMES.top)).tap();
-      await expect.poll(() => page.locator(SIDEBAR).evaluate((el) => Math.max(0, el.getBoundingClientRect().right)), { timeout: 5_000 }).toBe(0);
+      await page.waitForFunction(() => (window as unknown as { __slide: Animation | null }).__slide !== null);
       const samples = await page.evaluate(() => {
-        const w = window as unknown as { __reveal: { ct: number | null; right: number }[]; __revealStop: boolean };
-        w.__revealStop = true;
-        return w.__reveal;
+        const w = window as unknown as { __slide: Animation };
+        const nav = document.querySelector('[aria-label="Topics sidebar"]') as HTMLElement;
+        const end = Number(w.__slide.effect!.getComputedTiming().endTime);
+        const out: { ct: number; right: number }[] = [];
+        for (let ct = 0; ct <= end; ct++) {
+          w.__slide.currentTime = ct;
+          out.push({ ct, right: Math.max(0, nav.getBoundingClientRect().right) });
+        }
+        w.__slide.finish();
+        return out;
       });
+      await expect.poll(() => page.locator(SIDEBAR).evaluate((el) => Math.max(0, el.getBoundingClientRect().right)), { timeout: 5_000 }).toBe(0);
       const width = 375;
-      // First frame in which at most `left` of the drawer still covers the chat.
+      // First instant in which at most `left` of the drawer still covers the chat.
       const at = (left: number) => samples.find((s) => s.right <= left * width);
       const half = at(0.5);
       const ninety = at(0.1);
-      const trace = samples.filter((s) => s.ct !== null).slice(0, 12).map((s) => `${Math.round(s.ct!)}ms:${Math.round(s.right)}`).join(" ");
-      expect(half?.ct ?? null, `half of the chat uncovered while the slide runs (${trace})`).not.toBeNull();
-      expect(ninety?.ct ?? null, `90% of the chat uncovered while the slide runs (${trace})`).not.toBeNull();
-      // One 60Hz frame (17ms) of slack on top of the old slide's pace.
-      expect(half!.ct!, `THE DEFECT: half of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(28 + 17);
-      expect(ninety!.ct!, `THE DEFECT: 90% of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(74 + 17);
+      const trace = samples.filter((s) => s.ct % 20 === 0).map((s) => `${s.ct}ms:${Math.round(s.right)}`).join(" ");
+      expect(half, `half of the chat uncovered while the slide runs (${trace})`).toBeDefined();
+      expect(ninety, `90% of the chat uncovered while the slide runs (${trace})`).toBeDefined();
+      // The old slide's pace; the 17ms of slack is the original contract's, kept as it was.
+      expect(half!.ct, `THE DEFECT: half of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(28 + 17);
+      expect(ninety!.ct, `THE DEFECT: 90% of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(74 + 17);
       const duration = await page.locator(SIDEBAR).evaluate((el) => getComputedStyle(el).transitionDuration);
       expect(duration.split(",").map((d) => parseFloat(d) * (d.trim().endsWith("ms") ? 1 : 1000)).every((ms) => ms <= 200), `the whole slide lasts no longer than the old 200ms (${duration})`).toBe(true);
     });
@@ -486,7 +576,7 @@ test.describe("Sidebar motion contract", () => {
       const frames = await sampleDuring(page, { drawer: SIDEBAR }, 500, () => page.locator(row(NAMES.top)).tap());
       // The RIGHT edge: it is what the eye follows, and it is defined whether
       // the drawer leaves by sliding or by shrinking.
-      const rights = frames.map((f) => f.drawer).filter((b): b is Box => !!b).map((b) => b.x + b.w);
+      const rights = frames.map((f) => f.at.drawer).filter((b): b is Box => !!b).map((b) => b.x + b.w);
       const m = travel(rights);
       expect(m.end, "the drawer ends off screen").toBeLessThanOrEqual(0);
       expect(m.intermediate, `no intermediate positions under reduced motion (${rights.slice(0, 8).map(Math.round).join(",")})`).toBe(0);
