@@ -551,7 +551,7 @@ describe("task-dispatcher", () => {
     expect(finale.status).not.toBe("backlog");
   });
 
-  it("a repeated agent wait stays in todo with a longer window: no park, no third-turn question", async () => {
+  it("a repeated agent wait on the same reason parks on the second one (AGENT_WAIT_STREAK_CAP)", async () => {
     const h = harness();
     h.svc.updateBoardSettings(PID, { autoDispatch: true, dispatchRetryCap: 2 });
     h.svc.setGlobalCap({ auto: false, max: 2 });
@@ -569,12 +569,9 @@ describe("task-dispatcher", () => {
     await flush();
     expect(h.task("t1")!.dispatchState).toBe("working");
     const second = h.dispatcher.deferWait("t1", "il servizio X è giù", 15);
-    expect(second.status).toBe("todo");
-    expect(second.dispatchState).toBe("waiting");
+    expect(second.status).toBe("backlog");
+    expect(second.dispatchState).toBe(PARKED_WAITED_OUT);
     expect(second.waitStreak).toBe(2);
-    const windowMin = (Date.parse(second.dispatchDeferredUntil!) - Date.now()) / 60_000;
-    expect(windowMin).toBeGreaterThan(55); // 15 -> 60
-    expect(h.events.filter((e) => e.type === "task:parked")).toHaveLength(0);
   });
 
   it("a card past its lifetime ceiling is not launched again: it asks a person, and Todo grants a new budget", async () => {
