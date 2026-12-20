@@ -11,6 +11,8 @@ import { topicsHome } from "./daemon-state";
 import { pickPreviewView } from "../../shared/preview-view";
 
 export const CARD_EVIDENCE_ARTIFACT = "card-evidence-*";
+/** The merged shots of every e2e shard; the shots of a spec the card did not write live here. */
+export const E2E_SCREENS_ARTIFACT = "e2e-screens";
 const EVIDENCE_EXT = new Set([".png", ".jpg", ".jpeg", ".webm", ".mp4"]);
 /** The comment cap of `addComment` is 8 files. */
 export const CARD_EVIDENCE_MAX_FILES = 8;
@@ -23,7 +25,7 @@ type Run = (argv: string[], cwd: string) => Promise<{ code: number; out: string 
  * puts each artifact in a folder of its own (`card-evidence-<shard>/`): the same test can run in
  * two shards (its tier and `e2e (0)`'s touched specs), so a path seen in one artifact is skipped in the next.
  */
-export function collectEvidenceFiles(dir: string): string[] {
+export function collectEvidenceFiles(dir: string, limit: number = CARD_EVIDENCE_MAX_FILES): string[] {
   const found = new Map<string, string>();
   const walk = (d: string, rel: string[]) => {
     for (const name of readdirSync(d).sort()) {
@@ -37,7 +39,7 @@ export function collectEvidenceFiles(dir: string): string[] {
     }
   };
   if (existsSync(dir)) walk(dir, []);
-  return [...found.keys()].sort().slice(0, CARD_EVIDENCE_MAX_FILES).map((k) => found.get(k)!);
+  return [...found.keys()].sort().slice(0, limit).map((k) => found.get(k)!);
 }
 
 /** Folds a path or name to lowercase letters and digits, so `BoardCard` matches `board-card`. */
@@ -55,6 +57,12 @@ export function pickEvidencePreview(paths: readonly string[], touched: readonly 
   const tokens = new Set<string>();
   const view = pickPreviewView(ui);
   if (view) tokens.add(view === "tabs" ? "tab" : view);
+  // A shot is named after its SPEC, not after the component: the specs the card touches name the surface.
+  for (const f of touched) {
+    const m = /^tests\/e2e\/(.+)\.spec\.[cm]?[jt]s$/.exec(f);
+    const spec = m ? fold(m[1]!.split("/").pop() ?? "") : "";
+    if (spec.length >= 5) tokens.add(spec);
+  }
   for (const f of ui) {
     const base = fold((f.split("/").pop() ?? "").replace(/\.[^.]+$/, ""));
     if (base.length >= 5) tokens.add(base);
@@ -76,20 +84,28 @@ export function pickEvidencePreview(paths: readonly string[], touched: readonly 
  * Downloads the evidence artifacts of the CI run of `sha` and copies the files to `outDir`.
  * Best-effort: no run, no artifact, no `gh` all answer an empty list.
  */
-export async function fetchCardEvidence(input: { cwd: string; sha: string; outDir: string; run: Run; touched?: string[]; result?: { preview: string | null } }): Promise<string[]> {
+export async function fetchCardEvidence(input: { cwd: string; sha: string; outDir: string; run: Run; touched?: string[]; result?: { preview: string | null; runFound: boolean } }): Promise<string[]> {
   const { cwd, sha, outDir, run } = input;
   const list = await run(["gh", "run", "list", "--commit", sha, "--workflow", "ci.yml", "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], cwd);
   const id = list.out.trim();
   if (list.code !== 0 || !/^\d+$/.test(id)) return [];
+  if (input.result) input.result.runFound = true;
   const tmp = mkdtempSync(join(tmpdir(), "card-evidence-"));
   try {
-    const dl = await run(["gh", "run", "download", id, "-p", CARD_EVIDENCE_ARTIFACT, "-D", tmp], cwd);
-    if (dl.code !== 0) return [];
-    const files = collectEvidenceFiles(tmp);
-    if (!files.length) return [];
+    // Two artifacts, each in a folder of its own, each allowed to be missing: a card's own evidence
+    // (`card-evidence-*`) and the merged shots of the e2e job (`e2e-screens`).
+    const all: string[] = [];
+    for (const [i, pattern] of [CARD_EVIDENCE_ARTIFACT, E2E_SCREENS_ARTIFACT].entries()) {
+      const dir = join(tmp, String(i));
+      const dl = await run(["gh", "run", "download", id, "-p", pattern, "-D", dir], cwd);
+      if (dl.code === 0) all.push(...collectEvidenceFiles(dir, Number.MAX_SAFE_INTEGER));
+    }
+    if (!all.length) return [];
+    // The choice is made over EVERY file; the cap only trims what is attached next to the chosen one.
+    const chosen = input.touched ? pickEvidencePreview(all, input.touched) : null;
+    const files = [...(chosen ? [chosen] : []), ...all.filter((f) => f !== chosen && !/\.txt$|\.json$/.test(f))].slice(0, CARD_EVIDENCE_MAX_FILES);
     mkdirSync(outDir, { recursive: true });
     const seen = new Set<string>();
-    const chosen = input.touched && input.result ? pickEvidencePreview(files, input.touched) : null;
     let previewDest: string | null = null;
     const copied = files.map((f, i) => {
       let name = basename(f);
@@ -130,11 +146,11 @@ export async function attachCardEvidence(o: {
     const outDir = join(topicsHome(), "media", "ci-evidence", o.taskId, sha.slice(0, 12));
     if (existsSync(outDir)) return;
     const touched = await touchedFiles(o.run, cwd, sha);
-    const result = { preview: null as string | null };
+    const result = { preview: null as string | null, runFound: false };
     const files = await fetchCardEvidence({ cwd, sha, outDir, run: o.run, touched, result });
     const touchesUi = touched.some((f) => f.startsWith("client/src/"));
     if (!files.length) {
-      if (touchesUi) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Nessuno scatto e2e della CI su ${sha.slice(0, 8)}: l'anteprima non mostra la parte di app toccata dalla card.` });
+      if (touchesUi && result.runFound) o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Nessuno scatto e2e della CI su ${sha.slice(0, 8)}: l'anteprima non mostra la parte di app toccata dalla card.` });
       return;
     }
     o.svc.addComment({ taskId: o.taskId, author: "system", kind: "service", content: `Foto e video dei test della CI su ${sha.slice(0, 8)}.`, media: files });

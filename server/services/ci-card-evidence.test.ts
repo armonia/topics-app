@@ -12,6 +12,7 @@ describe("fetchCardEvidence", () => {
     const run = async (argv: string[]) => {
       calls.push(argv);
       if (argv[2] === "list") return { code: 0, out: "42\n" };
+      if (argv[argv.indexOf("-p") + 1] !== "card-evidence-*") return { code: 1, out: "no artifact" };
       const dir = argv[argv.indexOf("-D") + 1]!;
       mkdirSync(join(dir, "card-evidence-1"), { recursive: true });
       writeFileSync(join(dir, "card-evidence-1", "after-1440.png"), "x");
@@ -29,6 +30,7 @@ describe("fetchCardEvidence", () => {
     const out = mkdtempSync(join(tmpdir(), "cev-out-"));
     const run = async (argv: string[]) => {
       if (argv[2] === "list") return { code: 0, out: "42\n" };
+      if (argv[argv.indexOf("-p") + 1] !== "card-evidence-*") return { code: 1, out: "no artifact" };
       const dir = argv[argv.indexOf("-D") + 1]!;
       for (const shard of ["card-evidence-0", "card-evidence-3"]) {
         for (const sub of ["after-1440", "after-375"]) {
@@ -47,34 +49,57 @@ describe("fetchCardEvidence", () => {
   });
 });
 
-describe("attachCardEvidence at the pre-review commit", () => {
-  test("uses the commit and checkout it is given, not the card's delivery commit, and comments the files", async () => {
+/** The artifact layout of a real run: `card-evidence-*` absent (gh exits 1), `e2e-screens/<folder>/<spec>-<width>.png`. */
+function realRunMock(files: string[], touched: string[], seen: string[][] = []) {
+  return async (argv: string[]) => {
+    seen.push(argv);
+    if (argv[0] === "git") return { code: 0, out: touched.join("\n") + "\n" };
+    if (argv[2] === "list") return { code: 0, out: "50585238015\n" };
+    if (argv[argv.indexOf("-p") + 1] !== "e2e-screens") return { code: 1, out: "no artifact matches any of the names or patterns provided" };
+    const dir = argv[argv.indexOf("-D") + 1]!;
+    for (const f of files) {
+      mkdirSync(join(dir, "e2e-screens", f, ".."), { recursive: true });
+      writeFileSync(join(dir, "e2e-screens", f), "x");
+    }
+    return { code: 0, out: "" };
+  };
+}
+
+describe("attachCardEvidence on a real run layout", () => {
+  const many = Array.from({ length: 12 }, (_, i) => `a-spec-${String(i).padStart(2, "0")}/a-spec-${i}-1440.png`);
+  const files = [...many, "visual-proof/machine-health-checks-1440.png", "e2e-screens.txt"];
+
+  async function run(touched: string[]) {
     const prev = process.env.APP_DATA_DIR;
     process.env.APP_DATA_DIR = mkdtempSync(join(tmpdir(), "cev-home-"));
     try {
       const { attachCardEvidence } = await import("./ci-card-evidence");
-      const seen: string[][] = [];
-      const run = async (argv: string[]) => {
-        seen.push(argv);
-        if (argv[0] === "git") return { code: 0, out: "client/src/components/Board/Card.tsx\n" };
-        if (argv[2] === "list") return { code: 0, out: "7\n" };
-        const dir = argv[argv.indexOf("-D") + 1]!;
-        mkdirSync(join(dir, "card-evidence-0", "board-card"), { recursive: true });
-        writeFileSync(join(dir, "card-evidence-0", "board-card", "shot.png"), "x");
-        return { code: 0, out: "" };
-      };
-      const comments: { media?: string[] }[] = [];
+      const comments: { content?: string; media?: string[] }[] = [];
       const patches: { previewImage?: string }[] = [];
-      const svc = { get: () => undefined, addComment: (c: { media?: string[] }) => { comments.push(c); }, update: (u: { patch: { previewImage?: string } }) => { patches.push(u.patch); } } as never;
-      await attachCardEvidence({ svc, taskId: "t1", run, at: { sha: "deadbeefcafe0000", cwd: "/repo" } });
-      expect(seen.find((a) => a[0] === "gh")).toContain("deadbeefcafe0000");
-      expect(patches).toHaveLength(1);
-      expect(patches[0]!.previewImage).toContain("shot.png");
-      expect(comments).toHaveLength(1);
-      expect(comments[0]!.media).toHaveLength(1);
+      const svc = {
+        get: () => undefined,
+        addComment: (c: { content?: string; media?: string[] }) => { comments.push(c); },
+        update: (u: { patch: { previewImage?: string } }) => { patches.push(u.patch); },
+      } as never;
+      await attachCardEvidence({ svc, taskId: `t-${Math.random()}`, run: realRunMock(files, touched), at: { sha: "deadbeefcafe0000", cwd: "/repo" } });
+      return { comments, patches };
     } finally {
       if (prev === undefined) delete process.env.APP_DATA_DIR; else process.env.APP_DATA_DIR = prev;
     }
+  }
+
+  test("takes the shot of the touched spec from e2e-screens even past the attach cap", async () => {
+    const { comments, patches } = await run(["client/src/components/Layout/Panel.tsx", "tests/e2e/machine-health-checks.spec.ts"]);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]!.previewImage).toContain("machine-health-checks-1440.png");
+    expect(comments[0]!.media!.length).toBeLessThanOrEqual(8);
+    expect(comments[0]!.media![0]).toContain("machine-health-checks-1440.png");
+  });
+
+  test("with no shot of the touched surface the card says so and the preview is untouched", async () => {
+    const { comments, patches } = await run(["client/src/components/Sidebar/Row.tsx"]);
+    expect(patches).toHaveLength(0);
+    expect(comments.some((c) => /Nessuno scatto e2e mostra la parte di app toccata/.test(c.content ?? ""))).toBe(true);
   });
 });
 
@@ -82,6 +107,9 @@ describe("pickEvidencePreview", () => {
   test("a card touching only Board components gets a board shot, not an unrelated one", () => {
     const shots = ["a/sidebar-row/after-1440.png", "a/board-card-stop/after-375.png", "a/board-card-stop/after-1440.png"];
     expect(pickEvidencePreview(shots, ["client/src/components/Board/Card.tsx"])).toBe("a/board-card-stop/after-1440.png");
+  });
+  test("a touched spec names the shot", () => {
+    expect(pickEvidencePreview(["x/visual-proof/machine-health-checks-1440.png", "x/other-1440.png"], ["client/src/lib/x.ts", "tests/e2e/machine-health-checks.spec.ts"])).toBe("x/visual-proof/machine-health-checks-1440.png");
   });
   test("no shot of the touched surface gives null, never the first picture", () => {
     expect(pickEvidencePreview(["a/sidebar-row/x.png"], ["client/src/components/Board/Card.tsx"])).toBeNull();
