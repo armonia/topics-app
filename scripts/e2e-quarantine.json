@@ -11,6 +11,12 @@
       "reason": "3 reds out of 3 in every merge group since 12:42 on 20/12, with and without #4850; it passes on main in another shard. Since the 10:29Z duration rewrite it runs in shard 7 right after hub-processi.spec.ts on the same test server; the cure is in card 1c7fd76b.",
       "card": "1c7fd76b",
       "expires": "2026-12-27"
+    },
+    {
+      "spec": "board-queue-reason-chip.spec.ts",
+      "reason": "3 reds out of 3 in merge groups #4862 and #3904 on 20/12 (\"cloud rifiutato\": expected cloud_refused, got resource_floor): the reason depends on the real memory of the loaded runner, not on the PR; the cure (the test server fixes its own resources) is in card 6570019c.",
+      "card": "6570019c",
+      "expires": "2026-12-27"
     }
   ]
 }
