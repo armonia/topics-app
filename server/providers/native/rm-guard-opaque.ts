@@ -98,3 +98,41 @@ export function looksDestructive(
   }
   return false;
 }
+
+/** Launcher options that take a value as the next word (`sudo -u USER`, `nice -n N`). */
+const LAUNCHER_VALUE_OPTIONS: Record<string, string> = {
+  sudo: "ugCDhpRrtTU", doas: "uC", env: "uCS", nice: "n", ionice: "cnpPt", timeout: "ks", xargs: "nLlIsPdEa",
+  watch: "nw", stdbuf: "ioe", parallel: "jnNSaLlI", caffeinate: "tw", taskpolicy: "cdgl", flock: "wE", exec: "a",
+};
+const LONG_VALUE_OPTIONS = new Set(["--user", "--group", "--chdir", "--unset", "--adjustment", "--kill-after", "--signal", "--max-args", "--max-procs", "--interval"]);
+/** Launchers whose first operand is not the command (`timeout 5 cmd`, `flock file cmd`, `chrt 10 cmd`). */
+const LEADING_OPERAND = new Set(["timeout", "gtimeout", "flock", "chrt"]);
+
+/**
+ * The index of the first opaque word that sits where a launcher runs its
+ * command (`sudo $X`, `find . -exec $X {} ;`), or -1. An opaque word that is
+ * an option value, a variable assignment or find's folder is not the command.
+ */
+export function opaqueCommandIndex(launcher: string, args: Word[], literal: (word: Word) => string | null): number {
+  if (launcher === "find") {
+    for (let i = 0; i < args.length - 1; i++) {
+      if (/^-(exec|execdir|ok|okdir)$/.test(literal(args[i]!) ?? "") && literal(args[i + 1]!) === null) return i + 1;
+    }
+    return -1;
+  }
+  const valueOptions = LAUNCHER_VALUE_OPTIONS[launcher] ?? "";
+  let operandSeen = !LEADING_OPERAND.has(launcher);
+  for (let i = 0; i < args.length; i++) {
+    const value = literal(args[i]!);
+    if (value === "--") { return i + 1 < args.length && literal(args[i + 1]!) === null ? i + 1 : -1; }
+    if (value !== null && value.startsWith("-") && value.length > 1) {
+      const short = value.startsWith("--") ? null : value.slice(1);
+      if (LONG_VALUE_OPTIONS.has(value) || (short !== null && valueOptions.includes(short[short.length - 1]!) && !/\d$/.test(short))) i++;
+      continue;
+    }
+    if (launcher === "env" && /^[A-Za-z_]\w*=/.test(args[i]!.text)) continue;
+    if (!operandSeen) { operandSeen = true; continue; }
+    return value === null ? i : -1;
+  }
+  return -1;
+}

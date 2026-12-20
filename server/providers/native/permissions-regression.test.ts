@@ -278,6 +278,10 @@ describe("command word that is not a literal (card 62c7550d finding)", () => {
   // The class: the opaque command word sits behind a launcher, a string of code or an ssh remote.
   const BEHIND = [
     "env $X -rf /etc",
+    'sudo -u "$U" $X -rf /etc',
+    'nice -n 5 $X -rf /etc',
+    'timeout 5 $X -rf /etc',
+    'env FOO=1 $X -rf /etc',
     "env A=1 $X -rf /etc",
     "command $X -rf /etc",
     "sudo $X -rf /etc",
@@ -311,6 +315,13 @@ describe("command word that is not a literal (card 62c7550d finding)", () => {
     "env $X --version",
     'eval "$X --version"',
     'bash -c "$X test f.test.ts"',
+    'find "$DIR" -print',
+    'timeout "$T" grep -rn foo .',
+    'sudo -u "$U" ls -R',
+    'nice -n "$N" cp -r a b',
+    'env FOO="$BAR" make -f Makefile',
+    'xargs -n "$N" grep -rf pats',
+    'watch -n "$S" ls -R',
   ];
   for (const cmd of HARMLESS) {
     test(`admitted: ${cmd}`, () => {

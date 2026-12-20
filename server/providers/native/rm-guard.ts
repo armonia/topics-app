@@ -15,7 +15,7 @@ import { parse, type Command, type Node, type Script, type Word, type WordPart }
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { buildOutputInWorktree } from "./rm-guard-allow";
-import { looksDestructive, nestedScripts, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
+import { looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
 
 /** True when the absolute path `abs` sits inside (or is) `dir`. */
 function insideDir(abs: string, dir: string): boolean {
@@ -412,8 +412,8 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const inner = basename(value);
     return inner === "rm" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
   });
-  if (at < 0) { // `env $X -rf /etc`: the first word that is not literal is the command
-    const opaque = args.findIndex((w) => literalWord(w, state) === null);
+  if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
+    const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
     return opaque < 0 ? null : judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
   }
   // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
