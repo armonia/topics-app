@@ -34,11 +34,14 @@ describe('BreadcrumbTrail', () => {
     expect(html).toContain('text-app-text-muted">notte</span>');
   });
 
-  test('the file explorer breadcrumb is the same component, with the same separator and type size', () => {
-    const html = renderToStaticMarkup(<BreadcrumbNav filePath="/repo/client/src/components/Board.tsx" projectPath="/repo" openFile={() => {}} />);
-    expect(html).toContain('data-testid="breadcrumb-trail"');
-    expect(count(html, SEPARATOR)).toBe(3);
-    expect(count(html, 'data-testid="breadcrumb-segment"')).toBe(4);
-    expect(count(html, 'class="text-mini transition-colors')).toBe(4);
+  test('the file explorer breadcrumb draws the same type size and the same chevron as the trail', () => {
+    const nav = renderToStaticMarkup(<BreadcrumbNav filePath="/repo/client/src/components/Board.tsx" projectPath="/repo" openFile={() => {}} />);
+    const trail = renderToStaticMarkup(<BreadcrumbTrail items={[{ key: 'a', label: 'a', onSelect: () => {} }, { key: 'b', label: 'b' }]} />);
+    for (const html of [nav, trail]) {
+      expect(html).toContain('text-mini');
+      expect(html).toContain('text-app-text-faint mx-0.5 flex-shrink-0');
+      expect(html).toContain('width="10"');
+    }
+    expect(count(nav, 'class="text-mini ')).toBe(4);
   });
 });

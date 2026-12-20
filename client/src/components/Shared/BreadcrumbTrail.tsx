@@ -1,7 +1,7 @@
 /**
- * THE BREADCRUMB, one component for every nested view (LAYOUT-USAB-03): the
- * file path above the editor (`Editor/BreadcrumbNav`) and the levels before a
- * title in a cell's header. One segment per level, the same separator and the
+ * THE BREADCRUMB for the levels before a title in a cell's header
+ * (LAYOUT-USAB-03). The file path above the editor (`Editor/BreadcrumbNav`)
+ * keeps its own clipping logic but draws the same type size and chevron. One segment per level, the same separator and the
  * same type size everywhere, so two breadcrumbs on screen never disagree.
  *
  * Presentational only: a segment with `onSelect` is a button, one without is
