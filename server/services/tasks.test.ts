@@ -1280,7 +1280,7 @@ describe("blocked-by dependency", () => {
     expect([probe("unlanded"), probe("landed")]).toEqual([[true, null], [false, b.id]]);
   });
   test("an archived blocker does not block, but archiving a LIVE blocker is rejected first", () => {
-    const a = s.create({ projectId: PID, text: "blocker" });
+    const a = s.create({ projectId: PID, text: "blocker", status: "todo" });
     const b = s.create({ projectId: PID, text: "dependent", blockedByTaskId: a.id });
     // Archiving `a` while `b` still waits on it would silently unblock `b`
     // without the prerequisite ever being done (the 17-24/11 incident): the
@@ -1347,7 +1347,7 @@ describe("blocked-by dependency", () => {
   });
 
   test("done e archiviato viaggiano nel payload: sono i due bit che spengono il chip", () => {
-    const a = s.create({ projectId: PID, text: "bloccante" });
+    const a = s.create({ projectId: PID, text: "bloccante", status: "todo" });
     const b = s.create({ projectId: PID, text: "dipendente", blockedByTaskId: a.id });
     s.update({ taskId: a.id, actor: "human", by: "u", patch: { status: "done" } });
     expect(s.get(b.id)?.task.blockedBy).toMatchObject({ status: "done", archived: false });
@@ -1357,8 +1357,19 @@ describe("blocked-by dependency", () => {
     expect(s.get(b.id)?.task.blockedBy).toMatchObject({ id: a.id, archived: true });
   });
 
+  test("a blocker in backlog is rejected at creation and in PATCH; a todo blocker is accepted", () => {
+    const parked = s.create({ projectId: PID, text: "parked" });
+    const ready = s.create({ projectId: PID, text: "ready", status: "todo" });
+    const b = s.create({ projectId: PID, text: "b" });
+    expect(() => s.create({ projectId: PID, text: "x", blockedByTaskId: parked.id })).toThrow(/backlog/);
+    expect(() => s.update({ taskId: b.id, actor: "human", by: "u", patch: { blockedByTaskId: parked.id } })).toThrow(/backlog/);
+    try { s.update({ taskId: b.id, actor: "human", by: "u", patch: { blockedByTaskId: parked.id } }); } catch (e: any) { expect(e.code ?? e.kind).toBe("invalid_input"); }
+    expect(s.update({ taskId: b.id, actor: "human", by: "u", patch: { blockedByTaskId: ready.id } }).blockedByTaskId).toBe(ready.id);
+    expect(s.create({ projectId: PID, text: "y", blockedByTaskId: ready.id }).blockedByTaskId).toBe(ready.id);
+  });
+
   test("self-block and cycles are rejected; clearing works", () => {
-    const a = s.create({ projectId: PID, text: "a" });
+    const a = s.create({ projectId: PID, text: "a", status: "todo" });
     const b = s.create({ projectId: PID, text: "b" });
     s.update({ taskId: b.id, actor: "human", by: "u", patch: { blockedByTaskId: a.id } });
     expect(() => s.update({ taskId: a.id, actor: "human", by: "u", patch: { blockedByTaskId: a.id } })).toThrow();
@@ -1377,7 +1388,7 @@ describe("blocked-by dependency", () => {
    * (`isDispatchBlocked` reads `archived = 1` same as `status = 'done'`).
    */
   test("archive rejects a card that still blocks a live dependent (blocks_live_dependent)", () => {
-    const blocker = s.create({ projectId: PID, text: "blocker" });
+    const blocker = s.create({ projectId: PID, text: "blocker", status: "todo" });
     const dependent = s.create({ projectId: PID, text: "dependent", blockedByTaskId: blocker.id });
     expect(() => s.archive({ taskId: blocker.id })).toThrow(/blocks_live_dependent|unfinished/);
     expect(s.get(blocker.id)?.task.archived).toBe(false);
@@ -1397,7 +1408,7 @@ describe("blocked-by dependency", () => {
    */
   test("archive rejects a cascade that would unblock a dependent of a NON-root descendant", () => {
     const parent = s.create({ projectId: PID, text: "parent" });
-    const child = s.create({ projectId: PID, text: "child", parentTaskId: parent.id });
+    const child = s.create({ projectId: PID, text: "child", parentTaskId: parent.id, status: "todo" });
     const external = s.create({ projectId: PID, text: "external dependent", blockedByTaskId: child.id });
     expect(() => s.archive({ taskId: parent.id })).toThrow(/blocks_live_dependent|unfinished/);
     expect(s.get(parent.id)?.task.archived).toBe(false);
@@ -1417,7 +1428,7 @@ describe("blocked-by dependency", () => {
    * blocker being archived, so it must not stop the archive.
    */
   test("a done dependent does not block archiving its blocker", () => {
-    const blocker = s.create({ projectId: PID, text: "blocker" });
+    const blocker = s.create({ projectId: PID, text: "blocker", status: "todo" });
     const dependent = s.create({ projectId: PID, text: "done dependent", blockedByTaskId: blocker.id });
     s.update({ taskId: dependent.id, actor: "human", by: "u", patch: { status: "done" } });
     s.archive({ taskId: blocker.id });
@@ -1425,7 +1436,7 @@ describe("blocked-by dependency", () => {
   });
 
   test("an already-archived dependent does not block archiving its blocker", () => {
-    const blocker = s.create({ projectId: PID, text: "blocker" });
+    const blocker = s.create({ projectId: PID, text: "blocker", status: "todo" });
     const dependent = s.create({ projectId: PID, text: "archived dependent", blockedByTaskId: blocker.id });
     s.archive({ taskId: dependent.id });
     s.archive({ taskId: blocker.id });
@@ -1433,7 +1444,7 @@ describe("blocked-by dependency", () => {
   });
 
   test("listBlockedBy returns the alive dependents", () => {
-    const a = s.create({ projectId: PID, text: "a" });
+    const a = s.create({ projectId: PID, text: "a", status: "todo" });
     const b = s.create({ projectId: PID, text: "b", blockedByTaskId: a.id });
     const c = s.create({ projectId: PID, text: "c", blockedByTaskId: a.id });
     s.archive({ taskId: c.id });
@@ -1442,7 +1453,7 @@ describe("blocked-by dependency", () => {
   });
 
   test("model and reuseBlockerContext persist through create/update", () => {
-    const a = s.create({ projectId: PID, text: "a" });
+    const a = s.create({ projectId: PID, text: "a", status: "todo" });
     const b = s.create({ projectId: PID, text: "b", blockedByTaskId: a.id, reuseBlockerContext: true, model: "claude-fable-5" });
     expect(b.model).toBe("claude-fable-5");
     expect(b.reuseBlockerContext).toBe(true);
