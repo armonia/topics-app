@@ -6722,3 +6722,14 @@ A wait the agent writes as free text ("wait for card X") SHALL make the named ca
 - **THEN** the waiting card SHALL be `queued`, with no `wait_reason` and no deferral window
 
 > Tests: `server/services/tasks.wait-names-blocker.test.ts`.
+
+### Requirement: KANBAN-CHECKS-DEFERRED-01 — A check deferred to the merge group reads as deferred, not as red or unknown
+
+When the pull request CI runs no e2e and the merge group runs the whole suite, the check row is a skipped row marked `deferredToQueue`. The checks line of the card drawer SHALL name it as deferred to the merge group, never as a failure and never as the generic "skipped, no commit of its own".
+
+#### Scenario: card with the e2e deferred
+- **GIVEN** a card in review whose checks pass with an e2e row marked `deferredToQueue`
+- **WHEN** the drawer opens its delivery panel
+- **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
+
+> Tests: `tests/e2e/board-checks-deferred.spec.ts`.

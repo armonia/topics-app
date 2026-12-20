@@ -53,6 +53,8 @@ export type Config = {
   runnerPrefix: string;
   rawBase: string;
   alertUrl?: string;
+  /** Where a tick records that Hetzner refused to create servers (project limit): the sentinel reads it. */
+  stateFile?: string;
 };
 
 export type HServer = { id: number; name: string; created: string; status: string; labels: Record<string, string> };
@@ -231,8 +233,12 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     runnerPrefix: env.CI_DYNAMIC_RUNNER_PREFIX || "ci-dynamic",
     rawBase: env.CI_RAW_BASE || `https://raw.githubusercontent.com/${repo}/main`,
     alertUrl: env.CI_DYNAMIC_ALERT_URL || undefined,
+    stateFile: env.CI_DYNAMIC_STATE_FILE || "/var/lib/ci-dynamic-server/state.json",
   };
 }
+
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
 type Fetch = typeof fetch;
 const HETZNER_API = "https://api.hetzner.cloud/v1";
@@ -387,6 +393,23 @@ export async function alert(cfg: Config, message: string, f: Fetch = fetch): Pro
   await f(cfg.alertUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: `ci-dynamic-server: ${message}` }) }).catch(() => undefined);
 }
 
+/** Writes the sentinel state file. A write failure is reported, never thrown: the tick must still exit 0. */
+async function writeState(cfg: Config, state: "limit_reached" | "ok", reason: string, now: number): Promise<void> {
+  if (!cfg.stateFile) return;
+  try {
+    await mkdir(dirname(cfg.stateFile), { recursive: true });
+    await writeFile(cfg.stateFile, JSON.stringify({ state, reason, at: new Date(now).toISOString() }) + "\n");
+  } catch (e) {
+    console.error(`[ci-dynamic-server] cannot write the state file ${cfg.stateFile}: ${String(e)}`);
+  }
+}
+
+/** The "limit reached" state for the sentinel. */
+export const recordLimit = (cfg: Config, reason: string, now: number): Promise<void> => writeState(cfg, "limit_reached", reason, now);
+
+/** The "ok" state: a creation went through, so any earlier limit no longer holds. */
+export const recordOk = (cfg: Config, now: number): Promise<void> => writeState(cfg, "ok", "server created", now);
+
 export async function tick(base: Config, ghToken: string, now = Date.now(), dryRun = false, f: Fetch = fetch): Promise<Action> {
   // Without the price list nothing can be created, but a running server must still be decided on: it carries its own price in its label.
   let types: ServerType[] = [];
@@ -426,6 +449,7 @@ export async function tick(base: Config, ghToken: string, now = Date.now(), dryR
     for (const t of action.types) {
       try {
         await createServer(cfg, t, fw.id, ud, `ci-dynamic-${now}`, f);
+        await recordOk(cfg, now);
         await stamp(ledger);
         return action;
       } catch (e) {
@@ -433,6 +457,14 @@ export async function tick(base: Config, ghToken: string, now = Date.now(), dryR
         // Capacity ran out for this type: the next one in the list is the fallback. Anything else stops here.
         if (!(e instanceof HetznerError) || !["resource_unavailable", "placement_error"].includes(e.code)) break;
       }
+    }
+    // The project is at its Hetzner limit (403 resource_limit_exceeded): retrying every tick cannot work. Record it where the
+    // sentinel looks and finish the tick cleanly instead of crashing the unit on every run. Raising the limit is a human decision.
+    if (last instanceof HetznerError && last.code === "resource_limit_exceeded") {
+      const reason = `limite raggiunto: ${String(last)}`;
+      await alert(cfg, reason, f);
+      await recordLimit(cfg, reason, now);
+      return { kind: "none", reason };
     }
     await alert(cfg, `create failed: ${String(last)}`, f);
     throw last;
