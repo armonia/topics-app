@@ -33,7 +33,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 test.describe("INK: click to ink on the everyday gestures", () => {
   test.describe.configure({ timeout: 240_000 });
 
-  test("measures menu open, pane open and board open", async ({ page, request }, testInfo) => {
+  test("measures menu open, pane open and board open", async ({ page, request, browser, baseURL }, testInfo) => {
     const topic = await createTopic(request, `E2E-Ink-G-${stamp}`);
     const cardTitle = `Ink gesture card ${stamp}`;
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: cardTitle, status: "todo" } });
@@ -64,19 +64,30 @@ test.describe("INK: click to ink on the everyday gestures", () => {
         await expect(menuRow).toHaveCount(0, { timeout: 10_000 });
       }
 
-      // pane-open: every sample starts from a workspace without the pane.
+      // pane-open: every sample runs in a BROWSER CONTEXT of its own. A reload is not enough: the client
+      // keeps the panes it opened and merges them back, so the second sample would find the pane painted.
       const paneOpen: InkSample[] = [];
       for (let i = 0; i < SAMPLES; i++) {
-        await fresh();
-        await trigger().click();
-        await expect(menuRow).toBeVisible({ timeout: 10_000 });
-        paneOpen.push(
-          await measureInk(page, {
-            gesture: "pointerdown",
-            target: { selector: '[data-testid="dashboard-pane"]' },
-            act: () => menuRow.click(),
-          }),
-        );
+        await resetPaneStore(request, [topic.id, "__board__"]);
+        const context = await browser.newContext({ baseURL });
+        try {
+          const fresh2 = await context.newPage();
+          await fresh2.goto("/");
+          await fresh2.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
+          if (STALL_MS > 0) await installInkStall(fresh2, STALL_MS);
+          await fresh2.getByTestId("pane-add-menu-trigger").first().click();
+          const row = fresh2.getByTestId("pane-add-menu-dashboard");
+          await expect(row).toBeVisible({ timeout: 10_000 });
+          paneOpen.push(
+            await measureInk(fresh2, {
+              gesture: "pointerdown",
+              target: { selector: '[data-testid="dashboard-pane"]' },
+              act: () => row.click(),
+            }),
+          );
+        } finally {
+          await context.close();
+        }
       }
 
       // board-open: the board tab is resident under display:none while a chat is active.
