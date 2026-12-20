@@ -3202,3 +3202,42 @@ Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
         });
     }
 }
+
+#[cfg(test)]
+mod public_dir_signature_tests {
+    use super::public_dir_signature;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("topics-sig-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "<html></html>").unwrap();
+        dir
+    }
+
+    /// @covers IDLE-04: with no writes the signature is stable, so the watcher stays quiet.
+    #[test]
+    fn unchanged_tree_keeps_its_signature() {
+        let dir = scratch("same");
+        assert_eq!(public_dir_signature(&dir), public_dir_signature(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
+    #[test]
+    fn new_asset_changes_the_signature() {
+        let dir = scratch("new-asset");
+        let before = public_dir_signature(&dir);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("assets").join("chunk-1.js"), "x").unwrap();
+        assert_ne!(before, public_dir_signature(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A missing directory collapses to (0, 0), which the watcher treats as "no change".
+    #[test]
+    fn missing_dir_is_zero() {
+        let dir = std::env::temp_dir().join("topics-sig-does-not-exist-xyz");
+        assert_eq!(public_dir_signature(&dir), (0, 0));
+    }
+}
