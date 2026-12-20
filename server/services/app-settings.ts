@@ -130,6 +130,7 @@ const EMPTY: AppSettings = {
   finishedSessionPhrases: null,
   machineHealth: null,
   processReaper: null,
+  agentDeletableFolders: null,
   memGateCompressorPct: null,
   memGatePressureLevel: null,
   memGateFreeMb: null,
@@ -193,6 +194,7 @@ interface Row {
   finished_session_phrases: string | null;
   machine_health_json: string | null;
   process_reaper_json: string | null;
+  agent_deletable_folders: string | null;
   mem_gate_compressor_pct: number | null;
   mem_gate_pressure_level: number | null;
   mem_gate_free_mb: number | null;
@@ -266,6 +268,7 @@ function rowToSettings(r: Row): AppSettings {
     finishedSessionPhrases: r.finished_session_phrases ?? null,
     machineHealth: r.machine_health_json ?? null,
     processReaper: r.process_reaper_json ?? null,
+    agentDeletableFolders: r.agent_deletable_folders ?? null,
     memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
     memGatePressureLevel: r.mem_gate_pressure_level ?? null,
     memGateFreeMb: r.mem_gate_free_mb ?? null,
@@ -302,7 +305,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json,
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
@@ -382,6 +385,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   finishedSessionPhrases: "finished_session_phrases",
   machineHealth: "machine_health_json",
   processReaper: "process_reaper_json",
+  agentDeletableFolders: "agent_deletable_folders",
   memGateCompressorPct: "mem_gate_compressor_pct",
   memGatePressureLevel: "mem_gate_pressure_level",
   memGateFreeMb: "mem_gate_free_mb",
