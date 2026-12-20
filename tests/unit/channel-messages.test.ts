@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -44,4 +44,13 @@ test("the progress lines that say where the work stands keep their Rust tests", 
 test("the answer to a joined message keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/steer_reply_after_progress.rs"), "utf8");
   expect(file).toContain("fn the_answer_after_a_joined_message_leaves_as_a_new_message_not_as_an_edit");
+});
+
+test("the six-hour stall threshold and the resume-round grace keep their Rust tests and constants", () => {
+  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
+  const tick = readFileSync(join(SRC, "tick.rs"), "utf8");
+  expect(wake).toContain("fn an_agent_silent_for_three_hours_is_not_closed_as_stale");
+  expect(wake).toContain("fn a_message_within_a_minute_of_the_stale_closure_is_not_a_return");
+  expect(tick).toContain("STALE_STEP_MS: i64 = 6 * 3_600_000");
+  expect(tick).toContain("BACK_GRACE_MS: i64 = 2 * 60_000");
 });

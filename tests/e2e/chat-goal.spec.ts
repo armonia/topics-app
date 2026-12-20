@@ -191,6 +191,46 @@ test.describe("Obiettivo della chat", () => {
     expect(after.goal.steps.length).toBe(4);
   });
 
+  test("la striscia dell'obiettivo si nasconde per chat, resta nascosta al reload e si riapre", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "CTX-GOAL-03" });
+    await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Obiettivo da nascondere" } });
+
+    await openChat(page, chatPage);
+    const bar = page.getByTestId("goal-bar");
+    await expect(bar).toBeVisible({ timeout: 10_000 });
+
+    // The chevron opens the steps and the choice survives a reload.
+    const toggle = bar.getByTestId("goal-bar-toggle");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await page.reload();
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await expect(page.getByTestId("goal-bar-toggle")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+
+    await page.screenshot({ path: test.info().outputPath("goal-bar-visible.png") });
+
+    // Hides the whole strip: only the icon to reopen it stays.
+    await page.getByTestId("goal-hide").click();
+    await expect(page.getByTestId("goal-bar")).toHaveCount(0);
+    await expect(page.getByTestId("goal-bar-show")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("goal-bar-hidden.png") });
+
+    // View only: the model still receives the goal.
+    const block = (await systemBlocks(request)).find((b) => b.id === "synthetic:goal");
+    expect(block?.content).toContain("Obiettivo da nascondere");
+
+    // After a reload it is still hidden.
+    await page.reload();
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await expect(page.getByTestId("goal-bar-show")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("goal-bar")).toHaveCount(0);
+
+    // And it reopens.
+    await page.getByTestId("goal-bar-show").click();
+    await expect(page.getByTestId("goal-bar")).toContainText("Obiettivo da nascondere");
+    await expect(page.getByTestId("goal-bar-show")).toHaveCount(0);
+  });
+
   test("/goal fatto chiude: via la barra, via il blocco dal contesto", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "CTX-GOAL-01" });
     await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Chiudere questo giro" } });
