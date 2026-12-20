@@ -20,8 +20,8 @@
 import { describe, expect, test, beforeAll, afterAll, beforeEach, afterEach, spyOn } from "bun:test";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { homedir, tmpdir } from "os";
+import { dirname, join } from "path";
 import { Database } from "bun:sqlite";
 import { initDatabase, closeDatabase, getDatabase } from "../db";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
@@ -717,5 +717,34 @@ describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
     expect(await gated({ dockCount: "needs-you", claudeCodePermissionMode: "bypassPermissions" })).toBe(403);
     expect(getAppSettings().dockCount).toBe("lit");
     expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+});
+
+/** @covers PERSON-SIG-10 */
+describe("the folders agents may delete are the person's (card 047a51be)", () => {
+  let key: import("node:crypto").KeyObject;
+  beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
+  afterEach(() => { clearTestKey(); });
+
+  async function gated(body: unknown, signed = false): Promise<number> {
+    const req = await personRequest("PUT", "/api/app-settings", { body, headers: INTERFACE_MARK, ...(signed ? { key } : {}) });
+    return (await router(req, new URL(req.url), "/api/app-settings", "PUT"))!.status;
+  }
+
+  test("adding a folder unsigned is 403 and keeps the list, signed passes, narrowing and clearing are free", async () => {
+    expect(await gated({ agentDeletableFolders: "/srv/offload" })).toBe(403);
+    expect(getAppSettings().agentDeletableFolders).toBeNull();
+    expect(await gated({ agentDeletableFolders: "/srv/offload\n/var/tmp/x" }, true)).toBe(200);
+    expect(getAppSettings().agentDeletableFolders).toBe("/srv/offload\n/var/tmp/x");
+    expect(await gated({ agentDeletableFolders: "/srv/offload" })).toBe(200);
+    expect(await gated({ agentDeletableFolders: null })).toBe(200);
+    expect(getAppSettings().agentDeletableFolders).toBeNull();
+  });
+
+  test("entries that would swallow too much are refused at save, signed or not", async () => {
+    for (const bad of ["/", homedir(), dirname(homedir()), "srv/offload", "/srv/a/../..", "/srv/ok\n/"]) {
+      expect(await gated({ agentDeletableFolders: bad }, true)).toBe(400);
+    }
+    expect(getAppSettings().agentDeletableFolders).toBeNull();
   });
 });
