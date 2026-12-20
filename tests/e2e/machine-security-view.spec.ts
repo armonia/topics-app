@@ -108,7 +108,7 @@ test("the cloud node gets no shield, and the slots field names its node", async 
   await expect(panel.getByRole("spinbutton", { name: /Cloud/ })).toBeVisible();
 });
 
-// The three health checks (MACHINE-46/47/53) ride beside the four security ones, only where
+// The three health checks (MACHINE-80/81/82) ride beside the four security ones, only where
 // they apply. The local row opens all seven, each in the client's words; every width saves
 // its shot under `test-results/visual-proof/`, the folder CI uploads for the design review.
 const HEALTH = [
@@ -119,7 +119,7 @@ const HEALTH = [
 
 for (const width of [375, 768, 1440, 3440]) {
   test(`the local row lists Memory, Services and Backup beside the four checks at ${width}px`, async ({ page }, testInfo) => {
-    testInfo.annotations.push({ type: "spec", description: "MACHINE-46" });
+    testInfo.annotations.push({ type: "spec", description: "MACHINE-80" });
     await page.setViewportSize({ width, height: 900 });
     await page.route("**/api/machines", (r) => r.fulfill({ json: { machines: [node("node-a", "Node A")] } }));
     await page.route("**/api/machines/health", (r) => r.fulfill({

@@ -1,6 +1,6 @@
 /**
- * @covers KEEPAWAKE-02
- * @covers KEEPAWAKE-03
+ * @covers KEEPAWAKE-04
+ * @covers KEEPAWAKE-05
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";

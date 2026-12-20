@@ -2,7 +2,7 @@
  * The process reaper runner, mounted with an injected snapshot and a kill that
  * records: the real chain minus the trigger. Nothing here signals a real process.
  *
- * @covers MACHINE-47
+ * @covers MACHINE-81
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

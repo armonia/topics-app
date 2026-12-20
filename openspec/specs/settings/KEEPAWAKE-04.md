@@ -1,4 +1,4 @@
-### Requirement: KEEPAWAKE-02 - Sveglio qualche minuto prima di un job programmato, se la persona lo chiede
+### Requirement: KEEPAWAKE-04 - Sveglio qualche minuto prima di un job programmato, se la persona lo chiede
 
 Con un anticipo impostato (minuti, da 1 a 30) Topics SHALL tenere la stessa
 asserzione anche mentre il prossimo job programmato (le card ricorrenti
