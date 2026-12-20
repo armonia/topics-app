@@ -45,16 +45,16 @@ export const CLOUD_NODE_TOKEN = "claude-cloud";
  * Is the cloud reachable from this machine? Claude Code's own login in the Keychain, the
  * same credential `claude --cloud` uses. `TOPICS_CLAUDE_CLOUD=0` switches it off.
  */
-export function cloudCredentialsPresent(): boolean {
-  if (process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
-  // Dedicated login folders (setting): the Keychain is not involved, so any platform will do.
-  if (cloudConfigDirs().length > 0) return pickDirLogin(cloudConfigDirs()) !== null;
-  if (process.platform !== "darwin" || process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
-  // The test server does not read the login Keychain (test-server.ts): no cloud there.
-  if (process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return false;
-  // Synchronous and once only, at boot (server.ts, providers/index.ts): decides whether the row exists.
+export function cloudCredentialsPresent(): boolean { return cloudCredentialsProbe().present; }
+/** The same read, plus `locked`: any Keychain answer that is neither found nor "item not found" (44), so the heartbeat backs off. */
+export function cloudCredentialsProbe(): { present: boolean; locked: boolean } {
+  const no = { present: false, locked: false };
+  if (process.env.TOPICS_CLAUDE_CLOUD === "0") return no;
+  if (cloudConfigDirs().length > 0) return { present: pickDirLogin(cloudConfigDirs()) !== null, locked: false };
+  if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return no;
+  // One synchronous call with a timeout: at boot, then at most once per heartbeat while the cloud is off.
   const probe = Bun.spawnSync(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeout: 5_000 });
-  return probe.exitCode === 0;
+  return { present: probe.exitCode === 0, locked: probe.exitCode !== 0 && probe.exitCode !== 44 };
 }
 
 export function isCloudBaseUrl(baseUrl: string | null | undefined): boolean {
