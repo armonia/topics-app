@@ -122,9 +122,9 @@ test("i due freni condividono il file senza cancellarsi a vicenda", () => {
   expect(restart("wake", file, clock).isOpen("node-2")).toBe(false);
 });
 
-test("il file dei freni sta nella radice del checkout in produzione: git lo ignora", () => {
+test("il file dei freni sta nella cartella .state del checkout in produzione: git la ignora", () => {
   // An untracked file in the production checkout root holds every land shut (17/09, mem-samples.json).
-  const r = Bun.spawnSync(["git", "check-ignore", "-q", NODE_BREAKERS_FILE], { cwd: join(import.meta.dir, "..", ".."), env: gitEnv() });
+  const r = Bun.spawnSync(["git", "check-ignore", "-q", join(".state", NODE_BREAKERS_FILE)], { cwd: join(import.meta.dir, "..", ".."), env: gitEnv() });
   expect(r.exitCode).toBe(0);
 });
 

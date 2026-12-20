@@ -1155,6 +1155,25 @@ reading only in a file where a healthy minute leaves no line at all.
 - **THEN** the line SHALL say unknown, and SHALL NOT print zero megabytes
 
 
+### Requirement: LOOPLAG-03 - A stall line SHALL name the JS functions that held the loop
+
+When the server writes a `[LAG]` line it SHALL follow it with ONE
+`[LAG-PROFILE]` line from the JS sampling profiler, summarizing only the
+samples taken since the previous sampler tick: the top frames where the samples
+were (self) and the functions they were under (inclusive, counted once per
+sample), each with its share. A tick without a stall SHALL discard its samples
+and print nothing. At most 60 profile lines SHALL be written per hour, each naming at most six functions per list. The profiler SHALL be off by default and on only with `TOPICS_LAG_PROFILE=1` (it costs about 2.5% of a core at rest), and a
+runtime without it SHALL boot with no profile line rather than fail.
+
+#### Scenario: a stall inside one function
+- **GIVEN** a stall whose samples sit under `heavyPhase`
+- **THEN** the `[LAG-PROFILE]` line SHALL name `heavyPhase` with the largest share
+
+#### Scenario: no stall
+- **GIVEN** a tick on schedule
+- **THEN** the drained samples SHALL be dropped and no profile line written
+
+
 ### Requirement: LOOPLAG-02 - A server whose loop stays stopped SHALL be sampled and restarted from outside
 
 A watchdog running OUTSIDE the server process SHALL ask `/__daemon/healthz` on a
@@ -1173,6 +1192,31 @@ reset the count: the silence of a sleeping machine is not a mute server.
 #### Scenario: a sleeping machine
 - **GIVEN** a mute tick followed by a gap of thirty minutes
 - **THEN** the count SHALL start again and no restart SHALL be requested
+
+### Requirement: LOOPLAG-04 - The stall time of a log SHALL be summed per profile
+
+A script SHALL read a server log and sum the ms of the `[LAG]` lines per profile,
+pairing each with the `[LAG-PROFILE]` line of the same instant and mapping its
+`under:` frames onto the known profiles (dispatcher, route, keep-awake/vacuum,
+topic update, ...), heaviest first. A specific profile SHALL win over the route
+table every request runs under. The topics router SHALL have a profile of its
+own, apart from the other routes, below the specific ones (the topic update
+runs under it and keeps its name). It SHALL leave out of the sums, and count apart,
+the lines above a load ceiling (default 24), the stalls under a minimum (default
+1 s) and sleep: a stall of 10 s or more that burned under 2% of it in CPU is the
+machine asleep, not the server. Over a `--since`/`--until` window it SHALL print
+how many real stalls remain; zero over an awake hour is the pass.
+
+On 16/12/2026 the cures were chosen from the share of a frame in one profile;
+the weight of a profile is the time it held the loop over the day.
+
+#### Scenario: a lid closed
+- **GIVEN** a `[LAG]` line of 305 s that burned almost no CPU
+- **THEN** it SHALL count as sleep and SHALL NOT enter any profile's sum
+
+#### Scenario: an hour with no real stall
+- **GIVEN** a window whose stalls are all sleep, overload or under 1 s
+- **THEN** the script SHALL report zero real stalls
 
 ### Requirement: TABSWITCH-01 — A switch to a resident pane is final on its first frame
 
@@ -1330,6 +1374,41 @@ same order with the same values.
 - **AND** a field in that list SHALL have no reader in `client/src`, its `BoardTask` declaration aside
 - **AND** a `task:updated` frame the store absorbs SHALL leave the row with the keys the feed brings, so re-reading an unchanged board publishes nothing
 
+### Requirement: FEEDCOST-02 — A project board answers for what it draws
+
+`GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
+the board (merged child boards included) and only the N most recently closed
+ones, with `doneTotal` counting every closed card. The board asks for 120 only
+while no view draws a closed card: Done hidden (the default), outside the
+workflow view. There the origin chips (owners, channels, «Needs you») count only
+what their choice would show, so without the closed cards. With Done on screen,
+and in the workflow view, the board SHALL read the whole list as before, one
+request without `doneLimit` when it opens: filters, search and chips see every
+closed card. Turning Done on over a capped answer SHALL send one full read, and
+until it lands the flat Done column adds the missing cards to its count and to
+its "show more". Past the N most recent, the capped list SHALL still carry the
+closed cards the board reads with Done hidden: those whose delivery never reached
+main (the Delivery control), the closed parents of its open steps, and each
+project's last 50 closed cards with agent time (the countdown estimate).
+Without `doneLimit` the route answers every closed card, as before.
+Its rows SHALL drop the fields listed in `shared/board-feed.ts`, like the global
+feed. Measured on 2026-12-15 against the real database: the topics-app board
+answered 5.19 MB for 2,102 rows, 2,041 of them closed, and its compressed
+answer still took 858 ms at the 95th percentile from a remote primary.
+
+#### Scenario: a board the size of the real one stays light
+- **GIVEN** a synthetic database of 9,000 tasks with the production indexes, one board holding 2,040 closed and 60 open root cards plus a merged child board
+- **WHEN** the route body is built with `doneLimit=120`
+- **THEN** every open card SHALL be in it, the closed ones SHALL be the 120 most recent, and `doneTotal` SHALL count them all
+- **AND** no row SHALL carry a field listed in `shared/board-feed.ts`
+- **AND** the answer SHALL be at most 512 KB raw and 300 KB gzip
+- **AND** the list and its done count SHALL reach the tasks table through the project indexes, never a full scan, and the queue rank SHALL start from the `todo` rows (EXPLAIN QUERY PLAN)
+
+The time is not asserted here: on a loaded runner the same build measured ten
+times its idle figure, so a time bar in CI would fail at random. The latency is
+measured end to end, from the client to a remote primary, by F0.2 of the
+`nodo-principale-a-mano` change.
+
 ### Requirement: DBSLOW-01 — A statement that holds the loop names itself in the log
 
 Every statement the server runs through `query`, `prepare` or `run` SHALL be
@@ -1413,6 +1492,77 @@ the 88 `[DB-SLOW]` lines of the day. With the indexes of migration 2026102412000
 - **GIVEN** the schema of all migrations, without statistics
 - **WHEN** the planner explains each of the six reads
 - **THEN** each plan SHALL name its partial index and none SHALL scan `tasks`
+
+### Requirement: DBSLOW-04 — The memory queue reads only the cards waiting for memory
+
+The snapshot of the memory queue, rebuilt after every dispatcher tick and every
+run that ends, SHALL ask the board feed only for the cards parked on memory, by
+id, and SHALL NOT hydrate every todo root of every board. With no card waiting
+the id set SHALL be empty and the feed SHALL answer it without a query. A narrow
+read that fails SHALL give an empty queue, as an unavailable feed always did.
+
+On 16/12/2026 the `[LAG-PROFILE]` lines of the stalls at load1 6-63 named
+`notifyMemoryQueue -> list -> all` under the dispatcher tick, over a second each
+under CPU contention, to keep the few cards waiting for memory.
+
+#### Scenario: one card waits for memory
+- **GIVEN** three queued todo cards, one of them parked on memory
+- **WHEN** the snapshot is rebuilt
+- **THEN** the feed SHALL be asked once, for that card's id only, and the queue SHALL hold it
+
+#### Scenario: nobody waits
+- **WHEN** no card is parked on memory
+- **THEN** the feed SHALL receive an empty id set and the queue SHALL be empty
+
+### Requirement: DBSLOW-05 — Changing one topic reads that topic, not all of them
+
+`PATCH /api/topics/:id` SHALL read the topic it changes by id and SHALL NOT
+rebuild every topic with its relations. The check that refuses to put a topic
+under itself or under one of its descendants SHALL walk the `parent_id` column
+only, one row per level, and SHALL stop on a cycle already in the data. An
+unknown id SHALL still answer 404, and the broadcast after the change SHALL
+carry the topic as before.
+
+On 16/12/2026 `loadTopics` in `topics-update.ts:50` was in the profiles of the stalls
+at load1 6-63: the PATCH rebuilt every topic, about 470 ms in production, to
+change one.
+
+#### Scenario: a rename
+- **GIVEN** a full topic load that throws
+- **WHEN** a topic is renamed
+- **THEN** the PATCH SHALL answer 200 and broadcast the renamed topic
+
+#### Scenario: nesting under a descendant
+- **WHEN** a topic is moved under its own grandchild, or under itself
+- **THEN** the PATCH SHALL refuse it, and a legal move SHALL pass
+
+### Requirement: DBSLOW-06 — The topics routes build only what they send
+
+`GET /api/topics` and `GET /api/topics?archived=1` SHALL build the list shape in
+the SQL: no `system_prompt` and no `browser_state` read, `hasSystemPrompt` from
+the row header, and no lazy prompt left on the topic for whoever drops the
+field to read back one row at a time. The live list SHALL read the relations
+(links, context files, pins, disabled sources, forks, sub-agents) of the live
+topics only. Creating a topic, and resuming a CLI session as one, SHALL take
+`sortOrder` from a count, not from building every topic; the bulk archive of a
+project SHALL read that project's topics only; the project lookups of the
+topics routes SHALL read the `project_path` column, not whole topics.
+
+On 16/12/2026 the router of the topics routes over `loadTopics` was the
+heaviest profile after the wake-up: 7.1 s over the 11 real stalls. The archive
+list read the prompt of each of its rows through the lazy getter it was
+dropping (36 ms against 16 ms for 3,000 topics at rest), the live list read
+the archive's relations (3 ms against 0.4 ms), the create built every topic to
+count them (14 ms against 0.1 ms).
+
+#### Scenario: the archive list
+- **WHEN** the archive list is asked for
+- **THEN** no topic of it SHALL carry a prompt getter, and a topic with a prompt SHALL say `hasSystemPrompt`
+
+#### Scenario: a new chat
+- **GIVEN** a full topic load that throws
+- **WHEN** a topic is created, or a project's topics are archived in bulk
+- **THEN** the route SHALL answer as before
 
 ### Requirement: STREAMB-04 — A streamed chunk costs the block being written, not the message
 
@@ -1661,3 +1811,34 @@ README.md e bench/README.md riportano lo stesso intervallo di memoria per l'app 
 #### Scenario: i due file divergono
 - **WHEN** uno dei due file cambia intervallo e l'altro no
 - **THEN** il test di concordanza fallisce
+
+### Requirement: RECOMPOSE-01 — Un cambio di schermo o un risveglio ricompone la finestra UNA volta, dopo il debounce
+Il guscio desktop (`desktop-tauri/src-tauri/src/window_recompose.rs`) SHALL far
+passare ogni notifica di cambio schermo (`NSApplicationDidChangeScreenParameters`)
+e di risveglio (`NSWorkspaceDidWake`) da un cancello di debounce: una raffica si
+assesta (600 ms di quiete, al massimo 5 s) e produce UNA ricomposizione, e fra
+due ricomposizioni passano almeno 60 s. Entro quei 60 s una notifica di schermo
+che trova la stessa disposizione degli schermi appena ridipinta è l'eco del
+rimbalzo di 1px e SHALL essere scartata senza timer e senza riga di log. Un
+risveglio non è mai un'eco: SHALL ottenere la sua ricomposizione, al più tardi
+alla fine dei 60 s. Un orologio che torna indietro SHALL NOT scartare né
+bloccare una ricomposizione. Visto il 18/12/2026: 52.348 notifiche
+`display/wake` in quattro ore, a raffiche di circa 300 al minuto, e dopo un
+riavvio l'app risaliva da 0,6 a 2,4 GB in 80 minuti, perché il rimbalzo
+alimentava le notifiche che chiedevano il rimbalzo successivo.
+
+#### Scenario: una raffica dopo un cambio di schermo ricompone una volta sola
+- **GIVEN** 300 notifiche di cambio schermo in un minuto
+- **WHEN** il cancello le riceve
+- **THEN** la finestra viene ricomposta una volta per ogni finestra di 60 s, non una volta per notifica
+- **AND** la ricomposizione parte dopo il debounce, non alla prima notifica
+
+#### Scenario: l'eco del rimbalzo non riavvia il ciclo
+- **GIVEN** una ricomposizione appena eseguita
+- **WHEN** arriva una notifica di schermo con la stessa disposizione degli schermi
+- **THEN** la notifica è scartata e non parte nessuna nuova ricomposizione
+
+#### Scenario: un risveglio dentro i 60 s viene ridipinto
+- **GIVEN** una ricomposizione eseguita da meno di 60 s
+- **WHEN** la macchina si risveglia
+- **THEN** la ricomposizione del risveglio è programmata alla fine dei 60 s, non scartata

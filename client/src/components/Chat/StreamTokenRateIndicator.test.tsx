@@ -38,4 +38,13 @@ describe('StreamTokenRateIndicator', () => {
     expect(final).toContain('data-rate-source="usage"');
     expect(final).not.toContain('≈ ');
   });
+
+  // The chat shows the turn's numbers without hovering (CHAT-LIVEBAR-01): a "0.0 tok/s"
+  // while the model thinks or a tool works would read as a fault, so no rate is drawn.
+  test('a rate that rounds to zero is not drawn', () => {
+    beginStreamTokenRate(SESSION);
+    recordStreamText(SESSION, 'x'.repeat(40), 1_000);
+    refreshStreamTokenRate(SESSION, 600_000);
+    expect(renderToStaticMarkup(<StreamTokenRateIndicator sessionKey={SESSION} />)).toBe('');
+  });
 });

@@ -55,8 +55,14 @@ export function automaticTaskModels(snapshot: ProvidersSnapshot | null, codexMod
 export function automaticTaskProvider(provider: string, model: string | undefined, snapshot: ProvidersSnapshot | null): string {
   const entry = snapshot?.providers.find(p => p.name === provider);
   if (entry?.status === 'loading') throw Object.assign(new Error(`Waiting for ${provider} provider discovery.`), { code: 'task_provider_pending' });
-  if (entry?.status !== 'ready' || !model || !entry.models.includes(model)
-    || (provider !== 'codex' && !CLAUDE_TASK_RUNTIMES.has(provider))) {
+  const supported = provider === 'codex' || CLAUDE_TASK_RUNTIMES.has(provider);
+  // A supported runtime whose catalog is not ready (never discovered, errored
+  // or still coming up after a boot) is a wait, not a verdict: the card stays
+  // queued and the next tick retries once the catalog is ready.
+  if (supported && entry?.status !== 'ready') {
+    throw new TaskProviderPendingError(provider, `The ${provider} model catalog is not ready yet, so ${model ?? 'the model'} cannot start. The card stays queued.`);
+  }
+  if (entry?.status !== 'ready' || !model || !entry.models.includes(model) || !supported) {
     throw Object.assign(new Error(`The selected coding runtime ${provider} is unavailable for ${model ?? 'this model'}. Refresh its connection and retry.`), { code: 'task_model_unavailable' });
   }
   return provider;
@@ -172,26 +178,39 @@ export function automaticDispatchHooks(env: {
         },
       });
     },
-    pickAutoModel: (
+    pickAutoModel: async (
       task: { text: string; description?: string | null },
       selection?: string,
-      options?: { effort?: string; topicsRouting?: boolean },
+      options?: { effort?: string; topicsRouting?: boolean; avoidProvider?: string },
     ) => {
       // The same early stop the dispatcher applies, lifted with it when a person lifts it.
       const claudeApproachingLimit = claudeEarlyStop() !== null;
-      return pickAutomaticTaskModel(task, selection, {
+      const pick = (avoid?: string) => pickAutomaticTaskModel(task, selection, {
         snapshot: env.snapshot(),
         getProvider: env.getProvider,
         // Any provider under its own hold is excluded, not only Claude. Claude
         // keeps one extra reason: the approaching-limit window has no Codex
-        // equivalent (Codex has no usage endpoint).
-        isHeld: provider => isProviderHeld(provider) || (providerHoldKey(provider) === 'claude' && claudeApproachingLimit),
+        // equivalent (Codex has no usage endpoint). `avoid` is the provider that
+        // just left this card empty: skipped for this pick only.
+        isHeld: provider => isProviderHeld(provider) || (providerHoldKey(provider) === 'claude' && claudeApproachingLimit) || (!!avoid && provider === avoid),
         // MSEL-06: the switch decides the route of the pick and of the classifier, not the ballot.
         topicsRouting: options?.topicsRouting,
         requiredEffort: options?.effort && options.effort !== 'auto' ? options.effort : undefined,
         codexModels,
         log: env.log,
       });
+      if (!options?.avoidProvider) return pick();
+      // Nothing else is ready: the same provider again beats a card that never starts.
+      try { return await pick(options.avoidProvider); } catch { return pick(); }
     },
   };
+}
+
+/** Whether a runtime's READY catalog lacks a model a card pinned. Anything else
+ *  (catalog not ready, runtime unknown, model present) is `false`: only a
+ *  discovered catalog can say the model is gone. */
+export function pinnedModelMissing(provider: string, model: string, snapshot: ProvidersSnapshot | null): boolean {
+  const entry = snapshot?.providers.find(p => p.name === provider);
+  if (!entry || entry.status !== 'ready' || !(provider === 'codex' || CLAUDE_TASK_RUNTIMES.has(provider))) return false;
+  return !entry.models.includes(model) && !entry.models.includes(nativeModelId(model));
 }

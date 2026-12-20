@@ -16,7 +16,11 @@
  * Mutation: put `truncate` back on the automations name and drop the short
  * tail, and the 180px case goes red on «name overflows».
  *
+ * Since LAYOUT-43 the three rows are tiles on one line: under 210px of row
+ * the labels step aside (icon-only tiles, named by aria-label), never cut.
+ *
  * @covers LAYOUT-01
+ * @covers LAYOUT-43
  */
 import { expect, test, type Page } from "@playwright/test";
 import { realpathSync } from "node:fs";
@@ -100,25 +104,50 @@ test.describe("sidebar utility names", () => {
       const board = await readName(page, "sidebar-board-generale", '[data-row-name="board"]');
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: testInfo.outputPath(`sidebar-nomi-${width}.png`) });
 
-      expect(auto, "the automations row has a name box").not.toBeNull();
-      expect(auto!.text).toBe("Automazioni");
-      expect(auto!.scrollWidth, `name overflows: ${JSON.stringify(auto)}`).toBeLessThanOrEqual(auto!.clientWidth);
-      expect(auto!.outside, "name sticks out of the row").toBeLessThanOrEqual(0);
-      expect(board, "the board row has a name box").not.toBeNull();
-      expect(board!.scrollWidth, `name overflows: ${JSON.stringify(board)}`).toBeLessThanOrEqual(board!.clientWidth);
-      expect(board!.outside, "name sticks out of the row").toBeLessThanOrEqual(0);
+      // A name is whole or not drawn at all, never cut, and which one is fixed
+      // by the width: under 210px of nav row the tiles are icon-only, at 256
+      // both names are drawn (LAYOUT-43). Either way the
+      // tile keeps its name for the pointer and a screen reader.
+      // The tile's container query (@[210px]) decides, so the expectation is
+      // read from that container's measured width, never guessed from the column.
+      const navRow = await page.getByTestId("sidebar-automations").evaluate((el) => {
+        const c = el.closest(".\\@container");
+        return c ? c.getBoundingClientRect().width : -1;
+      });
+      expect(navRow, "the nav row is a size container").toBeGreaterThan(0);
+      const drawn = navRow >= 210;
+      if (width >= 256) expect(drawn, `at ${width}px the nav row (${navRow}px) draws the names`).toBe(true);
+      for (const [label, n] of [["automations", auto], ["board", board]] as const) {
+        expect(n, `the ${label} tile has a name box`).not.toBeNull();
+        expect(n!.scrollWidth, `${label} name cut: ${JSON.stringify(n)}`).toBeLessThanOrEqual(n!.clientWidth);
+        expect(n!.outside, `${label} name sticks out of the tile`).toBeLessThanOrEqual(0);
+      }
+      const autoName = page.getByTestId("sidebar-automations").locator('[data-row-name="automations"]');
+      const boardName = page.getByTestId("sidebar-board-generale").locator('[data-row-name="board"]');
+      if (drawn) {
+        await expect(autoName).toBeVisible();
+        await expect(autoName).toHaveText("Automazioni");
+        await expect(boardName).toBeVisible();
+      } else {
+        await expect(autoName).toBeHidden();
+        await expect(boardName).toBeHidden();
+      }
+      await expect(page.getByTestId("sidebar-automations")).toHaveAttribute("aria-label", "Automazioni");
 
-      // The full sentence never disappears: whatever is painted, the pointer
-      // gets it as a title and a screen reader as text.
+      // The full sentence never disappears: the pointer gets it as a title and
+      // a screen reader as text, and the count stays inside the tile.
       const tail = page.getByTestId("sidebar-automations-tail");
       await expect(tail).toHaveAttribute("title", "4 da sistemare");
-      await expect(tail).toContainText("4 da sistemare");
-      // And the tail is inside the row, not clipped past its edge.
+      await expect(tail).toHaveAttribute("aria-label", "4 da sistemare");
+      // What is painted is the count alone, on the glyph's corner.
+      await expect(tail).toBeVisible();
+      await expect(tail).toHaveText("4");
       const tailOut = await tail.evaluate((el) => {
         const row = el.closest('[data-testid="sidebar-automations"]')!.getBoundingClientRect();
-        return Math.round(el.getBoundingClientRect().right - row.right);
+        const r = el.getBoundingClientRect();
+        return Math.round(Math.max(r.right - row.right, row.left - r.left, row.top - r.top));
       });
-      expect(tailOut, "the tail sticks out of the row").toBeLessThanOrEqual(0);
+      expect(tailOut, "the count sticks out of the tile").toBeLessThanOrEqual(0);
     });
   }
 });

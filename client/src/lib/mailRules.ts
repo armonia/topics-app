@@ -1,11 +1,11 @@
 /**
  * Mail rules as the Settings panel reads them: the shapes `/api/mail-rules`
  * answers with, and the small pure helpers the panel draws from. The actions
- * are the closed list the server accepts: alert, card, draft. There is no
+ * are the closed list the server accepts: alert, card, draft, chat. There is no
  * "send" and the panel has no way to ask for one.
  */
 
-export type MailRuleAction = { kind: 'alert' } | { kind: 'card'; projectId: string } | { kind: 'draft' };
+export type MailRuleAction = { kind: 'alert' } | { kind: 'card'; projectId: string } | { kind: 'draft' } | { kind: 'chat'; sessionKey: string };
 
 export interface MailRuleCondition {
   from?: string;

@@ -39,6 +39,9 @@ import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
 import { GoalBar } from './GoalBar';
+import { OpenQuestionsBar } from './OpenQuestionsBar';
+import { useOpenQuestions } from '../../hooks/useOpenQuestions';
+import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
 import { useGoal } from '@/hooks/useGoal';
@@ -213,6 +216,33 @@ function ChatPaneComponent({
     window.addEventListener('topics:seed-composer', onSeed);
     return () => window.removeEventListener('topics:seed-composer', onSeed);
   }, [topic.id, topic.sessionKey]);
+
+  /**
+   * «New chat» asked again while this empty draft is already open: the app
+   * reuses it instead of opening a second blank one (`state/draftPane.ts`), and
+   * the person expects to be able to type at once, exactly as with a fresh
+   * draft. The focus effect below fires only when the pane BECOMES active, and
+   * here it already is: nothing moved, and the menu that was clicked unmounted
+   * with the focus in it, leaving it on <body>. The person asked for this chat
+   * by name, so the composer takes the focus outright. After the menu's commit
+   * (a timer, not a frame), so the unmount cannot take it back.
+   */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onFocusComposer = (e: Event) => {
+      if ((e as CustomEvent<{ paneId?: string }>).detail?.paneId !== topic.id) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        textareaRef.current?.focus({ preventScroll: true });
+      }, 50);
+    };
+    window.addEventListener('topics:focus-composer', onFocusComposer);
+    return () => {
+      window.removeEventListener('topics:focus-composer', onFocusComposer);
+      if (timer) clearTimeout(timer);
+    };
+  }, [topic.id]);
   const [pendingImages, setPendingImages] = useState<{ dataUrl: string; mimeType: string }[]>([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
@@ -446,6 +476,7 @@ function ChatPaneComponent({
     promote: promoteGoal,
     stopLoop: stopGoalLoop,
   } = useGoal(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const { questions: openQuestions } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
   const currentMarkers = getCompactionMarkers?.(topic.sessionKey);
 
   // Subscribed to THIS session's flags: a turn starting or ending in another
@@ -1077,6 +1108,19 @@ function ChatPaneComponent({
         />
       ) : (
         latestTodo && <TodoStrip snapshot={latestTodo} />
+      )}
+      {!isGlobalOrchestrator && (
+        <OpenQuestionsBar
+          questions={openQuestions}
+          onAnswer={async (q, answer) => {
+            // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the question closes only once it went.
+            const sent = await answerOpenQuestion(q, topic.sessionKey, answer, (v) => tr('openQuestion.answer', v), sendMessage);
+            if (!sent) {
+              toast.error(tr('openQuestion.failed'));
+              throw new Error('not sent');
+            }
+          }}
+        />
       )}
       {!isGlobalOrchestrator && <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />}
       {!isGlobalOrchestrator && <SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} />}

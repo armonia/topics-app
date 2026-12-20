@@ -274,12 +274,9 @@ export interface CheckRun {
   code: number | null;
   ms: number;
   timedOut: boolean;
-  /**
-   * Il comando ha DICHIARATO di non aver misurato (uscita 97): `tsc` o `eslint`
-   * non c'erano, cioè un worktree senza `bun install` in client/. Campo suo e
-   * non `timedOut`, perché dire «fermato oltre il tempo massimo» di un binario
-   * che non esiste sarebbe una bugia, e il testo del commento la ripeterebbe.
-   */
+  /** Where a heavy check ran when a remote queue is set; absent = no queue. */
+  ranOn?: "local" | "remote";
+  /** Dichiarato non misurato (uscita 97): `tsc`/`eslint` assenti (worktree senza `bun install`). Non è `timedOut`: sarebbe una bugia. */
   notMeasured?: boolean;
   /**
    * A CI evidence row with nothing of its own to measure: the delivery's
@@ -289,6 +286,12 @@ export interface CheckRun {
    * `ciSkipped` in `ci-evidence.ts`.
    */
   skipped?: boolean;
+  /**
+   * With `skipped`: the pull request CI did not run this row's jobs because the
+   * merge group runs them before main moves (the e2e suite since 18/12/2026,
+   * `ciDeferredToQueue` in `ci-evidence.ts`). Not "no commit of its own".
+   */
+  deferredToQueue?: boolean;
   /**
    * Time the command spent queueing for a gate slot before it started (read
    * from the line `slot.ts` prints, see shared/slot-acquired.ts). Not counted
@@ -361,7 +364,7 @@ export interface BoardSettings {
    * nessuna board esistente cambia comportamento finché non lo si accende. Ha
    * senso solo con `dispatchUseWorktree` acceso (un task in-place non ha branch).
    */
-  dispatchAutoMerge: boolean;
+  dispatchAutoMerge: boolean; delegateSightOk: boolean; // delegateSightOk: an independent reviewer may give the sight-ok; a person turns it on
   /**
    * The generic analogue of `dispatchAutoMerge` for a board whose "done" does
    * not mean "merge to main" but "run this deploy script" — an external
@@ -423,14 +426,14 @@ export interface BoardSettings {
    * `server/services/dispatch-overflow.ts`.
    */
   dispatchOverflow: boolean;
-  /**
-   * Every card of this board touches this Mac itself (local processes,
-   * Jarvis, sessions, macOS): the overflow never moves them. The same mark
-   * a single card carries as `stayLocal`.
-   */
+  /** Every card of this board touches this Mac itself: the overflow never moves them (the mark a card carries as `stayLocal`). */
   dispatchStayLocal: boolean;
   /** `cloud_first` (default): a free seat elsewhere wins even with this Mac free; `mac_first`: only while the Mac's floor holds. */
   dispatchPlacement: DispatchPlacement;
+  /** Engines a card may fall back to when its plan is spent, first wins; `null` = built-in order. */
+  dispatchFallbackOrder: string[] | null;
+  /** Cards of this board are a client's: they may take the last quota of a fallback engine. */
+  dispatchClientBoard: boolean;
   /**
    * Twice a day a cheap model sorts the backlog of this board: a card an agent
    * can do goes to todo, one that needs a person gets a question, one already
@@ -615,7 +618,7 @@ export interface DispatchCapacity {
    * "the Mac is full" apart from "the Mac is full AND there is nowhere else
    * to send a card". Absent = no dispatcher, or an older server.
    */
-  nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
+  nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number; ramUnreported?: true; daemonOutdated?: true; diskUnderFloor?: { freeGb: number; floorGb: number } }[];
 }
 
 /**
@@ -674,7 +677,7 @@ export interface DispatchAdmission {
    * the only verdicts a count-mode reading carries. `frozen`: the budget has
    * room but a frozen check has not restarted yet, and it restarts first.
    */
-  blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | null;
+  blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | "projectPause" | null; // projectPause: the asked board is over its quota limit
   /** The pass is owed only to nothing running yet. */
   firstAgentExempt: boolean;
   /** What one more agent is priced at, in core-units (median of measured ones). */

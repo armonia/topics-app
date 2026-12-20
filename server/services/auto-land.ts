@@ -41,6 +41,8 @@
  *      owner's rule of 09/11 turned it: technical cards close themselves, with
  *      the whole bar green on the commit that lands.
  */
+import { autoLandedNote } from "../../shared/person-copy";
+import { createLandStall, type StallRound } from "./land-stall";
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
 import { whoCloses } from "../../shared/task-labels";
 import { commentAuthorLabel } from "../../shared/comment-author";
@@ -123,6 +125,8 @@ export function autoLandVerdict(
   card: AutoLandCard,
   board: AutoLandBoard,
   thread: ReadonlyArray<AutoLandComment>,
+  /** An independent reviewer's delegated sight-ok stands (the board's switch is on): the card needs no `invisibile` label. */
+  delegated = false,
 ): AutoLandVerdict {
   const no = (reason: string): AutoLandVerdict => ({ ok: false, reason });
   if (card.status !== "review" || card.archived) return no("the card is not in review");
@@ -134,7 +138,9 @@ export function autoLandVerdict(
   const labels = card.labels.map((l) => l.label);
   if (board.scheduledReview) {
     // The review's own judgement stands in for the label: only a card a person must see is excluded.
-    if (labels.includes("visibile") || card.checksState !== "pass") return no("the card is visible or its bar is not green");
+    if ((labels.includes("visibile") && !delegated) || card.checksState !== "pass") return no("the card is visible or its bar is not green");
+  } else if (delegated) {
+    if (card.checksState !== "pass") return no("the bar is not green");
   } else if (whoCloses(labels, card.checksState) !== "conductor") return no("the card is not invisible with a green bar");
   // "Whole": every command the board declares has a row, and every row is ok. The review's row is not a declared one.
   const all = card.checks ?? [];
@@ -321,6 +327,8 @@ interface AutoLanderDeps {
    * turn: a question it writes right after would be cut before anyone read it.
    */
   cardTurnLive?: (taskId: string) => boolean;
+  /** Does the card carry a delegated sight-ok (switch on, independent reviewer, CI green, proofs)? Absent = no. */
+  sightDelegated?: (taskId: string, projectId: string) => boolean;
   /** The board's own paths a person must look at (its workflow rules); absent = the generic list only. */
   personPaths?: (projectId: string) => readonly PersonPath[];
   /** Does a server diff of this card wait for ZERO open turns? Absent = yes. */
@@ -328,6 +336,8 @@ interface AutoLanderDeps {
   pollMs?: number;
   maxWaitMs?: number;
   log?: (line: string) => void;
+  /** Lands in a row stopped on an unrefreshable base before the card goes to a person. Default 3. */
+  maxStaleBase?: number;
 }
 
 type AutoLandOutcome = "queued" | "waiting" | "refused";
@@ -367,15 +377,16 @@ export function createAutoLander(deps: AutoLanderDeps) {
   const maxWaitMs = deps.maxWaitMs ?? 3 * 60 * 60_000;
 
   /** The card as it is now and the verdict on it, in one snapshot (`got` and `board` are set when it could be read). */
-  function readVerdict(projectId: string, taskId: string): { verdict: AutoLandVerdict; commit: string; checksCommit: string | null } {
+  function readVerdict(projectId: string, taskId: string): { delegated?: boolean; verdict: AutoLandVerdict; commit: string; checksCommit: string | null } {
     let got: ReturnType<AutoLanderDeps["read"]>;
     let board: AutoLandBoard;
     try { got = deps.read(taskId, projectId); board = deps.board(projectId); }
     // Unreadable settings must not land "because we did not know".
     catch { return { verdict: { ok: false, reason: "the card or its board could not be read" }, commit: "", checksCommit: null }; }
     if (!got) return { verdict: { ok: false, reason: "the card is gone" }, commit: "", checksCommit: null };
-    const verdict = autoLandVerdict(got.task, board, got.comments);
-    return { verdict, commit: got.task.deliveryCommit ?? "", checksCommit: got.task.checksCommit ?? null };
+    const delegated = (() => { try { return deps.sightDelegated?.(taskId, projectId) ?? false; } catch { return false; } })();
+    const verdict = autoLandVerdict(got.task, board, got.comments, delegated);
+    return { delegated, verdict, commit: got.task.deliveryCommit ?? "", checksCommit: got.task.checksCommit ?? null };
   }
 
   /**
@@ -385,7 +396,7 @@ export function createAutoLander(deps: AutoLanderDeps) {
    * longer the land that was asked for, even if the new commit would pass.
    */
   async function decide(projectId: string, taskId: string, expected?: string): Promise<Decision> {
-    const { verdict, commit } = readVerdict(projectId, taskId);
+    const { verdict, commit, delegated } = readVerdict(projectId, taskId);
     if (!verdict.ok) return verdict;
     if (expected !== undefined && !sameCommit(expected, commit)) {
       return { ok: false, reason: `the card moved to another commit (${expected.slice(0, 8)} -> ${commit.slice(0, 8)}): it starts again from the new one` };
@@ -406,7 +417,9 @@ export function createAutoLander(deps: AutoLanderDeps) {
       judged = new Set(named);
     }
     const reading = classifyDelivery(files, judged, extra);
-    if (reading.tier === "person") {
+    // A delegated sight-ok lifts ONLY the interface place: security, money, the judge and the rest stay a person's.
+    const onlyInterface = reading.files.every((f) => personPlace(f, extra) === "interface" && !judged.has(f));
+    if (reading.tier === "person" && !(delegated && onlyInterface)) {
       return { ok: false, reason: `the delivery touches what a person must look at (${reading.files.slice(0, 3).join(", ")})` };
     }
     return { ok: true, files, commit };
@@ -444,8 +457,7 @@ export function createAutoLander(deps: AutoLanderDeps) {
       try {
         deps.note(
           taskId,
-          `Atterrata da sola: la barra della board è verde per intero sul commit consegnato (\`${commit.slice(0, 8)}\`), niente richiede una persona ` +
-            "e la card non fa domande. Si chiude solo a merge confermato su main; se il ramo si è mosso o è rimasto indietro non lo tocco e resta in review.",
+          autoLandedNote(),
         );
       } catch (err) { log(`[auto-land] nota non scritta per ${taskId}: ${String(err)}`); }
       return null;
@@ -513,10 +525,21 @@ export function createAutoLander(deps: AutoLanderDeps) {
   /** Cards no longer in review start clean: a card sent back and delivered again at the same commit is asked again. */
   function forgetExcept(inReview: ReadonlySet<string>): void {
     for (const id of [...attempted.keys()]) if (!inReview.has(id)) attempted.delete(id);
+    staleBase.keepOnly(inReview);
+  }
+
+  /** Lands in a row stopped because this machine could not fetch `origin/<main>` (`base-unrefreshed`): see `land-stall.ts`. */
+  const staleBase = createLandStall({ maxRounds: deps.maxStaleBase ?? 3 });
+
+  /** A stale-base round: on retry the offer is forgotten so the next sweep asks again; on give-up it stays. */
+  function staleBaseRound(taskId: string, stale: boolean, now = Date.now()): StallRound {
+    const r = staleBase.round(taskId, stale, now);
+    if (stale && r.retry) forget(taskId);
+    return r;
   }
 
   /** A land that is waiting on GitHub's own verdict is not a refusal: the commit may be offered again. */
   function forget(taskId: string): void { attempted.delete(taskId); }
 
-  return { tryLand, forgetExcept, forget, isWaiting: (taskId: string) => waiting.has(taskId) };
+  return { tryLand, forgetExcept, forget, staleBaseRound, isWaiting: (taskId: string) => waiting.has(taskId) };
 }

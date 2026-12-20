@@ -83,7 +83,7 @@ export async function seedPreviewData(io: PreviewSeedIo, view: PreviewView | nul
   else if (view !== "board") io.announce(`/topic/${id}`);
   log(`▸ example topic ready, view ${view} (topic ${id})`);
 
-  if (view === "board") await seedBoard(io, log);
+  if (view === "board") await seedBoard(io, log, `/topic/${id}`);
 
   for (const content of EXAMPLE_MESSAGES) {
     try {
@@ -95,21 +95,39 @@ export async function seedPreviewData(io: PreviewSeedIo, view: PreviewView | nul
   return id;
 }
 
-const EXAMPLE_TASKS = ["Example task in progress", "Example task waiting for review", "Example task to do"];
+/** Cards born in Todo: the first two are ready to be picked up, the last waits for the first. */
+const EXAMPLE_TASKS: ReadonlyArray<{ text: string; waits?: boolean }> = [
+  { text: "Example task ready to start" },
+  { text: "Example task ready too" },
+  { text: "Example task waiting for the first", waits: true },
+];
 
-/** An example project with a few cards, announced as the first card's deep link. Best effort. */
-async function seedBoard(io: PreviewSeedIo, log: (line: string) => void): Promise<void> {
-  if (!io.projectDir) { log("▸ board view: no folder for the example project"); return; }
+/**
+ * An example project with Todo cards (ready and waiting), announced as the first
+ * card's deep link. Best effort, but NEVER silent about the page: when any step
+ * fails the topic's own page is announced instead, because a seed that ends
+ * without a deep link costs the whole photo (the manager waits, then refuses
+ * the bare home).
+ */
+async function seedBoard(io: PreviewSeedIo, log: (line: string) => void, fallback: string): Promise<void> {
+  let announced = false;
   try {
+    if (!io.projectDir) throw new Error("no folder for the example project");
     const project = (await io.api("POST", "/api/projects", { name: "Example project", path: io.projectDir })) as { id?: unknown };
     if (typeof project?.id !== "string") throw new Error("project id missing in the answer");
     let first: string | null = null;
-    for (const text of EXAMPLE_TASKS) {
-      const task = (await io.api("POST", `/api/boards/${project.id}/tasks`, { text })) as { id?: unknown };
-      if (!first && typeof task?.id === "string") first = task.id;
+    for (const { text, waits } of EXAMPLE_TASKS) {
+      const body: Record<string, unknown> = { text, status: "todo" };
+      if (waits && first) body.blockedByTaskId = first;
+      const task = (await io.api("POST", `/api/boards/${project.id}/tasks`, body)) as { id?: unknown };
+      if (!first && typeof task?.id === "string") {
+        first = task.id;
+        io.announce(`/task/${first}`);
+        announced = true;
+      }
     }
-    if (first) io.announce(`/task/${first}`);
   } catch (err) {
-    log(`▸ board seed skipped: ${err instanceof Error ? err.message : String(err)}`);
+    log(`▸ board seed incomplete: ${err instanceof Error ? err.message : String(err)}`);
   }
+  if (!announced) io.announce(fallback);
 }

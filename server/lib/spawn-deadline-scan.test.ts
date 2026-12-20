@@ -23,6 +23,7 @@ const SERVER = join(ROOT, "server");
 
 /** Calls that have NO deadline by choice. `snippet` is a piece of the call's line. */
 const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
+  { file: "server/mail/inbox/contract.ts", snippet: "Bun.spawn([resolved, ...adapter.argv.slice(1)], { env, stdin: new TextEncoder().encode(JSON.stringify({ op: \"watch\"", why: "the mail watch process: lives as long as the mailbox is watched, stopped by the abort signal and relaunched with backoff" },
   { file: "server/services/keep-awake.ts", snippet: "spawn(c.cmd, c.args", why: "the sleep-inhibit helper: held for as long as a turn is in flight, released by us or by its own pid watch when the server dies" },
   { file: "server/webrtc-bridge.ts", snippet: "spawn(bin, [\"--socket\"", why: "WebRTC bridge daemon: lives as long as the server" },
   { file: "server/providers/exec-turn.ts", snippet: "spawn(bin, args", why: "the one-shot completion child (Codex, Muse): killed by its own timer, armed right after the spawn, at the caller's `timeoutMs` capped by PROVIDER_TURN_TIMEOUT_MS" },
@@ -35,6 +36,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/providers/native/tools.ts", snippet: "spawn(argv[0]!", why: "an agent's command: the caller has its cap and its abort" },
   { file: "server/providers/native/mcp-client.ts", snippet: "spawn(this.command", why: "an MCP server: lives as long as the session" },
   { file: "server/lib/release-deploy.ts", snippet: "spawn(argv[0], argv.slice(1)", why: "release.sh deploy, detached and unref'd: it restarts this very server, so it must outlive it" },
+  { file: "server/ai-bridge-pool.mjs", snippet: "spawn(cliPath", why: "the shared turn host: a long-lived child by design" },
   { file: "server/ai-bridge.mjs", snippet: "spawn(cliPath", why: "the AI bridge: a long-lived child by design" },
   { file: "server/lib/ai-bridge-client.ts", snippet: "spawn(", why: "start of the ai-bridge daemon and the session `spawn` method, not a short process" },
   { file: "server/routes/terminal-bridge-socket.ts", snippet: "spawn(cmd, [...baseArgs", why: "start of the pty-bridge daemon" },
@@ -51,6 +53,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/lib/fleet-usage.ts", snippet: "const proc = spawn();", why: "the injected `ps` above: the deadline is in the same function" },
   { file: "server/lib/listening-ports.ts", snippet: "Bun.spawn(command", why: "deadline in `readProcessProbe` with Promise.race" },
   { file: "server/lib/browser-remote-pc.ts", snippet: "spawn(pwRemote, [", why: "pw-remote holds the PC browser for its whole life: the deadline is the endpoint wait in `connectBrowserOnPc`, the end is the browser's disconnect" },
+  { file: "server/mcp/gateway/builtins.ts", snippet: "const child = spawn(join(d.dir, \"run\")", why: "distilled workflow: the timer on the next lines kills it after `timeoutMs`" },
   { file: "server/lib/bounded-capture.ts", snippet: "Bun.spawn(argv", why: "it is the deadline: `captureWithDeadline`" },
   { file: "server/lib/outbound-cli.ts", snippet: "Bun.spawn([opts.file", why: "deadline in `runCli` with Promise.race" },
   { file: "server/services/turn-checkpoints.ts", snippet: "Bun.spawn([\"git\", ...args]", why: "deadline in `runGit` with Promise.race" },
@@ -64,6 +67,7 @@ const LONG_LIVED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/boot/preview-delivery.ts", snippet: "const child = Bun.spawn(cmd, {", why: "a preview's dev server: lives until the preview is stopped" },
   { file: "server/providers/native/image-normalize.ts", snippet: "promisify(execFile)", why: "declaration; the `sips` call has `timeout`" },
   { file: "server/integrations/chrome-cookies.ts", snippet: "promisify(execFile)", why: "declaration; the calls have `timeout`" },
+  { file: "server/lib/worktree-discard.ts", snippet: "promisify(execFile)", why: "declaration; the rev-parse call has `timeout`" },
 ];
 
 function walk(dir: string, out: string[]): void {

@@ -2,6 +2,8 @@
  * Clock, ids, row lookups, comment mapping and the small guards every other task-service module leans on.
  */
 
+import { humanTextViolations } from "../../../shared/person-copy";
+import { asksSightOk } from "../visual-ok-gate";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts } from "../tasks";
 import type { TaskService } from "../tasks";
@@ -72,6 +74,8 @@ const writeDeliverySheet = opts.writeDeliverySheet;
    * e a ogni commento con allegati, e la stessa nota non va ripetuta.
    */
   function reviewNote(taskId: string, content: string): void {
+    const leaks = humanTextViolations(content);
+    if (leaks.length) console.warn(`[review-note] testo per persone con ${leaks.join(", ")}: riscrivilo in parole`);
     try {
       const dupe = db.prepare(
         "SELECT id FROM task_comments WHERE task_id = ? AND kind = 'review-note' AND content = ? LIMIT 1",
@@ -503,8 +507,9 @@ function getTaskRow(taskId: string): any {
     // A card that reaches the person says what it asks (10/11, `solido`: three cards in review with no question)
     // A question the server composes itself (the fallback) is `system`; the agent's own stays as it was declared.
     if (!humanAsk) { humanAsk = reviewAskFallback(row, fallback); askClass = humanAsk ? SYSTEM_ASK_CLASS : null; }
+    if (humanAsk && row.land_intent === "human" && asksSightOk(humanAsk)) humanAsk = null;
     if (row.stage == null && row.human_ask == null && !humanAsk) return;
-    db.prepare("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ? WHERE id = ?").run(humanAsk, humanAsk ? askClass : null, taskId);
+    db.prepare("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ?, human_ask_by = NULL WHERE id = ?").run(humanAsk, humanAsk ? askClass : null, taskId);
   }
   return {
     agentAskOnThread,

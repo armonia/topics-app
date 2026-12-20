@@ -76,7 +76,15 @@ export interface SystemAction { reason: string; closeProof?: string }
 export interface TaskService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
+  /**
+   * What the dispatcher compares to know a card was touched since a turn began: the title, whether its priority is
+   * still automatic, and how many marks (comments by someone other than the system, and subtasks) it carries.
+   * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
+   */
+  framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
   list(input: ListTasksInput): Task[];
+  /** How many `done` rows `list` would return without its `doneLimit`. */
+  countDone(input: ListTasksInput): number;
   /**
    * Le board che hanno almeno una radice in coda: SOLO gli id, non i task.
    *
@@ -87,6 +95,13 @@ export interface TaskService {
    * misurava, cioè un freno che si frenava da solo.
    */
   boardsWithQueuedTodos(): string[];
+  /**
+   * The ids of the root cards waiting for memory (`queued` chip, error
+   * `waiting-memory`): the candidate rows of the dispatch memory queue, read
+   * through a partial index. Rebuilt after every tick, so it must not hydrate
+   * the other todos (`[LAG]` 16/12/2026, notifyMemoryQueue -> all).
+   */
+  memoryWaiterIds(): string[];
   /**
    * The card a chat topic belongs to, or `null`.
    *
@@ -209,7 +224,7 @@ export interface TaskService {
    *     get these words". A turn that ran after the reopen with the WRONG text
    *     did not deliver them; re-asking the clock would call that delivered.
    */
-  pendingHumanReopen(args: { taskId: string }): { text: string; commentIds: string[] } | null;
+  pendingReopen(args: { taskId: string }): { text: string; commentIds: string[] } | null;
   /**
    * Una interruzione, un SOLLECITO.
    *
@@ -464,6 +479,8 @@ export interface TaskService {
    * very thing: same normalized title, or same idempotency key. Exact only; the
    * fuzzy neighbours stay with `findDuplicates`.
    */
+  /** The newest card an automation or agent closed (done, not archived, not by a person) since `sinceMs`: a recurring signal reopens it. */
+  findClosedTwin(args: { projectId: string; fingerprint: string; sinceMs: number; rootsOnly?: boolean }): Task | null;
   findOpenTwin(args: { projectId: string; text?: string; idempotencyKey?: string | null; fingerprint?: string | null; rootsOnly?: boolean }): Task | null;
 
   archive(args: { taskId: string; projectId?: string; excludeDependentIds?: readonly string[] }): Task;
@@ -574,8 +591,11 @@ export interface TaskService {
    * "this Mac only", and running on this machine (`machine_id` NULL or
    * `localMachineId`). `null` = it did not apply (it moved, a person picked a
    * machine meanwhile), and the caller leaves it alone.
+   * With `resume`, the card is `in_progress` and bound to its topic: the same write
+   * unbinds it, puts it back in the queue and records `priorBranch` as the branch it
+   * carries. All or nothing: when it does not apply the card is untouched.
    */
-  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null }): Task | null;
+  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null; resume?: { priorBranch: string } }): Task | null;
   /**
    * How many live cards name `machineId` (Todo or in progress, not archived),
    * across every board: what the overflow counts against a machine's slots.
@@ -662,9 +682,14 @@ export interface TaskService {
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */
-  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string }): Task;
-  /** Overwrite the topic binding of a claimed task (dispatcher: placeholder → real topic). */
-  bindTopic(args: { taskId: string; topicId: string; freshSession?: boolean }): Task;
+  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string; untilTaskId?: string }): Task;
+  /**
+   * Overwrite the topic binding of a claimed task (dispatcher: placeholder → real topic).
+   * `ownChat`: the chat was made for THIS card (a fresh launch, the chosen attempt), so it
+   * also becomes the card's own chat (`topic_id`, KANBAN-150). A chat borrowed from another
+   * card (`reuse_blocker_context`) or a fan-out attempt not yet chosen leaves it alone.
+   */
+  bindTopic(args: { taskId: string; topicId: string; freshSession?: boolean; ownChat?: boolean }): Task;
   /** The run this card last created on a paired node (persisted, survives a restart), or null. */
   nodeRunOf(taskId: string): string | null;
   /** Remember (or forget, with null) the card's run on a paired node. */

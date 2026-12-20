@@ -12,7 +12,9 @@ import { parkTopicSession } from "../lib/session-parking";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
+import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
 /** Is this topic the agent of a board task? (`session-environment.ts` asks the same.) */
 function isBoardAgentTopic(db: import("bun:sqlite").Database, topicId: string): boolean {
@@ -22,6 +24,12 @@ function isBoardAgentTopic(db: import("bun:sqlite").Database, topicId: string): 
     // No board on this installation: no topic is a board agent.
     return false;
   }
+}
+
+/** The parent of a topic, by primary key; `null` for a root or a missing row. */
+export function parentIdOf(db: import("bun:sqlite").Database, topicId: string): string | null {
+  const row = db.query("SELECT parent_id FROM topics WHERE id = ?").get(topicId) as { parent_id: string | null } | null;
+  return row?.parent_id || null;
 }
 
 /** PATCH /api/topics/:id and the archive / unarchive gestures that ride on it. */
@@ -35,7 +43,7 @@ export function createTopicUpdateRoutes(
   },
 ): RouteHandler {
   const { resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses } = deps;
-  const { broadcastToAll, loadTopics, saveSingleTopic, getTopicById, loadUnread, readJSON, json, matchRoute, slugify, worktreeStore, db } = ctx;
+  const { broadcastToAll, saveSingleTopic, getTopicById, loadUnread, readJSON, json, matchRoute, slugify, worktreeStore, db } = ctx;
 
   return async function topicUpdateRoutes(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // PATCH /api/topics/:id
@@ -44,11 +52,12 @@ export function createTopicUpdateRoutes(
       if (params && method === "PATCH") {
         const body = await readJSON(req);
         if (!body) return json({ error: "body required" }, 400);
-        // Loads all topics: the parent/ancestor cycle check below walks
-        // `data.topics[ancestorId]` across the tree, so a single indexed read
-        // would not suffice here.
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        // One topic by id, not `loadTopics()`: that rebuilt every topic with
+        // its relations (~470 ms in production) to change one, and under CPU
+        // contention it held the loop past 1 s (`[LAG]` 16/12/2026,
+        // `loadTopics` in topics-update.ts:50). The cycle check below walks only
+        // the `parent_id` column, one indexed row per ancestor.
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "not found" }, 404);
         // The model of a board card's agent is the card's, not something the
         // agent declares about itself: the thread shows it next to the agent's
@@ -121,7 +130,7 @@ export function createTopicUpdateRoutes(
               if (ancestorId === params.id) {
                 return json({ error: "circular reference: topic cannot be nested under its own descendant" }, 400);
               }
-              ancestorId = data.topics[ancestorId]?.parentId || null;
+              ancestorId = parentIdOf(db, ancestorId);
             }
           }
           topic.parentId = newParentId;
@@ -166,6 +175,12 @@ export function createTopicUpdateRoutes(
             return json({ error: `autonomyLevel must be one of ${valid.join(', ')}`, code: 'invalid_autonomy_level' }, 400);
           }
           const next = body.autonomyLevel as Topic['autonomyLevel'];
+          // Moving a chat toward less control (ask < auto-apply < yolo) is the person's: an agent that
+          // could PATCH its own topic would otherwise free itself (card 3d385474). Tightening stays open.
+          const autonomyRank = (level: Topic['autonomyLevel'] | undefined) => valid.indexOf(level ?? 'auto-apply');
+          if (autonomyRank(next) > autonomyRank(topic.autonomyLevel) && !(await isVerifiedPerson(req, db))) {
+            return json(personOnlyBody('loosening the autonomy of a chat'), 403);
+          }
           // L'autonomia decide `--permission-mode`, quindi è un flag di SPAWN
           // come provider e modello: senza il respawn la scelta non avrebbe
           // effetto finché la chat non riparte da sola — cioè sembrerebbe
@@ -221,6 +236,11 @@ export function createTopicUpdateRoutes(
         if (body.muted !== undefined && body.muted !== null) {
           topic.muted = body.muted === true;
         }
+        // Listed under its project even with no tab (migration 20261214203457).
+        // Boolean only; null/undefined leaves it alone. Pure metadata.
+        if (body.listed !== undefined && body.listed !== null) {
+          topic.listed = body.listed === true;
+        }
         if (body.disabledContextSources !== undefined) topic.disabledContextSources = body.disabledContextSources;
         // worktreeId update (Phase A · TOPIC-WT-01). NULL = clear binding.
         if (body.worktreeId !== undefined) {
@@ -245,7 +265,10 @@ export function createTopicUpdateRoutes(
         }
         topic.updatedAt = new Date().toISOString();
         saveSingleTopic(topic);
-        broadcastToAll({ type: "topic:updated", topic });
+        // The registry marker `loadTopics()` used to set comes from the same
+        // projection the response uses, so subscribers see what they saw.
+        const presented = presentGlobalOrchestratorTopic(db, topic);
+        broadcastToAll({ type: "topic:updated", topic: presented });
         // Effort tier AND model/provider are fixed at CLI spawn time — drop the
         // idle pooled process so the next turn respawns with the new `--effort`
         // / `--model`. Fire-and-forget: failures are non-fatal (the change still
@@ -262,7 +285,7 @@ export function createTopicUpdateRoutes(
           try { broadcastContextForModelChange(topic); }
           catch (err) { console.warn(`[topics] context re-broadcast failed for ${topic.sessionKey}:`, err); }
         }
-        return json(presentGlobalOrchestratorTopic(db, topic));
+        return json(presented);
       }
 
       if (params && method === "DELETE") {
@@ -330,6 +353,13 @@ export function createTopicUpdateRoutes(
         // the chat would be permanently un-openable.
         // The retirement fact goes with the flag and the ui_state markers, or
         // the next boot's reconcile closes the chat again, person inside.
+        if (topic.worktreeId && worktreeStore.get(topic.worktreeId)?.archivedCheckoutRef) {
+          try {
+            await restoreArchivedWorktree(ctx, topic.worktreeId);
+          } catch (error) {
+            return json({ error: "Could not restore the chat worktree.", details: String(error), code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+          }
+        }
         const reopened = reopenTopicFully(reopenDepsFor(ctx, broadcastToAll), params.id) ?? topic;
         return json(presentGlobalOrchestratorTopic(db, reopened));
       }

@@ -2,8 +2,8 @@
  * @covers LAND-21
  */
 import { describe, expect, test } from "bun:test";
-import { landViaPullRequest } from "./land-via-pull-request";
-import type { GithubPort } from "./ci-evidence";
+import { landThroughQueue, landViaPullRequest } from "./land-via-pull-request";
+import type { GithubPort, QueuedPullRequest } from "./ci-evidence";
 
 const input = { cwd: "/tmp/wt", branch: "topics/card", mergeMessage: "merge task abc: title", expectedHead: "h".repeat(40) };
 
@@ -275,5 +275,36 @@ describe("landViaPullRequest", () => {
       const got = await landViaPullRequest(input, fakePort({ openPullRequest: async () => ({ ok: false, error }) }));
       expect(got).toEqual({ status: "no-pr" });
     }
+  });
+});
+
+describe("landThroughQueue: a pull request the queue merged with a squash", () => {
+  const head = "h".repeat(40);
+  const squash = "s".repeat(40);
+  const queued = (over: Partial<QueuedPullRequest> = {}): QueuedPullRequest =>
+    ({ number: 9, state: "MERGED" as const, mergeCommit: squash, headRefOid: head, armed: false, dequeued: false, ...over });
+
+  test("the squash commit is reported as the merge: the card's own commits are not its ancestors", async () => {
+    const forwarded: string[] = [];
+    const port = fakePort({ queueState: async () => ({ ok: true, value: queued() }) });
+    const res = await landThroughQueue(input, port, "o/r", async (_cwd, commit) => { forwarded.push(commit); return { ok: true }; });
+    expect(res).toEqual({ status: "merged", commit: squash });
+    expect(forwarded).toEqual([squash]);
+  });
+
+  test("a merged pull request whose head moved on is recognised by the head it merged, not by the squash", async () => {
+    const port = fakePort({
+      queueState: async () => ({ ok: true, value: queued({ headRefOid: "o".repeat(40) }) }),
+      // Only the pull request's old head is contained in the card; the squash commit never is.
+      contains: async (_cwd, _card, tip) => ({ ok: true, value: tip === "o".repeat(40) }),
+    });
+    const res = await landThroughQueue(input, port, "o/r", async () => ({ ok: true }), async () => ({ ok: true }));
+    expect(res).toEqual({ status: "merged", commit: squash });
+  });
+
+  test("a queued pull request not merged yet is `queued`, never merged", async () => {
+    const port = fakePort({ queueState: async () => ({ ok: true, value: queued({ state: "OPEN", mergeCommit: null, armed: true }) }) });
+    const res = await landThroughQueue(input, port, "o/r", async () => ({ ok: true }));
+    expect(res).toEqual({ status: "queued", pr: 9 });
   });
 });

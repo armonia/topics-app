@@ -17,6 +17,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
@@ -31,6 +32,13 @@ const NEW_FEEDBACK = "Altri feedback grafici sulla landing: il contrasto dei chi
 let projectTopicId: string | null = null;
 const createdTasks: string[] = [];
 
+// A card queued behind another waits, so Todo folds it under the waiting group: open it.
+async function openWaitingGroup(page: Page) {
+  const toggle = page.getByTestId("kanban-todo-waiting-toggle");
+  await expect(toggle).toBeVisible({ timeout: 10000 });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function openProjectBoard(page: Page) {
   const projectsSection = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projectsSection.count()) > 0) {
@@ -42,18 +50,7 @@ async function openProjectBoard(page: Page) {
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
 
-  const triggers = page.getByTestId("pane-add-menu-trigger");
-  const count = await triggers.count();
-  const item = page.getByTestId("pane-add-menu-kanban");
-  let opened = false;
-  for (let i = count - 1; i >= 0; i--) {
-    const t = triggers.nth(i);
-    if (!(await t.isVisible().catch(() => false))) continue;
-    if (!(await t.click({ timeout: 3000 }).then(() => true, () => false))) continue;
-    if (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) { opened = true; break; }
-    await page.keyboard.press("Escape");
-  }
-  if (!opened) throw new Error("no + menu with a Board (kanban) entry found");
+  const item = await openAddMenuItem(page);
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -139,6 +136,7 @@ test.describe("Intake che collega", () => {
     await page.getByTestId("composer-send").click();
 
     // Il collegamento si vede su ENTRAMBE le card.
+    await openWaitingGroup(page);
     const nuova = page.locator("[data-task-card]").filter({ hasText: /Altri feedback grafici/ });
     await expect(nuova).toBeVisible({ timeout: 10000 });
     await expect(nuova).toContainText(/aspetta:/);

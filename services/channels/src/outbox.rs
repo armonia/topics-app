@@ -326,6 +326,11 @@ pub struct Outbox {
     pub line: Box<dyn Fn() -> (bool, i64) + Send + Sync>,
     /// The owner's private chat (channel, chat): superseded messages of a group go there in one line.
     pub owner_dm: std::sync::Mutex<Option<(String, String)>>,
+    /// The primary lease (primary_lease.rs), set only when it is configured and this machine opens the channels:
+    /// a row leaves only after a read of the lease confirms that this machine holds it.
+    pub lease: std::sync::OnceLock<Arc<crate::primary_lease::Reader>>,
+    // the refusal last written in the notes: one line per change, not one per row and tick
+    lease_refused: std::sync::Mutex<Option<String>>,
 }
 
 /// L'id di consegna di una riga della coda: lo stesso a ogni tentativo, anche dopo un crash. Il canale che lo sa usare
@@ -356,7 +361,7 @@ impl Outbox {
 
     fn writer_with(db: Db, channels: HashMap<String, Arc<dyn Channel>>, now: Clock) -> Self {
         let line = Box::new(|| (crate::voice::line_busy(), crate::voice::line_free_at()));
-        Self { db, channels, now, busy: AsyncMutex::new(()), wake: Notify::new(), shadow: AtomicBool::new(false), stopping: AtomicBool::new(false), line, owner_dm: Default::default() }
+        Self { db, channels, now, busy: AsyncMutex::new(()), wake: Notify::new(), shadow: AtomicBool::new(false), stopping: AtomicBool::new(false), line, owner_dm: Default::default(), lease: Default::default(), lease_refused: Default::default() }
     }
 
     /// Passa dalle regole d'uscita e scrive su disco. Ritorna l'id, o None se il messaggio è annullato.
@@ -565,7 +570,8 @@ impl Outbox {
         }
         // una riga `MEDIA:<file>` nel testo è l'allegato (il testo finale di un turno la porta come negli invii): senza, il
         // percorso del Mac partiva come parole (17/11, outbox 8422). Chi ha già un file suo non la cerca
-        let (body, found) = if m.media.is_none() { crate::media::deliver_media_lines(m.text) } else { (m.text.to_string(), None) };
+        // da un turno murato no: il percorso lo sceglie l'ospite (vedi `turn::origin_walled`)
+        let (body, found) = if m.media.is_none() && !crate::turn::origin_walled(&self.db, m.origin) { crate::media::deliver_media_lines(m.text) } else { (m.text.to_string(), None) };
         let media: Option<String> = m.media.map(str::to_string).or(found);
         let m = Message { text: &body, media: media.as_deref(), ..m };
         // un file senza didascalia passa: le regole d'uscita guardano il testo, e qui non ce n'è
@@ -606,7 +612,13 @@ impl Outbox {
         }
         // un discorso nuovo in un canale di un server apre un thread suo (threads.rs): tutte le parti nello stesso
         let mut rerouted = None;
-        let opened = self.thread_for(&m, &text, &mut rerouted);
+        let opened = match self.thread_for(&m, &text, &mut rerouted) {
+            Ok(t) => t,
+            Err(why) => {
+                note(&self.db, "riepilogo_da_dividere", &format!("{} {}:{}", m.origin, m.channel, m.chat));
+                return Outcome::Refused(why);
+            }
+        };
         let thread = opened.as_deref().or(m.thread);
         // dopo il thread: la menzione non entra nel suo titolo
         let text = if m.channel.starts_with("discord") && !m.chat.starts_with("user:") { crate::tags::tag_named(&self.db, m.channel, m.chat, &text) } else { text };
@@ -716,22 +728,22 @@ impl Outbox {
     /// 34 thread aperti da `send-to`, molti sullo stesso lavoro): lo stesso job, la stessa conversazione o lo stesso
     /// mittente da fuori dei turni nelle ultime due ore, la stessa card (threads.rs). Un file senza didascalia segue
     /// l'ultimo messaggio della chat e non apre mai niente.
-    fn thread_for(&self, m: &Message, text: &str, rerouted: &mut Option<String>) -> Option<String> {
+    fn thread_for(&self, m: &Message, text: &str, rerouted: &mut Option<String>) -> Result<Option<String>, String> {
         let now = (self.now)();
         // `send-to --card`: la card ha già un thread in questa chat, e ci si resta
         if let Some(card) = m.thread.filter(|t| crate::threads::is_marker(Some(t))).and_then(crate::threads::parse).and_then(|p| p.1) {
-            return crate::threads::of_card_or_mother(&self.db, m.channel, m.chat, &card);
+            return Ok(crate::threads::of_card_or_mother(&self.db, m.channel, m.chat, &card));
         }
         if !crate::threads::opens_thread(&self.db, m.channel, m.chat, m.thread) {
-            return None;
+            return Ok(None);
         }
         let kind = m.origin.split(':').next().unwrap_or("");
         let turn = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok());
         // progress lines of a background job follow the thread of its work, never the main channel (09/12): the job's own
         // thread, or the one its turn answers in
         if kind == "bg" {
-            let id = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok())?;
-            return self
+            let Some(id) = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok()) else { return Ok(None) };
+            let Some(known) = self
                 .db
                 .lock()
                 .unwrap()
@@ -741,8 +753,23 @@ impl Outbox {
                     |r| r.get::<_, Option<String>>(0),
                 )
                 .ok()
-                .flatten()
-                .filter(|t| !t.is_empty());
+            else {
+                return Ok(None);
+            };
+            if let Some(known) = known.filter(|t| !t.is_empty()) {
+                return Ok(Some(known));
+            }
+            // a job of this chat with no thread of its own and none from its turn (18/12 night: a recap written in the
+            // main channel): its lines open ONE thread for the job, later ones reuse it, never the main channel
+            let title = headline(text);
+            if title.is_empty() {
+                return Ok(None);
+            }
+            let thread = crate::threads::work_of(&self.db, m.origin)
+                .and_then(|w| crate::threads::of_work(&self.db, m.channel, m.chat, &w, now))
+                .unwrap_or_else(|| crate::threads::marker(&title, None));
+            self.exec("UPDATE bg_jobs SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (id, &thread));
+            return Ok(Some(thread));
         }
         let initiative = match kind {
             "cron" | "cron-guasto" => true,
@@ -765,7 +792,7 @@ impl Outbox {
                         .unwrap_or_default();
                     match row {
                         // il turno ha già un thread in questa chat (aperto o da aprire): ci si resta
-                        Some((chat, _, Some(th), _)) if chat == m.chat && !th.is_empty() => return Some(th),
+                        Some((chat, _, Some(th), _)) if chat == m.chat && !th.is_empty() => return Ok(Some(th)),
                         // someone wrote in the main channel: the reply opens a thread on THEIR message, never an older
                         // thread of the same conversation (card 5e7af567), so it shows right under what they asked
                         Some((chat, _, _, Some(msg))) if chat == m.chat && !msg.is_empty() && !headline(text).is_empty() => {
@@ -774,12 +801,12 @@ impl Outbox {
                             if let Some((thread, title)) = crate::threads::continuing(&self.db, m.channel, m.chat, &who.0, &who.1, now) {
                                 self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (t, &thread));
                                 *rerouted = Some(title);
-                                return Some(thread);
+                                return Ok(Some(thread));
                             }
                             let thread = crate::threads::marker_on(&headline(text), &msg);
                             self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (t, &thread));
                             self.adopt_jobs(t, &thread, m.chat);
-                            return Some(thread);
+                            return Ok(Some(thread));
                         }
                         // un altro canale, un giro dei cron, o la risposta nel canale principale: un thread suo
                         Some(_) => true,
@@ -790,12 +817,39 @@ impl Outbox {
             _ => false,
         };
         if !initiative {
-            return None;
+            return Ok(None);
         }
         let title = headline(text);
+        // a `send-to` recap that would open one new thread in a channel while it speaks of works that already have their
+        // thread there is refused with those threads, so the sender splits it (18/12 night, outbox 25766: a recap from a
+        // turn of another channel opened its own thread instead of going into the threads of the works it summed up)
+        if kind == "manda" && !title.is_empty() {
+            let spanned = crate::threads::spanned(&self.db, m.channel, m.chat, text, now);
+            if spanned.len() >= 2 {
+                let list = spanned.iter().map(|(t, title)| format!("--thread {t} ({title})")).collect::<Vec<_>>().join(", ");
+                return Err(format!("il testo parla di {} lavori che hanno già un thread in questa chat: manda ogni parte nel suo thread: {list}", spanned.len()));
+            }
+            // a list of three or more items is a recap of several works: word matching alone may catch one thread by
+            // chance or none (18/12 real data: five works, one match on «accesso»), so with other works live in the chat
+            // it is refused to be split, never poured whole into one thread nor opened as a thread of its own
+            if crate::threads::list_items(text) >= 3 && crate::threads::has_live_thread(&self.db, m.channel, m.chat, now) {
+                let list = spanned.iter().map(|(t, title)| format!("--thread {t} ({title})")).collect::<Vec<_>>().join(", ");
+                return Err(format!("il testo è un riepilogo di più lavori e questa chat ha thread di lavoro attivi: dividilo, una parte per lavoro, ognuna col suo --thread (o con --card){}{list}", if list.is_empty() { "" } else { ": " }));
+            }
+            // a recap of ONE work that already has its thread belongs there, not in a thread of its own
+            if let [(thread, _)] = spanned.as_slice() {
+                if let Some(t) = turn {
+                    self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND chat = ?3 AND (thread IS NULL OR thread = '')", (t, thread, m.chat));
+                }
+                return Ok(Some(thread.clone()));
+            }
+        }
         let thread = if title.is_empty() {
             // senza parole proprie non c'è un discorso da aprire: segue l'ultimo messaggio, o resta nella chat
-            crate::threads::follow_last(&self.db, m.channel, m.chat, m.origin, now)?
+            match crate::threads::follow_last(&self.db, m.channel, m.chat, m.origin, now) {
+                Some(t) => t,
+                None => return Ok(None),
+            }
         } else {
             crate::threads::work_of(&self.db, m.origin)
                 .and_then(|w| crate::threads::of_work(&self.db, m.channel, m.chat, &w, now))
@@ -806,7 +860,7 @@ impl Outbox {
             self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND chat = ?3 AND (thread IS NULL OR thread = '')", (t, &thread, m.chat));
             self.adopt_jobs(t, &thread, m.chat);
         }
-        Some(thread)
+        Ok(Some(thread))
     }
 
     /// The background jobs a turn started before it had a thread follow the thread the turn gets afterwards: without
@@ -945,6 +999,25 @@ impl Outbox {
         if claimed == 0 {
             return true;
         }
+        // the spec's order: the row is "sending" in the DB, then a read of the lease confirms it, then the send
+        if let Some(lease) = self.lease.get() {
+            let verdict = lease.confirm(crate::primary_lease::Effect::Send).await;
+            let why = verdict.as_ref().err().map(|e| e.to_string());
+            {
+                let mut last = self.lease_refused.lock().unwrap();
+                if *last != why {
+                    match &why {
+                        Some(w) => note(&self.db, "invio_senza_lease", w),
+                        None => note(&self.db, "invio_con_lease", "lease confermata, gli invii ripartono"),
+                    }
+                    *last = why.clone();
+                }
+            }
+            if let Some(w) = why {
+                self.exec("UPDATE outbox SET status = 'pending', attempts = attempts - 1, next_at = ?1, error = ?2 WHERE id = ?3", ((self.now)() + 10_000, &w, r.id));
+                return false;
+            }
+        }
         // una cancellazione per tutti (`jarvis-channels revoke`): il testo è l'id del messaggio da togliere
         if r.origin == "revoca" {
             ch.progress_end(&r.chat, r.thread.as_deref(), &r.text).await;
@@ -1014,6 +1087,9 @@ impl Outbox {
             }
         };
         let limit = if r.media.is_some() { FILE_TIMEOUT } else { SEND_TIMEOUT };
+        // with the lease on, a send may not outlast it: it gives up below the 15 s margin and the row stays pending (a
+        // file that needs longer waits for its retry; it never leaves past the lease it was confirmed under)
+        let limit = if self.lease.get().is_some() { limit.min(crate::primary_lease::EFFECT_TIMEOUT) } else { limit };
         let res: SendResult = tokio::time::timeout(limit, work).await.unwrap_or_else(|_| SendResult::err(format!("nessuna risposta dal canale in {} s", limit.as_secs())));
         if res.ok {
             // il testo sta per sparire: prima si guarda se era una promessa (o la sua chiusura)

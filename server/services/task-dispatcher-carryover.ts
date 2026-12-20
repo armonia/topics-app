@@ -9,13 +9,17 @@
  *
  * Where the new attempt's worktree comes from:
  * 1. the previous attempt's worktree, when it still exists (same branch);
- * 2. else from scratch, as before. A folder that is gone is NOT reborn from its
- *    branch: the local branch may be ahead of origin, so the kickoff names it and
- *    the agent picks what is still needed (rare: folders go away once landed).
+ * 2. the previous attempt's BRANCH in a new folder, when the folder (and its
+ *    `worktrees` row) is gone but the branch is alive and not landed. Measured
+ *    on 2026-12-13: 63 of 111 worktree changes in 48 h had the old branch
+ *    alive, 46 with commits outside origin/main, and every one restarted from
+ *    main. A missing row is not an unknown base: the base is read from git;
+ * 3. else from scratch, as before.
  * Fail-closed: when in doubt, from scratch with the reason in the kickoff. An
  * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
  * after a fetch), a different or unknown base, any git error.
  */
+import { githubGate, isGithubCall } from "./github-gate";
 import { existsSync } from "fs";
 import { join } from "path";
 import type { TaskAttempt, TaskAttemptStore } from "./task-attempts";
@@ -27,6 +31,10 @@ export interface CarriedWorktree {
   carriedBranch: string | null;
   /** true = the previous attempt's directory, false = a new one. */
   reused: boolean;
+  /** A new directory on the previous attempt's branch (its folder was gone). */
+  revived?: boolean;
+  /** Revived, but origin/<base> did not merge in by itself: the conflicting files, for the agent to merge. */
+  mergeConflict?: string[];
   /** Why a previous attempt was NOT resumed (said in the kickoff); null = nothing to resume or resumed. */
   freshReason?: string | null;
   /** `git status --short` of a reused worktree: uncommitted work the agent must see. */
@@ -37,10 +45,12 @@ export interface CarriedWorktree {
 export interface ResumeFacts {
   /** An interrupted operation in the worktree's gitdir (rebase-merge, rebase-apply, MERGE_HEAD, CHERRY_PICK_HEAD). */
   pendingOp: string | null;
-  /** The branch is already in the base (ancestor of origin/<base>, or `git cherry` with no «+»). */
+  /** The branch is already in the base (ancestor of origin/<base>, or merging it into the base changes nothing). */
   landed: boolean;
   /** The base the branch was born from, normalized (e.g. `main`); null = unknown, which blocks. */
   base: string | null;
+  /** The base was not recorded (row gone) and was read from git: the branch shares history with origin/<base>. */
+  baseDerived?: boolean;
   /** `git status --short` lines of the live worktree, when there is one. */
   uncommitted?: string[];
   /** The previous worktree's directory, as registered. */
@@ -49,6 +59,12 @@ export interface ResumeFacts {
   worktreeGone?: boolean;
   /** A git check failed or could not run: fail-closed, nothing is resumed. */
   error?: string | null;
+}
+
+export interface RevivedWorktree {
+  worktreeId: string;
+  /** origin/<base> merged with conflicts and the merge was aborted: these files. Empty = merged or nothing to merge. */
+  mergeConflict: string[];
 }
 
 export type ResumeProbe = (ref: {
@@ -76,6 +92,7 @@ export function resumeBlockReason(facts: ResumeFacts, baseBranch: string): strin
 /** Normalizes a stored baseRef: `origin/main` → `main`; a sha or an attempt branch → unknown. */
 export function normalizeBaseRef(ref: string | null | undefined): string | null {
   if (!ref) return null;
+  if (ref.startsWith("refs/topics/")) return null; // a carried-work ref (archive of a moved branch), not a base branch
   const name = ref.replace(/^refs\/remotes\//, "").replace(/^refs\/heads\//, "").replace(/^origin\//, "");
   if (/^[0-9a-f]{7,40}$/.test(name) || name.startsWith("topics/")) return null;
   return name;
@@ -95,6 +112,10 @@ export async function probeResumeGit(input: {
 }): Promise<ResumeFacts> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   const git = async (cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.query) => {
+    if (isGithubCall(["git", ...args])) {
+      try { await githubGate().acquire(); }
+      catch (e) { return { code: -1, out: e instanceof Error ? e.message : String(e) }; }
+    }
     const r = await runBounded(["git", ...args], { cwd, env, timeoutMs });
     if (r.spawnFailed || r.timedOut || r.exitCode === null) return { code: -1, out: r.spawnError ?? r.stderr };
     return { code: r.exitCode, out: r.stdout };
@@ -103,8 +124,12 @@ export async function probeResumeGit(input: {
   const worktreeGone = !input.worktreePath || !existsSync(input.worktreePath);
   const facts: ResumeFacts = { pendingOp: null, landed: false, base, worktreePath: input.worktreePath, worktreeGone };
   const fail = (error: string): ResumeFacts => ({ ...facts, error });
-  // Unknown or different base: blocked already, no need to ask git anything else.
-  if (!base || base !== input.baseBranch) return facts;
+  // No usable recorded base = the `worktrees` row is gone, or it holds a sha / an attempt branch (a node's
+  // checkout records what it was born from, not a branch name): the base is read from git below, which
+  // still refuses a branch born from ANOTHER branch. Before, a node's card lost its turn at every restart.
+  const deriveBase = base == null;
+  // A recorded base that is unknown or different: blocked already, no need to ask git anything else.
+  if (!deriveBase && (!base || base !== input.baseBranch)) return facts;
   if (!worktreeGone) {
     const gd = (await git(input.worktreePath!, ["rev-parse", "--absolute-git-dir"]));
     if (gd.code !== 0) return fail("cannot read the previous worktree's git dir");
@@ -123,14 +148,42 @@ export async function probeResumeGit(input: {
   if (fetched.code !== 0) return fail(`git fetch origin ${input.baseBranch} failed`);
   const upstream = `origin/${input.baseBranch}`;
   if ((await git(input.repoPath, ["rev-parse", "--verify", "--quiet", upstream])).code !== 0) return fail(`${upstream} not found`);
+  if (deriveBase) {
+    // No recorded base: the card's base (its base_branch, else the project's), unless git shows the branch
+    // was born from ANOTHER branch: a branch tip in its history that the base does not have. Fail-closed.
+    // A recorded sha is a claim, not noise: it must be a commit of the branch's history that the base has too.
+    const recordedRef = input.recordedBase?.replace(/^refs\/remotes\//, "").replace(/^origin\//, "") ?? null;
+    if (recordedRef && (/^[0-9a-f]{7,40}$/.test(recordedRef) || recordedRef.startsWith("refs/topics/"))) {
+      for (const [a, b] of [[recordedRef, input.branch], [recordedRef, upstream]]) {
+        if ((await git(input.repoPath, ["merge-base", "--is-ancestor", a, b])).code !== 0) return facts;
+      }
+    }
+    const mb = await git(input.repoPath, ["merge-base", input.branch, upstream]);
+    if (mb.code !== 0 || !mb.out.trim()) return facts;
+    const tips = async (ref: string) => {
+      const r = await git(input.repoPath, ["for-each-ref", "--merged", ref, "--format=%(refname)", "refs/heads", "refs/remotes"]);
+      return r.code === 0 ? new Set(r.out.split("\n").filter((l) => l.trim())) : null;
+    };
+    const inBranch = await tips(input.branch);
+    const inBase = await tips(upstream);
+    if (!inBranch || !inBase) return fail("git for-each-ref failed");
+    const own = (ref: string) => ref === `refs/heads/${input.branch}` || ref.endsWith(`/${input.branch}`) && ref.startsWith("refs/remotes/");
+    const foreign = [...inBranch].filter((ref) => !inBase.has(ref) && !own(ref));
+    if (foreign.length) return facts;
+    facts.base = input.baseBranch;
+    facts.baseDerived = true;
+  }
   const ancestor = (await git(input.repoPath, ["merge-base", "--is-ancestor", input.branch, upstream])).code;
   if (ancestor === 0) facts.landed = true;
   else if (ancestor !== 1) return fail("git merge-base failed");
   else {
-    const ch = (await git(input.repoPath, ["cherry", upstream, input.branch]));
-    if (ch.code !== 0) return fail("git cherry failed");
-    const lines = ch.out.split("\n").filter((l) => l.trim());
-    facts.landed = lines.length > 0 && !lines.some((l) => l.startsWith("+"));
+    // Squash-landed = merging the branch into the base changes nothing. `git cherry` judged commit by
+    // commit and missed a 3-commit branch landed as one squash. A conflict (exit 1) = not landed.
+    const merged = await git(input.repoPath, ["merge-tree", "--write-tree", upstream, input.branch]);
+    if (merged.code !== 0 && merged.code !== 1) return fail("git merge-tree failed");
+    const baseTree = await git(input.repoPath, ["rev-parse", `${upstream}^{tree}`]);
+    if (baseTree.code !== 0) return fail("git rev-parse of the base tree failed");
+    facts.landed = merged.code === 0 && merged.out.split("\n")[0].trim() === baseTree.out.trim();
   }
   return facts;
 }
@@ -155,6 +208,10 @@ export async function resolveCarriedWorktree(input: {
   worktreeBranch?: (worktreeId: string) => string | null;
   /** Absent = nothing is resumed (fail-closed). */
   resumeProbe?: ResumeProbe;
+  /** A new folder on the EXISTING branch (folder gone, branch alive). Absent or failing = from scratch. */
+  reviveWorktree?: (projectStoreId: string, branch: string, opts: { baseBranch: string }) => Promise<RevivedWorktree>;
+  /** The card's land state: a land queued or done deletes the branch, so it is never resumed. */
+  landing?: { landingState?: string | null; landIntent?: string | null };
   log?: (msg: string, err?: unknown) => void;
 }): Promise<CarriedWorktree> {
   const { taskId, projectStoreId, attempts, createWorktree, worktreeBranch, resumeProbe, log } = input;
@@ -172,6 +229,9 @@ export async function resolveCarriedWorktree(input: {
   try { prev = attempts ? previousAttemptWithWorktree(attempts.list(taskId)) : null; } catch { prev = null; }
   if (!prev?.worktreeId) return fresh(null);
   if (!resumeProbe) return fresh("the resume checks are not available");
+  // The land squashes the branch into the base and deletes it: resuming it would race the land.
+  if (input.landing?.landingState === "landed") return fresh(`the card's work is already landed in ${baseBranch}`);
+  if (input.landing?.landIntent) return fresh("a land of this card is queued: its branch belongs to the land now");
   let registeredBranch: string | null = null;
   try { registeredBranch = worktreeBranch?.(prev.worktreeId) ?? null; } catch { registeredBranch = null; }
   const branch = registeredBranch ?? prev.branch;
@@ -186,6 +246,15 @@ export async function resolveCarriedWorktree(input: {
   const reason = resumeBlockReason(facts, baseBranch);
   if (reason) return fresh(reason);
   if (facts.worktreeGone || !registeredBranch) {
+    // The branch is alive and not landed: a new folder on IT, never a restart from main.
+    if (input.reviveWorktree) {
+      try {
+        const rv = await input.reviveWorktree(projectStoreId, branch, { baseBranch });
+        return { worktreeId: rv.worktreeId, carriedBranch: branch, reused: false, revived: true, freshReason: null, uncommitted: [], mergeConflict: rv.mergeConflict };
+      } catch (err) {
+        log?.(`reviving branch ${branch} failed for ${taskId}`, err);
+      }
+    }
     return fresh(`the previous worktree folder is gone; its branch \`${branch}\` is still in the repo: ` +
       `inspect it with \`git log ${baseBranch}..${branch}\` and cherry-pick what is still needed`);
   }
@@ -198,7 +267,7 @@ export async function releaseDeferredWorktree(
   cleanup: (worktreeId: string) => Promise<unknown>,
 ): Promise<void> {
   // A reused worktree is the previous attempt's work: a deferral never touches it.
-  if (carried.reused) return;
+  if (carried.reused || carried.revived) return;
   await cleanup(carried.worktreeId);
 }
 
@@ -210,6 +279,12 @@ export function carryOverKickoffNote(branch: string, uncommitted: string[] = [])
   return `A previous attempt on this card already worked on branch \`${branch}\` and its commits are in your working tree. ` +
     "Read `git log main..HEAD`, `git status --short` (uncommitted changes count as work too) and the card's comments first, " +
     "then continue from there: do not redo work that is already committed or already in the tree.\n" + dirty + "\n";
+}
+
+/** A revived branch whose merge of the base stopped on a conflict: said to the agent, never silent. */
+export function mergeConflictNote(branch: string, baseBranch: string, files: string[]): string {
+  return `Ripreso il tuo ramo \`${branch}\`; ${baseBranch} non si fonde da solo: conflitto in ${files.map((f) => `\`${f}\``).join(", ")}, fondi tu ` +
+    `(\`git merge origin/${baseBranch}\`).`;
 }
 
 /** Why this attempt starts from scratch although a previous one exists. */

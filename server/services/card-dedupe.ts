@@ -125,6 +125,15 @@ export function automationGateOff(): boolean {
   return (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase() === "off";
 }
 
+/**
+ * Days a closed card stays the home of its recurring signal (`TOPICS_RECURRENCE_WINDOW_DAYS`).
+ * Default 7; 0 = a closed card is history and the signal opens a new one.
+ */
+export function recurrenceWindowDays(): number {
+  const raw = Number((process.env.TOPICS_RECURRENCE_WINDOW_DAYS ?? "").trim());
+  return (process.env.TOPICS_RECURRENCE_WINDOW_DAYS ?? "").trim() !== "" && Number.isFinite(raw) && raw >= 0 ? raw : 7;
+}
+
 export function automationGateEnforced(): boolean {
   const mode = (process.env.TOPICS_AUTOMATION_GATE ?? "").trim().toLowerCase();
   return mode !== "warn" && mode !== "off";
@@ -148,6 +157,28 @@ export function mainCiCauseKey(text: string, projectId: string): string | null {
   return `main-ci:${projectId}`;
 }
 
+/**
+ * A card opened because it blocks another one: the note tells that card's thread,
+ * and the dependency is wired unless the card already has a blocker. A note alone
+ * stops nothing: the blocked card keeps being redispatched and redoes the same
+ * analysis. Returns the updated blocked card when the link was set.
+ */
+export function noteAndWireBlocker(
+  svc: TaskService,
+  req: { blockedId: string; blockerId: string; projectId: string; by: string },
+): Task | null {
+  svc.addComment({
+    taskId: req.blockedId, author: "system", kind: "service", quiet: true, projectId: req.projectId,
+    content: `Card ${req.blockerId} was opened because it blocks this one.`,
+  });
+  const blocked = svc.get(req.blockedId, { projectId: req.projectId })?.task;
+  if (!blocked || blocked.blockedByTaskId || blocked.id === req.blockerId) return null;
+  return svc.update({
+    taskId: blocked.id, actor: "agent", by: req.by, projectId: req.projectId,
+    patch: { blockedByTaskId: req.blockerId },
+  });
+}
+
 /** Anything that is not the interface is automation. */
 export function isAutomationCreator(createdBy: string | null | undefined): boolean {
   return !!createdBy && createdBy !== "human";
@@ -159,8 +190,9 @@ export function isAutomationCreator(createdBy: string | null | undefined): boole
  * a quiet comment on it; otherwise the card must declare why it exists.
  */
 export function gateAutomationCard(
-  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get">,
+  svc: Pick<TaskService, "findOpenTwin" | "findDuplicates" | "addComment" | "get"> & Partial<Pick<TaskService, "findClosedTwin" | "update">>,
   req: AutomationCardRequest,
+  now: number = Date.now(),
 ): AutomationVerdict {
   if (!isAutomationCreator(req.createdBy) || automationGateOff()) return { kind: "proceed" };
   const text = req.text.trim();
@@ -192,6 +224,12 @@ export function gateAutomationCard(
       return { kind: "merged", task: twin };
     }
   }
+  // A closed card with the same cause is the home of a recurring signal: it comes back, it is not a new card.
+  const windowDays = recurrenceWindowDays();
+  if (fingerprint && windowDays > 0 && svc.findClosedTwin && svc.update) {
+    const closed = svc.findClosedTwin({ projectId: req.projectId, fingerprint, sinceMs: now - windowDays * 86_400_000, rootsOnly: req.rootsOnly });
+    if (closed) return { kind: "merged", task: reopenRecurring(svc as ReopenSvc, closed, req, text) };
+  }
   const monitored = req.createdBy.startsWith("cron:") && !!declaredFingerprint;
   const enforce = req.enforce ?? automationGateEnforced();
   let warning: string | undefined;
@@ -212,3 +250,20 @@ export function gateAutomationCard(
   const derived = !declaredFingerprint && fingerprint ? { fingerprint } : {};
   return warning ? { kind: "proceed", warning, ...derived } : { kind: "proceed", ...derived };
 }
+
+type ReopenSvc = Pick<TaskService, "get" | "addComment" | "update">;
+
+/** Puts a done card back in todo and says the signal came back. */
+function reopenRecurring(svc: ReopenSvc, closed: Task, req: AutomationCardRequest, text: string): Task {
+  const previous = svc.get(closed.id, { projectId: req.projectId })?.comments ?? [];
+  const times = previous.filter((c) => c.content.startsWith(RECURRENCE_NOTE_PREFIX)).length + 2;
+  const reopened = svc.update({ taskId: closed.id, actor: "agent", by: req.createdBy, projectId: req.projectId, patch: { status: "todo" } });
+  const reason = (req.description ?? "").trim() || text;
+  svc.addComment({
+    taskId: closed.id, author: "system", kind: "service", projectId: req.projectId,
+    content: `${RECURRENCE_NOTE_PREFIX} (${times}° volta): ${reason.slice(0, REPEATED_DESCRIPTION_MAX_CHARS)}`,
+  });
+  return reopened;
+}
+
+const RECURRENCE_NOTE_PREFIX = "Ricomparso";

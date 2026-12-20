@@ -32,14 +32,15 @@ import { MAX_FANOUT, isAgentWorking } from "../../shared/board";
 
 // Il vocabolario delle etichette e la regola che le deriva: una sola
 // dichiarazione, letta anche dal client e dalla derivazione alla consegna.
-import { CLOSER_LABELS, KIND_LABELS, deriveCloser, deriveKind, isCloserLabel, isKindLabel, isTaskLabel, normalizeLabels, type TaskLabel, type TaskLabelRow } from "../../shared/task-labels";
+import { CLOSER_LABELS, KIND_LABELS, deriveCloser, deriveKind, isCloserLabel, isKindLabel, normalizeLabels, type TaskLabel, type TaskLabelRow } from "../../shared/task-labels";
 import { findNeighbours, normalizeTaskText, type Neighbour } from "../../shared/task-similarity";
 import type { BoardSettings, BoardSettingsPatch } from "../../shared/board";
 
 import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
-import { inheritedSettingsBoardId, mergedBoardIds } from "../../shared/project-family";
+import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
+import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
 import { withCardAttention } from "../attention/card-sync";
@@ -228,6 +229,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     } catch { return null; } // reduced schema without the column: no rule
   }
 
+  const listQueries = createListQueries(db, idParam);
+
   const service: TaskService = {
     ...createCommentsMethods(db, opts, shared),
     ...createLandMethods(db, opts, shared),
@@ -328,6 +331,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornAutoMergeIntent,
       );
       if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
+      if (input.agentId?.trim()) db.prepare("UPDATE tasks SET agent_id = ? WHERE id = ?").run(input.agentId.trim(), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();
       if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
       // The gap list is a label on the card (`createdMissing`), never a thread comment.
@@ -362,111 +366,32 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
     },
 
+    framingMark(taskId) {
+      const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;
+      if (!row) return null;
+      // Same reading as `rowToComment`: a kind it does not know is a plain comment.
+      const words = db.query(
+        "SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author != 'system' AND kind NOT IN ('status', 'review-note', 'service', 'delivery')",
+      ).get(taskId) as { n: number };
+      const kids = db.query("SELECT COUNT(*) AS n FROM tasks WHERE parent_task_id = ? AND archived = 0").get(taskId) as { n: number };
+      return { text: row.text, priorityAuto: row.priority_auto == null ? true : !!row.priority_auto, marks: words.n + kids.n };
+    },
+
     list(input: ListTasksInput): Task[] {
-      const clauses: string[] = [input.archived === true ? "archived = 1" : "archived = 0"];
-      const params: any[] = [];
-      if (input.scope === "project") {
-        if (!input.projectId) throw new TaskServiceError("invalid_input", "scope=project requires projectId");
-        const family = input.includeChildBoards ? mergedBoardIds(loadFamilyRows(db), input.projectId) : [input.projectId];
-        if (family.length > 1) {
-          clauses.push("project_id IN (SELECT value FROM json_each(?))");
-          params.push(idParam(family));
-        } else {
-          clauses.push("project_id = ?");
-          params.push(input.projectId);
-        }
-      }
-      // UNO STATO CHE NON ESISTE È UN ERRORE, NON UNA BOARD VUOTA. Le rotte
-      // passavano `?status=` così com'era arrivato (`as any`), quindi
-      // `?status=in-progress` finiva in SQL come un letterale che non matcha
-      // niente e il client riceveva 200 con zero card: una board vuota è una
-      // risposta plausibile, quindi il refuso non si vedeva. Il cancello sta
-      // QUI, non sulle tre rotte, perché è l'unica porta che tutte attraversano.
-      if (input.status !== undefined) {
-        if (!STATUSES.includes(input.status)) {
-          throw new TaskServiceError("invalid_input", `invalid status "${input.status}"`);
-        }
-        clauses.push("status = ?");
-        params.push(input.status);
-      }
-      // L'AUTORIZZAZIONE ARRIVA FINO A SQL. Il feed dell'ospite idratava OGNI
-      // task del DB per poi tenere i due condivisi: il predicato che decide cosa
-      // può vedere stava in JS, a valle del lavoro. Insieme vuoto = nessuna riga,
-      // e si esce senza nemmeno interrogare: `IN ()` non è SQL valido, e un
-      // `WHERE 0` costerebbe comunque un giro.
-      if (input.ids) {
-        if (input.ids.length === 0) return [];
-        clauses.push("id IN (SELECT value FROM json_each(?))");
-        params.push(idParam(input.ids));
-      }
-      // «Radici» vuol dire tre cose diverse a seconda di chi chiede, e le tre
-      // convivono qui perché il taglio è uno solo.
-      //
-      //  - ARCHIVIO: un task senza padre è una radice; ma anche uno step
-      //    archiviato da solo, sotto un genitore ancora vivo, è la radice di ciò
-      //    che è stato archiviato — e con il filtro letterale
-      //    `parent_task_id IS NULL` sarebbe l'unica riga che nessuna lista
-      //    mostra più, né la board né l'archivio. I figli di un archiviato
-      //    restano fuori: li riporta indietro il ripristino del padre.
-      //  - FEED della board (`includeOrphanSubtasks`): le radici PIÙ gli step
-      //    che non sono più la checklist di nessuno. «Nessuno» è una sola
-      //    condizione, letta sul padre diretto: chiuso, archiviato, o la riga
-      //    non c'è più. Lo step già `done` resta fuori — un passo finito non è
-      //    un vicolo cieco, è cronaca.
-      //  - DISPATCHER: il filtro letterale, e resta letterale. Lì `rootsOnly` è
-      //    una regola di sicurezza, non di lettura.
-      //
-      // L'archivio per primo perché è una VISTA diversa, non il feed: quando si
-      // guardano le lines archiviate, un padre chiuso non è un orfano da
-      // ripescare, è il contesto di ciò che si sta guardando.
-      if (input.rootsOnly) {
-        clauses.push(
-          input.archived === true
-            ? "(parent_task_id IS NULL OR parent_task_id IN (SELECT id FROM tasks WHERE archived = 0))"
-            : input.includeOrphanSubtasks
-            ? `(parent_task_id IS NULL OR (status != 'done' AND NOT EXISTS (
-                 SELECT 1 FROM tasks p
-                  WHERE p.id = tasks.parent_task_id AND p.archived = 0 AND p.status != 'done')))`
-            : "parent_task_id IS NULL",
-        );
-      }
-      // Etichette in AND. Un JOIN sull'indice `idx_task_labels_label`, non una
-      // `LIKE '%bugfix%'` su una stringa: `bugfix-ui` non matcha `bugfix`, ed è
-      // esattamente il motivo per cui le etichette sono lines e non una colonna.
-      const wantedLabels = (input.labels ?? []).filter(isTaskLabel);
-      if (wantedLabels.length) {
-        clauses.push(
-          `id IN (SELECT task_id FROM task_labels WHERE label IN (${wantedLabels.map(() => "?").join(", ")})
-                   GROUP BY task_id HAVING COUNT(DISTINCT label) = ?)`,
-        );
-        params.push(...wantedLabels, wantedLabels.length);
-      }
-      // The cap on `done` (see ListTasksInput.doneLimit) is a subselect and not
-      // a slice in JS: rows dropped here are rows SQLite never hydrates and the
-      // wire never carries. The subselect repeats the archived/project cut so it
-      // picks the N most recent among the ones this same list would return.
-      if (input.doneLimit !== undefined && input.doneLimit >= 0) {
-        const doneClauses = [input.archived === true ? "archived = 1" : "archived = 0", "status = 'done'"];
-        const doneParams: unknown[] = [];
-        if (input.scope === "project" && input.projectId) {
-          doneClauses.push("project_id = ?");
-          doneParams.push(input.projectId);
-        }
-        clauses.push(
-          `(status != 'done' OR id IN (
-              SELECT id FROM tasks WHERE ${doneClauses.join(" AND ")}
-               ORDER BY COALESCE(completed_at, updated_at) DESC LIMIT ?))`,
-        );
-        params.push(...doneParams, input.doneLimit);
-      }
-      const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-      // project scope → board order (status then kanban_order); global feed → recency.
-      const order = input.scope === "all" ? "updated_at DESC" : "kanban_order ASC";
+      const query = listQueries.list(input);
+      if (!query) return [];
       // `allWideRows` and not `.all()`: the projection is wider than the 62
       // columns past which bun:sqlite builds each row object four times slower.
       const { sql: columns, names } = listColumns(input.withDescription === true);
-      const rows = allWideRows(db.query(`SELECT ${columns} FROM tasks ${where} ORDER BY ${order}`), names, ...params) as any[];
+      const rows = allWideRows(db.query(`SELECT ${columns} FROM tasks ${query.where} ORDER BY ${query.order}`), names, ...query.params) as any[];
       return withSubtaskCounts(rowsToTasks(rows));
+    },
+
+    countDone(input: ListTasksInput): number {
+      const query = listQueries.countDone(input);
+      if (!query) return 0;
+      const row = db.query(`SELECT COUNT(*) AS n FROM tasks ${query.where}`).get(...query.params) as { n: number } | null;
+      return row?.n ?? 0;
     },
 
     findDuplicates({ projectId, text, excludeTaskId, limit, rootsOnly }): Neighbour[] {
@@ -515,6 +440,18 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       ).all(projectId) as Array<{ id: string; text: string | null }>;
       const hit = rows.find((r) => normalizeTaskText(r.text ?? "") === wanted);
       return hit ? rowToTask(getTaskRow(hit.id)) : null;
+    },
+
+    findClosedTwin({ projectId, fingerprint, sinceMs, rootsOnly }): Task | null {
+      const cause = (fingerprint ?? "").trim();
+      if (!projectId || !cause) return null;
+      const since = new Date(sinceMs).toISOString();
+      const rootClause = rootsOnly ? " AND parent_task_id IS NULL" : "";
+      // Only a card an automation or agent closed, still on the board: a person's close and an archive are decisions.
+      const row = db.prepare(
+        `SELECT id FROM tasks WHERE project_id = ? AND archived = 0 AND status = 'done' AND (done_actor IS NULL OR done_actor <> 'human') AND fingerprint = ? AND completed_at >= ?${rootClause} ORDER BY completed_at DESC LIMIT 1`,
+      ).get(projectId, cause, since) as { id: string } | undefined;
+      return row ? rowToTask(getTaskRow(row.id)) : null;
     },
 
     isArchived(taskId: string): boolean {
@@ -892,6 +829,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         dispatchEffort: r?.dispatch_effort ?? "medium",
         dispatchUseWorktree: r ? !!r.dispatch_use_worktree : true,
         dispatchAutoMerge: r ? !!r.dispatch_auto_merge : false,
+        delegateSightOk: r ? !!r.delegate_sight_ok : false,
         deployCommand: r?.deploy_command ?? "", // "" = off, the default
         dispatchTimeoutMin: r?.dispatch_timeout_min ?? 20,
         // Default 5: see `BoardSettings.dispatchIdleMin` in shared/board.ts —
@@ -906,6 +844,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         dispatchOverflow: r?.dispatch_overflow == null ? true : !!r.dispatch_overflow,
         dispatchStayLocal: !!r?.dispatch_stay_local,
         dispatchPlacement: r?.dispatch_placement === "mac_first" ? "mac_first" : "cloud_first",
+        dispatchFallbackOrder: r?.dispatch_fallback_order ? r.dispatch_fallback_order.split(",").map(s => s.trim()).filter(Boolean) : null,
+        dispatchClientBoard: !!r?.dispatch_client_board,
         backlogTriage: !!r?.backlog_triage,
         language: r?.language ?? inheritedLanguage ?? "inherit",
         // NULL = 1: una board che non ha mai sentito parlare di fan-out dispaccia
@@ -959,6 +899,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // `setGlobalCap` sulla riga '*', ed è l'unico che decide qualcosa.
       if (patch.dispatchEffort !== undefined) { sets.push("dispatch_effort = ?"); params.push(patch.dispatchEffort); }
       if (patch.dispatchUseWorktree !== undefined) { sets.push("dispatch_use_worktree = ?"); params.push(patch.dispatchUseWorktree ? 1 : 0); }
+      if (patch.delegateSightOk !== undefined) { sets.push("delegate_sight_ok = ?"); params.push(patch.delegateSightOk ? 1 : 0); }
       if (patch.dispatchAutoMerge !== undefined) { sets.push("dispatch_auto_merge = ?"); params.push(patch.dispatchAutoMerge ? 1 : 0); }
       // "" is an explicit, valid value ("off"), not "leave alone".
       if (patch.deployCommand !== undefined) { sets.push("deploy_command = ?"); params.push(String(patch.deployCommand ?? "").trim()); }
@@ -982,6 +923,9 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (patch.dispatchOverflow !== undefined) { sets.push("dispatch_overflow = ?"); params.push(patch.dispatchOverflow ? 1 : 0); }
       if (patch.dispatchStayLocal !== undefined) { sets.push("dispatch_stay_local = ?"); params.push(patch.dispatchStayLocal ? 1 : 0); }
       if (patch.dispatchPlacement !== undefined) { sets.push("dispatch_placement = ?"); params.push(patch.dispatchPlacement === "mac_first" ? "mac_first" : null); }
+      // Empty or null clears it: the board goes back to the built-in order.
+      if (patch.dispatchFallbackOrder !== undefined) { sets.push("dispatch_fallback_order = ?"); params.push(patch.dispatchFallbackOrder?.length ? patch.dispatchFallbackOrder.join(",") : null); }
+      if (patch.dispatchClientBoard !== undefined) { sets.push("dispatch_client_board = ?"); params.push(patch.dispatchClientBoard ? 1 : 0); }
       if (patch.backlogTriage !== undefined) { sets.push("backlog_triage = ?"); params.push(patch.backlogTriage ? 1 : 0); }
       if (patch.language !== undefined) { sets.push("language = ?"); params.push(patch.language && patch.language !== "inherit" ? patch.language : null); }
       // Tetto a 5: oltre, il fan-out non è più "confronto fra alternative" ma un

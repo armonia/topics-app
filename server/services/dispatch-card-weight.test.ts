@@ -9,6 +9,7 @@
  *  4. a turn never read, an unknown baseline or a broken reading is no vote.
  *
  * @covers KANBAN-75
+ * @covers MACHINE-36
  */
 import { describe, it, expect } from "bun:test";
 import {
@@ -130,5 +131,133 @@ describe("cosa non è un voto", () => {
     for (let i = 0; i < Math.ceil(MEASURED_WEIGHT_KEPT / 2); i++) card(`new${i}`, 1.5);
     expect(m.measuredGB(B)).toBeCloseTo(0.5, 6);
     expect(MEASURED_WEIGHT_MIN_CARDS).toBe(3);
+  });
+});
+
+describe("il peso della card su questa macchina, qualunque board (MACHINE-36)", () => {
+  it("sotto cinque card, o con misure più vecchie di 24 ore, nessun prezzo: vale il listino", () => {
+    const { m, card, clock } = meter();
+    m.sample(0.8, []);
+    card("a", 1.2, "x"); card("b", 1.4, "y"); card("c", 1.4, "z"); card("d", 1.3, "x");
+    expect(m.machineMeasuredGB()).toBeNull(); // 4 samples
+    card("e", 1.3, "y");
+    expect(m.machineMeasuredGB()).not.toBeNull();
+    clock.t += 25 * 60 * 60_000;
+    expect(m.machineMeasuredGB()).toBeNull();
+  });
+  it("nove card da 0,5 e una da 6: il p90 sale sopra la mediana", () => {
+    const { m, card } = meter();
+    m.sample(1, []);
+    for (let i = 0; i < 9; i++) card(`s${i}`, 1.5, `b${i % 3}`);
+    card("big", 7, "b0");
+    const gb = m.machineMeasuredGB()!;
+    expect(gb).toBeGreaterThan(0.5 + 1e-9);
+    expect(gb).toBeCloseTo(0.5 + 0.1 * 5.5, 6); // 0.9 * 9 = 8.1 between 0.5 and 6
+  });
+});
+
+describe("the baseline, the window and the votes at their edges", () => {
+  const HOUR = 60 * 60_000;
+
+  it("the baseline is the median of the sorted idle readings, the mean of the two middle ones when even", () => {
+    const a = meter();
+    for (const g of [2, 0.5, 1]) a.m.sample(g, []);
+    a.card("a", 2); a.card("b", 2); a.card("c", 2);
+    // Sorted median 1: each card grew 1 GB. Unsorted the middle would be 0.5.
+    expect(a.m.measuredGB(B)).toBeCloseTo(1, 6);
+
+    const b = meter();
+    for (const g of [0.5, 1.5]) b.m.sample(g, []);
+    b.card("a", 1.9); b.card("b", 1.9); b.card("c", 1.9);
+    expect(b.m.measuredGB(B)).toBeCloseTo(0.9, 6);
+  });
+
+  it("keeps only the last five idle readings", () => {
+    const { m, card } = meter();
+    for (const g of [0.4, 1, 2, 3, 4, 5]) m.sample(g, []);
+    card("a", 6); card("b", 6); card("c", 6);
+    // Last five: 1..5, median 3, so each card grew 3. Six readings would say 2.5, four 3.5.
+    expect(m.measuredGB(B)).toBeCloseTo(3, 6);
+  });
+
+  it("an idle reading is good for six hours exactly, not a millisecond more", () => {
+    const edge = meter();
+    edge.m.sample(1, []);
+    edge.clock.t += 6 * HOUR;
+    for (const id of ["a", "b", "c"]) { edge.m.sample(2, [{ taskId: id, projectId: B }]); edge.m.finish(id); }
+    expect(edge.m.measuredGB(B)).toBeCloseTo(1, 6);
+
+    const past = meter();
+    past.m.sample(1, []);
+    past.clock.t += 6 * HOUR + 1;
+    for (const id of ["a", "b", "c"]) { past.m.sample(2, [{ taskId: id, projectId: B }]); past.m.finish(id); }
+    expect(past.m.measuredGB(B)).toBeNull();
+  });
+
+  it("a card finished exactly one window ago still votes", () => {
+    const { m, clock, card } = meter();
+    m.sample(0.5, []);
+    const first = clock.t;
+    card("a", 1.5); card("b", 1.5); card("c", 1.5);
+    clock.t = first + MEASURED_WEIGHT_WINDOW_MS;
+    expect(m.measuredGB(B)).toBeCloseTo(1, 6);
+    clock.t += 1;
+    expect(m.measuredGB(B)).toBeNull();
+  });
+
+  it("a turn that ends twice votes once, at its first end", () => {
+    const { m, clock, card } = meter();
+    m.sample(0.5, []);
+    card("a", 1.5); card("b", 1.5); card("c", 1.5);
+    clock.t += MEASURED_WEIGHT_WINDOW_MS + HOUR;
+    expect(m.measuredGB(B)).toBeNull();
+    for (const id of ["a", "b", "c"]) m.finish(id);
+    expect(m.measuredGB(B)).toBeNull();
+  });
+
+  it("the same card running twice counts as one card", () => {
+    const { m, card } = meter();
+    m.sample(0.5, []);
+    card("a", 1.5); card("a", 1.5); card("b", 1.5);
+    expect(m.measuredGB(B)).toBeNull();
+  });
+
+  it("a card with no project never makes a price", () => {
+    const { m, card } = meter();
+    m.sample(0.5, []);
+    card("a", 1.5, ""); card("b", 1.5, ""); card("c", 1.5, "");
+    expect(m.measuredGB("")).toBeNull();
+    expect(m.measuredGB(undefined)).toBeNull();
+    expect(m.measuredGB(null)).toBeNull();
+  });
+
+  it("a board keeps its nine newest cards: a change of work shows", () => {
+    const { m, card } = meter();
+    m.sample(0.5, []);
+    for (const id of ["h1", "h2", "h3", "h4", "h5"]) card(id, 5.5);
+    for (const id of ["l1", "l2", "l3", "l4", "l5"]) card(id, 1.5);
+    // Last nine: four heavy and five light, median 1. All ten would say 3.
+    expect(m.measuredGB(B)).toBeCloseTo(1, 6);
+  });
+
+  it("a reading that is not a finite number is no weight", () => {
+    const clock = { t: Date.UTC(2026, 9, 27, 9, 0, 0) };
+    const m = createCardWeightMeter({ now: () => clock.t, checkPeakGB: () => Number.NaN, livePeakGB: () => Number.NaN });
+    m.sample(0.5, []);
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeCloseTo(1, 6);
+  });
+
+  it("the machine weight is the interpolated 90th percentile of the sorted votes across boards", () => {
+    const { m, card } = meter();
+    m.sample(0, []);
+    m.sample(0.01, []);
+    // Votes (tree minus baseline 0.005 is moot: use big readings), unsorted on purpose.
+    const trees = [3, 1, 2, 5, 4];
+    trees.forEach((t, i) => card(`c${i}`, t + 0.01, i % 2 ? "x" : "y"));
+    expect(m.machineMeasuredGB()).toBeCloseTo(4.6, 2);
   });
 });

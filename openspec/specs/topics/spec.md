@@ -551,41 +551,30 @@ ritira, e i vicini SHALL restare intatti.
 - **THEN** la finestra NON SHALL mostrarla e il server SHALL scartarla in scrittura, da `nonChatPanes` e da `panes`/`groups` dello snapshot
 - **AND** la tab del browser di una chat attiva SHALL essere salvata com'è
 
-### Requirement: STATUSLINE-02 — Quel che si disegna non sborda MAI dallo spazio misurato
+### Requirement: STATUSLINE-02 — I conteggi della tessera Board stanno dentro la tessera
 
-I riquadri dei progetti e i conteggi per colonna SHALL stare DENTRO lo spazio
-MISURATO della riga, a QUALUNQUE larghezza: l'invariante SHALL essere verificata
-su tutto l'intervallo, non su un caso.
+Dal 11/12 (LAYOUT-43) la Board è una tessera della riga di navigazione, non più una
+riga con riquadri dei progetti e riepilogo «più N»: di CHI sono i task lo dice il
+sotto-tab Board di ogni progetto. Restano i conteggi della tessera.
 
-Un conteggio SHALL contare il lavoro APERTO: ciò che è chiuso non si annuncia.
+I conteggi SHALL stare DENTRO la tessera a ogni larghezza misurata (402, 375, 768,
+1440), e la tessera dentro la sua riga.
 
-«Non ancora misurato» e «misurato ZERO» SHALL essere DUE cose: il primo TACE del
-tutto; il secondo SHALL ANNUNCIARSI — nessun riquadro, ma il riepilogo dice che ne
-mancano. Appiccicare l'ultima larghezza buona rimetterebbe il silenzio.
+Un conteggio SHALL contare il lavoro APERTO: le card in attesa di te e quelle in
+corso, al massimo due conteggi. Ciò che è chiuso o in coda (`done`, `todo`,
+`backlog`) NON SHALL annunciarsi.
 
-O la coppia icona-conteggio si vede INTERA, o il riquadro NON SHALL essere
-disegnato: un'icona senza il suo numero non si mostra. Il predicato di
-leggibilità SHALL essere UNO, non ricopiato.
+Ogni conteggio SHALL mostrare icona E numero insieme: un'icona senza il suo numero
+non si mostra.
 
-Il riepilogo «più N» SHALL prendersi il proprio posto PRIMA di contare quanti ne
-restano. La CODA SHALL arrotolarsi e la TESTA restare: si perde ciò che è
-lontano, mai ciò su cui si decide. Lo spazio minimo dei riquadri SHALL essere
-riservato PRIMA: sono i CONTEGGI a cedere — con più colonne aperte i conteggi si
-prendevano tutto e ai progetti restava meno di uno, cioè ZERO progetti senza
-nemmeno un riepilogo a dirlo. Un conteggio SOLO NON SHALL arrotolarsi mai.
+#### Scenario: la tessera conta solo il lavoro aperto
+- **GIVEN** una board con una card in corso, due in coda (`todo`) e una chiusa (`done`)
+- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua icona
+- **AND** NON SHALL mostrare conteggi per `todo` o `done`
 
-Senza riquadri da mostrare NON SHALL essere riservato nessuno spazio minimo.
-
-Un progetto che l'indice non conosce SHALL restare CONTATO, col nome ripulito e
-senza il percorso.
-
-#### Scenario: quattro colonne aperte su una riga stretta
-- **GIVEN** lo spazio misurato di una colonna stretta
-- **THEN** SHALL restare almeno un progetto, e il resto SHALL essere dichiarato
-
-#### Scenario: misurato zero
-- **GIVEN** una larghezza misurata pari a zero
-- **THEN** SHALL essere annunciato, non taciuto
+#### Scenario: i conteggi non sbordano
+- **GIVEN** la sidebar a 402, 375, 768 e 1440
+- **THEN** ogni conteggio SHALL stare dentro la tessera Board
 
 ### Requirement: STATUSLINE-03 — Il numero di versione dice quale CODICE è a schermo
 
@@ -1024,3 +1013,12 @@ When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults b
 - **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
 - **WHEN** the sweep runs
 - **THEN** only the first SHALL be archived
+
+### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
+
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`; a bare project chat created without either SHALL NOT, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+
+#### Scenario: A handed-over chat is visible with no tab
+- **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
+- **WHEN** the sidebar is built
+- **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session

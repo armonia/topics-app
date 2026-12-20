@@ -1,12 +1,14 @@
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
-import { DELIVERY_SNAPSHOT_COLUMNS, TaskServiceError } from "./shared";
+import { DELIVERY_SNAPSHOT_COLUMNS, TaskServiceError, releaseWaitsOnBlocker } from "./shared";
 import { type Task } from "../task-shapes";
 import { type TaskStatus, isAgentWorking, DEPLOY_ACTION_LABEL } from "../../../shared/board";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { type MergeOutcome } from "../tasks-service-types";
+import { recordPathEvent } from "../landing-path";
 import { STAGE_CI } from "../../../shared/workflow";
+import { recordedActor } from "../../../shared/comment-author";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
 export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
@@ -94,7 +96,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
             DELIVERY_SNAPSHOT_COLUMNS.map((c) => `${c} = NULL`).join(", ") + ", " +
             "landing_state = NULL, landing_checked_at = NULL, landing_witnessed = 0, updated_at = ? WHERE id = ?",
         ).run(target, ts, taskId);
-        markReopened(taskId, "review", target, "human", by);
+        markReopened(taskId, "review", target, recordedActor("human", by), by);
         // A PERSON's reject takes back the decision to land: the next delivery is theirs to look at again.
         // The system's own bounces (a red, a conflict in the CI phase) keep it.
         if (by !== "system") db.prepare("UPDATE tasks SET land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL WHERE id = ?").run(taskId);
@@ -103,11 +105,11 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         // cancello di riapertura legge (un agente non la ribalta). Il segno di
         // «riaperta» si azzera: il ciclo si è chiuso qui.
         db.prepare(
-          "UPDATE tasks SET status = ?, completed_at = ?, dispatch_state = NULL, done_actor = 'human', " +
+          "UPDATE tasks SET status = ?, completed_at = ?, dispatch_state = NULL, done_actor = ?, " +
             "reopened_at = NULL, reopened_by = NULL, reopened_actor = NULL, " +
             // A closed card has no land pending: the CI phase's decision ends with it.
             "land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, updated_at = ? WHERE id = ?",
-        ).run(target, ts, ts, taskId);
+        ).run(target, ts, recordedActor("human", by), ts, taskId);
       }
       // The human decision ends the review round and its column: a stage left
       // behind would decide where the NEXT delivery lands (even a system one).
@@ -122,6 +124,8 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
       if (target === "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
       }
+      // This door writes `done` in raw SQL too: a wait that named this card is released here as in `update()`.
+      if (target === "done") releaseWaitsOnBlocker(db, taskId, ts);
       return rowToTask(getTaskRow(taskId));
     },
 
@@ -278,6 +282,7 @@ setLandIntent({ taskId, who, inCi }): Task {
       } else {
         // A person's decision is never downgraded to the machine's.
         const keep = row.land_intent === "human" ? "human" : who;
+        if (!row.land_intent_at) recordPathEvent(db, taskId, "entered");
         db.prepare("UPDATE tasks SET land_intent = ?, land_intent_at = COALESCE(land_intent_at, ?), land_intent_commit = delivery_commit, updated_at = ? WHERE id = ?")
           .run(keep, ts, ts, taskId);
         if (inCi && row.status === "review") db.prepare("UPDATE tasks SET stage = ?, human_ask = NULL WHERE id = ?").run(STAGE_CI, taskId);
@@ -290,6 +295,8 @@ listLandingAuditCandidates() {
     },
 
 recordLandingState({ taskId, state, checkedAt, witnessed }): void {
+      // The row is read before the UPDATE below, so it still holds the previous state: the mark is written once.
+      const before = state === "landed" ? getTaskRow(taskId)?.landing_state : undefined;
       // `witnessed` si ALZA e non si abbassa da qui: solo una riconsegna lo
       // riporta a zero. Una passata periodica che scrivesse `0` sopra un
       // verdetto osservato lo declasserebbe a deduzione, cioè annullerebbe il
@@ -298,6 +305,7 @@ recordLandingState({ taskId, state, checkedAt, witnessed }): void {
         "UPDATE tasks SET landing_state = ?, landing_checked_at = ?" +
         (witnessed ? ", landing_witnessed = 1" : "") + " WHERE id = ?",
       ).run(state, checkedAt, taskId);
+      if (state === "landed" && before !== "landed") recordPathEvent(db, taskId, "landed");
     },
 
 settleLanded({ taskId, by, reason }): Task | null {
@@ -354,6 +362,7 @@ settleLanded({ taskId, by, reason }): Task | null {
       // (il task non è più in review e `reviewDecision` lo rifiuta) — la stessa
       // perdita che la migration 068 ha dovuto ripulire.
       settleReviewApproval(taskId, "approved", by ?? "system", ts);
+      releaseWaitsOnBlocker(db, taskId, ts);
       if (row.status !== "done") logStatus(taskId, row.status, "done", by ?? "system", reason);
       return rowToTask(getTaskRow(taskId));
     },

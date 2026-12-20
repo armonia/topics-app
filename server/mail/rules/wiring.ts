@@ -4,8 +4,10 @@ import type { OwnerAlert } from "../../schedule/deliver/owner-alert";
 import type { TaskService } from "../../services/tasks";
 import { commandDraft } from "../inbox/contract";
 import { currentMailboxes } from "../inbox/wiring";
+import type { ChatWakeTarget } from "../waits/chat-wake";
 import { commandClassifier } from "./classify";
 import { createMailRules } from "./engine";
+import { quietSkip } from "../../lib/quiet-mode";
 
 export interface RulesWiring {
   db: Database;
@@ -13,14 +15,17 @@ export interface RulesWiring {
   alert: OwnerAlert;
   now: () => Date;
   onCardCreated: (taskId: string, projectId: string) => void;
+  /** The chat side, as the waits have it; unset until the boot has a route to send through. */
+  wakeChat: () => ((target: ChatWakeTarget) => Promise<"done" | "retry" | "gone">) | null;
 }
 
 export function startMailRules(w: RulesWiring) {
   const rules = createMailRules({
-    db: w.db, now: w.now, svc: w.svc, mailboxes: currentMailboxes, classify: commandClassifier(), onCardCreated: w.onCardCreated,
+    db: w.db, now: w.now, svc: w.svc, mailboxes: currentMailboxes, classify: commandClassifier(), onCardCreated: w.onCardCreated, wakeChat: w.wakeChat,
     alert: (request) => w.alert({ subject: request.subject, scope: request.scope, title: request.title, body: request.body }),
     draft: (box, request) => commandDraft(box)(request),
   });
-  rules.start();
+  // Quiet mode builds the service (routes read it) but arms no round.
+  if (!quietSkip("mail rules (classifier and owner alerts)")) rules.start();
   return rules;
 }

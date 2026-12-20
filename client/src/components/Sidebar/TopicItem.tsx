@@ -1,12 +1,12 @@
-import { useCallback, memo, createElement } from 'react';
+import { useCallback, useState, memo, createElement } from 'react';
 import { ChevronRight, Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
+import { SubagentsChip, SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 import type { Topic } from '@/types';
 import { useTopicPendingStatus } from '@/contexts/PendingActionContext';
 import { PendingActionRing } from '@/components/Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '@/components/Shared/PendingActionProgressOverlay';
-import { rememberDraggedPane } from '@/lib/dragPayload';
+import { draggedPaneId, rememberDraggedPane } from '@/lib/dragPayload';
 import { startDragPreview } from '@/lib/dragPreview';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { DND_TYPES } from '@/lib/dndTypes';
@@ -31,6 +31,7 @@ import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
+import { TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
@@ -109,6 +110,17 @@ interface TopicItemProps {
    *  on a row drawn INSIDE its own worktree section, where the header already
    *  says it. Null/absent = the topic works in the project's own checkout. */
   worktree?: WorktreeLabel | null;
+  /** The open cards this chat opened: their count as a chip beside the name,
+   *  which opens the chat's children under the row (the tree draws them).
+   *  Absent = none. */
+  cards?: TopicCardsChipState;
+  /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
+   *  row goes under this chat. One object for the whole sidebar (the row is
+   *  `memo`); the top and bottom quarters stay the list's reorder. */
+  nestDrop?: {
+    accepts: (draggedPaneId: string | null, targetTopicId: string) => boolean;
+    onNest: (draggedPaneId: string, targetTopicId: string) => void;
+  };
   /* `hideIcon` non c'è più: il suo unico compito era spegnere il glifo
      `Archive` sulle sotto-righe di un progetto, e quel glifo non esiste più
      (vedi ARCHIVED_ROW). Una prop che governa una cosa sparita è zavorra in due
@@ -139,6 +151,8 @@ export const TopicItem = memo(function TopicItem({
   detachedWindowLabel,
   touchDrag,
   worktree,
+  cards,
+  nestDrop,
 }: TopicItemProps) {
   // Depth indent lives on the LEFT MARGIN, not padding — so a sub-tab's CARD
   // shifts right (leaving an empty gutter) instead of just indenting its text
@@ -265,6 +279,32 @@ export const TopicItem = memo(function TopicItem({
   // dnd-kit migration + DndContext removal left dead — see PanelGrid's sidebar
   // drop path). Carries PANEL_ID so the grid's cell drop-targets can OPEN the
   // topic and MERGE it into the group it's dropped on ("raggruppa da sidebar").
+  // The middle half of the row is the "under this chat" target; the quarters
+  // above and below are left to the list, which places the row there.
+  const [nestHover, setNestHover] = useState(false);
+  const inNestZone = (e: React.DragEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return e.clientY > r.top + r.height / 4 && e.clientY < r.bottom - r.height / 4;
+  };
+  const handleNestOver = (e: React.DragEvent) => {
+    if (!nestDrop || !e.dataTransfer.types.includes(DND_TYPES.PANEL_ID)) return;
+    const ok = inNestZone(e) && nestDrop.accepts(draggedPaneId(), topic.id);
+    if (ok !== nestHover) setNestHover(ok);
+    if (!ok) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+  };
+  const handleNestDrop = (e: React.DragEvent) => {
+    if (!nestDrop || !nestHover) return;
+    setNestHover(false);
+    const paneId = e.dataTransfer.getData(DND_TYPES.PANEL_ID) || draggedPaneId();
+    if (!paneId || !nestDrop.accepts(paneId, topic.id)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    nestDrop.onNest(paneId, topic.id);
+  };
+
   const handleDragStart = useCallback((e: React.DragEvent) => {
     e.dataTransfer.setData(DND_TYPES.PANEL_ID, topic.id);
     rememberDraggedPane(topic.id);
@@ -294,12 +334,8 @@ export const TopicItem = memo(function TopicItem({
 
   // THE COLOUR THE PERSON CHOSE (TOPIC-02), and only that: a default colour
   // draws nothing. It never takes a column of its own, because a column is what
-  // moves the name (LAYOUT-27, one name column): it fills the reserved accordion
-  // box when that box is empty, and on a row whose box holds the chevron, or a
-  // nested row that has no box, it leads the quiet rail instead.
-  const colorDot = <TopicColorDot color={topic.color} onFill={onFill} />;
-  const leadDot = !hasChildren && depth === 0 ? colorDot : null;
-  const trailDot = leadDot ? null : colorDot;
+  // moves the name (LAYOUT-27, one name column): it leads the quiet rail.
+  const trailDot = <TopicColorDot color={topic.color} onFill={onFill} />;
 
   return (
     <div
@@ -317,6 +353,10 @@ export const TopicItem = memo(function TopicItem({
       // ce l'ha. Con `hasHover` il dito ha il suo gesto e il mouse il suo.
       draggable={(hasHover || !isTouch) && !archived}
       onDragStart={handleDragStart}
+      onDragOver={nestDrop ? handleNestOver : undefined}
+      onDragLeave={nestDrop ? () => { if (nestHover) setNestHover(false); } : undefined}
+      onDrop={nestDrop ? handleNestDrop : undefined}
+      data-nest-target={nestHover || undefined}
       role="treeitem"
       aria-selected={isFocused}
       aria-expanded={hasChildren ? isExpanded : undefined}
@@ -370,7 +410,9 @@ export const TopicItem = memo(function TopicItem({
         sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
-        archived && ARCHIVED_ROW
+        archived && ARCHIVED_ROW,
+        // The drop target of a move: the ring says "it goes under this chat".
+        nestHover && 'ring-2 ring-primary ring-inset'
       )}
       style={sortableStyle}
       // Il clic che il browser sintetizza dopo un long-press andato a segno si
@@ -393,13 +435,11 @@ export const TopicItem = memo(function TopicItem({
           under everything else (`.swap-ice-host`). */}
       <SwapIce freeze={swapFreeze} size="mini" />
 
-      {/* THE ACCORDION COLUMN, RESERVED EVEN WHEN THERE IS NO ACCORDION.
-          The toggle only exists on a row with children, but the SLOT exists on
-          every row: without the empty branch a chat without children started
-          `ROW_CHEVRON_SLOT` + `ROW_GAP` (12 + 8 = 20px) left of a chat with
-          children, so the same column carried two alignments. Reported on the
-          board (card 150ebafb): a row without an accordion starts further left
-          than a row that has one. */}
+      {/* THE ACCORDION BOX ONLY WHERE THERE IS AN ACCORDION (LAYOUT-26).
+          Since the project chevron moved to the right of its name, no row at
+          the top of the tree opens in a left column any more: an empty box
+          there put 16px of air before a chat with nothing to expand, and the
+          row read as a child of the project above it (card 7a60e80e). */}
       {subagents ? (
         <SubagentsToggle state={subagents} />
       ) : hasChildren ? (
@@ -417,11 +457,6 @@ export const TopicItem = memo(function TopicItem({
             className={cn('transition-transform duration-fast', isExpanded && 'rotate-90')}
           />
         </button>
-      ) : depth === 0 ? (
-        // Only at the top of the tree, where the project rows open: below
-        // it nothing has an accordion (sub-agents nest without one), so the
-        // box was 16px of air on every nested row (card 058ea722, 2026-09-03).
-        <span aria-hidden="true" data-row-chevron-slot="empty" className={ROW_CHEVRON_SLOT}>{leadDot}</span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
@@ -495,6 +530,12 @@ export const TopicItem = memo(function TopicItem({
       {/* The worktree this topic works in — an attribute of the row, outside
           the quiet rail. Same source of truth as
           the changed-files strip: `topic.worktreeId`, resolved by the tree. */}
+      {/* The chat's children, counted in the row itself (17/12): its
+          sub-agents and the cards it opened, one chip each, the same chip.
+          The chat stays one row; closed, these counts are all that is left of
+          the children, and a chip opens them under it like the chevron. */}
+      {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
+      {cards && <TopicCardsChip state={cards} onFill={onFill} />}
       {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
 
       {/* Split position — the same proportional mini-map every other sidebar

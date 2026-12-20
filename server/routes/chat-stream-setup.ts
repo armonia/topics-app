@@ -3,6 +3,7 @@ import type { ContentBlock, ToolCall } from "../types";
 import { cartelloRisveglio, commandWakeBanner } from "../providers/claude/woken-turn";
 import { createTurnBodyPersist } from "../lib/turn-body-persist";
 import { outageCutPickedUp } from "../lib/ripresa-boot";
+import { nativeResultText } from "../lib/final-text-tail";
 import { createLateAnswerLane } from "../lib/late-answer-lane";
 import { patchOpenTool, registerTurnBodyFlush } from "../lib/turn-body-flush";
 import { isAwaitingHuman } from "../../shared/types";
@@ -21,6 +22,7 @@ import type { TurnEndInfo } from "../providers/stop-reason";
 import { isAutomaticWake, isNudge } from "../lib/chat-turn-origin";
 import { answersWakeRow } from "../lib/user-row-marks";
 import { boardTaskForSession } from "../services/agent-census";
+import { closeKeptPartials } from "../lib/boot-partial-sweep";
 import type { ChatTurnScope } from "./chat-turn-scope";
 
 /** Sets up the per-turn state of a streamed turn: the row, the blocks, the usage counters and the SSE writers. */
@@ -162,7 +164,7 @@ export function setupTurnStream(turn: ChatTurnScope): void {
     appendTextBlock, appendThinkingBlock, setBlocksBytes: (bytes) => { blocksBytes = bytes; },
     save: (force) => persistTurnBody(true, force),
     broadcast: (frame) => broadcastStreamToTopic(frame, matchedTopic?.id),
-    finalText: (message) => turn.extractFinalText(message),
+    finalText: (message) => turn.extractFinalText(message) ?? nativeResultText(turn.topicProvider.name, message),
     onOpen: () => { releaseLateFlush = registerTurnBodyFlush(sessionKey, () => turnBody.flush(), { patchTool: patchOpenTool(blocks, updateBlockTool) }); },
     onClose: () => { releaseLateFlush?.(); },
   });
@@ -341,6 +343,11 @@ export function setupTurnStream(turn: ChatTurnScope): void {
   // in a NEW row and the notice stayed above it saying it never came.
   // When the previous row is NOT that headstone nothing is touched:
   // the rule, and the trace, in `lib/empty-turn-headstone.ts`.
+  // A row the boot sweep kept open belongs to nobody once a new turn is
+  // accepted and no stream of this chat is live: close it as cut by the restart.
+  if (!isReattach && !turn.isStreaming(sessionKey)) {
+    try { closeKeptPartials(db, sessionKey); } catch { /* the next boot's sweep closes it */ }
+  }
   const partialMsg = isReattach
     ? reuseOrCreatePartialForReattach(sessionKey)
     : isWoken

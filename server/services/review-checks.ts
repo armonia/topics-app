@@ -36,7 +36,9 @@ import { recordCardLiveTree, recordCardMemPeak, treeFootprintKB } from "../lib/c
 import { lowPriorityArgv } from "../lib/low-priority";
 import { pinnedBunPath } from "../lib/pinned-bun-path";
 import { GATES_STEPS } from "./ci-evidence";
+import { HEAVY_PROBE_ENV, HEAVY_QUEUE_ENV, runsRemotely, withRemoteFallback, type LocalGate } from "../lib/remote-check";
 import { DELIVERY_STOPPED_NOTE } from "./rework-notes";
+import { checksSummaryGreen } from "../../shared/person-copy";
 
 /**
  * Quanti check al massimo: oltre, la "verifica" diventa una pipeline CI travestita.
@@ -379,6 +381,8 @@ interface RunOneOpts {
   treeSampleMs?: number;
   /** Called with every tree reading, so the round can keep its peak. */
   onTreeKB?: (kb: number) => void;
+  /** The memory wait a node-bound check pays only if it falls back here (`remote-check.ts`). */
+  localGate?: LocalGate;
 }
 
 /**
@@ -449,7 +453,8 @@ async function installMissingDeps(
  * per l'altra.
  */
 export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Promise<CheckRun[]> {
-  const exec = opts.spawn ?? runOne;
+  const remoteTemplate = process.env[HEAVY_QUEUE_ENV] ?? "";
+  const exec = withRemoteFallback(opts.spawn ?? runOne, remoteTemplate, undefined, process.env[HEAVY_PROBE_ENV] ?? "");
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const runs: CheckRun[] = [];
   // Dependencies FIRST: a gate that cannot start measures the worktree, not the
@@ -480,19 +485,24 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
   const slack = timeSlack({ load: load1, cores, forced: process.env[TIME_SLACK_ENV] });
   const env = { [TIME_SLACK_ENV]: String(slack) };
   if (slack > 1) console.log(`[review-checks] ${timeSlackNote(slack, load1, cores)}`);
-  const waitForMemory = memoryWaiter(opts.memoryFloor, opts.signal);
+  const waitForMemory = memoryWaiter(opts.memoryFloor, opts.signal, opts.taskId);
   // THE ROUND'S MEMORY PEAK, which is what the admission gate prices one more
   // card at (`server/lib/card-memory-peaks.ts`). The commands run one after the
   // other, so the highest reading of any of them is the card's peak.
   let peakKB = 0;
+  let ranRemote = false;
   const onTreeKB = (kb: number) => {
     if (kb > peakKB) peakKB = kb;
-    if (opts.taskId) recordCardLiveTree(opts.taskId, (kb * 1024) / 1e9);
+    if (opts.taskId) recordCardLiveTree(opts.taskId, kb / 1024);
   };
   const roundStartedAt = Date.now();
   try {
   for (const [i, check] of checks.entries()) {
-    const released = await waitForMemory(check.name);
+    // A check bound for the node does not wait for THIS machine's memory, which
+    // is what sending it away frees; if the node falls through, the local run
+    // waits inside the fallback (`localGate`), exactly like any local check.
+    const offloaded = runsRemotely(remoteTemplate, check.cmd);
+    const released = offloaded ? () => {} : await waitForMemory(check.name);
     let run: CheckRun;
     try {
       throwIfStopping();
@@ -502,10 +512,12 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
         cwd: opts.cwd, timeoutMs, signal: opts.signal, env, taskId: opts.taskId,
         roundStartedAt, commit: opts.commit,
         sampleTreeKB: opts.sampleTreeKB, treeSampleMs: opts.treeSampleMs, onTreeKB,
+        localGate: offloaded ? waitForMemory : undefined,
       });
     } finally {
       released();
     }
+    if (run.ranOn === "remote") ranRemote = true;
     // Killed by the shutdown or by the swap brake: what came back is not a measurement.
     throwIfStopping();
     throwIfInterrupted(opts.taskId);
@@ -518,8 +530,10 @@ export async function runReviewChecks(checks: ReviewCheck[], opts: RunOpts): Pro
     if (opts.taskId) recordCardLiveTree(opts.taskId, null);
   }
   // An aborted round measured a card cut in half: its peak would price the
-  // next agent low, so it is not recorded. KB to the gate's gigabytes (1e9).
-  if (opts.taskId && peakKB > 0 && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, (peakKB * 1024) / 1e9);
+  // next agent low, so it is not recorded. KB to the gate's gigabytes (one base with the live weight: 1024 MB per GB).
+  // A round with a check on the node did not cost this machine its heavy part:
+  // its peak would lower the card's reserve, which must still cover a fallback.
+  if (opts.taskId && peakKB > 0 && !ranRemote && !opts.signal?.aborted) recordCardMemPeak(opts.taskId, peakKB / (1024 * 1024));
   return runs;
 }
 
@@ -850,6 +864,30 @@ export function checksVerdict(runs: CheckRun[], expected?: number): "pass" | "fa
   return runs.some((r) => !r.ok && !r.timedOut && !r.notMeasured && !r.spawnError) ? "fail" : "unknown";
 }
 
+/** The merge group reruns the suite on main plus the card: only a queue known to be on skips the pre-check realign. */
+export function queueSkipsRealign(queue: "on" | "off" | "unknown"): boolean {
+  return queue === "on";
+}
+
+export const QUEUE_DELEGATED_NOTE = "**Entrata in review con la CI non misurata**: la merge queue è accesa su main, e il verdetto lo dà il gruppo di merge, che rifà la suite su main più questa card."; // allow-italian: board notes are written in Italian like every other service comment
+
+/**
+ * Whether an `unknown` bar can still enter review because the merge queue judges it.
+ *
+ * With the GitHub merge queue on, the merge group reruns the whole CI on main plus
+ * the card (ci.yml `merge_group`), the same rule `integration-queue.ts` applies to
+ * the integration measure. A CI evidence row that got no CI result in time measured
+ * nothing about the code: bouncing it cost a median of hours (94 bounces in 48h).
+ * Only that case passes: a measured red, a local command that timed out or never
+ * started, a short list, or a queue we could not read keep today's behaviour.
+ */
+export function unmeasuredDelegatedToQueue(runs: CheckRun[], expected: number, queue: "on" | "off" | "unknown"): boolean {
+  if (queue !== "on") return false;
+  if (runs.length < expected) return false;
+  if (checksVerdict(runs, expected) !== "unknown") return false;
+  return runs.every((r) => r.ok || (isCiEvidenceCheck(r) && r.notMeasured === true && !r.spawnError));
+}
+
 /**
  * The line the CHAT shows inside the running `update_task` tool while the
  * checks grind. The card already says «2/5» (`checksProgress`); the chat did
@@ -925,6 +963,9 @@ function headlineFailure(runs: CheckRun[]): CheckRun | undefined {
   return runs.find((r) => !r.ok && !r.notMeasured && !r.timedOut && !r.spawnError) ?? runs.find((r) => !r.ok);
 }
 
+/** Why a skipped row measured nothing, in the card's words. */
+const skipWhy = (r: CheckRun): string => (r.deferredToQueue ? "gira nel gruppo di merge" : "nessun commit proprio");
+
 export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string | null }): string {
   if (!runs.length) return "Checks pre-review: nessun comando dichiarato.";
   const failed = headlineFailure(runs);
@@ -934,7 +975,7 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
   const line = (r: CheckRun) => {
     // SKIPPED is not a measured pass: a time next to it would claim a run
     // that never happened (`ciSkipped`, no commit of its own beyond main).
-    if (r.skipped) return `⤳ \`${r.name}\` (saltato: nessun commit proprio)`;
+    if (r.skipped) return `⤳ \`${r.name}\` (saltato: ${skipWhy(r)})`;
     const queued = r.queuedMs ?? 0;
     const run = fmtMs(Math.max(0, r.ms - queued));
     const parts = [run];
@@ -1009,25 +1050,21 @@ export function formatChecksComment(runs: CheckRun[], opts?: { commit?: string |
  * stay in checks_json for the expandable decision panel; the agent still gets
  * formatChecksComment so it can act on the failure.
  */
-export function formatChecksThreadSummary(runs: CheckRun[], opts?: { commit?: string | null }): string {
+export function formatChecksThreadSummary(runs: CheckRun[], _opts?: { commit?: string | null }): string {
   const failed = headlineFailure(runs);
-  const where = opts?.commit ? ` su \`${opts.commit.slice(0, 8)}\`` : "";
   if (!failed) {
-    const skipped = runs.filter((r) => r.skipped).map((r) => r.name);
-    return skipped.length
-      ? `Checks pre-review verdi${where} (saltati: ${skipped.join(", ")}, nessun commit proprio).`
-      : `Checks pre-review verdi${where}.`;
+    return checksSummaryGreen(runs.filter((r) => r.skipped).map((r) => ({ name: r.name, why: skipWhy(r) })));
   }
   const position = runs.indexOf(failed) + 1;
-  const check = failed.name !== failed.cmd && failed.name.length <= 64 ? `\`${failed.name}\`` : `check ${position}`;
+  const check = failed.name !== failed.cmd && failed.name.length <= 64 ? `«${failed.name}»` : `check ${position}`;
   const ci = isCiEvidenceCheck(failed);
-  if (failed.notMeasured) return `Checks pre-review non misurati${where}: ${check} ${ci ? "non ha un esito della CI per questo commit" : "non è partito"}.`;
-  if (!ci && failed.spawnError) return `Checks pre-review non misurati${where}: ${check} non è partito (checkout sparito).`;
+  if (failed.notMeasured) return `Checks pre-review non misurati: ${check} ${ci ? "non ha un esito della CI per questo commit" : "non è partito"}.`;
+  if (!ci && failed.spawnError) return `Checks pre-review non misurati: ${check} non è partito (checkout sparito).`;
   if (checksVerdict(runs) === "unknown") {
-    return `Checks pre-review non misurati${where}: ${check} è scaduto.`;
+    return `Checks pre-review non misurati: ${check} è scaduto.`;
   }
   const why = ci ? ciRedWhy(failed) : `exit ${failed.code}`;
-  return `${DELIVERY_STOPPED_NOTE}${where}: ${check} ${why}. Apri i dettagli dei check per comando e log.`;
+  return `${DELIVERY_STOPPED_NOTE}: ${check} ${why}. Apri i dettagli dei check per comando e log.`;
 }
 
 /**

@@ -107,7 +107,8 @@ test("auto-bump: exit 2 is a quiet 'main moved', exit 1 is a red job, 0 ships", 
 });
 
 
-test.each(["auto-bump.yml", "e2e-nightly.yml", "mutation.yml"])(
+// The nightly and the mutation job moved to ci-state (GATE-36): only the release bump still pushes main.
+test.each(["auto-bump.yml"])(
   "%s pushes main only through the script, with the secret in env",
   (name) => {
     const text = workflow(name);
@@ -118,7 +119,7 @@ test.each(["auto-bump.yml", "e2e-nightly.yml", "mutation.yml"])(
 );
 
 test("every bot commit on main carries the skip-ci marker: a deploy key push starts the CI", () => {
-  for (const name of ["auto-bump.yml", "e2e-nightly.yml", "mutation.yml"]) {
+  for (const name of ["auto-bump.yml"]) {
     const commits = [...workflow(name).matchAll(/git commit [^\n]*-[a-z]*m "([^"]+)"/g)].map((m) => m[1]);
     expect(commits.length).toBeGreaterThan(0);
     for (const msg of commits) expect(msg).toContain("[skip ci]");

@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 /**
  * @covers KANBAN-REVIEW-ASK-01
  */
-import { classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
+import { askIsAgentsOwn, classifyAsk, openQuestionOf, parseOwner, technicalAskNote, TECHNICAL_ASK_NOTE, type AskOwner } from "./review-ask-classifier";
 
 /** Questions agents really left in review (paraphrased from the board). */
 const TECHNICAL = [
@@ -59,9 +59,48 @@ describe("review ask classifier", () => {
     expect(openQuestionOf(null, "no question here")).toBe("");
   });
 
+  it("a delivery whose only option is the land action is no question; a mixed or technical block still is", () => {
+    expect(openQuestionOf(null, "Fatto.\n```question\nPronto?\n- Landa su main\n```")).toBe("");
+    expect(openQuestionOf(null, "```question\nPronto?\n- Landa su main\n- Aspetta, ho un dubbio\n```")).not.toBe("");
+    expect(openQuestionOf(null, "```question\nWhich order?\n- schema first\n- editor first\n```")).toContain("Which order?");
+  });
+
+  it("a technical question in a block goes to the model and comes back to the agent; the delivery never reaches it", async () => {
+    const asked: string[] = [];
+    const ask = (p: string) => { asked.push(p); return Promise.resolve("AGENT\ntechnical"); };
+    const delivery = openQuestionOf(null, "```question\nPronto?\n- Landa su main\n```");
+    expect(delivery).toBe("");
+    const real = openQuestionOf(null, "```question\nWhich order?\n- a\n- b\n```");
+    expect(await classifyAsk(real, undefined, { ask })).toBe("agent");
+    expect(asked.length).toBe(1);
+  });
+
   it("parses the verdict word and writes the note the sweep counts", () => {
     expect(parseOwner("  AGENT\nwhy")).toBe("agent");
     expect(parseOwner("PERSON")).toBe("person");
     expect(technicalAskNote("Which?").startsWith(TECHNICAL_ASK_NOTE)).toBe(true);
+  });
+});
+
+describe("server-written questions", () => {
+  // 14/12: the sight-ok hold of the automatic review went to the model, came back "agent", and the card bounced.
+  it("a `system` question stays with a person and never reaches the model", async () => {
+    let called = 0;
+    const ask = async () => { called++; return "AGENT"; };
+    const held = "la revisione dice di unire, ma il server la tiene finché una persona non la guarda (tocca l'interfaccia)"; // allow-italian: server wording
+    expect(await classifyAsk(held, "system", { ask })).toBe("person");
+    expect(await classifyAsk("Fase CI ferma: il land non è andato", "system", { ask })).toBe("person"); // allow-italian: server wording
+    expect(called).toBe(0);
+  });
+});
+
+describe("askIsAgentsOwn", () => {
+  it("a human_ask is judged only when the server proved an agent wrote it", () => {
+    expect(askIsAgentsOwn("Quale libreria uso?", "agent")).toBe(true);
+    expect(askIsAgentsOwn("Quale libreria uso?", null)).toBe(false);
+    expect(askIsAgentsOwn("Quale libreria uso?", "system")).toBe(false);
+  });
+  it("with no human_ask the question is the agent's own comment block", () => {
+    expect(askIsAgentsOwn("", null)).toBe(true);
   });
 });

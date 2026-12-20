@@ -158,8 +158,21 @@ describe("classify: what each kind of change reaches", () => {
   });
 
   it("renders the outputs the workflow reads, and the systems as JSON", () => {
-    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]']);
-    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]"]);
+    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false", "screens=false"]);
+    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false", "screens=false"]);
+    expect(renderOutputs(classify(["client/src/App.tsx"], OS_CLOSURE))).toContain("screens=true");
+  });
+
+  it("the e2e screens of a pull request follow client/src and tests/e2e only", () => {
+    expect(classify(["client/src/components/Sidebar/TopicItem.tsx"], OS_CLOSURE).screens).toBe(true);
+    expect(classify(["tests/e2e/add-menu.spec.ts"], OS_CLOSURE).screens).toBe(true);
+    expect(classify(["server/routes/tasks.ts", "shared/board.ts"], OS_CLOSURE).screens).toBe(false);
+    expect(classify(["docs/x.md"], OS_CLOSURE).screens).toBe(false);
+    // ci.yml re-judges every job, but shows no UI: no shots for it alone.
+    expect(classify([".github/workflows/ci.yml"], OS_CLOSURE).screens).toBe(false);
+    expect(classify([".github/workflows/ci.yml", "client/src/App.tsx"], OS_CLOSURE).screens).toBe(true);
+    // A file list nobody could read: take the shots (a doubt runs everything).
+    expect(classify([], OS_CLOSURE).screens).toBe(true);
   });
 });
 
@@ -277,6 +290,18 @@ describe("judgeEvent: the answer for a real event, and every way it can fail", (
     expect(forced.asked).toEqual([]);
   });
 
+  it("a merge group runs every job but the macOS legs follow the files it adds", async () => {
+    const payload = { merge_group: { base_sha: "bbb", head_sha: "aaa" } };
+    const api = (file: string) => fakeApi([{ match: "/compare/bbb...aaa", body: { status: "ahead", files: [{ filename: file }] } }]);
+    const server = await judgeEvent({ ...base, event: "merge_group", payload }, api("server/routes/tasks.ts").fetcher, new Set<string>());
+    expect(server.run).toEqual({ e2e: true, tauri: true, processGroups: true });
+    expect(server.macos).toBe(false);
+    expect(server.tauriSystems).toEqual(["ubuntu-latest"]);
+    const rust = await judgeEvent({ ...base, event: "merge_group", payload }, api("desktop-tauri/src-tauri/src/lib.rs").fetcher, new Set<string>());
+    expect(rust.macos).toBe(true);
+    expect(rust.tauriSystems.length).toBe(3);
+  });
+
   it("everything runs when there is nothing to judge by", async () => {
     const dead: Fetcher = async () => {
       throw new Error("network down");
@@ -374,7 +399,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   const E2E_FAMILY = new Set(["prepare-e2e", "e2e"]);
   const truthyResult = (v: unknown) => !(v === "" || v === 0 || v === false || v === null || v === undefined);
 
-  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; proven?: string };
+  type Answer = { e2e: string; tauri: string; process_groups: string; tauri_systems: string; macos?: string; screens?: string; proven?: string };
   const answerOf = (files: string[]): Answer => {
     const v = classify(files, OS_CLOSURE);
     return {
@@ -382,6 +407,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
       tauri: String(v.run.tauri),
       process_groups: String(v.run.processGroups),
       tauri_systems: JSON.stringify(v.tauriSystems),
+      macos: String(v.macos),
+      screens: String(v.screens),
     };
   };
 
@@ -392,16 +419,22 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const changes = /^needs\.changes\.outputs\.(\w+)$/.exec(path);
     if (changes) return (ctx.answer as Record<string, string>)[changes[1]!] ?? "";
     if (path === "needs.prepare-e2e.outputs.plan-ok") return "";
+    // A documents-only diff reaches few unit tests: `unit-scope` says narrow.
+    if (path === "needs.unit-scope.outputs.wide") return "false";
     // The impact-chosen shard list of a PR; empty when the plan step produced none (the fallback list applies).
     if (path === "needs.prepare-e2e.outputs.shards") return ctx.shards ?? "";
-    const step = /^steps\.(\w+)\.outputs\.(\w+)$/.exec(path);
+    const step = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(path);
     if (step) return ctx.steps?.[step[1]!]?.[step[2]!] ?? "";
+    // A step's outcome: the first try of `Setup Node` succeeds, so its retry stays out of the plan.
+    const outcome = /^steps\.([\w-]+)\.outcome$/.exec(path);
+    if (outcome) return ctx.steps?.[outcome[1]!]?.outcome ?? "success";
     if (path === "github.event_name") return ctx.event;
     if (path === "github.ref") return ctx.event === "push" ? "refs/heads/main" : "refs/pull/1/merge";
     // The Hetzner server of the e2e shards (hcloud jobs): a same-repo event, no server.
     if (path === "github.repository" || path === "github.event.pull_request.head.repo.full_name") return "armonia/topics-app";
     if (path === "needs.hcloud.result") return ctx.answer.e2e === "false" ? "skipped" : "success";
-    if (path === "needs.prepare-e2e.result") return "success";
+    // prepare-e2e never runs on a PR (no e2e there since 18/12/2026).
+    if (path === "needs.prepare-e2e.result") return ctx.event === "pull_request" ? "skipped" : "success";
     if (path === "needs.changes.result") return "success";
     if (path === "needs.client-bundle.result") return ctx.answer.e2e === "false" ? "skipped" : "success";
     // `e2e` always ends success, even when the answer is false (the single `e2e (0)`): the
@@ -411,6 +444,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     if (path === "vars.PERMANENT_NODE_CI") return "1";
     if (path === "vars.PC_CI") return "0";
     if (/^needs\.hcloud\.outputs\.\w+$/.test(path)) return "";
+    // `e2e lane check` (GATE-41): skipped here (no node booked), so its map is empty.
+    if (/^needs\.e2e-lane\.outputs\.\w+$/.test(path)) return "";
     // The GitHub image (the server skips its apt cache and --with-deps).
     if (path === "runner.environment") return "github-hosted";
     if (path === "matrix.shard") return ctx.shard;
@@ -516,10 +551,23 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     for (const name of ["unit-shard", "gates", "gates-2"]) {
       // `light-placement` only feeds `runs-on` (which runner to use), not the `if`
       // that decides whether the job runs at all.
-      expect(needsOf(jobs[name]!), name).toEqual(["changes", "light-placement"]);
-      expect(jobs[name]!.if, name).toBe("${{ !cancelled() && needs.changes.outputs.proven != 'true' }}");
+      // unit-shard also waits for `unit-scope` (how wide the unit tests of a PR are).
+      expect(needsOf(jobs[name]!), name).toEqual(name === "unit-shard" ? ["changes", "light-placement", "unit-scope"] : ["changes", "light-placement"]);
+      // unit-shard and gates-2 give their pull-request share to `gates` (one job on a PR,
+      // scripts/ci-pr-jobs.test.ts): an event rule, never a path. unit-shard comes back on
+      // a PR only when `unit-scope` finds the diff too wide for one job.
+      expect(jobs[name]!.if, name).toBe(
+        name === "gates"
+          ? "${{ !cancelled() && needs.changes.outputs.proven != 'true' }}"
+          : name === "unit-shard"
+            ? "${{ !cancelled() && needs.changes.outputs.proven != 'true' && (github.event_name != 'pull_request' || needs.unit-scope.outputs.wide == 'true') }}"
+            : "${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name != 'pull_request' }}",
+      );
     }
-    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "unit"]);
+    // pr-unit is the PR share of the unit tests, parallel to gates: same needs, an event rule on top of `proven`.
+    expect(needsOf(jobs["pr-unit"]!)).toEqual(["changes", "light-placement"]);
+    expect(jobs["pr-unit"]!.if).toBe("${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}");
+    expect(needsOf(jobs.check!).sort()).toEqual(["changes", "gates", "gates-2", "pr-guards", "pr-unit", "unit"]);
     // `changes` itself routes to the light pool (also sparse-checkout, also leaving a job stuck
     // on GitHub's hosted cap if it did not), so it waits on `light-placement` too — nothing else.
     expect(needsOf(jobs.changes!)).toEqual(["light-placement"]);
@@ -529,10 +577,9 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a documents-only pull request: no heavy step runs, and the two jobs the board reads still end success", () => {
     const run = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
     // The quarantine jobs run only on main: a PR never writes the state.
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "e2e", "gates", "gates-2", "light-placement", "prepare-e2e", "unit", "unit-shard", "verdict"]);
-    expect(run["prepare-e2e"]).toEqual([{ leg: "", steps: [EXEMPT] }]);
-    // ONE leg named `e2e (0)`: the board matches /^e2e( \(\d+\))?$/ and wants every one of them success
-    expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
+    // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
+    // No job of the e2e tier runs on a PR (18/12/2026): the merge group runs it.
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "light-placement", "pr-guards", "pr-unit", "unit-scope", "verdict"]);
     expect(run["process-groups"]).toBeUndefined();
     expect(run.tauri).toBeUndefined();
   });
@@ -564,10 +611,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
 
   it("the tree steps of `changes` fail open: a broken or slow registry costs the saving, never the verdict", () => {
     const steps = jobs.changes!.steps!;
-    const mark = steps.find((st) => st.run?.includes("tree-verdict --mark"))!;
+    // No `tree-verdict --mark` any more: a PR run without e2e judges less than main (ci-pr-jobs.test.ts).
+    expect(steps.some((st) => st.run?.includes("tree-verdict --mark"))).toBe(false);
     const proof = steps.find((st) => st.id === "proof")!;
     const scope = steps.find((st) => st.id === "scope")!;
-    for (const st of [mark, proof]) {
+    for (const st of [proof]) {
       expect(st["continue-on-error"], st.name).toBe(true);
       expect(st["timeout-minutes"], st.name).toBeLessThanOrEqual(2);
     }
@@ -592,7 +640,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
   it("a push to main whose tree a pull request run already judged: no suite, no heavy step", () => {
     const judged = changesOutputs(answerOf(["server/index.ts"]), "true");
     const run = plan(judged, "push");
-    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "growth", "inherit-verdict", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "e2e-shadow", "growth", "inherit-verdict", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
@@ -601,26 +649,27 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     for (const name of ["unit", "gates", "gates-2", "check"]) expect(Object.keys(run), name).toContain(name);
   });
 
-  it("a client change: nine e2e legs with their steps, the exempt step nowhere, no tauri, no process-groups", () => {
+  it("a client change: no e2e job on the PR, the eight shards with their steps in the merge group, no tauri, no process-groups", () => {
     const run = plan(answerOf(["client/src/App.tsx"]), "pull_request");
-    expect(run.e2e!.map((l) => l.leg)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
-    for (const leg of run.e2e!) expect(leg.steps).not.toContain(EXEMPT);
-    expect(run.e2e![0]!.steps).toContain("E2E dei file toccati, anche fuori dal tier PR");
-    expect(run.e2e![0]!.steps).not.toContain("Run E2E tests (Playwright)");
-    expect(run.e2e![3]!.steps).toContain("Run E2E tests (Playwright)");
-    expect(run["prepare-e2e"]![0]!.steps).toContain("Calcola il piano di sharding per durata");
-    expect(run["prepare-e2e"]![0]!.steps).not.toContain(EXEMPT);
-    expect(run["process-groups"]).toBeUndefined();
-    expect(run.tauri).toBeUndefined();
-  });
-
-  it("a PR takes the shards the impact plan chose, and the full list when it chose none", () => {
-    const chosen = plan(answerOf(["client/src/App.tsx"]), "pull_request", "[0, 2, 5]");
-    expect(chosen.e2e!.map((l) => l.leg)).toEqual(["0", "2", "5"]);
-    const none = plan(answerOf(["client/src/App.tsx"]), "pull_request", "");
-    expect(none.e2e!.map((l) => l.leg)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
-    // main never reads the plan output: the eight shards stay.
-    expect(plan(answerOf(["client/src/App.tsx"]), "push", "[0, 2, 5]").e2e!.map((l) => l.leg)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    for (const name of ["prepare-e2e", "client-bundle", "e2e", "process-groups", "tauri"]) expect(run[name], name).toBeUndefined();
+    // Only the light job of the shots, so the review sees them before the approval.
+    expect(run["pr-screens"]).toBeDefined();
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "pull_request")["pr-screens"]).toBeUndefined();
+    expect(plan(answerOf(["client/src/App.tsx"]), "merge_group")["pr-screens"]).toBeUndefined();
+    const queue = plan(answerOf(["client/src/App.tsx"]), "merge_group");
+    // `e2e (0)` beside the eight shards: the specs the group's diff touches, out of the tier too.
+    expect(queue.e2e!.map((l) => l.leg)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
+    for (const leg of queue.e2e!) {
+      expect(leg.steps).not.toContain(EXEMPT);
+      if (leg.leg === "0") {
+        expect(leg.steps).toContain("E2E dei file toccati, anche fuori dal tier (merge group)");
+        expect(leg.steps).not.toContain("Run E2E tests (Playwright)");
+      } else {
+        expect(leg.steps).toContain("Run E2E tests (Playwright)");
+        expect(leg.steps).not.toContain("E2E dei file toccati, anche fuori dal tier (merge group)");
+      }
+    }
+    expect(queue["prepare-e2e"]).toBeDefined();
   });
 
   it("a push to main keeps its eight shards, and no `e2e (0)`", () => {
@@ -628,42 +677,52 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     expect(run.e2e!.map((l) => l.leg)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
   });
 
-  it("a server change: process-groups on both systems, tauri on Ubuntu only", () => {
+  it("a server change: process-groups on Ubuntu only on a PR (both on push), tauri on Ubuntu only", () => {
     const run = plan(answerOf(["server/routes/tasks.ts"]), "pull_request");
-    expect(run["process-groups"]!.length).toBe(2);
-    expect(run.tauri!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
+    // A server file that is not macOS-sensitive: the macOS leg waits for the merge group.
+    expect(run["process-groups"]!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "push")["process-groups"]!.length).toBe(2);
+    // tauri never runs on a PR (verdict waits for it): the merge group runs the legs the answer names.
+    expect(run.tauri).toBeUndefined();
+    expect(plan(answerOf(["server/routes/tasks.ts"]), "merge_group").tauri!.map((l) => l.leg)).toEqual(["ubuntu-latest"]);
   });
 
   it("a Rust change: tauri on the three systems, and not a single e2e step", () => {
     const run = plan(answerOf(["desktop-tauri/src-tauri/src/lib.rs"]), "pull_request");
-    expect(run.tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
-    expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
+    expect(run.tauri).toBeUndefined();
+    const queue = plan(answerOf(["desktop-tauri/src-tauri/src/lib.rs"]), "merge_group");
+    expect(queue.tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
+    expect(run.e2e).toBeUndefined();
+    expect(queue.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
   });
 
   it("a `changes` that answers nothing runs everything, as before this change", () => {
     const silent = { e2e: "", tauri: "", process_groups: "", tauri_systems: "" };
     const run = plan(silent, "pull_request");
     expect(run["process-groups"]).toBeDefined();
-    expect(run.tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
-    expect(run.e2e!.length).toBe(9);
-    for (const leg of run.e2e!) expect(leg.steps).not.toContain(EXEMPT);
+    expect(plan(silent, "merge_group").tauri!.map((l) => l.leg)).toEqual(["macos-latest", "windows-latest", "ubuntu-latest"]);
+    expect(run.e2e).toBeUndefined();
+    const queue = plan(silent, "merge_group");
+    expect(queue.e2e!.length).toBe(9);
+    for (const leg of queue.e2e!) expect(leg.steps).not.toContain(EXEMPT);
   });
 
-  it("the board reads the e2e row of a documents-only pull request as pass, and would read a skipped job as NOT MEASURED", () => {
+  it("the board reads the e2e row of every pull request as deferred to the merge group, never NOT MEASURED", () => {
     const sha = "a".repeat(40);
     const run: GithubRun = { id: 1, head_sha: sha, event: "pull_request", path: CI_CONFIG_PATH, status: "completed", conclusion: "success", html_url: "https://example.test/run/1" };
     const finished = (name: string, conclusion: string): GithubJob => ({ id: 1, name, status: "completed", conclusion });
 
-    // The jobs GitHub would report: every jobPlan job ends `success` (a step skipped inside it does not change that).
-    const jobPlan = plan(answerOf(["docs/board-protocol.md"]), "pull_request");
-    const jobsOf = (conclusion: (job: string) => string) =>
-      Object.entries(jobPlan).flatMap(([name, legs]) => legs.map((l) => finished(name === "e2e" ? `e2e (${l.leg})` : name, conclusion(name))));
-
-    expect(readE2eEvidence(sha, [run], jobsOf(() => "success")).kind).toBe("pass");
-
-    // The shape this design avoids: the same run with the e2e job skipped by an `if:` on the job.
-    const skipped = readE2eEvidence(sha, [run], jobsOf((job) => (job === "e2e" ? "skipped" : "success")));
-    expect(skipped.kind).toBe("notMeasured");
+    // The jobs GitHub reports for a PR run: every job of the plan, and `e2e` listed once,
+    // unexpanded and `skipped`, because its `if:` is false on a pull request.
+    for (const files of [["docs/board-protocol.md"], ["client/src/App.tsx"], ["server/routes/tasks.ts"]]) {
+      const jobPlan = plan(answerOf(files), "pull_request");
+      expect(jobPlan.e2e, files[0]).toBeUndefined();
+      const jobs = [...Object.keys(jobPlan).map((name) => finished(name, "success")), finished("e2e", "skipped")];
+      expect(readE2eEvidence(sha, [run], jobs).kind, files[0]).toBe("deferred");
+      // `changes` red: the e2e was skipped by a failure, not by the rule. That is still NOT MEASURED.
+      const broken = jobs.map((j) => (j.name === "changes" ? { ...j, conclusion: "failure" } : j));
+      expect(readE2eEvidence(sha, [run], broken).kind, files[0]).toBe("notMeasured");
+    }
   });
 
   it("no step of the e2e family runs when the answer is `false`, whatever it is called", () => {
@@ -671,7 +730,8 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const exempt = answerOf(["docs/x.md"]);
     for (const name of ["prepare-e2e", "e2e"]) {
       for (const event of ["pull_request", "push"]) {
-        const legs = plan(exempt, event)[name]!;
+        // prepare-e2e and e2e do not run at all on a PR (18/12/2026).
+        const legs = plan(exempt, event)[name] ?? [];
         for (const leg of legs) expect(leg.steps, `${name} on ${event}`).toEqual([EXEMPT]);
       }
     }

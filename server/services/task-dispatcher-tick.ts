@@ -7,6 +7,7 @@ import { publishDispatchBlock } from "./dispatch-block-signal";
 import { isMirrorCard, HEAVY_HOLD_MAX_MS, holdKey, CHIP_QUEUED, CHIP_FAILED, CHIP_BLOCKED, describeIntruders, EXTERNAL_SESSION_NOTE_OPENINGS } from "./task-dispatcher-support";
 import { isNodeChildRun } from "./node-child-run";
 import { overflowEligible } from "./dispatch-overflow";
+import { stopCardsOverCap } from "./card-spend-cap";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
 export function createTick(ctx: DispatcherCtx) {
@@ -148,6 +149,13 @@ export function createTick(ctx: DispatcherCtx) {
       !t.scheduled &&
       (!t.dispatchDeferredUntil || t.dispatchDeferredUntil <= nowIso) &&
       (() => { try { return !deps.svc.isDispatchBlocked(t.id); } catch { return true; } })();
+    // The card's lifetime ceiling (launches, spend): the per-turn budget below is
+    // refunded by waits and reset by deliveries, so it never sees a card that cycles.
+    const overCap = stopCardsOverCap(
+      { svc: deps.svc, attempts: deps.attempts, broadcast: (e) => deps.broadcast(e), log },
+      todos.filter((t) => pronto(t) && !inFlight.has(t.id) && !graceTimers.has(t.id)),
+    );
+    if (overCap.size) todos = todos.filter((t) => !overCap.has(t.id));
     // A card already parked here stays in Todo (visible) with the spent budget:
     // it is not parked a second time, or the thread would get the note every pass.
     const exhausted = todos.filter((t) =>
@@ -179,6 +187,7 @@ export function createTick(ctx: DispatcherCtx) {
         toldExhausted = true;
       } catch { /* il task può essersi mosso */ }
     }
+    ctx.hold.fallback.giveBack(todos);
     todos = todos
       .filter((t) => !t.assignedTopicId && t.dispatchAttempts < settings.dispatchRetryCap)
       // Deferral gate: a task the agent parked with an external-condition wait
@@ -189,7 +198,10 @@ export function createTick(ctx: DispatcherCtx) {
       // attempt, no chip). Same predicate as the claim CAS, so no divergence.
       .filter((t) => { try { return !deps.svc.isDispatchBlocked(t.id); } catch { return true; } })
       .filter((t) => {
-        const wait = ctx.hold.taskPlanWait(t, t.model ?? (settings.dispatchModel !== "auto" ? settings.dispatchModel : undefined), true);
+        const modelOf = () => t.model ?? (settings.dispatchModel !== "auto" ? settings.dispatchModel : undefined);
+        let wait = ctx.hold.taskPlanWait(t, modelOf(), true);
+        // A wall of days moves the card to an engine with quota (or says it waits for the reserve).
+        if (wait && ctx.hold.fallback.onWall(t, wait) === "moved") wait = ctx.hold.taskPlanWait(t, modelOf(), true);
         if (!wait) { planHeldNoted.delete(t.id); return true; }
         // THE CHIP IS NOT A QUESTION. A wall of days needs a person, and the
         // chip is read by whoever already has the board open on that card: the
@@ -479,7 +491,8 @@ export function createTick(ctx: DispatcherCtx) {
     // holding the queue is not a memory hold. Nor is the warm-up
     // (`memory_warmup`): the floor has no two minutes of readings yet, so
     // nothing says this Mac is full.
-    const memoryFloorHolds = resourceFloor != null && floorNow.kind === "memory";
+    // The pressure gate holds for THIS machine's memory too, so its cards may overflow to a node.
+    const memoryFloorHolds = resourceFloor != null && (floorNow.kind === "memory" || floorNow.kind === "memory_pressure");
     if (!memoryFloorHolds) memoryHeldCards.clear();
     // This round's number, and how many cards the overflow moved in it.
     const overflowRound = { no: overflowRoundNo, moved: 0 };

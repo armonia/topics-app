@@ -2,7 +2,7 @@
  * THE PROJECT'S QUOTA BRAKE (project quota limits, USAGE-32/30).
  *
  * A project pauses when its last-24h points (`server/usage/project-quota.ts`)
- * go past its limit. A project nobody configured has no limit for now (the default is decided in `resolveProjectLimit`, card 64b1f052). Pausing is
+ * go past its limit. A project nobody configured uses the default of Settings (`resolveProjectLimit`); "None" is a person's explicit choice. Pausing is
  * a STATE, not an event: `project_quota.paused_at` is set once, read from
  * everywhere (dispatcher, `spawn_agent`, the goal nudge, every UI surface),
  * and cleared by one of the two confirmations:
@@ -47,10 +47,11 @@ export interface ProjectQuotaRow {
 }
 
 /** The limit: a chosen one, "None" when a person chose it, else the unconfigured default (absent row or a row the brake created). */
-export function effectiveLimit(row: ProjectQuotaRow | null, ctx?: LimitContext): number | null {
+/** `projectId` is needed when there is no row: the default does not apply to an agent home, and only the id says which one it is. */
+export function effectiveLimit(row: ProjectQuotaRow | null, ctx?: LimitContext, projectId: string = row?.projectId ?? ""): number | null {
   const stored = row ? storedLimit(row.limit24hPct, row.limitNone ? 1 : 0) : undefined;
   const unit: LimitUnit | undefined = ctx ? (stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limitUnit, ctx)) : undefined;
-  return resolveProjectLimit(row?.projectId ?? "", stored, { unit, ctx });
+  return resolveProjectLimit(projectId, stored, { unit, ctx });
 }
 
 export interface ProjectPauseState {
@@ -64,10 +65,10 @@ export interface ProjectPauseState {
  * points. `points24h: null` (no quota history, a read that failed) always
  * answers `{ paused: false, reason: null }` — fail open.
  */
-export function pauseState(row: ProjectQuotaRow | null, points24h: number | null, nowMs: number = Date.now(), ctx?: LimitContext): ProjectPauseState {
+export function pauseState(row: ProjectQuotaRow | null, points24h: number | null, nowMs: number = Date.now(), ctx?: LimitContext, projectId?: string): ProjectPauseState {
   if (row?.holdUntil != null && nowMs < row.holdUntil) return { paused: true, reason: "hold-until-tomorrow" };
   if (points24h === null) return { paused: false, reason: null };
-  const limit = effectiveLimit(row, ctx);
+  const limit = effectiveLimit(row, ctx, projectId);
   if (limit === null) return { paused: false, reason: null };
   if (points24h <= limit) return { paused: false, reason: null };
   // Over the limit: a still-open "Continua" ceiling covers it.
@@ -152,7 +153,7 @@ export function setProjectLimit(db: Database, projectId: string, limit24hPct: nu
 export function openPauseIfNeeded(db: Database, projectId: string, points24h: number | null, nowMs: number = Date.now()): boolean {
   const row = readProjectQuotaRow(db, projectId);
   if (row?.pausedAt) return false; // already open
-  const state = pauseState(row, points24h, nowMs, limitContext(db, nowMs));
+  const state = pauseState(row, points24h, nowMs, limitContext(db, nowMs), projectId);
   if (!state.paused) return false;
   upsert(db, projectId, { pausedAt: nowIso() });
   return true;
@@ -173,7 +174,7 @@ export function reconcilePause(db: Database, projectId: string, points24h: numbe
   if (row.holdUntil != null && nowMs < row.holdUntil) return null; // a person's hold wins over points
   if (row.holdUntil != null) upsert(db, projectId, { holdUntil: null }); // the hold is over
   if (points24h === null) return null; // an unreadable measurement keeps what is there
-  if (pauseState({ ...row, holdUntil: null }, points24h, nowMs, limitContext(db, nowMs)).paused) return null;
+  if (pauseState({ ...row, holdUntil: null }, points24h, nowMs, limitContext(db, nowMs), projectId).paused) return null;
   upsert(db, projectId, { pausedAt: null });
   return "closed";
 }
@@ -199,10 +200,6 @@ export interface ProjectPauseInfo extends ProjectPauseState {
   measureUnit: "points" | "currency";
   limit: number | null;
   points24h: number | null;
-  /** The day's quota in points the percentage limit is a share of; `null` = unknown. */
-  dayQuotaPoints: number | null;
-  /** How many Claude accounts that quota is made of; `null` = unknown. */
-  dayQuotaAccounts: number | null;
 }
 
 /** The one read every gate (dispatcher, `spawn_agent`, goal nudge) and every UI surface shares. Fail open on any error. */
@@ -212,8 +209,8 @@ export function projectPauseInfo(db: Database, projectId: string, points24h: num
     const ctx = limitContext(db, nowMs);
     const stored = row ? storedLimit(row.limit24hPct, row.limitNone ? 1 : 0) : undefined;
     const unit = stored === undefined ? ctx.defaults.unit : unitOfRow(row?.limitUnit, ctx);
-    return { projectId, measureUnit: unit === "currency" ? "currency" : "points", limit: effectiveLimit(row, ctx), points24h, dayQuotaPoints: ctx.dayQuotaPoints, dayQuotaAccounts: ctx.dayQuotaAccounts ?? null, ...pauseState(row, points24h, nowMs, ctx) };
+    return { projectId, measureUnit: unit === "currency" ? "currency" : "points", limit: effectiveLimit(row, ctx, projectId), points24h, ...pauseState(row, points24h, nowMs, ctx, projectId) };
   } catch {
-    return { projectId, measureUnit: "points", limit: null, points24h: null, dayQuotaPoints: null, dayQuotaAccounts: null, paused: false, reason: null };
+    return { projectId, measureUnit: "points", limit: null, points24h: null, paused: false, reason: null };
   }
 }

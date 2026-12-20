@@ -14,8 +14,8 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { regexLiteralEnd } from "./regex-literal";
 import { ACCENTS, STOPWORDS, UI_COPY_WORDS } from "./ui-language-words";
+import { regexLiteralEnd } from "./lib/regex-literal";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -55,6 +55,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-spend-it.ts", "client/src/lib/i18n-spend-en.ts",
   "client/src/lib/i18n-chat-it.ts",
   "client/src/lib/i18n-chat-en.ts",
+  "client/src/lib/i18n-chat-move-it.ts", "client/src/lib/i18n-chat-move-en.ts",
   "client/src/lib/i18n-find-it.ts", "client/src/lib/i18n-task-model-it.ts", "client/src/lib/i18n-task-model-en.ts",
   "client/src/lib/i18n-find-en.ts",
   "client/src/lib/i18n-attention-it.ts",

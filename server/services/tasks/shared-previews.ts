@@ -3,6 +3,7 @@
  */
 
 import type { Database } from "bun:sqlite";
+import { duplicatePreviewNote } from "../../../shared/person-copy";
 import { readFileSync, statSync } from "node:fs";
 import { PREVIEW_CARD_MAX_RATIO } from "../../../shared/board";
 import { imageShape } from "../image-shape";
@@ -272,16 +273,7 @@ function noteDuplicatePreview(taskId: string, path: string): boolean {
     const other = duplicatePreviewOf(taskId, path);
     if (!other) return false;
     try {
-      const mine = fileDigest(path) ?? "";
-      {
-        const o = other;
-        reviewNote(
-          taskId,
-          `Anteprima IDENTICA (md5 \`${mine.slice(0, 8)}\`) a quella del task \`${o.id}\`, «${o.text.slice(0, 60)}». ` +
-            "Non è un blocco: due task sullo stesso pannello possono avere davvero la stessa immagine. " +
-            "Ma se è una svista, questa consegna non ha ancora un'evidenza sua.",
-        );
-      }
+      reviewNote(taskId, duplicatePreviewNote(other.text));
     } catch { /* best-effort: il segnale è un extra, non un invariante */ }
     return true;
   }
@@ -398,12 +390,17 @@ function baseName(p: string): string { return p.slice(p.lastIndexOf("/") + 1); }
      * scrivono. Il cricchetto sugli `any` (`check:any-budget`) mi ha preso
      * proprio qui, e aveva ragione — `r.media` su un `any` non avrebbe detto
      * niente se un domani la colonna cambiasse nome. */
+    /* Read off idx_task_comments_media (partial, covering): through
+     * idx_task_comments_task every comment of every card was loaded to find the
+     * 0.5% that carry media, 6.8 of the 49 ms of the biggest real board
+     * (2026-12-16). `rowid` makes explicit the tie order the old walk gave:
+     * that index handed a card's rows over by rowid, the partial one by media. */
     let rows: Array<{ task_id: string; media: string | null }>;
     try {
       rows = db.query(
         `SELECT task_id, media FROM task_comments
           WHERE task_id IN (SELECT value FROM json_each(?)) AND media IS NOT NULL
-          ORDER BY created_at ASC`,
+          ORDER BY created_at ASC, rowid ASC`,
       ).all(JSON.stringify(ids)) as Array<{ task_id: string; media: string | null }>;
     } catch { return out; }
     for (const r of rows) {

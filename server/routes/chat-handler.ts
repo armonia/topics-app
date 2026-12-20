@@ -1,4 +1,5 @@
 import type { StreamHandler } from "../providers";
+import { chatIsOpenInAWindow } from "../lib/watched-chat";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onFirstModelEvent } from "../lib/answer-relay";
 import { guardFinalizedTurn } from "../lib/finalized-turn-guard";
@@ -25,6 +26,7 @@ import { rememberCodexHoldLogin } from "../lib/codex-login-watch";
 import { nudgeResumeSoon } from "../lib/resume-sweep-clock";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { failedToolText } from "../lib/tool-finalize-status";
+import { missingFinalText, nativeResultText } from "../lib/final-text-tail";
 
 /** Builds the provider stream handler of a turn. */
 export function createStreamHandler(turn: ChatTurnScope): void {
@@ -404,7 +406,14 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       // A turn a machine wake opened has nobody in front of it: no panel, the
       // ask-user route refuses the call and the model gets that back as the
       // tool's result. One place for the three runtimes that fire this.
-      if (ownStream()?.unattended) return;
+      // Unless a window has this chat open right now: then the panel is shown, the
+      // ask-user route still refuses (the turn ends) and the click comes back as a
+      // message of its own (`lib/watched-chat.ts`). The director chat never asks.
+      const own = ownStream();
+      if (own?.unattended) {
+        if (globalOrchestrator || !chatIsOpenInAWindow(ctx.wsClients, matchedTopic?.id)) return;
+        (own.keptPanels ??= new Set()).add(toolCallId);
+      }
       // A tool paused the stream to ask the user a question. The
       // detector in `server/providers/ask-user-detector.ts` already
       // validated the shape; here we just (1) mutate the on-disk
@@ -511,6 +520,11 @@ export function createStreamHandler(turn: ChatTurnScope): void {
       if (isError) result = failedToolText(result, toolName);
 
       const endedAt = priorToolTimes(toolCallId).endedAt ?? Date.now();
+      // The refusal of a panel kept on screen is not its answer: the row stays open.
+      if (ownStream()?.keptPanels?.delete(toolCallId)) {
+        settleTrackedTool(toolCallId);
+        return;
+      }
       if (isError) {
         // Pass result as the error so updateToolCallResult sets status='error'
         // and the row renders red ✗ + error body. The Claude SDK puts the
@@ -754,17 +768,19 @@ export function createStreamHandler(turn: ChatTurnScope): void {
     onDone: (message?: any) => {
       // Extract final content from message if available
       if (message) {
-        const finalText = turn.extractFinalText(message);
-        if (finalText && finalText.length > turn.fullContent.length) {
-          const extra = finalText.slice(turn.fullContent.length);
-          if (extra) {
-            turn.fullContent = finalText;
-            if (extra) {
-              const extraChunk = { type: "stream:content_chunk" as const, sessionKey, topicId: matchedTopic?.id, content: extra };
-              if (matchedTopic?.id) broadcastToTopicSubscribers(matchedTopic.id, extraChunk);
-              else broadcastToAll(extraChunk);
-            }
-          }
+        // `result` is where the native runtime puts its final text; `text`/`content` are read first as before.
+        // What the stream did not carry joins the content AND the timeline:
+        // the client renders the blocks, and a text that reached only the
+        // content column was a turn that looked empty (card b0fb391e).
+        const finalText = turn.extractFinalText(message) ?? nativeResultText(turn.topicProvider.name, message);
+        const extra = missingFinalText(turn.fullContent, blocks, finalText);
+        if (extra) {
+          turn.fullContent += extra;
+          appendTextBlock(extra);
+          const extraChunk = { type: "stream:content_chunk" as const, sessionKey, topicId: matchedTopic?.id, content: extra };
+          if (matchedTopic?.id) broadcastToTopicSubscribers(matchedTopic.id, extraChunk);
+          else broadcastToAll(extraChunk);
+          writeSSE(JSON.stringify({ choices: [{ index: 0, delta: { content: extra } }] }));
         }
         turn.captureProviderUsage(message);
       }

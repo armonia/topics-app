@@ -33,10 +33,8 @@ import type { AppContext } from "../types";
 import type { Worktree } from "../types";
 import type { WorktreeStore } from "./worktree-store";
 import type { ProjectStore } from "./project-store";
-import {
-  generateWorktreeName,
-  isValidWorktreeName,
-} from "../utils/worktree-naming";
+import { isValidWorktreeName } from "../utils/worktree-naming";
+import { freeWorktreeName } from "./worktree-name-taken";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { isInsideDir } from "../lib/path-containment";
 import { removalMeansAlive, worktreeGitArgs } from "./worktree-platform";
@@ -57,7 +55,8 @@ import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 import { copyWorktreeIncludes, readWorktreeProjectConfig, runWorktreeCommand, worktreePort, type WorktreeSetupResult } from "./worktree-ready";
 import { defaultRunGit } from "./own-commits";
 import { guardBranchDelete, worktreeHasUncommitted } from "./branch-custody";
-import { lockLiftRule, lockOwned, unlockOwned, writeOwnerMarker } from "./worktree-owner";
+import { lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
+import { restoreCheckout } from "./archived-worktree";
 import { resolveWorktreeAbandonDays } from "./app-settings";
 
 export class WorktreeRefusalError extends Error {
@@ -89,6 +88,8 @@ export interface CreateWorktreeInput {
    * For mode `detached`: the ref to detach at.
    */
   baseRef: string;
+  /** Mode `branch`: check out this EXISTING branch (a card's own, revived) instead of a new `topics/<name>`. */
+  resumeBranch?: string;
 }
 
 export interface DeleteWorktreeOptions {
@@ -123,6 +124,7 @@ export interface WorktreeManager {
    * `awaitMaterialisation(id)` for tests.
    */
   create(input: CreateWorktreeInput): Promise<Worktree>;
+  restoreArchivedCheckout(row: Worktree, ref: string): Promise<void>;
   delete(id: string, opts?: DeleteWorktreeOptions): Promise<boolean>;
   /** Resolves once the `pending` row of `id` has reached a terminal status. */
   awaitMaterialisation(id: string, timeoutMs?: number): Promise<Worktree>;
@@ -367,7 +369,7 @@ export function createWorktreeManager(
     }
   }
 
-  function pickName(projectId: string, requested: string | undefined): string {
+  async function pickName(projectId: string, requested: string | undefined): Promise<string> {
     if (requested !== undefined) {
       if (!isValidWorktreeName(requested)) {
         throw new WorktreeRefusalError(
@@ -377,7 +379,7 @@ export function createWorktreeManager(
       return requested;
     }
     const existing = deps.worktreeStore.listNamesForProject(projectId);
-    return generateWorktreeName(existing);
+    return freeWorktreeName(ctx.db, deps.projectStore.get(projectId)?.path, existing);
   }
 
   async function create(input: CreateWorktreeInput): Promise<Worktree> {
@@ -387,7 +389,7 @@ export function createWorktreeManager(
     }
     assertNotAlreadyAWorktree(project.path);
 
-    const name = pickName(input.projectId, input.name);
+    const name = await pickName(input.projectId, input.name);
     const targetDir = join(currentRoot(), project.slug);
     ensureDirSync(targetDir);
     const absPath = join(targetDir, name);
@@ -404,7 +406,7 @@ export function createWorktreeManager(
     // - detached: branchName is null
     let branchName: string | null;
     if (input.mode === "branch") {
-      branchName = `topics/${name}`;
+      branchName = input.resumeBranch ?? `topics/${name}`;
     } else if (input.mode === "reuse") {
       branchName = input.baseRef;
     } else {
@@ -449,7 +451,7 @@ export function createWorktreeManager(
       try {
         const result = await materialiseOnDisk(project.path, absPath, branchName, input, row.id);
         setupResults.set(row.id, result);
-        await markOwned(project.path, absPath, row);
+        await markOwned(defaultRunGit, project.path, absPath, row);
         // Wrap the DB write: when this async runs AFTER `closeDatabase()`
         // (e.g. a peer test in the same process has torn down the
         // singleton between scheduling and execution), the prepared
@@ -488,16 +490,6 @@ export function createWorktreeManager(
     return row;
   }
 
-  /** Marker + lock of a worktree Topics made (see `worktree-owner.ts`). Best effort: without them the checkout is merely unprotected. */
-  async function markOwned(projectPath: string, absPath: string, row: Worktree): Promise<void> {
-    try {
-      writeOwnerMarker(absPath, { worktreeId: row.id, projectId: row.projectId, createdAt: row.createdAt });
-      await lockOwned(defaultRunGit, projectPath, absPath, row.name);
-    } catch (err) {
-      console.warn(`[WorktreeManager] owner marker/lock failed { worktree: ${absPath} }`, err);
-    }
-  }
-
   async function materialiseOnDisk(
     projectPath: string,
     absPath: string,
@@ -507,8 +499,8 @@ export function createWorktreeManager(
   ): Promise<WorktreeSetupResult> {
     const start = Date.now();
     if (input.mode === "branch") {
-      // git worktree add -b topics/<name> <abs_path> <base_ref>
-      await addWorktree(projectPath, absPath, ["-b", branchName!, absPath, input.baseRef]);
+      // git worktree add -b topics/<name> <abs_path> <base_ref>, or the existing branch as is.
+      await addWorktree(projectPath, absPath, input.resumeBranch ? [absPath, input.resumeBranch] : ["-b", branchName!, absPath, input.baseRef]);
     } else if (input.mode === "reuse") {
       // git worktree add <abs_path> <existing_branch>
       await addWorktree(projectPath, absPath, [absPath, input.baseRef]);
@@ -673,6 +665,7 @@ export function createWorktreeManager(
     const project = deps.projectStore.get(wt.projectId);
     // Even if project is gone (defensive), proceed with row delete.
     return chainOnProjectQueue(wt.projectId, async () => {
+      if (!opts.discard && deps.worktreeStore.get(id)?.archivedCheckoutRef) return false;
       // NOT OURS TO REMOVE: a folder outside the worktree root came in by
       // adopting a session that already worked there (Claude Desktop's
       // `<repo>/.claude/worktrees/`, a `git worktree add` by hand). Topics
@@ -786,6 +779,12 @@ export function createWorktreeManager(
 
   return {
     create,
+    restoreArchivedCheckout: (row, ref) => chainOnProjectQueue(row.projectId, async () => {
+      const project = deps.projectStore.get(row.projectId);
+      if (!project) throw new Error("The project checkout is unavailable.");
+      await restoreCheckout(project.path, row.absPath, ref, addWorktree);
+      await markOwned(defaultRunGit, project.path, row.absPath, row);
+    }),
     delete: del,
     awaitMaterialisation,
     isMaterialising: (id) => buildInFlight.has(id),

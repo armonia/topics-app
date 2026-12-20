@@ -1,0 +1,152 @@
+# Intentional changes to what the merge queue or a push to main runs (GATE-37).
+# One line per difference, copied from the red test in scripts/ci-pr-jobs.test.ts
+# ("merge_group and push are the same as on main"). The line sits in the PR diff, so the review sees that the
+# gate changes on purpose. Only lines added since the merge base with origin/main count: old lines declare nothing, prune at will.
+merge_group: gates-2 step Wait for an empty merge queue before the release bump (bot-push-main) runs differently
+push: gates-2 step Wait for an empty merge queue before the release bump (bot-push-main) runs differently
+merge_group: e2e step Restore the apt packages of the Playwright browsers runs differently
+merge_group: e2e step pw-version runs differently
+merge_group: e2e step Restore the Playwright browsers changed
+merge_group: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
+push: e2e step Restore the apt packages of the Playwright browsers runs differently
+push: e2e step pw-version runs differently
+push: e2e step Restore the Playwright browsers changed
+push: e2e step Build client, and install Playwright browsers (Chromium + WebKit) meanwhile changed
+merge_group: unit-shard step Install age changed
+push: unit-shard step Install age changed
+merge_group: process-groups step Card command route tests changed
+merge_group: process-groups step Card status process cleanup tests changed
+merge_group: process-groups step Command process tests changed
+merge_group: process-groups step Install server deps changed
+merge_group: process-groups step Process group registry tests changed
+merge_group: process-groups step Rebuild node-pty changed
+merge_group: process-groups step Restore executable bit on node-pty helpers changed
+merge_group: process-groups step Setup Bun changed
+merge_group: process-groups step Setup Node (node-pty native bridge used by route imports) changed
+merge_group: process-groups step actions/checkout@v5 changed
+push: process-groups step Card command route tests changed
+push: process-groups step Card status process cleanup tests changed
+push: process-groups step Command process tests changed
+push: process-groups step Install server deps changed
+push: process-groups step Process group registry tests changed
+push: process-groups step Rebuild node-pty changed
+push: process-groups step Restore executable bit on node-pty helpers changed
+push: process-groups step Setup Bun changed
+push: process-groups step Setup Node (node-pty native bridge used by route imports) changed
+push: process-groups step actions/checkout@v5 changed
+merge_group: verdict step Red when a blocking job failed or was cancelled changed
+push: verdict step Red when a blocking job failed or was cancelled changed
+merge_group: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+push: gates step Click-to-ink budget (spec-flow check-perf) runs differently
+# unit-scope no longer waits for changes (card e76100eb): it runs only on pull_request, skipped on the queue and on push before and after.
+merge_group: unit-scope waits for other jobs
+push: unit-scope waits for other jobs
+merge_group: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
+merge_group: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
+merge_group: e2e waits for other jobs
+merge_group: living-doc waits for other jobs
+merge_group: inherit-verdict waits for other jobs
+merge_group: verdict waits for other jobs
+merge_group: job e2e-lane added or removed
+push: gates-2 step Corsia degli shard e2e ancora viva (e2e-lane) runs differently
+push: gates-2 step Run superati annullati (ci-cancel-superseded) runs differently
+push: e2e waits for other jobs
+push: living-doc waits for other jobs
+push: inherit-verdict waits for other jobs
+push: verdict waits for other jobs
+push: job e2e-lane added or removed
+merge_group: light-placement step actions/checkout@v5 changed
+merge_group: light-placement step lane runs differently
+merge_group: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differently
+push: light-placement step actions/checkout@v5 changed
+push: gates-2 step Corsia dei job leggeri ancora viva (light-lane) runs differently
+merge_group: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
+push: gates-2 step Corsia di prepare-e2e ancora viva (prep-lane) runs differently
+merge_group: gates step Il lavoro dichiara il requisito che cambia (spec-flow D24) runs differently
+merge_group: e2e step Upload the e2e screens of this shard runs differently
+merge_group: job screens added or removed
+push: e2e step Upload the e2e screens of this shard runs differently
+push: job screens added or removed
+merge_group: e2e matrix differs
+push: light-placement step lane runs differently
+merge_group: light-placement step place changed
+merge_group: light-placement step lane changed
+merge_group: gates-2 step Corsia riservata ai gruppi di merge (light-placement.merge-lane) runs differently
+push: light-placement step place changed
+push: light-placement step lane changed
+push: gates-2 step Corsia riservata ai gruppi di merge (light-placement.merge-lane) runs differently
+merge_group: e2e step Upload card evidence runs differently
+push: e2e step Upload card evidence runs differently
+merge_group: unit-shard matrix differs
+merge_group: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
+push: unit-shard matrix differs
+push: unit-shard step Unit + integration tests (one process per file, this shard's share) changed
+merge_group: e2e step e2e-screens runs differently
+merge_group: screens runs differently
+merge_group: unit-shard step Setup Node (node-pty native bridge used by server tests) runs differently
+merge_group: unit-shard step setup-node runs differently
+merge_group: process-groups step Setup Node (node-pty native bridge used by route imports) runs differently
+merge_group: process-groups step setup-node runs differently
+merge_group: gates step Setup Node (node-pty native bridge used by server tests) runs differently
+merge_group: gates step setup-node runs differently
+merge_group: gates-2 step Setup Node runs differently
+merge_group: gates-2 step setup-node runs differently
+merge_group: growth step Setup Node runs differently
+merge_group: growth step setup-node runs differently
+merge_group: prepare-e2e step Setup Node (node-pty native bridge used by the server) runs differently
+merge_group: prepare-e2e step setup-node runs differently
+merge_group: e2e step Setup Node (node-pty native bridge used by the server) runs differently
+merge_group: e2e step setup-node runs differently
+merge_group: living-doc step Setup Node (the spec-flow CLI runs on node) runs differently
+merge_group: living-doc step setup-node runs differently
+merge_group: tauri step Setup Node runs differently
+merge_group: tauri step setup-node runs differently
+push: unit-shard step Setup Node (node-pty native bridge used by server tests) runs differently
+push: unit-shard step setup-node runs differently
+push: process-groups step Setup Node (node-pty native bridge used by route imports) runs differently
+push: process-groups step setup-node runs differently
+push: gates step Setup Node (node-pty native bridge used by server tests) runs differently
+push: gates step setup-node runs differently
+push: gates-2 step Setup Node runs differently
+push: gates-2 step setup-node runs differently
+push: growth step Setup Node runs differently
+push: growth step setup-node runs differently
+push: prepare-e2e step Setup Node (node-pty native bridge used by the server) runs differently
+push: prepare-e2e step setup-node runs differently
+push: e2e step Setup Node (node-pty native bridge used by the server) runs differently
+push: e2e step setup-node runs differently
+push: living-doc step Setup Node (the spec-flow CLI runs on node) runs differently
+push: living-doc step setup-node runs differently
+push: tauri step Setup Node runs differently
+push: tauri step setup-node runs differently
+merge_group: gates-2 step Gruppi di merge bloccati su una prenotazione (ci-stranded-booking) runs differently
+push: gates-2 step Gruppi di merge bloccati su una prenotazione (ci-stranded-booking) runs differently
+
+# e2e shadow quarantine (QG-E2E-SHADOW-01): records only, continue-on-error, nothing waits for it.
+merge_group: job e2e-shadow added or removed
+push: e2e step Record the e2e tests that failed and then passed (shadow) runs differently
+push: e2e step Upload what the e2e shadow saw runs differently
+push: job e2e-shadow added or removed
+merge_group: e2e step Record the e2e tests that failed and then passed (shadow) runs differently
+merge_group: e2e step Upload what the e2e shadow saw runs differently
+
+merge_group: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
+push: gates step Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps) changed
+merge_group: gates step Judge the shared budgets against the merge group base runs differently
+push: gates step Judge the shared budgets against the merge group base runs differently
+
+# Unit shards no longer install Chromium: no unit test launches a browser (card a4f0218e).
+merge_group: unit-shard step Install Playwright browsers (Chromium) runs differently
+push: unit-shard step Install Playwright browsers (Chromium) runs differently
+
+# pr-unit (card 9ef4b88e): pull requests only, skipped on the queue and on push; the waits on it are not drift (NEW_JOBS in ci-pr-jobs.test.ts).
+merge_group: check step Unit + integration tests changed
+push: check step Unit + integration tests changed
+
+# pr-guards (card 9ef4b88e): the CI script guards of a PR, a job of its own; `check` reads its result in place of gates-2's on a PR.
+merge_group: check step Gates (typecheck, lint, guard rails, budgets) changed
+push: check step Gates (typecheck, lint, guard rails, budgets) changed
+
+# The lint of a PR diffs against the first parent of the merge commit; the queue branch of the step is unchanged.
+merge_group: gates step Lint client + relay worker + server (eslint) changed
+push: gates step Lint client + relay worker + server (eslint) changed

@@ -101,6 +101,8 @@ export interface Task {
    */
   claudeTaskId?: string;
   assignedTopicId: string | null;
+  /** The card's own chat, kept across requeues and after done (KANBAN-150). Null = it never had one. */
+  topicId?: string | null;
   /** null = never dispatched; queued | starting | working | needs_input. */
   dispatchState: string | null;
   dispatchAttempts: number;
@@ -249,6 +251,7 @@ export interface Task {
    * along by `CreateRunBody.baseBranch`).
    */
   baseBranch?: string;
+  agentId?: string;
   /**
    * ON THE WIRE only when set: the delivery branch the card had when it went
    * back to the queue (review/done -> todo, a reject). Going back clears
@@ -522,6 +525,7 @@ export interface CreateTaskInput {
   projectId: string;
   text: string;
   description?: string | null;
+  agentId?: string | null;
   priority?: number;
   assignedTo?: string | null;
   status?: TaskStatus;
@@ -773,6 +777,14 @@ export interface ListTasksInput {
    * view with its own query - so what the cap removes is bytes, not answers.
    */
   doneLimit?: number;
+  /**
+   * With `doneLimit`: also keep the closed cards a project board reads with
+   * Done hidden (undelivered, parent of an open step, estimate history), see
+   * `list-filter.ts`, and pick the N most recent among the rows this list
+   * returns. Only the project board list asks; the global feed, the guest feed
+   * and the coordinator list keep the plain cap they had on main.
+   */
+  keepReadDone?: boolean;
   /**
    * WITH the whole `description`. Off by default: the list carries
    * `descriptionPreview` and nothing else, because that is what the card draws

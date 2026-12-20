@@ -9,12 +9,14 @@ import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-inc
 import { createKeepAwake } from "../services/keep-awake";
 import { resolveKeepAwakeEnabled } from "../services/app-settings";
 import { readSelfMemory, startLoopLagSampler } from "../lib/loop-lag-sampler";
+import { startStallProfiler } from "../lib/loop-lag-profile";
 import { startHeapCensus } from "../lib/heap-census";
 import { disconnectBridge } from "../routes/terminal";
 import { procFootprintKB } from "../lib/fleet-usage";
 import { stopReviewChecks } from "../services/review-checks-brakes";
 import { chromiumSidecar } from "../browser-engine-registry";
 import { stopAllProviders } from "../providers";
+import { closeGateway } from "../mcp/gateway";
 import type { AfterRelay } from "./scope";
 import { late } from "./late";
 
@@ -116,7 +118,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
    * `/api/people`, which is four queries over ten rows. The rest of the reasoning
    * is in `server/lib/loop-lag-sampler.ts`.
    */
-  const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line) });
+  const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line), profile: startStallProfiler() });
 
   // What the footprint is made of, logged once per 2/4/8/16 GB crossed: the
   // reasoning is in `server/lib/heap-census.ts`.
@@ -190,6 +192,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
     // continued. The rounds throw instead of recording the killed run as a red,
     // and a delivery waiting on one answers "still running" without moving.
     try { await stopReviewChecks(); } catch { /* best effort on the way out */ }
+    try { closeGateway(); } catch { /* best effort on the way out */ }
     // Prima di spegnere il dispatcher, non dopo: `shutdown()` svuota `inFlight`,
     // e quella mappa e' l'unica fotografia di chi stava lavorando in questo
     // istante. Senza questa riga lo stato «interrotto» non veniva deciso, veniva

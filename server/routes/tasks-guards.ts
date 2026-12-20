@@ -210,7 +210,8 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   /**
    * Resolve the board project id + the ACTOR behind a session key. Works for
    * BOTH a chat topic bound to a project and a Claude terminal tab (which has a
-   * cwd but no chat topic). Returns null when the session is unbound.
+   * cwd but no chat topic). A chat with no project folder gets the board of
+   * the cards without a project; null only when no such session exists.
    * `topicId` (chat sessions only) feeds the "own steps" carve-out: it lets the
    * service recognise subtasks of the task dispatched to THIS agent.
    *
@@ -250,6 +251,18 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         projectId: projectIdForPath(term.cwd),
         actor: `${AGENT_AUTHOR_PREFIX}${sessionKey.slice(0, 16)}`,
         topicId: null,
+      };
+    }
+    // KANBAN-143: a real chat with no project folder (a coordinator living in
+    // the home, a reminder mirror) works the board of the cards WITHOUT a
+    // project instead of being refused. Its own bound card, if any, still wins.
+    // An unknown session key stays unbound.
+    if (topic) {
+      const boundProject = topic.id ? svc.boardProjectForTopic(topic.id) : null;
+      return {
+        projectId: boundProject ?? UNASSIGNED_PROJECT_ID,
+        actor: topic.id ? `${AGENT_AUTHOR_PREFIX}${topic.id}` : AGENT_AUTHOR,
+        topicId: topic.id ?? null,
       };
     }
     return null;
@@ -566,6 +579,20 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       } catch { /* best-effort: a git hiccup must never block a delivery */ }
     }
 
+    // spec-flow D24 BEFORE the push: the same `check-work-ref` CI runs, so a branch
+    // that declares no requirement is fixed in this turn, not after a CI round.
+    // Fail open like the stray-branch gate: CI still holds the line.
+    if (opts?.taskWorkRef) {
+      try {
+        const refusalOrLate = await withinDeadline(opts.taskWorkRef(taskId), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+        if (refusalOrLate === "timeout") console.warn(`[review-gate] work-ref check exceeded the ceiling for ${taskId}: delivery goes on`);
+        else if (refusalOrLate) return json({ error: refusalOrLate, code: "review_needs_work_ref" }, 409);
+      } catch (err) {
+        // Best-effort: a check that cannot run must never block a delivery, but it must leave a trace.
+        console.warn(`[review-gate] work-ref check failed for ${taskId}: delivery goes on`, err);
+      }
+    }
+
     if (opts?.taskPublishBranch) {
       // Fail closed: a push that times out or throws is a card that is NOT in review, with the reason on it.
       const publishStep = opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS;
@@ -587,7 +614,12 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
           const hasBranch =
             !!reviewGateTask?.task.deliveryBranch ||
             opts.taskHasBranchAttempt?.(taskId) === true;
-          if (hasBranch) {
+          // Worktree released AFTER the land: the work is on main and no worktree of the
+          // branch holds uncommitted changes (confirmed, not assumed), so accept.
+          const onMain = hasBranch && opts.taskReleasedDeliverySafe
+            ? await withinDeadline(opts.taskReleasedDeliverySafe(taskId, projectId).catch(() => false), opts.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS)
+            : false;
+          if (hasBranch && onMain !== true) {
             return json({
               error:
                 "cannot verify the worktree state: the branch worktree is no longer " +

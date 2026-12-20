@@ -385,15 +385,18 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   }
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
+  // A chat nests under the chat that spawned it, or the one a person (or an
+  // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
+  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
   for (const t of Object.values(topics)) {
-    const parent = t.subagentOf;
+    const parent = nestParentOf(t);
     if (!parent || parent === t.sessionKey) continue;
     if (!topicBySessionKey.has(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
   }
-  const isNestedChat = (t: Topic) => !!t.subagentOf && chatChildrenByParent.get(t.subagentOf)?.includes(t) === true;
+  const isNestedChat = (t: Topic) => { const p = nestParentOf(t); return !!p && chatChildrenByParent.get(p)?.includes(t) === true; };
 
   for (const t of Object.values(topics)) {
     if (isNestedChat(t)) continue;
@@ -568,7 +571,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // window (detachedTopicIds) is the fifth; a live sub-agent is the sixth —
       // same `||` escape pattern.
       // Closed inside the window and not archived: a closed row (lib/closedRows.ts).
-      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && !!opts.closedProjectChatIds?.has(t.id);
+      // A chat created for the person (`listed`: a hand-off, a topic opened with
+      // its first message) is a closed row too while nothing holds it open, so
+      // work started on their behalf shows up without opening it by hand.
+      const chatClosed = !t.archived && !hasInternalTab && !hasTopLevelTab && (!!opts.closedProjectChatIds?.has(t.id) || !!t.listed);
       if (!t.archived && !hasInternalTab && !hasTopLevelTab && notificationCount === 0 && !pinnedIds.has(t.id) && !detachedTopicIds.has(t.id) && !subAgentsHold && !chatClosed) continue;
       // Sfissandola, resta qualcosa a tenerla su? Per una chat ARCHIVIATA no,
       // qualunque cosa abbia aperta: la taglia il filtro qui sopra (`:413`),
@@ -886,6 +892,27 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   return items;
 }
 
+/**
+ * A closed row of the app level: a closed tab that belongs to no project (a
+ * browser, a utility page, a chat or a terminal opened outside any project).
+ */
+function isClosedAppRow(item: SidebarItem): boolean {
+  return !!item.closed && item.type !== 'project' && !item.projectPath;
+}
+
+/**
+ * The closed rows of the app level, moved after everything else as ONE block,
+ * each side keeping the order it had. Sorted by activity they used to land
+ * between project rows, right under a closed project they have nothing to do
+ * with, and read as its children (card 7a60e80e).
+ */
+export function closedAppRowsLast(items: readonly SidebarItem[]): { rows: SidebarItem[]; closedAppRows: SidebarItem[] } {
+  const rows: SidebarItem[] = [];
+  const closedAppRows: SidebarItem[] = [];
+  for (const item of items) (isClosedAppRow(item) ? closedAppRows : rows).push(item);
+  return { rows, closedAppRows };
+}
+
 // ── Grouped view helper ────────────────────────────────────────────────────────
 
 // ── Appartenenza al GRUPPO ─────────────────────────────────────────────────────
@@ -1045,7 +1072,10 @@ export function groupSidebarItemsByState(
       groups.rest.push(remaining.length === item.children.length ? item : { ...item, children: remaining });
       continue;
     }
-    groups[sidebarItemState(item, attention)].push(item);
+    // The closed rows of no project stay in ONE final block, whatever their
+    // attention tier: lifted to «Waiting for you» a closed chat would sit above
+    // the projects, apart from the closed browser (card 7a60e80e).
+    groups[isClosedAppRow(item) ? 'rest' : sidebarItemState(item, attention)].push(item);
   }
   return groups;
 }

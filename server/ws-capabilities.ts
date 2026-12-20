@@ -54,6 +54,9 @@ export const SERVER_CAPABILITIES = [
  * still works, just the human-readable version label is generic.
  */
 export const SERVER_VERSION: string = (() => {
+  // Screenshot tests pin the number (see client/vite.config.ts); unset in production.
+  const pinned = (process.env.TOPICS_PINNED_APP_VERSION || '').trim();
+  if (pinned) return pinned;
   try {
     // Il `try/catch` è il punto di questo blocco, e un `import` statico non ci
     // sta dentro: viene issato e risolto prima del corpo del modulo, quindi un

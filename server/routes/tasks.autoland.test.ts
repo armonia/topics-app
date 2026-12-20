@@ -15,6 +15,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
+import { parseTaskPatch } from "./task-patch";
+import { updateAppSettings } from "../services/app-settings";
+import { closeDatabase, initDatabase } from "../db";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 import type { TaskFile } from "../../shared/task-labels";
@@ -107,6 +110,60 @@ describe("a delivery that needs no one lands itself", () => {
     expect(after.task.status).toBe("done");
     expect(after.task.landingState).toBe("landed");
     expect(after.comments.some((c) => c.content.includes("Atterrata da sola"))).toBe(true);
+  }, 30_000);
+
+  const TECHNICAL_NOTE = "Decidi tu, con la consigliata";
+  const bounced = (r: ReturnType<TaskService["get"]>) => r!.comments.some((c) => c.content.startsWith(TECHNICAL_NOTE));
+  const originOf = (id: string) => (db.prepare("SELECT human_ask_by AS by, human_ask_class AS cls FROM tasks WHERE id = ?").get(id) as { by: string | null; cls: string | null });
+  // Every ask below is forced to the `technical` class, so only the ORIGIN gate tells them apart (no model runs in tests).
+  async function sweepAsk(patch: Record<string, unknown>, tweak?: (id: string) => void) {
+    const d = await deliver({ autoMerge: false }, patch);
+    db.prepare("UPDATE tasks SET human_ask_class = 'technical' WHERE id = ?").run(d.id);
+    tweak?.(d.id);
+    await sweep!();
+    return { ...d, after: d.read() };
+  }
+
+  test("case 4: the sweep sends back a technical question an agent wrote through its own door", async () => {
+    const { id, after } = await sweepAsk({ human_ask: "Quale libreria uso?" });
+    expect(originOf(id).by).toBe("agent");
+    expect(bounced(after)).toBe(true);
+  }, 30_000);
+
+  test("case 1: the automatic review's line in the description stays with a person (14/12, sight-ok hold)", async () => {
+    // usage-hub/src/revisione.mjs writes the owner's waits line into the description; the card's question comes from it.
+    const line = "aspetta: attilio — la revisione dice di unire, ma il server la tiene finché una persona non la guarda (tocca l'interfaccia)"; // allow-italian: the script's wording is the data
+    // The owner names live in the settings database: opened for this case only.
+    const home = mkdtempSync(join(tmpdir(), "autoland-owner-"));
+    initDatabase(home);
+    updateAppSettings({ ownerNames: '["attilio"]' });
+    const { id, after } = await sweepAsk({ description: line }).finally(() => { closeDatabase(); rmSync(home, { recursive: true, force: true }); });
+    expect(after.task.humanAsk).toContain("la revisione dice di unire");
+    expect(originOf(id).by).toBeNull();
+    expect(bounced(after)).toBe(false);
+    expect(after.task.status).toBe("review");
+  }, 30_000);
+
+  test("case 2: an agent cannot declare `system` to hide its own question, nor set the origin from a body", async () => {
+    const d = await deliver({ autoMerge: false }, { human_ask: "Quale libreria uso?", human_ask_class: "system" });
+    const id = d.id;
+    // Stored as the agent's, with no class: the sweep reads it like any other agent question.
+    expect(originOf(id)).toEqual({ by: "agent", cls: null });
+    // The origin is never read from a body: no door accepts the field, and a person's question carries none.
+    for (const door of ["agent", "human"] as const) {
+      const parsed = parseTaskPatch({ human_ask: "x", human_ask_by: "agent" }, door, () => ({ ok: true, value: null }) as never, []);
+      expect(parsed.ok).toBe(false);
+    }
+    svc.update({ taskId: id, actor: "human", by: "human", patch: { humanAsk: "Quale libreria uso?", humanAskBy: "agent" } as never });
+    expect(originOf(id).by).toBeNull();
+  }, 30_000);
+
+  test("case 3: an old row with no origin is never judged, whatever its class", async () => {
+    const { after } = await sweepAsk({ human_ask: "Fase CI ferma: il land dopo la CI verde non è andato" }, (cardId) => { // allow-italian: server wording
+      db.prepare("UPDATE tasks SET human_ask_by = NULL WHERE id = ?").run(cardId);
+    });
+    expect(bounced(after)).toBe(false);
+    expect(after.task.status).toBe("review");
   }, 30_000);
 
   test("a delivery that touches only documents is a decision: it stays in review", async () => {

@@ -70,12 +70,14 @@ describe("land: la base è origin/main", () => {
     expect(sync).toBeGreaterThan(add);
   });
 
-  test("fetch fallito: si atterra comunque sulla copia locale di origin/main", async () => {
+  // @covers LAND-13: a stale cached origin/main would make trunk commits look like the branch's own.
+  test("fetch fallito con la copia locale di origin/main: il land si ferma senza giudicare il ramo", async () => {
     const git = fakeGit({ ...ON_MAIN, fetch: { code: 128, stderr: "fatal: unable to access" } });
     const res = await createTaskAutoMerge({ resolveTaskMerge: () => TARGET, runGit: git.run }).tryMerge("t1", "x");
-    expect(res.status).toBe("merged");
-    const count = git.calls.find((c) => c[0] === "rev-list" && c[1] === "--count");
-    expect(count![2]).toBe("origin/main..topics/lyrical-cobra");
+    expect(res.status).toBe("skipped");
+    if (res.status !== "skipped") return;
+    expect(res.code).toBe("base-unrefreshed");
+    expect(git.calls.some((c) => c[0] === "rev-list" || c[0] === "log" || c[0] === "merge")).toBe(false);
   });
 
   test("senza origin/main (repo senza remote) il land resta sul main locale e non cerca di fonderlo", async () => {

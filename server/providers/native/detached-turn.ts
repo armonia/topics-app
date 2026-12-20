@@ -18,7 +18,7 @@
 
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { getAiBridgeClient } from "../../lib/ai-bridge-client";
+import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
 import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
@@ -44,6 +44,18 @@ export function sessionKeyOfBrokerId(id: string): string | null {
 }
 
 const HOST_PATH = join(import.meta.dir, "turn-host.ts");
+
+/**
+ * How the hosts are shared. Turns of one machine run in a few processes, up to
+ * `max` at a time each, instead of one process per turn (~33 MB each, which
+ * twenty live agents paid twenty times). `TOPICS_NATIVE_HOST_POOL=0` goes back
+ * to a process per turn; `TOPICS_NATIVE_HOST_POOL_MAX` sets the share.
+ */
+export function hostPool(env: Record<string, string | undefined> = process.env): SpawnOpts["pool"] | undefined {
+  if (env.TOPICS_NATIVE_HOST_POOL === "0") return undefined;
+  const max = Number(env.TOPICS_NATIVE_HOST_POOL_MAX) || 5;
+  return { key: "native-turn", max, lifetime: Number(env.TOPICS_NATIVE_HOST_POOL_LIFETIME) || 40 };
+}
 
 export interface DetachedTurnResult {
   /** The terminal event (done / aborted / error), or null if the process died first. */
@@ -233,7 +245,7 @@ export async function runDetachedTurn(
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(extra.env ?? process.env)) if (typeof v === "string") env[k] = v;
   try {
-    await client.spawn(id, { cliPath: process.execPath, args: [HOST_PATH], cwd: spec.workspace || env.HOME || "/", env });
+    await client.spawn(id, { cliPath: process.execPath, args: [HOST_PATH], cwd: spec.workspace || env.HOME || "/", env, pool: hostPool() });
     client.write(id, JSON.stringify(spec) + "\n");
     f.armReconnect();
     extra.onStarted?.();
@@ -299,16 +311,21 @@ async function endStrayTurn(id: string): Promise<void> {
  */
 export async function awaitStrayTurn(
   sessionKey: string,
-  extra: { onUsage?: (u: RoundUsage, model: string | null) => void } = {},
+  extra: {
+    onUsage?: (u: RoundUsage, model: string | null) => void;
+    /** The store found, before it is followed: when the broker created it, for the row it belongs to. */
+    onFound?: (store: { createdAt?: number }) => void;
+  } = {},
 ): Promise<Extract<JournalEvent, { e: "end" }> | null> {
   const client = getAiBridgeClient();
-  let info: { alive: boolean; endOffset: number } | undefined;
+  let info: { alive: boolean; endOffset: number; createdAt?: number } | undefined;
   try { info = (await client.list()).find((x) => x.id === brokerIdFor(sessionKey)); } catch { info = undefined; }
   // A store that ended while nobody listened holds the `end` too: the common
   // case of a card left running with dispatch off, written to after it ended.
   if (!info || (!info.alive && info.endOffset <= 0)) return null;
   console.warn(`[native-detached] ${sessionKey}: a turn nobody follows ${info.alive ? "is still running" : "ended unread"}, adopting it before the next one`);
-  const { done } = await reattachDetachedTurn(sessionKey, null, extra);
+  extra.onFound?.({ createdAt: info.createdAt });
+  const { done } = await reattachDetachedTurn(sessionKey, null, { onUsage: extra.onUsage });
   return (await done).end;
 }
 

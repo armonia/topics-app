@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/components/Sidebar/TopicCardsNest.tsx",
+    "widths": { "375": "phone-375.jpg", "768": "tablet-768.jpg", "1440": "desktop-1440.jpg", "3440": "desktop-1440.jpg" },
+    "reference": "The chat «Rifinire la landing» opened two open cards and a closed one: under its row, inside the project's card, the nest says «2 card» with the working dot and, opened, lists the card being worked and the queued one; the closed card is not there. At 3440 the sidebar column is as wide as at 1440."
+  }
+]

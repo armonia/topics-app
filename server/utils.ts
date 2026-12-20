@@ -21,6 +21,7 @@ import {
 } from "./lib/project-visibility";
 import { readMutedProjects } from "./lib/muted-projects";
 import { appDataRoots, resolveAppDataDir, resolveStateDir } from "./lib/data-dir";
+import { migrateRootStateFiles } from "./lib/runtime-state";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
@@ -114,6 +115,8 @@ export function createAppContext(baseDir: string): AppContext {
   // written — and a write there crashes the server before it can listen, which
   // is what hangs the app forever on "Launching the local engine".
   const STATE_DIR = resolveStateDir(baseDir);
+  // Loose runtime files of older releases move under .state/ before anything reads them.
+  migrateRootStateFiles(STATE_DIR);
   const TOPICS_FILE = join(STATE_DIR, "topics.json");
   const UNREAD_FILE = join(STATE_DIR, "unread.json");
   // Bundle del client. È un asset READ-ONLY e resta dentro il bundle.
@@ -202,38 +205,83 @@ export function createAppContext(baseDir: string): AppContext {
     globalOrchestratorTopicIds: ReadonlySet<string>;
     /** Native sub-agent chat session key → the session key of its parent. */
     subagentParents: ReadonlyMap<string, string>;
+    /** Session keys of the chats moved under a parent by hand (card 43ff321b). */
+    adoptedChats: ReadonlySet<string>;
   };
-  function buildTopicRelations(): TopicRelations {
+  /**
+   * The relations of every topic, or - with `liveOnly` - of the live topics
+   * only. The live list is ~20 rows of thousands: it read and grouped the
+   * relations of the whole archive to keep the ones of those 20. The archive
+   * half keeps the full scans: for most of the table, one pass over a relation
+   * table is cheaper than an index probe per archived id (5.4 ms against
+   * 1.1 ms for 3,000 topics, measured).
+   */
+  function buildTopicRelations(liveOnly = false): TopicRelations {
     const push = <T>(m: Map<string, T[]>, k: string, v: T) => {
       const arr = m.get(k); if (arr) arr.push(v); else m.set(k, [v]);
     };
+    const half = liveOnly ? 0 : null;
+    const read = <T>(all: { all(...args: unknown[]): unknown[] }, ofHalf: { all(...args: unknown[]): unknown[] }) =>
+      (half === null ? all.all() : ofHalf.all(half)) as T[];
     const links = new Map<string, string[]>();
-    for (const r of stmts.getAllTopicLinks.all() as { source_id: string; target_id: string }[]) push(links, r.source_id, r.target_id);
+    for (const r of read<{ source_id: string; target_id: string }>(stmts.getAllTopicLinks, stmts.getHalfTopicLinks)) push(links, r.source_id, r.target_id);
     const contextFiles = new Map<string, string[]>();
-    for (const r of stmts.getAllTopicContextFiles.all() as { topic_id: string; file_path: string }[]) push(contextFiles, r.topic_id, r.file_path);
+    for (const r of read<{ topic_id: string; file_path: string }>(stmts.getAllTopicContextFiles, stmts.getHalfTopicContextFiles)) push(contextFiles, r.topic_id, r.file_path);
     const pinnedMessages = new Map<string, string[]>();
-    for (const r of stmts.getAllTopicPinnedMessages.all() as { topic_id: string; message_id: string }[]) push(pinnedMessages, r.topic_id, r.message_id);
+    for (const r of read<{ topic_id: string; message_id: string }>(stmts.getAllTopicPinnedMessages, stmts.getHalfTopicPinnedMessages)) push(pinnedMessages, r.topic_id, r.message_id);
     const disabledSources = new Map<string, string[]>();
-    for (const r of stmts.getAllTopicDisabledSources.all() as { topic_id: string; source_id: string }[]) push(disabledSources, r.topic_id, r.source_id);
+    for (const r of read<{ topic_id: string; source_id: string }>(stmts.getAllTopicDisabledSources, stmts.getHalfTopicDisabledSources)) push(disabledSources, r.topic_id, r.source_id);
+    const subagentSql = `SELECT session_key, parent_session_key FROM subagents WHERE runtime = 'topics' AND session_key IS NOT NULL`;
+    const subagentRows = half === null
+      ? attemptSubagentParents(subagentSql)
+      : attemptSubagentParents(`${subagentSql} AND session_key IN (SELECT session_key FROM topics WHERE archived = ?)`, half);
     return {
       links,
       contextFiles,
       pinnedMessages,
       disabledSources,
-      forks: new Map((stmts.getAllChatForks.all() as ChatForkSql[]).map((r) => [r.session_key, r])),
+      forks: new Map(read<ChatForkSql>(stmts.getAllChatForks, stmts.getHalfChatForks).map((r) => [r.session_key, r])),
       globalOrchestratorTopicIds: listGlobalOrchestratorTopicIds(db),
       subagentParents: new Map(
-        (attemptSubagentParents(`SELECT session_key, parent_session_key FROM subagents WHERE runtime = 'topics' AND session_key IS NOT NULL`) as Array<{ session_key: string; parent_session_key: string }>)
+        (subagentRows as Array<{ session_key: string; parent_session_key: string }>)
           .map((r) => [r.session_key, r.parent_session_key]),
       ),
+      adoptedChats: new Set(
+        (attemptSubagentParents(`SELECT session_key FROM subagents WHERE adopted_at IS NOT NULL AND session_key IS NOT NULL`) as Array<{ session_key: string }>)
+          .map((r) => r.session_key),
+      ),
     };
+  }
+
+  // The scans leave `system_prompt` out (see `topicScanColumns`): the prompt is
+  // read by id the first time someone asks, so a caller that reads or re-saves
+  // `systemPrompt` sees exactly what the row holds. Assigning replaces the value.
+  function defineLazySystemPrompt(topic: Topic): void {
+    let loaded = false;
+    let value: string | undefined;
+    Object.defineProperty(topic, "systemPrompt", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (!loaded) {
+          const row = stmts.getTopicSystemPrompt.get(topic.id) as { system_prompt: string | null } | null;
+          value = row?.system_prompt || undefined;
+          loaded = true;
+        }
+        return value;
+      },
+      set(next: string | undefined) {
+        value = next;
+        loaded = true;
+      },
+    });
   }
 
   // --- Helper: Convert SQLite topic row to Topic object ---
   // `rels` (supplied by loadTopics) reads relations from pre-grouped maps;
   // without it each relation is a per-id sub-query (single-topic read path).
   // `any`: a full topics-table row; typing its ~20 nullable columns would force casts that hide drift.
-  function rowToTopic(row: any, rels?: TopicRelations): Topic {
+  function rowToTopic(row: any, rels?: TopicRelations, listShape = false): Topic {
     const topic: Topic = {
       id: row.id,
       name: row.name,
@@ -255,8 +303,24 @@ export function createAppContext(baseDir: string): AppContext {
     const subagentOf = rels
       ? rels.subagentParents.get(row.session_key)
       : (attemptSubagentParents(`SELECT parent_session_key FROM subagents WHERE runtime = 'topics' AND session_key = ? LIMIT 1`, row.session_key)[0] as { parent_session_key?: string } | undefined)?.parent_session_key;
-    if (subagentOf) topic.subagentOf = subagentOf;
-    if (row.system_prompt) topic.systemPrompt = row.system_prompt;
+    // A chat moved under a parent by hand is projected apart: it nests like a
+    // child, but every rule the client keeps for spawned chats (off the tab
+    // bar, the Stop guard) is not for a chat a person opened.
+    const adopted = subagentOf && (rels
+      ? rels.adoptedChats.has(row.session_key)
+      : attemptSubagentParents(`SELECT 1 AS one FROM subagents WHERE adopted_at IS NOT NULL AND session_key = ? LIMIT 1`, row.session_key).length > 0);
+    if (subagentOf && adopted) topic.adoptedBy = subagentOf;
+    else if (subagentOf) topic.subagentOf = subagentOf;
+    if ("system_prompt" in row) {
+      if (row.system_prompt) topic.systemPrompt = row.system_prompt;
+    } else if (row.has_system_prompt) {
+      // The list shape answers "is there a prompt" from the row header and
+      // stops there. A lazy getter here would be read back by whoever drops
+      // the field (`const { systemPrompt, ...rest }` calls it): one query per
+      // row, each into the prompt's overflow pages, on the loop.
+      if (listShape) topic.hasSystemPrompt = true;
+      else defineLazySystemPrompt(topic);
+    }
     if (row.project_path) topic.projectPath = row.project_path;
     if (row.sort_order !== undefined) topic.sortOrder = row.sort_order;
     // `ask` NON si omette più. Veniva trattato come «il default», quindi non
@@ -288,6 +352,8 @@ export function createAppContext(baseDir: string): AppContext {
     // standalone (migration 044). Only attached when truthy so legacy/normal
     // rows round-trip unchanged through inspector serializers.
     if (row.standalone) topic.standalone = true;
+    // listed (migration 20261214203457). Only attached when truthy.
+    if (row.listed) topic.listed = true;
     // mcp_policy (migration 049). NULL omitted: inherit-the-fleet default.
     if (row.mcp_policy) topic.mcpPolicy = row.mcp_policy;
     // browser_state (migration 075). Prima non aveva colonna: l'hook onNavigate
@@ -384,6 +450,8 @@ export function createAppContext(baseDir: string): AppContext {
         // standalone (migration 044). 1 = keep project_path (cwd) but present as
         // a standalone task workspace / loose tab, never a project node.
         $standalone: topic.standalone ? 1 : 0,
+        // listed (migration 20261214203457): a chat created for the person.
+        $listed: topic.listed ? 1 : 0,
         // mcp_policy (migration 049). NULL = inherit fleet; 'bridge-only' =
         // dispatch-scoped session (topics bridge only, reduced tool profile).
         $mcp_policy: topic.mcpPolicy || null,
@@ -782,19 +850,34 @@ export function createAppContext(baseDir: string): AppContext {
    * (bulk archive, context assembly, the CLI).
    */
   function loadTopics(filter?: TopicsFilter): TopicsData {
-    const statement = filter?.archived === undefined
+    const archived = filter?.archived;
+    const listShape = !!filter?.listShape;
+    const statement = archived === undefined
       ? stmts.getAllTopics
-      : filter.archived ? stmts.getArchivedTopics : stmts.getLiveTopics;
+      : listShape
+        ? (archived ? stmts.getArchivedTopicList : stmts.getLiveTopicList)
+        : (archived ? stmts.getArchivedTopics : stmts.getLiveTopics);
     const rows = statement.all() as DbRow[];
     // Batch-load every relation once (1 + 5 scans) instead of 5 sub-queries per
     // topic — GET /api/topics is the hot UI-hydration path, hit on every load /
-    // reconnect, and this DB carries ~hundreds of topics.
-    const rels = buildTopicRelations();
+    // reconnect, and this DB carries ~hundreds of topics. The live half reads
+    // only its own relations.
+    const rels = buildTopicRelations(archived === false);
     const topics: Record<string, Topic> = {};
     for (const row of rows) {
-      topics[row.id] = rowToTopic(row, rels);
+      topics[row.id] = rowToTopic(row, rels, listShape);
     }
     return { topics };
+  }
+
+  /** How many topics there are, archived included: the `sortOrder` of a new one. */
+  function countTopics(): number {
+    return (stmts.countTopics.get() as { n: number }).n;
+  }
+
+  /** The ids of the topics bound to one project folder, archived included. */
+  function topicIdsInProject(projectPath: string): string[] {
+    return (stmts.getTopicIdsByProjectPath.all(projectPath) as Array<{ id: string }>).map((row) => row.id);
   }
 
   /**
@@ -1440,7 +1523,7 @@ export function createAppContext(baseDir: string): AppContext {
     APP_DATA_DIR, SESSIONS_DIR, MESSAGES_DIR, BASE_DIR: baseDir, STATE_DIR,
     activeStreams, turnLedger, currentStreamActions: () => streamActionFeed.current(), wsClients, deviceSockets,
     broadcast, broadcastToAll, broadcastProject, broadcastToProjectViewers, broadcastToTopic, broadcastToTopicSubscribers, sendToDevice, closeDeviceSockets, setGuestBroadcastFilter,
-    loadTopics, saveTopics, saveSingleTopic,
+    loadTopics, countTopics, topicIdsInProject, saveTopics, saveSingleTopic,
     getTopicById, getTopicBySessionKey, setTopicBrowserState, touchTopicActivity,
     loadUnread, saveUnread, bumpUnread, saveUnreadEntries,
     loadLocalMessages, loadThreadSkeleton, loadThreadRows, loadThreadWindow, hydrateMessageBodies, messageBodyHydrator, countMessagesBySession, saveLocalMessages, appendLocalMessage, appendImportedMessages,

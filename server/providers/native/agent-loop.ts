@@ -32,10 +32,13 @@ import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { worktreeRootDir } from "../../services/worktree-root";
+import { getAppSettings } from "../../services/app-settings";
+import { splitErasableFolders } from "../../lib/deletable-folders";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
-import { applyPromptCache } from "../prompt-cache";
+import { applyPromptCache, type PromptCacheMode } from "../prompt-cache";
 import {
   windowFor, clipToolResult, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS,
   estimateChars, DEFAULT_CHARS_PER_TOKEN, enforceImageHistoryBudget,
@@ -152,6 +155,12 @@ export interface AgentTurnOptions {
   toolContext: ToolContext;
   /** La conversazione finora. Viene ESTESA in place: è la memoria della sessione. */
   history: AgentMessage[];
+  /**
+   * How the prompt cache is marked (`prompt-cache.ts`). Default `conversation`:
+   * a session turn, continued later. `oneShot` for `complete()`, which is sent
+   * once and never continued, so writing its last message to the cache is pure cost.
+   */
+  cacheMode?: PromptCacheMode;
   /** Cosa l'agente può fare su questa macchina. Vedi `permissions.ts`. */
   autonomy?: AutonomyLevel;
   /**
@@ -350,12 +359,12 @@ export function buildRoundRequest(opts: RoundRequestOptions): { body: Record<str
   // cache_control may be provided. Found 5». Un turno che muore al quinto giro
   // per un'ottimizzazione di costo: il modo peggiore di risparmiare.
   stripMessageCacheMarks(opts.history);
-  applyPromptCache(body as never);
+  applyPromptCache(body as never, { mode: opts.cacheMode });
   return { body, longWindow };
 }
 
 /** What a request body is made of: the loop's options, or the keep-alive's copy of them. */
-export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools">;
+export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools" | "cacheMode">;
 
 function apiHeaders(token: string, longWindow: boolean, workspace?: string | null): Record<string, string> {
   return {
@@ -553,6 +562,27 @@ async function streamOnce(
   const partialArgs = new Map<number, { at: number; value?: string }>();
   /** Indexes of the reasoning blocks announced and not closed yet, to close the right one. */
   const openThinking = new Set<number>();
+  /**
+   * Per text block: how many of its characters the handler has been given.
+   *
+   * THE HANDLER IS THE ONLY DOOR TO THE ROW. The chat route writes what
+   * `onTextDelta` hands it and nothing else, while the round's `blocks` go to
+   * the history. Text that reached a block by any way other than a
+   * `text_delta` (a `content_block_start` that already carries it) went to the
+   * history and never to the row: the model had answered, the chat showed an
+   * empty message after the tools (card b0fb391e). Every text block is
+   * therefore delivered whole, at its start, on every delta and at its stop.
+   */
+  const deliveredText = new Map<number, number>();
+  const deliverText = (index: number) => {
+    const block = blocks[index];
+    if (block?.type !== "text") return;
+    const text = block.text ?? "";
+    const sent = deliveredText.get(index) ?? 0;
+    if (text.length <= sent) return;
+    deliveredText.set(index, text.length);
+    handler.onTextDelta(text.slice(sent), currentText(blocks));
+  };
   let stopReason: string | null = null;
   let stopDetails: StopDetails | null = null;
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
@@ -611,6 +641,7 @@ async function streamOnce(
               partialJson.set(ev.index, "");
               handler.onToolStart(b.id, b.name, {});
             }
+            deliverText(ev.index);
             break;
           }
 
@@ -618,8 +649,10 @@ async function streamOnce(
             const d = ev.delta ?? {};
             const block = blocks[ev.index];
             if (d.type === "text_delta") {
-              if (block) block.text = (block.text ?? "") + d.text;
-              handler.onTextDelta(d.text, currentText(blocks));
+              if (block) {
+                block.text = (block.text ?? "") + d.text;
+                deliverText(ev.index);
+              } else handler.onTextDelta(d.text, currentText(blocks));
             } else if (d.type === "thinking_delta") {
               if (block) block.thinking = (block.thinking ?? "") + d.thinking;
               // The sign the client reserves the reasoning row on, with the FIRST
@@ -665,6 +698,7 @@ async function streamOnce(
 
           case "content_block_stop": {
             if (openThinking.delete(ev.index)) handler.onThinkingEnd?.();
+            deliverText(ev.index);
             const raw = partialJson.get(ev.index);
             if (raw !== undefined && blocks[ev.index]) {
               // TRUNCATED ARGUMENTS ARE REPORTED, NOT FAKED INTO AN EMPTY OBJECT.
@@ -723,6 +757,8 @@ async function streamOnce(
     );
   }
 
+  // A stream that ended without closing a text block still owes its text.
+  blocks.forEach((_, index) => deliverText(index));
   return { blocks: blocks.filter(Boolean), stopReason, stopDetails, usage };
 }
 
@@ -1061,7 +1097,8 @@ export async function runAgentTurn(
   // What THIS turn may `rm` beyond the generic `/tmp` exception (RT-07): its
   // scratch folder plus what it creates, grown below and read by the NEXT `decide`.
   const turnCreatedPaths = new Set<string>();
-  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT };
+  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT, worktreeRoot: worktreeRootDir(),
+    deletableFolders: splitErasableFolders(getAppSettings().agentDeletableFolders) };
   let compactedForNextRequest = false;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
@@ -1363,6 +1400,14 @@ export async function runAgentTurn(
       // Si esce SUBITO, con la prosa già scritta e la causa che viaggia nel
       // segnale: il cartello lo compone `cancelledNotice` a valle.
       if (opts.signal?.aborted) {
+        // The calls that already ran are facts a Stop does not undo (a delete
+        // stays deleted), so their results join the history before leaving.
+        // Left in this local array, the next turn's repair
+        // (`pruneDanglingToolUses`) dropped every call of the round and the
+        // model redid them from the first one: topic:a8e641bb, 2026-12-15,
+        // three Google writes sent twice. Calls that never started stay
+        // unanswered, and only those are pruned.
+        opts.history.push({ role: "user", content: results });
         const causa = stopCauseFromSignal(opts.signal);
         const end: TurnEndInfo = causa ? { end: "cancelled", cause: causa } : { end: "cancelled" };
         handler.onAborted?.({ result: finalText, turnEnd: end, usage: toProviderUsage(total) });

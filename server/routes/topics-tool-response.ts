@@ -11,6 +11,9 @@ import { markAnswerOwed } from "../lib/owed-answers";
 import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
+import { approvalComment, approvalsInAnswer, cleanApproveTaskIds, type CardApprovalOutcome } from "../lib/chat-card-approval";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { answersConfirm, isOutboundConfirmationTool, outboundHoldOfSession } from "../lib/outbound-gate";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
 export function createToolResponseRoutes(
@@ -25,7 +28,22 @@ export function createToolResponseRoutes(
   /** How far back an answer looks for its question when the short window misses it. */
   const QUESTION_LOOKBACK_ROWS = 400;
 
-  return async function toolResponseRoutes(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
+  return async function toolResponseRoutes(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
+    // --- The cards an option approves, seen before the click (card be52a064) ---
+    //
+    // An `ask_user_question` option may carry `approve_task_ids`; its label alone ("Yes, go ahead")
+    // does not say which cards picking it approves. The panel asks here, for the chat that asked,
+    // and lists each card under the option with its title and link. The verdict is the same check
+    // the answer runs before writing an ok, so a card the panel marks as not approvable is one the
+    // click will not approve either.
+    if (method === "GET" && pathname === "/api/chat/approvable-cards") {
+      const sessionKey = url.searchParams.get("sessionKey") ?? "";
+      const ids = cleanApproveTaskIds((url.searchParams.get("ids") ?? "").split(","));
+      if (!sessionKey) return errorResponse(400, "sessionKey required");
+      const check = ctx.approvableCards;
+      return json({ cards: check ? check(sessionKey, ids) : ids.map((taskId) => ({ taskId, verdict: "not_found" })) });
+    }
+
     // --- Tool response (resume a paused AskUserQuestion / MCP elicitation) ---
     //
     // Companion endpoint to the `onUserInputRequired` callback wired into
@@ -116,6 +134,13 @@ export function createToolResponseRoutes(
       // announced in the window, and then nothing is written: never "the last
       // row" instead.
       const toolRowId = rowCarryingTool(recentRows, toolCallId, decodeCol);
+      // THE CONFIRMATION OF A MAIL OR A GOOGLE WRITE IS THE PERSON'S, SIGNED: an agent that clicks its own
+      // confirm button would send what nobody read. Cancelling, and any other answer, stays open to everyone.
+      const confirmsASend = response.kind === 'questions' && answersConfirm(response.answers)
+        && ((!!toolRowId && isOutboundConfirmationTool(storedToolCall(recentRows, toolCallId, decodeCol)?.name)) || outboundHoldOfSession(sessionKey));
+      if (confirmsASend && !(await isVerifiedPerson(req, db))) {
+        return json(personOnlyBody("confirming a mail or a Google write"), 403);
+      }
       // And in the timeline of the turn that asked, if it still writes: its
       // next write rewrites the row from there (lib/turn-body-flush.ts).
       const patchToolRow = (patch: Partial<ToolCall>) => {
@@ -235,9 +260,23 @@ export function createToolResponseRoutes(
             content: answerAsNextMessage(questionTexts(asked), late),
           });
         };
+        // A PERSON'S ANSWER THAT NAMES CARDS IS THEIR OK ON THEM (card 0f97cbaa). Only when the
+        // request is the person's (the interface, no agent credential): an agent answering its own
+        // panel delivers the answer, never an approval. Best effort: the answer is delivered anyway.
+        const approveNamedCards = async (): Promise<CardApprovalOutcome[]> => {
+          const approve = ctx.approveCardAsPerson;
+          if (!asked || !approve || !(await isVerifiedPerson(req, db))) return [];
+          const outcomes: CardApprovalOutcome[] = [];
+          for (const a of approvalsInAnswer(asked.args, answers)) {
+            try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name), sessionKey })); }
+            catch (err) { outcomes.push({ taskId: a.taskId, outcome: "held", reason: err instanceof Error ? err.message : String(err) }); }
+          }
+          return outcomes;
+        };
         if (route === 'message') {
           deliverAsMessage(answers);
-          return json({ ok: true, submittedAt, deliveredAs: 'message' });
+          const cardApprovals = await approveNamedCards();
+          return json({ ok: true, submittedAt, deliveredAs: 'message', ...(cardApprovals.length ? { cardApprovals } : {}) });
         }
         // Unblock the bridge handler → it returns the answers as its tool
         // result → the CLI resumes the turn. Bound to this panel and its
@@ -275,7 +314,8 @@ export function createToolResponseRoutes(
           status: 'running',
           userResponse: normalised,
         });
-        return json({ ok: true, submittedAt });
+        const cardApprovals = await approveNamedCards();
+        return json({ ok: true, submittedAt, ...(cardApprovals.length ? { cardApprovals } : {}) });
       }
 
       // --- Approvazione di un piano ---

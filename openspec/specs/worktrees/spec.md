@@ -88,6 +88,11 @@ The system SHALL provide an automatic worktree-name generator that produces dist
 - **THEN** after 5 collisions the generator SHALL append a 4-char hex suffix → `lyrical-cobra-3a7f`
 - **AND** the resulting string SHALL still match `^[a-z]+-[a-z]+(-[0-9a-f]{4})?$`
 
+#### Scenario: Generator skips a name whose branch already exists
+- **GIVEN** a card of the board, open or finished, once named the branch `topics/lyrical-cobra`, or the repository has that branch locally or as `origin/topics/lyrical-cobra`
+- **WHEN** the generator draws `lyrical-cobra`
+- **THEN** it SHALL count it as a collision and draw again
+
 #### Scenario: User can override the generated name at create time
 - **GIVEN** the generator suggests `mural-polio`
 - **WHEN** the user edits the name field to `feature-auth-redesign`
@@ -316,9 +321,9 @@ An error inside the pass SHALL NOT propagate: the sweep must never take the
 server down with it.
 
 #### Scenario: uncommitted work on a closed task
-- **GIVEN** a `done` task whose worktree holds real uncommitted changes
-- **THEN** the action SHALL NOT be `reap`
-- **AND** the changes SHALL be committed to the branch first when that is possible
+- **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
+- **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
+- **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
 
 #### Scenario: clean but unmerged
 - **GIVEN** a clean worktree whose branch is not in `main`
@@ -373,8 +378,9 @@ A free-checkout that fails SHALL fall back to keeping the worktree.
 
 ### Requirement: WORKTREE-11 — The residue is put somewhere safe before the door closes
 
-When a worktree holds uncommitted work that the sweep would otherwise have to
-keep forever, the system SHALL be able to commit that work to its own branch,
+When an ORPHAN worktree (no task claims it) holds uncommitted work that the
+sweep would otherwise have to keep forever, the system SHALL be able to commit
+that work to its own branch,
 so the directory stops being the only copy. Measured 2026-08-19: 191 worktrees,
 none collected, 137 held for "uncommitted changes", roughly 6 GB duplicated
 forever under closed tasks.
@@ -397,10 +403,11 @@ nothing.
 The commit SHALL respect `.gitignore` and SHALL bypass hooks: a red gate here is
 EXPECTED — this is a rescue, not a delivery.
 
-#### Scenario: dirty worktree on a closed task
-- **GIVEN** a terminal task whose worktree has uncommitted changes and a live branch
+#### Scenario: dirty orphan worktree
+- **GIVEN** a worktree no task claims, with uncommitted changes and a live branch
 - **THEN** the changes SHALL be committed with the fixed subject
 - **AND** only then MAY the checkout be freed
+- **AND** a `done` or archived task's dirty worktree SHALL NOT be committed: WORKTREE-09 keeps it
 
 #### Scenario: a conflict with no operation in progress
 - **GIVEN** a worktree whose index carries conflict markers after a failed `stash pop`
@@ -642,6 +649,10 @@ that was read.
 - **GIVEN** a branch on origin whose only card is done and whose tip is not in main
 - **THEN** a local archive tag SHALL be created, then the branch deleted with a lease on that tip
 
+#### Scenario: finished card's name reused by live work
+- **GIVEN** a branch on origin whose cards are all done, whose tip is not in main, is not a commit the cards recorded and was committed more than an hour after the last of them closed
+- **THEN** the branch SHALL stay on origin, untagged, like a branch no card owns
+
 ### Requirement: WORKTREE-18 — A card that declares a wait keeps the branch it worked on
 
 When an agent declares a wait, the card SHALL write the branch of its worktree
@@ -659,6 +670,52 @@ from main.
 - **GIVEN** a card with `prior_branch` set and a worktree branch with no commits ahead of main
 - **WHEN** the agent declares a wait
 - **THEN** `prior_branch` SHALL keep its value
+
+### Requirement: WORKTREE-19 — A worktree idle for N days goes, and its regenerable folders go first
+
+On 2026-12-16 `~/.topics/worktrees` held ~215 GB across 253 worktrees while the
+nightly job reported "193 worktrees, 0 orphans": WORKTREE-16 only sweeps the
+worktrees nobody owns, so an idle worktree with a branch and a card attached was
+nobody's job. The same nightly pass (`scripts/worktree-orphans.ts --apply`) SHALL
+then read every worktree of every known repository and, by idle time (the latest
+of the last commit, the reflog of HEAD and the mtime of the changed files):
+
+- after `slimAfterHours` (default 24) SHALL free the regenerable folders
+  (`slimWorktree`: node_modules that are not symlinks, .next, `dist` next to a
+  `package.json` without precious files inside, cargo's `target`, test-results,
+  playwright-report), keeping the worktree and every file git knows. Cargo's
+  `target` next to a `Cargo.toml` SHALL go through `cargo clean --target-dir` when
+  cargo is found (`$CARGO`, PATH, then `~/.cargo/bin`, since launchd's PATH is
+  bare), and through `rm` when cargo is missing or fails; the report SHALL count
+  how many went through `cargo clean` (`slimmed.cargoCleaned`);
+- after `removeAfterDays` (default 7, `--idle-days` or `TOPICS_WORKTREE_IDLE_DAYS`)
+  SHALL remove it with `git worktree remove` (never `--force`, the branch stays)
+  only when: no change and no untracked file; `origin/<branch>` is the same commit
+  or HEAD is in main; no card in backlog / todo / in_progress / review uses it
+  (through its row or its delivery branch; backlog and todo are queued, as in
+  `worktree-gc.ts`); no process has a file open inside, asked again with a fresh
+  lsof right before the removal; no ignored file
+  of its own (`own-ignored-file.ts`). When one of these fails it SHALL be slimmed
+  and kept, and the reason counted.
+
+A worktree with commits found nowhere else (not on origin, not in main, no merged
+pull request with that tip) SHALL NOT be touched, not even slimmed, only reported.
+A probe that does not answer (lsof, git, the card database) SHALL count as a
+reason to keep; a HEAD git cannot resolve SHALL NOT be read as "in main", the
+worktree SHALL be left alone. The round SHALL be switched off, touching nothing,
+by `TOPICS_WORKTREE_IDLE_SWEEP=off` (or `0`, `false`, `no`) or by a file named
+`disabled` in the report directory, and its report SHALL say why (`off`). Every round SHALL write what it freed and what it skipped, with
+the reason, as counts, to `~/.topics/worktree-sweep/last.json` and
+`history.jsonl` (`TOPICS_WORKTREE_SWEEP_DIR`).
+
+#### Scenario: a synthetic tree of worktrees
+- **GIVEN** worktrees idle 8 days: one clean and published, one with unpublished
+  commits, one with an untracked file, one used by an active card, one with a
+  process holding a file inside; and one idle 2 days with regenerable folders
+- **WHEN** the round runs
+- **THEN** only the clean published one SHALL be gone, the unpublished one SHALL
+  be flagged and untouched, and the regenerable folders of the 2-day one SHALL be
+  gone with the worktree still there
 
 ### Requirement: WORKTREE-STD-01 — La radice delle worktree e i suoi tetti sono impostazioni della macchina
 **Intersects:** KANBAN-76
@@ -687,7 +744,7 @@ I checkout temporanei di land, realign, misura di integrazione e controlli dei n
 ### Requirement: WORKTREE-STD-03 — Il GC guarda la radice e le righe insieme, e non rimuove mai lavoro vivo
 **Intersects:** WORKTREE-09, KANBAN-76
 
-Il GC SHALL unire la lettura della radice (`{radice}/*/*`, esclusa `_scratch`), le righe del DB e `git worktree list --porcelain -z` dei progetti noti, e classificare ogni cartella: unita e pulita (reap), ferma da più dei giorni impostati (archive-then-free), orfana con `.git` (registrata e poi giudicata), fantasma senza `.git` e fuori da git (rimossa, età minima 24 ore), riga senza cartella, errori compresi (riga chiusa), fuori radice (solo inventario, rimozione solo su richiesta con anteprima). Il GC NON SHALL mai rimuovere una worktree lockata da altri, sporca, con commit non raggiungibili da un altro ref, con card attiva, né una cartella senza riga o una riga in errore più giovane di 24 ore, e SHALL scrivere `refs/topics/archive/<task>` (`wt-<id>` se la riga non ha task) prima di liberare o abbandonare un checkout e rimuovere solo con `git worktree remove` (il `rm` vale solo per i fantasmi: senza `.git`, non elencati da git, a due livelli sotto la radice, mai un link). `create` SHALL scrivere il marcatore `.git/worktrees/<id>/topics-owner` (mai `git config`) e prendere `git worktree lock --reason topics:<nome>`, che `delete` toglie prima di rimuovere; un lock con un'altra ragione NON SHALL mai essere tolto e `delete` lo rifiuta. Una riga che fallisce 3 passate di fila SHALL essere lasciata stare fino al riavvio. Il GC SHALL girare 120 s dopo l'avvio, ogni 30 minuti e a ogni `create` oltre il tetto, e `POST /__daemon/worktree-gc?dryRun=1` SHALL elencare per cartella classe, azione e peso senza toccare niente.
+Il GC SHALL unire la lettura della radice (`{radice}/*/*`, esclusa `_scratch`), le righe del DB e `git worktree list --porcelain -z` dei progetti noti, e classificare ogni cartella: unita e pulita (reap), ferma da più dei giorni impostati (archive-then-free), orfana con `.git` (registrata e poi giudicata), fantasma senza `.git` e fuori da git (rimossa, età minima 24 ore), riga senza cartella, errori compresi (riga chiusa), fuori radice (solo inventario, rimozione solo su richiesta con anteprima). Il GC NON SHALL mai rimuovere una worktree lockata da altri, sporca, con commit non raggiungibili da un altro ref, con card attiva, né una cartella senza riga o una riga in errore più giovane di 24 ore, e SHALL scrivere `refs/topics/archive/<task>` (`wt-<id>` se la riga non ha task) prima di liberare o abbandonare un checkout e rimuovere solo con `git worktree remove` (il `rm` vale solo per i fantasmi: senza `.git`, non elencati da git, a due livelli sotto la radice, mai un link). `create` SHALL scrivere il marcatore `.git/worktrees/<id>/topics-owner` (mai `git config`) e prendere `git worktree lock --reason topics:<nome>`, che `delete` toglie prima di rimuovere; un lock con un'altra ragione NON SHALL mai essere tolto e `delete` lo rifiuta. Una riga che fallisce 3 passate di fila SHALL essere lasciata stare per 6 ore e poi riprovata (non più «fino al riavvio»: un nodo non si riavvia mai, e il 18/12 il PC teneva 28 worktree di card done con il disco sotto il pavimento); il worktree pulito di una card done o archiviata SHALL essere rimosso col suo lock `topics:`. Il GC SHALL girare 120 s dopo l'avvio, ogni 30 minuti e a ogni `create` oltre il tetto, e `POST /__daemon/worktree-gc?dryRun=1` SHALL elencare per cartella classe, azione e peso senza toccare niente.
 
 #### Scenario: l'anteprima non cambia niente
 - **GIVEN** una radice con una worktree unita, una sporca e una fantasma
@@ -712,6 +769,11 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 - **GIVEN** `cargo_target_mode = shared`
 - **WHEN** parte un agente su una worktree del progetto `p`
 - **THEN** il suo ambiente SHALL avere `CARGO_TARGET_DIR` uguale a `{radice}/_cache/cargo/p`
+
+#### Scenario: worktree fuori tabella
+- **GIVEN** `cargo_target_mode = shared` e una worktree sotto la radice creata con `git worktree add`, senza riga in `worktrees`
+- **WHEN** parte un agente con quella cartella come cwd
+- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR` già impostato dall'utente SHALL restare intatto
 
 ### Requirement: WORKTREE-STD-05 — Una worktree non è mai un progetto
 **Intersects:** TOPIC-WT-02
@@ -777,7 +839,7 @@ Il confronto fra una cartella e i cwd vivi (terminali, sottoagenti, processi avv
 ### Requirement: WORKTREE-STD-11 — Il nodo riferisce, il primario decide la policy, il nodo esegue
 **Intersects:** MACHINE-02
 
-Ogni server Topics SHALL restare l'unico che scrive la propria tabella `worktrees` e tocca il proprio disco; il primario SHALL tenere solo un riepilogo per macchina in `machines.worktree_summary` (`{supported, summary:{root, count, bytes, rootFreeGb, foreign, ghosts, orphans, scanMs, at}}`), scritto dal giro di heartbeat e solo quando cambia. `GET /api/version` SHALL dichiarare `worktreeStandard: 1`; un nodo che non lo dichiara SHALL essere registrato come vecchio e saltato senza chiamarlo e senza errore, e la UI SHALL dirlo. Sul nodo: `GET /api/nodes/worktrees[?list=1]` SHALL rispondere subito con l'ultima misura (nulla finché non c'è la prima; una misura scaduta ne avvia una nuova in background, una alla volta); `PUT /api/nodes/worktree-policy` (`root`, `maxPerProject`, `diskFloorGb`, `gcForeign`, `abandonDays`, `cargoTargetMode`, `dryRun?`) SHALL scrivere nelle impostazioni del nodo con le stesse regole di `PUT /api/app-settings`, e una policy fuori schema (chiave ignota, tipo sbagliato, valore rifiutato, corpo vuoto o non oggetto) SHALL dare 400 senza scrivere niente; `POST /api/nodes/worktrees/gc` SHALL lanciare la passata del nodo, e con `dryRun=1` SHALL restituire l'anteprima senza scrivere niente. Nessuna rotta SHALL rimuovere un percorso ricevuto dal chiamante: l'unica rimozione è la passata del GC del nodo col suo contratto di sicurezza. Le tre rotte SHALL accettare solo la credenziale del primario che tiene il canale del nodo o il proprietario della macchina; una credenziale delegata SHALL essere rifiutata con 403 prima di qualunque effetto, anche col ruolo di proprietario, e così un ospite. Sul primario `GET /api/machines/worktrees` SHALL dare una riga per macchina (questa per prima, misurata qui) e `PUT /api/machines/:id/worktree-policy` / `POST /api/machines/:id/worktree-gc` SHALL controllare la forma della policy prima di chiamare il nodo e inoltrare con la credenziale del nodo, mai con una delegata. Impostazioni > Worktree SHALL mostrare per ogni macchina worktree, GB, spazio libero sotto la radice e «fuori radice».
+Ogni server Topics SHALL restare l'unico che scrive la propria tabella `worktrees` e tocca il proprio disco; il primario SHALL tenere solo un riepilogo per macchina in `machines.worktree_summary` (`{supported, summary:{root, count, bytes, rootFreeGb, foreign, ghosts, orphans, scanMs, at}}`), scritto dal giro di heartbeat e solo quando cambia. `GET /api/version` SHALL dichiarare `worktreeStandard: 1`; un nodo che non lo dichiara SHALL essere registrato come vecchio e saltato senza chiamarlo e senza errore, e la UI SHALL dirlo. Sul nodo: `GET /api/nodes/worktrees[?list=1]` SHALL rispondere subito con l'ultima misura (nulla finché non c'è la prima; una misura scaduta ne avvia una nuova in background, una alla volta); `PUT /api/nodes/worktree-policy` (`root`, `maxPerProject`, `diskFloorGb`, `gcForeign`, `abandonDays`, `cargoTargetMode`, `dryRun?`) SHALL scrivere nelle impostazioni del nodo con le stesse regole di `PUT /api/app-settings`, e una policy fuori schema (chiave ignota, tipo sbagliato, valore rifiutato, corpo vuoto o non oggetto) SHALL dare 400 senza scrivere niente; `POST /api/nodes/worktrees/gc` SHALL lanciare la passata del nodo e rispondere entro 5 secondi: col risultato se la passata è finita, altrimenti 202 `started` mentre la passata continua in background; dal primario `worktreeGc` SHALL usare il timeout lungo di consegna, così una passata lenta NON SHALL mai risultare «unreachable»; con `dryRun=1` SHALL restituire l'anteprima senza scrivere niente. Nessuna rotta SHALL rimuovere un percorso ricevuto dal chiamante: l'unica rimozione è la passata del GC del nodo col suo contratto di sicurezza. Le tre rotte SHALL accettare solo la credenziale del primario che tiene il canale del nodo o il proprietario della macchina; una credenziale delegata SHALL essere rifiutata con 403 prima di qualunque effetto, anche col ruolo di proprietario, e così un ospite. Sul primario `GET /api/machines/worktrees` SHALL dare una riga per macchina (questa per prima, misurata qui) e `PUT /api/machines/:id/worktree-policy` / `POST /api/machines/:id/worktree-gc` SHALL controllare la forma della policy prima di chiamare il nodo e inoltrare con la credenziale del nodo, mai con una delegata. Impostazioni > Worktree SHALL mostrare per ogni macchina worktree, GB, spazio libero sotto la radice e «fuori radice».
 
 #### Scenario: chi può chiedere
 - **GIVEN** le tre rotte del nodo
@@ -845,3 +907,65 @@ Ogni cartella che nasce dentro la radice da una porta che non è il `create` di 
 - **GIVEN** un nodo con la home `/data/home`
 - **WHEN** il primario gli manda come radice `/data/home`, `/data`, la sua cartella temporanea o `/data/home/Documents` non vuota senza sentinella
 - **THEN** la risposta SHALL essere 400 col codice del rifiuto e le impostazioni del nodo SHALL restare identiche
+
+### Requirement: WORKTREE-20 — A worktree goes once the session that owned it cannot be resumed
+
+A session that owned a worktree of its own and is over FOR GOOD hands it back without
+waiting for the idle days of WORKTREE-19, and the branch stays. Over for good means a
+sub-agent stopped, lost or retired for longer than its 24-hour resume window, or a chat
+with its own worktree explicitly archived by a person. All three sub-agent states
+can be resumed by `send_to_agent` until then, so a sibling in any of them for less
+than 24 hours protects the worktree. NOT the end of a turn: a native sub-agent is retired
+and its chat archived after every turn. The server runs a round every 30 minutes (never
+one per turn end), with no synchronous git or lsof in its process, over the folders that
+still exist inside the worktree root, and it writes one log line per round.
+
+It reuses the checks of WORKTREE-19 with the clocks off: HEAD unreadable means keep,
+no change to tracked files, no untracked file, no commit that is on neither origin nor
+main, no ignored file of its own, no card in backlog, todo, in_progress or review, and
+lsof asked LAST, right before the removal; an lsof killed by a signal or ended with a
+bad code means "unknown", so keep. It also keeps: a folder outside the worktree root, a
+`reuse` row, an unregistered folder, the main checkout, any worktree a live session
+owns BY PREFIX (a running or still-resumable sub-agent, or an unarchived chat, whose
+cwd or project folder is inside it), and worktrees of chats with an active turn.
+Once every check has passed, the processes with a working directory inside are stopped (SIGTERM,
+then SIGKILL), those outside it are not touched, and the last lsof still decides. The
+session reap can lift a Topics lock and restores it if removal fails. Other locks and
+the idle sweep's lock behavior stay as before. After removal, rows without a bound chat
+are deleted. A bound chat keeps its row and the Git reference needed for reopening.
+`TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
+
+#### Scenario: A clean, published worktree of a stopped sub-agent is removed
+- **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped and the round runs
+- **THEN** the worktree SHALL be gone, its branch SHALL remain and its row SHALL be deleted
+
+#### Scenario: The end of a turn does not remove it
+- **WHEN** a sub-agent is retired and its chat archived at the end of a turn
+- **THEN** the worktree SHALL stay
+
+#### Scenario: Unsaved changes, a local-only commit, a live process or a live owner keep it
+- **WHEN** the worktree has an unsaved change, a commit only it holds, a process with a file open inside, or a live session whose folder is inside it
+- **THEN** the worktree SHALL stay and the reason SHALL be logged
+
+#### Scenario: Stopped and lost wait the window out
+- **WHEN** a sub-agent is stopped or lost less than 24 hours ago, or a sibling is
+- **THEN** the worktree SHALL stay; at 25 hours it SHALL go
+
+#### Scenario: An open chat protects its worktree through the last probe
+- **WHEN** a chat bound to the worktree is open or reopens during the final process probe
+- **THEN** the worktree and its row SHALL stay
+
+#### Scenario: A user-archived chat gives up its checkout and resumes on the same ref
+- **GIVEN** a user archives a chat with a clean, published checkout of its own
+- **WHEN** the round runs and that chat is later reopened individually or in bulk
+- **THEN** the checkout SHALL disappear between those operations, keep its binding, and be restored at the same path on its original Git ref before the chat reopens
+- **AND** if the checkout cannot be restored, the reopen SHALL report the failure and the chat SHALL stay archived
+
+#### Scenario: The session reap respects lock ownership
+- **WHEN** the checkout passes the removal checks and is locked by Topics
+- **THEN** the round SHALL lift that lock for removal and restore it if the final probe or Git refuses
+- **AND** an unrelated lock SHALL stay in place
+
+#### Scenario: Processes inside are stopped first
+- **WHEN** the worktree passed every check and a process has its working directory inside
+- **THEN** that process SHALL be stopped before the removal, and a process outside SHALL stay alive

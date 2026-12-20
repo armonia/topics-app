@@ -179,8 +179,10 @@ interface GroupLayoutProps {
    * The tabs are at the side of the window (TABPOS-01): the project's tabs are
    * rows of the column and the window's title names the project, so a project
    * with ONE group draws no bar of its own (asked on 25/11: only the title).
-   * With a split inside the project each group keeps its bar, the only handle
-   * its cell has.
+   * With a split inside the project each cell keeps a bar, the only handle it
+   * has, holding its tab in front alone (SPLIT-03): the group's other tabs are
+   * already rows of the column, and listing them again was a second copy
+   * (18/12). With the tabs on top the bar lists the whole group, as before.
    */
   chromeless?: boolean;
   /**
@@ -265,6 +267,9 @@ export function GroupLayout({
   // side-by-side. On a phone we FLATTEN every group's panes into a single tab
   // strip and show one pane at a time (see the mobile branch in the return).
   const isMobile = useLayoutMobile();
+  // The tabs sit in the sidebar BESIDE the content: on a desktop without a tab
+  // strip. On a phone the sidebar is another screen, so the content keeps its «+».
+  const tabsBeside = chromeless && !isMobile;
 
   const { getBadgeCount } = useTabNotifications();
   const tr = useT();
@@ -1316,10 +1321,10 @@ export function GroupLayout({
               onActivate={() => {}}
               onClose={() => {}}
               onAddPane={(type, subType) => (onAddPaneWhenEmpty ?? (() => {}))(type, subType)}
-              availableTypes={emptyAvailableTypes}
+              availableTypes={tabsBeside ? NO_PANE_TYPES : emptyAvailableTypes}
               dndScope={dndScope}
               onResetLayout={canFlatten ? handleResetLayout : undefined}
-              onNewChat={onNewChatInGroup ? () => onNewChatInGroup('') : undefined}
+              onNewChat={onNewChatInGroup && !tabsBeside ? () => onNewChatInGroup('') : undefined}
             />
           </div>
         </div>
@@ -1419,7 +1424,8 @@ export function GroupLayout({
             onClose={(paneId) => onClosePane(gid, paneId)}
             onCloseImmediate={onClosePaneImmediate ? (paneId) => onClosePaneImmediate(gid, paneId) : undefined}
             onAddPane={(type, subType) => onAddPaneToGroup(gid, type, subType)}
-            availableTypes={title ? NO_PANE_TYPES : availableTypesForGroup(group.type, gid)}
+            // Tabs live in the sidebar beside (`tabsBeside`): its project "+" creates them, so no second one up here.
+            availableTypes={title || tabsBeside ? NO_PANE_TYPES : availableTypesForGroup(group.type, gid)}
             groupType={group.type}
             groupId={gid}
             dndScope={dndScope}
@@ -1431,7 +1437,7 @@ export function GroupLayout({
             // handler routes the new chat into the project's
             // existing chat group (or creates one) — it does
             // NOT add a chat into a non-chat group.
-            onNewChat={onNewChatInGroup && !title
+            onNewChat={onNewChatInGroup && !title && !tabsBeside
               ? () => onNewChatInGroup(gid)
               : undefined
             }
@@ -1494,8 +1500,10 @@ export function GroupLayout({
             and the StandaloneChatGroup header (consistent chrome row). */}
         {!bareLead && <div className={barraSub(rowIdx === 0)} onDragOverCapture={handleTabBarDragOver(gid)}>
           {leadingSlot && gid === leadingGid && <LeadingSlot node={leadingSlot} />}
-          <div className="flex-1 flex items-center min-w-0 overflow-hidden">
-          {tabBar(false)}
+          {/* As a title the tab drops its own inset (PaneTabBar, `asTitle`):
+              the row gives the 6 instead, as `cell-title-row` does. */}
+          <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? 'pl-1.5' : ''}`}>
+          {tabBar(tabsBeside)}
           </div>
         </div>}
         {bareLead && titleTaken && frontPane?.id === titleTabPaneId && titleTabSlot && createPortal(tabBar(true), titleTabSlot)}
@@ -1742,9 +1750,9 @@ export function GroupLayout({
                 onActivate={() => {}}
                 onClose={() => {}}
                 onAddPane={(type, subType) => (onAddPaneWhenEmpty ?? (() => {}))(type, subType)}
-                availableTypes={availableTypesForGroup('chat', '')}
+                availableTypes={tabsBeside ? NO_PANE_TYPES : availableTypesForGroup('chat', '')}
                 dndScope={dndScope}
-                onNewChat={onNewChatInGroup ? () => onNewChatInGroup('') : undefined}
+                onNewChat={onNewChatInGroup && !tabsBeside ? () => onNewChatInGroup('') : undefined}
               />
             </div>
           </div>

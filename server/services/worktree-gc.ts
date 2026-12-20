@@ -178,7 +178,15 @@ export function decideWorktreeReap(input: WorktreeReapInput): WorktreeReapDecisi
   // ospitarla. Committata lì, la cartella smette di essere l'unico appiglio —
   // ed è parola per parola il ragionamento che questo file fa venti righe più
   // sotto per i commit non landati. Senza il mezzo per farlo, si tiene.
+  //
+  // A CARD that is done or archived is the exception (card 06f34e5c, 18/12):
+  // its checkout with uncommitted files stays where it is, untouched. Somebody
+  // closed that card and can still open the folder and decide what those files
+  // are; sealing them in a commit and removing the folder is not the GC's call.
+  // Only an orphan (no card claims it) has its residue saved on the branch.
   if (input.hasRealDirt) {
+    const orphan = input.taskStatus === null && !input.taskArchived;
+    if (!orphan) return { action: "keep", reason: "modifiche non committate (junk escluso)" };
     if (input.canCommitResidue && input.mode === "branch" && !input.branchGone) {
       return { action: "commit-residue", reason: "modifiche non committate: si salvano sul branch, poi il checkout è una copia in più" };
     }
@@ -415,7 +423,7 @@ export interface WorktreeGcDeps {
    * a checkout (see `worktreeDirtProbe`) and the probe will never answer. The
    * decision then looks only at the branch and at main.
    */
-  realDirt: (absPath: string) => Promise<{ ok: boolean; paths: string[]; unregistered?: boolean }>;
+  realDirt: (absPath: string) => Promise<{ ok: boolean; paths: string[]; unregistered?: boolean; noGit?: boolean }>;
   /**
    * The branch's state relative to main, read from the project repo (so it's
    * correct even after the worktree dir was removed): `gone` (branch deleted),
@@ -746,11 +754,19 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       // non un default. Cartella presente ma sonda muta (`ok: false`, incluso il
       // reject) = SPORCA: chi non ha potuto guardare non ha il diritto di
       // distruggere.
-      const probe: { ok: boolean; paths: string[]; unregistered?: boolean } = present
+      const probe: { ok: boolean; paths: string[]; unregistered?: boolean; noGit?: boolean } = present
         ? await deps.realDirt(wt.absPath).catch(() => ({ ok: false, paths: [] as string[] }))
         : { ok: true, paths: [] as string[] };
       const dirt = probe.paths;
       const unregistered = probe.unregistered === true;
+      // A folder with no `.git` is broken, not "dirty" and not "clean": say so
+      // and leave it alone (nothing can be read or saved through a parent repo).
+      if (probe.noGit === true) {
+        keep("worktree rotto: manca .git");
+        deps.log(`[worktree-gc] ${wt.branchName ?? wt.id}: la cartella ${wt.absPath} non ha .git, worktree rotto, lasciato intatto`);
+        if (taskId) deps.noteOnTask?.(taskId, `⚠️ Worktree \`${wt.branchName ?? wt.id}\` rotto: la cartella non ha più il suo .git (path: \`${wt.absPath}\`). Non lo tocco e non lo leggo attraverso un repo genitore.`, { kind: "service", once: true });
+        continue;
+      }
       const taskStatus = taskId ? (t as { status: TaskStatus }).status : null;
       const taskArchived = taskId ? (t as { archived: boolean }).archived : false;
 

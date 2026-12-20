@@ -27,6 +27,16 @@ lost: the main channel keeps one pointer line, which is what the earlier
 - **WHEN** it is answered
 - **THEN** a thread SHALL be opened on that message
 
+#### Scenario: A running job is not a topic
+<!-- @covers CHTHREAD-01 -->
+Born from 15/12 in a work channel: a guest talking inside the thread of
+an eleven-hour job asked something unrelated in the main channel, and the
+answer went into that thread with a pointer.
+- **GIVEN** a person with a job still running in a thread they were writing in, and a long message of theirs in the main channel that shares no topic word with that thread
+- **WHEN** it is answered
+- **THEN** a thread SHALL be opened on that message and no pointer to the old thread SHALL be written
+- **AND** a message on the same work (a topic word of the thread title) or a short status question SHALL still continue the job's thread, with its pointer
+
 ### Requirement: CHTHREAD-02 — Progress lines and child cards follow the thread of their work
 
 #### Scenario: A progress line goes to the thread of the job
@@ -34,6 +44,12 @@ lost: the main channel keeps one pointer line, which is what the earlier
 - **GIVEN** a background job started from a thread
 - **WHEN** it posts a progress line
 - **THEN** the line SHALL go to that thread, never to the main channel, and the title SHALL NOT be cut inside a parenthesis
+
+#### Scenario: The outcome of a job with no thread opens one thread for the job
+<!-- @covers CHTHREAD-02 -->
+- **GIVEN** a background job whose own record and whose turn have no thread (18/12 night: a recap written in the main channel)
+- **WHEN** it posts its outcome or a progress line
+- **THEN** the line SHALL open one thread for that job, later lines SHALL reuse it, and the main channel SHALL stay free of it
 
 #### Scenario: A card born from another card's chat writes in the mother's thread
 <!-- @covers CHTHREAD-02 -->
@@ -49,3 +65,17 @@ lost: the main channel keeps one pointer line, which is what the earlier
 - **WHEN** it is closed
 - **THEN** the jobs and notices SHALL move to the kept thread
 - **AND** a job with the same label as one already running or finished there SHALL be cancelled without notice
+
+### Requirement: CHTHREAD-04 — A recap of works that have their threads is split into them
+
+Born from the 18/12 night (outbox 25766): a recap sent with `send-to` from a
+turn of another channel opened a thread of its own in a work channel, while
+each work it summed up already had its thread there. The person asked why it
+was written there instead of in the threads of the works.
+
+#### Scenario: A send-to recap spanning several work threads is refused with them
+<!-- @covers CHTHREAD-04 -->
+- **GIVEN** a channel with two or more threads active in the last day, and a `send-to` with no thread whose text shares a topic word with the titles of two or more of them
+- **WHEN** it is queued
+- **THEN** it SHALL be refused, naming each of those threads with its id and title, and nothing SHALL be sent
+- **AND** a `send-to` that touches only one of those threads SHALL still open its own thread as before

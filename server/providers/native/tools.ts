@@ -47,19 +47,24 @@ import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
  * in its own process (`turn-host.ts`) journals them, so the server's swap
  * freezer and budget governor see commands they would otherwise never find.
  */
-let commandWatcher: { started: (c: NativeCommandEntry) => void; ended: (pid: number) => void } | null = null;
+type CommandWatcher = { started: (c: NativeCommandEntry) => void; ended: (pid: number) => void };
+/**
+ * A SET, not a slot: a host serving several turns at once has one watcher per
+ * turn, and each one filters on its own `sessionKey`.
+ */
+const commandWatchers = new Set<CommandWatcher>();
 
-export function watchNativeCommands(w: NonNullable<typeof commandWatcher>): () => void {
-  commandWatcher = w;
-  return () => { if (commandWatcher === w) commandWatcher = null; };
+export function watchNativeCommands(w: CommandWatcher): () => void {
+  commandWatchers.add(w);
+  return () => { commandWatchers.delete(w); };
 }
 
 function trackNativeCommand(entry: NativeCommandEntry): () => void {
   const forget = registerNativeCommand(entry);
-  try { commandWatcher?.started(entry); } catch { /* the command runs anyway */ }
+  for (const w of commandWatchers) { try { w.started(entry); } catch { /* the command runs anyway */ } }
   return () => {
     forget();
-    try { commandWatcher?.ended(entry.pid); } catch { /* idem */ }
+    for (const w of commandWatchers) { try { w.ended(entry.pid); } catch { /* idem */ } }
   };
 }
 
@@ -414,6 +419,16 @@ export const CODING_TOOLS: ToolSpec[] = [
 const WORKSPACE_FREE = new Set(["todo_write", "web_fetch"]);
 export const WORKSPACE_FREE_TOOLS: ToolSpec[] = CODING_TOOLS.filter((t) => WORKSPACE_FREE.has(t.name));
 
+/** Why `cwd` cannot be a working directory, or null when it can. */
+export function missingCwd(cwd: string): string | null {
+  try {
+    if (statSync(cwd).isDirectory()) return null;
+    return `working directory is not a directory: ${cwd}`;
+  } catch {
+    return `working directory does not exist: ${cwd} (the session's folder was removed or moved; nothing was run)`;
+  }
+}
+
 async function runCommand(
   cmd: string,
   args: string[],
@@ -427,6 +442,13 @@ async function runCommand(
   // un risultato che nessuno leggerà, sul cammino di uno spegnimento che ha
   // fretta. Si risponde subito, e con la ragione.
   if (signal?.aborted) return { out: MOTIVO_ANNULLATO, code: null, annullato: true };
+  // A MISSING CWD IS NAMED, NOT LEFT TO THE SPAWN. Bun reports it as
+  // "ENOENT: no such file or directory, posix_spawn '<argv[0]>'": the binary
+  // (`/usr/sbin/taskpolicy`, `/usr/bin/nice`), which exists, and not the
+  // folder, which does not. On 18/12 that sent a coordinator chat looking at
+  // the wrong end of the chain for hours.
+  const missing = missingCwd(cwd);
+  if (missing) return { out: missing, code: null };
   // A heavy command stands in the machine-wide line first (fail-open: any
   // trouble with the broker and it just starts), and frees its place when it ends.
   const heavyLease = owner?.command && isHeavyCommand(owner.command)

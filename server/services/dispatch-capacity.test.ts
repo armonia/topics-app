@@ -346,7 +346,7 @@ describe("il pavimento sulla memoria", () => {
     ].join("\n");
 
     const gate = (vm: string) => dispatchResourceBlock(
-      "/qualunque", () => 500, held(availableMemGB(() => vm)), true, working(),
+      "/qualunque", () => 500, held(availableMemGB(() => vm, "darwin")), true, working(),
     );
 
     expect(gate(thatNight)).not.toBeNull();   // the night of 2026-09-10: refuse
@@ -355,7 +355,7 @@ describe("il pavimento sulla memoria", () => {
     // E il margine sul verso «sano» si dichiara, perche' e' sottile: se un
     // domani scendesse sotto il pavimento, il cancello smetterebbe di
     // dispacciare su una macchina in salute e questo test lo direbbe subito.
-    expect(availableMemGB(() => healthy)!).toBeGreaterThan(DISPATCH_MEM_FLOOR_GB);
+    expect(availableMemGB(() => healthy, "darwin")!).toBeGreaterThan(DISPATCH_MEM_FLOOR_GB);
   });
 
   test("P1: the probe keeps the swap TOTAL of the same `vm.swapusage` line", async () => {
@@ -374,7 +374,7 @@ describe("il pavimento sulla memoria", () => {
     // free 65536 + speculative 65536 + purgeable 65536 + file-backed 65536
     // = 4 x 65536 x 16384 / 1e9 = 4,295 GB. A unit error (pages counted as
     // bytes) would give 0,0002 and the floor would bite ALWAYS.
-    const gb = availableMemGB(() => finto);
+    const gb = availableMemGB(() => finto, "darwin");
     expect(gb).not.toBeNull();
     expect(gb!).toBeCloseTo(4.295, 2);
   });
@@ -383,7 +383,7 @@ describe("il pavimento sulla memoria", () => {
     // The sample's `Pages active` line is 700000 pages, i.e. 11,5 GB: if it
     // entered the total the floor would never bite on a full machine, which is
     // precisely the case it exists for.
-    expect(availableMemGB(() => finto)!).toBeLessThan(5);
+    expect(availableMemGB(() => finto, "darwin")!).toBeLessThan(5);
   });
 
   test("le INATTIVE non contano piu', ed e' il difetto del 10/09", () => {
@@ -410,7 +410,7 @@ describe("il pavimento sulla memoria", () => {
     const old = (4877 + 876 + 586288) * 16384 / 1e9;
     expect(old).toBeCloseTo(9.7, 1); // the number that admitted, for the record
 
-    const now = availableMemGB(() => thatNight);
+    const now = availableMemGB(() => thatNight, "darwin");
     expect(now).not.toBeNull();
     expect(now!).toBeLessThan(2);
     // And the floor bites: the verdict that never arrived that night.
@@ -435,7 +435,7 @@ describe("il pavimento sulla memoria", () => {
       "Pages occupied by compressor:            316162.",
     ].join("\n");
     const old = (49689 + 36974 + 695839) * 16384 / 1e9;
-    const now = availableMemGB(() => healthy)!;
+    const now = availableMemGB(() => healthy, "darwin")!;
     expect(old).toBeCloseTo(12.8, 1);
     expect(now).toBeCloseTo(13.4, 1);
     // The two agree within half a gigabyte: where the inactive pages REALLY are
@@ -447,9 +447,9 @@ describe("il pavimento sulla memoria", () => {
   test("un output illeggibile vale «non lo so», non una sottostima", () => {
     // A missing entry would make the total lower than the truth, i.e. a floor
     // that bites when it must not: worse than not knowing.
-    expect(availableMemGB(() => "roba che non e' vm_stat")).toBeNull();
-    expect(availableMemGB(() => "Pages free: 100.\nPages inactive: 50.")).toBeNull(); // manca page size
-    expect(availableMemGB(() => null)).toBeNull();
+    expect(availableMemGB(() => "roba che non e' vm_stat", "darwin")).toBeNull();
+    expect(availableMemGB(() => "Pages free: 100.\nPages inactive: 50.", "darwin")).toBeNull(); // manca page size
+    expect(availableMemGB(() => null, "darwin")).toBeNull();
     // "File-backed pages" has the words the other way round: read with the
     // `Pages <name>` pattern it would yield NaN, hence `null`, hence a gate that
     // stops measuring without saying so. The sample above contains it and is
@@ -460,7 +460,7 @@ describe("il pavimento sulla memoria", () => {
       "Pages speculative:                         65536.",
       "Pages purgeable:                           65536.",
     ].join("\n");
-    expect(availableMemGB(() => withoutFileBacked)).toBeNull();
+    expect(availableMemGB(() => withoutFileBacked, "darwin")).toBeNull();
   });
 
   test("le DUE righe del compressore non sono la stessa cosa, e il codice legge quella fisica", () => {
@@ -791,7 +791,8 @@ describe("the memory probe under launchd", () => {
       return "total = 15360.00M  used = 13993.56M  free = 1366.44M  (encrypted)";
     }, "darwin");
     for (const argv of spawned) expect(argv[0]!.startsWith("/")).toBe(true);
-    expect(spawned.map((a) => a[0])).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl"]);
+    // The second sysctl is the kernel's pressure level, read by the macOS pressure gate.
+    expect(spawned.map((a) => a[0])).toEqual(["/usr/bin/vm_stat", "/usr/sbin/sysctl", "/usr/sbin/sysctl"]);
     expect(sample?.swapUsedMB).toBe(13993.56);
     expect(sample?.swapins).toBe(23380813);
   });

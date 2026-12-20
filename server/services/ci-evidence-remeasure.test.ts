@@ -74,13 +74,13 @@ describe("the verdict a card is sent back with names the real red", () => {
     expect(text).toStartWith("**Checks pre-review ROSSI**");
     expect(text).toContain("e2e red on the pull request CI: e2e (5)");
     expect(text).not.toContain("Non e' un rosso del codice");
-    expect(formatChecksThreadSummary([stopped, red])).toContain("`e2e-ci`");
+    expect(formatChecksThreadSummary([stopped, red])).toContain("e2e-ci");
   });
 });
 
 describe("supersedeEarlierRounds", () => {
   const pr = (number: number, headRefName: string, card: string): OpenPullRequest => ({
-    number, url: `https://github.com/o/r/pull/${number}`, headRefName, title: `board: ${headRefName} ${cardTag(card)}`,
+    number, url: `https://github.com/o/r/pull/${number}`, headRefName, title: `board: ${headRefName} ${cardTag(card)}`, isDraft: true,
   });
 
   test("a round on a new branch closes the card's pull requests on other branches, and nothing else", async () => {

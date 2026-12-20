@@ -286,7 +286,7 @@ export function createReconcile(ctx: DispatcherCtx) {
       const topicId = t.assignedTopicId;
       if ((t.dispatchState === CHIP_WORKING || t.dispatchState === CHIP_QUEUED) && topicId) {
         let alive = true;
-        try { alive = deps.topicExists ? deps.topicExists(topicId) : true; } catch { alive = true; }
+        try { const probe = deps.topicPresent ?? deps.topicExists; alive = probe ? probe(topicId) : true; } catch { alive = true; }
         if (alive && !autoOn) {
           // The switch is off: nothing may start, but nothing is lost either.
           // The binding stays, the chip says "in coda", and the poll resumes
@@ -365,11 +365,11 @@ export function createReconcile(ctx: DispatcherCtx) {
           // 2026-09-17: 3 cards rejected on the 15th, stopped 45 hours, 44
           // restarts each, and the words still sitting unread in the thread.
           //
-          // The words themselves come from the service (`pendingHumanReopen`),
+          // The words themselves come from the service (`pendingReopen`),
           // which owns both the row that says who reopened and the record of
           // which comments a resume envelope has already carried.
           let rejection: { text: string; commentIds: string[] } | null = null;
-          try { rejection = deps.svc.pendingHumanReopen({ taskId: t.id }); }
+          try { rejection = deps.svc.pendingReopen({ taskId: t.id }); }
           catch { rejection = null; }
           // A card cut on a question its person has not answered is waiting, not
           // interrupted: the nudge would tell the agent to carry on without the

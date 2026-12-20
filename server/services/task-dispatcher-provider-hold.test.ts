@@ -112,6 +112,10 @@ function harness(defaultProvider = "topics", overrides: Partial<DispatcherDeps> 
     },
     archiveTopic: () => {}, broadcast: () => {}, log: () => {}, graceMs: 0, retryBackoffMs: 5,
     runTurn: (key, content) => new Promise<TurnEndInfo>(resolve => { turns.push({ key, content }); ends.push(resolve); }),
+    // No other engine to move to: what is measured here is the wait itself. Claude's
+    // early-stop brake now moves a card onto a free Codex whatever the length of the
+    // wait; that move is measured in task-dispatcher-fallback.test.ts.
+    fallbackOrder: () => ["claude"],
     ...overrides,
   };
   const dispatcher = createTaskDispatcher(deps);
@@ -232,6 +236,8 @@ describe("Codex hold (AGPT-01 extended)", () => {
  * thing that moves those cards is a person.
  */
 describe("a hold longer than a day", () => {
+  // Claude is held too: with no engine left to move to, the spent-plan question stays on the card.
+  beforeEach(() => { setProviderHold({ untilMs: Date.now() + 30 * 86_400_000, window: "seven_day", reason: "Claude quota exhausted" }); });
   const sixDays = () => setProviderHold({
     untilMs: Date.now() + 6 * 24 * 3_600_000, window: "usage_limit",
     reason: "Codex plan usage limit reached", provider: "codex",

@@ -51,6 +51,7 @@ async function setup() {
     { key: `task:${card.id}`, source: "card", title: "Release the build", reason: "question", class: null, due: null, since: 1, link: null, taskId: card.id },
     { key: "topic:t9", source: "chat", title: "A chat asks", reason: "chat", class: null, due: null, since: 2, link: null, taskId: null },
   ];
+  const clock = { at: "2026-12-09T09:10:00Z" };
   const digest = createDigestService({
     settings: () => parseDeliverySettings(settingsJson, {}),
     rows,
@@ -62,7 +63,7 @@ async function setup() {
     stateFile: join(dir, "decision-digest.json"),
     send: async (request) => { sent.push(request); return "delivered"; },
     postCardComment: boardCommentPoster(tasksRouter),
-    now: () => new Date("2026-12-09T09:10:00Z"),
+    now: () => new Date(clock.at),
   });
   const router = createDigestRouter({ json: (d: unknown, status = 200) => Response.json(d, { status }), readJSON: (req: Request) => req.json() } as never, { digest });
   const hit = async (method: string, path: string, body?: unknown) => {
@@ -70,17 +71,17 @@ async function setup() {
     const res = await router(req, new URL(req.url), path, method);
     return { status: res!.status, body: (await res!.json()) as any };
   };
-  return { card, asked, session, sent, hit, digest };
+  return { card, asked, session, sent, hit, digest, db, clock };
 }
 
 describe("digest routes", () => {
   test("preview renders without sending; send keeps the numbers; reply 'ok' answers the open question like the button", async () => {
-    const { card, asked, session, sent, hit } = await setup();
+    const { card, asked, session, sent, hit, db } = await setup();
     const preview = await hit("GET", "/api/digest/preview");
-    expect(preview.body.text).toStartWith("Digest 09/12 09:10 · 1 decision · 1 queued");
+    expect(preview.body.text).toStartWith("Punto (nuovo, da Topics) 09/12 09:10\nDecisioni per te: rispondi col numero (1). In coda: 1.");
     expect(preview.body.text).toMatch(/^1\.1 Release the build: .*Release now\?$/m);
-    expect(preview.body.text).toContain("(recommended: Release)");
-    expect(preview.body.text).toContain("Automations failing: 1");
+    expect(preview.body.text).toContain("(consigliata: Release)");
+    expect(preview.body.text).toContain("Automazioni in errore: 1");
     expect(sent).toHaveLength(0);
 
     const send = await hit("POST", "/api/digest/send");
@@ -92,11 +93,26 @@ describe("digest routes", () => {
     expect(reply.body).toMatchObject({ ok: true, errors: [], applied: [{ n: "1.1", action: "answered", content: "Release (recommended)", delivery: "answered" }] });
     // The rendez-vous the button closes is closed.
     expect(pendingRoutedAsk(card.id)).toBeNull();
+    // A person's answer, not automation: the CI phase and the bounce count read `interface` as a person (LAND-16).
+    const answer = db.prepare("SELECT origin FROM task_comments WHERE task_id = ? AND author = 'user' AND content LIKE 'Release%' ORDER BY created_at DESC LIMIT 1").get(card.id) as { origin: string | null } | null;
+    expect(answer?.origin).toBe("interface");
 
     // The same reply again names an item that changed: nothing is posted twice.
     const again = await hit("POST", "/api/digest/reply", { text: "ok" });
     expect(again.body.ok).toBe(false);
     expect(again.body.errors[0]).toContain("1.1 changed since the digest");
+    expect(again.body.understood).toBe(false); // @covers HOLD-45: the second «ok» goes on to whoever listens
+    cancelAsk(session, "end of test");
+  });
+
+  // @covers HOLD-45
+  test("an ok four hours after the digest is not a reply and the question stays open", async () => {
+    const { session, hit, clock, db, card } = await setup();
+    await hit("POST", "/api/digest/send");
+    clock.at = "2026-12-09T13:30:00Z";
+    const late = await hit("POST", "/api/digest/reply", { text: "ok" });
+    expect(late.body.understood).toBe(false);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author = 'user'").get(card.id)).toEqual({ n: 0 });
     cancelAsk(session, "end of test");
   });
 

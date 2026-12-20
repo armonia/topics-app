@@ -1019,14 +1019,14 @@ export const CHROME_ROW_TAB_RESERVE_LEFT = 'pl-[56px] md:pl-[46px]';
  *     sia il rientro delle pane che NON passano sotto (`paneCellTopInset`) sia
  *     il varco in cima alla conversazione (l'`Header` di Virtuoso).
  */
-export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-10 flex-shrink-0 overflow-hidden min-w-0';
+export const CHROME_BAR = 'pane-chrome-bar chrome-glass flex items-center h-11 md:h-10 flex-shrink-0 overflow-hidden min-w-0';
 
 /** L'altezza della riga di chrome come variabile CSS, da mettere sulla card che
- *  possiede la barra. `h-10` = 40: il valore vive qui perché sia UN numero e non
- *  tre, e {@link CHROME_ROW_CONTENT_H} è lo stesso numero visto dall'aritmetica
- *  dell'incasso — l'uguaglianza la controlla `selectionStyles.test.ts`. */
+ *  possiede la barra. `h-10` = 40, sotto i 768px {@link CHROME_BAR_PHONE_H} = 44 (`h-11`: i TAB_BUTTON da
+ *  44 uscivano di 2px); {@link CHROME_ROW_CONTENT_H} è lo stesso numero: li lega `selectionStyles.test.ts`. */
 export const CHROME_BAR_H = 40;
-export const CHROME_BAR_H_VAR = { '--chrome-bar-h': `${CHROME_BAR_H}px` } as CSSProperties;
+export const CHROME_BAR_PHONE_H = 44;
+export const CHROME_BAR_H_VAR = { '--chrome-bar-h': 'var(--chrome-row-h)' } as CSSProperties;
 /**
  * The same row with the tabs at the side ({@link CHROME_ROW_SIDE_PX}): 46. Only
  * the title row of a desktop cell wears it, a branch that never renders below
@@ -1036,24 +1036,24 @@ export const CHROME_BAR_H_VAR = { '--chrome-bar-h': `${CHROME_BAR_H}px` } as CSS
  * frame between a resize and the flag catching up.
  */
 export const CHROME_BAR_SIDE =
-  'pane-chrome-bar chrome-glass flex items-center h-10 md:h-[46px] flex-shrink-0 overflow-hidden min-w-0';
+  'pane-chrome-bar chrome-glass flex items-center h-11 md:h-[46px] flex-shrink-0 overflow-hidden min-w-0';
 export const CHROME_BAR_SIDE_STYLE = { '--chrome-bar-h': `${CHROME_ROW_SIDE_PX}px` } as CSSProperties;
 /** The desktop chrome row for where the tabs are: the strip's, or the side's. */
 export function chromeRowPx(strip: boolean): number {
   return strip ? CHROME_BAR_H : CHROME_ROW_SIDE_PX;
 }
 /** The row the native traffic lights centre on, the height the client sends
- *  the shell: the phone layout's 40 (a narrow window), otherwise the desktop
+ *  the shell: the phone layout's 44 (a narrow window), otherwise the desktop
  *  row of the tabs' placement. */
 export function trafficLightsRowPx(phone: boolean, strip: boolean): number {
-  return phone ? CHROME_BAR_H : chromeRowPx(strip);
+  return phone ? CHROME_BAR_PHONE_H : chromeRowPx(strip);
 }
 export const CHROME_BAR_SUB =
-  'pane-chrome-bar chrome-glass flex items-center h-10 md:h-[34px] flex-shrink-0 overflow-hidden min-w-0';
+  'pane-chrome-bar chrome-glass flex items-center h-11 md:h-[34px] flex-shrink-0 overflow-hidden min-w-0';
 /** La variabile, per la card che possiede una barra subordinata. Va al POSTO di
  *  {@link CHROME_BAR_H_VAR}: uno stile in linea batte la classe, quindi i due
  *  insieme lascerebbero la riga a 40 con l'inchiostro appeso in cima. */
-export const CHROME_BAR_SUB_H_CLASS = '[--chrome-bar-h:40px] md:[--chrome-bar-h:34px]';
+export const CHROME_BAR_SUB_H_CLASS = '[--chrome-bar-h:44px] md:[--chrome-bar-h:34px]';
 
 /**
  * LA BARRA È GIÀ STATA SCAVALCATA: da qui in giù non va più riservata.
@@ -1194,8 +1194,10 @@ export const TREE_ROW_CARD = `mx-1.5 rounded-md transition-colors ${SIDEBAR_HOVE
  * caller keeps its own height / padding-left (depth indent) / content.
  */
 export function sidebarRowCard(
-  { focused, open, attention, tab }:
+  { focused, open, attention, tab, inline }:
   { focused?: boolean; open?: boolean; attention?: AttentionTier | null;
+    /** A card laid in a ROW of cards (the nav row): the row owns the inset and the gap, so no margin here. */
+    inline?: boolean;
     /**
      * A top-level row that stands for a TAB, and whether that tab is open.
      *
@@ -1230,7 +1232,7 @@ export function sidebarRowCard(
   // cards apart once page and chrome are one surface. Since 24/11 a ground
   // says "open": a closed tab has none on the phone too, and a Board row with
   // one read as an open tab beside closed ones. The pinned tiles keep theirs.
-  const base = 'mx-1.5 my-[3px] rounded-lg overflow-hidden transition-colors duration-instant relative';
+  const base = `${inline ? '' : 'mx-1.5 my-[3px] '}rounded-lg overflow-hidden transition-colors duration-instant relative`;
   // L'ATTENZIONE PRECEDE la selezione, e non è un cambio di priorità: è che
   // FOCUS WINS non si decide più qui.
   //
@@ -1269,6 +1271,20 @@ export function sidebarRowCard(
   if (open) return `${base} text-app-text ${SIDEBAR_HOVER}`;
   return `${base} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
+
+/**
+ * THE NAV ROW: Automazioni, Agenti and Board side by side on ONE line (card
+ * 0b363072, 11/12: "three equal targets, at least 44px, gap 6px, icon plus a
+ * short label, never wrapping at 402"). The row keeps a card's inset and step;
+ * each tile is the phone bottom bar's shape, glyph over label, so the label
+ * fits a third of a 256px column without being cut. `@container`: below 210px
+ * of row a tile has 52px, too few for «Automazioni» whole, so the labels step
+ * aside and the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
+export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
+// From the top: centred, a line under one name moved its glyph off the others (card 76c69af7).
+export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-start gap-0.5 min-h-11 px-1 pt-[15px] @[210px]:pt-1 leading-none select-none';
+export const NAV_TILE_LABEL = `hidden @[210px]:block whitespace-nowrap ${TAB_LABEL_TYPE}`;
+export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
 
 /** The phone bottom bar's one step: between its buttons, from the glass edge,
  *  and around the notice cards that float right above it. */

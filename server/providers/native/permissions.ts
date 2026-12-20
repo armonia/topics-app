@@ -31,8 +31,9 @@
  */
 
 import { killGuardReason } from "./kill-guard";
+import { rmGuardRefusal } from "./rm-guard";
 import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
-import { isAbsolute, relative, resolve } from "path";
+import { isAbsolute, resolve } from "path";
 import { tmpdir } from "os";
 import type { AutonomyLevel } from "../../../shared/types";
 
@@ -45,9 +46,9 @@ export type ToolDecision =
  * below: its own scratch folder, and whatever it already created.
  *
  * Both fields are paths the CALLER resolved (`agent-loop.ts`, which knows the
- * tool's cwd); `decide` only compares strings, it never touches the
- * filesystem, so a target that does not exist yet is judged the same as one
- * that does.
+ * tool's cwd). `decide` reads the filesystem only to follow symlinks
+ * (`realpath`) in an rm target: the part of a target that does not exist yet
+ * is judged as written.
  */
 export type TurnScope = {
   tempDir?: string;
@@ -60,18 +61,15 @@ export type TurnScope = {
    * topics/<card>` there and the server restarted on unmerged code.
    */
   productionRoot?: string;
+  /** Folder every Topics worktree lives in; regenerable folders inside a copy under it may be removed. */
+  worktreeRoot?: string;
+  /** The `agentDeletableFolders` setting: absolute folders whose contents an agent may `rm -r`. Empty = none. */
+  deletableFolders?: readonly string[];
 };
-
 
 /** `/tmp/topics-turn-<id>`, one per call to `runAgentTurn`. */
 export function turnTempDir(turnId: string): string {
   return resolve(tmpdir(), `topics-turn-${turnId}`);
-}
-
-/** True when the absolute path `abs` sits inside (or is) `dir`. */
-function insideDir(abs: string, dir: string): boolean {
-  const rel = relative(resolve(dir), abs);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 /** Il livello di chi non ha scelto. Vedi l'intestazione: non è `yolo`. */
@@ -121,70 +119,11 @@ const DESTRUCTIVE = [
   { re: /\bgit\s+branch\s+-D\b/, what: "cancellazione forzata di un ramo" },
   { re: /\b(mkfs|dd)\s/, what: "scrittura diretta su disco" },
   { re: /\bchmod\s+-R\s+777\b/, what: "chmod -R 777" },
+  // `git rm` is not rm (RT-12 reads rm only as a command name), but forced it drops uncommitted work.
+  { re: /\bgit\s+rm\b[^;&|\n]*\s(-[a-zA-Z]*f[a-zA-Z]*|--force)\b/, what: "git rm forzato" },
   { re: />\s*\/dev\/(sd|disk)/, what: "scrittura su un device" },
   // Il caso che ha fatto storia altrove: cancellare la home o la radice.
 ];
-
-const RM_FORCED = /\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)/;
-const RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
-const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
-
-/**
- * True when `target` is something this turn is allowed to remove: a path
- * under the generic `/tmp`-style roots, under THIS turn's own temp folder, or
- * a path this turn itself created (tracked in `scope.createdPaths`).
- *
- * A relative target (no leading `/`) is resolved against `scope.cwd` — the
- * bash call's own working directory — before the same checks run on it. A
- * turn working from its temp folder cleans up with plain relative names
- * (`rm -rf scratch`, not `rm -rf /tmp/topics-turn-xyz/scratch`), and that used
- * to be rejected outright for lack of a cwd to resolve against. Without
- * `scope.cwd` a relative target still never qualifies: guessing one would be
- * the widening this guard exists to avoid.
- */
-function targetAllowed(target: string, scope?: TurnScope): boolean {
-  if (target.includes("..")) return false;
-  const abs = isAbsolute(target) ? resolve(target) : scope?.cwd ? resolve(scope.cwd, target) : null;
-  if (abs === null) return false;
-  if (TEMP_ROOT.test(abs)) return true;
-  if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
-  if (scope?.createdPaths?.has(abs)) return true;
-  return false;
-}
-
-/**
- * Returns the reason when an `rm` segment is dangerous, otherwise null.
- * An rm whose targets all sit under a temp root, the turn's own temp folder,
- * or files the turn created, only removes what the turn owns, so it passes.
- */
-function rmTargets(args: string[]): string[] {
-  const targets: string[] = [];
-  let afterDashes = false;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (!a) continue;
-    // A redirection is not a target: `rm -f /tmp/x 2>/dev/null`, `rm -f /tmp/x > /dev/null`.
-    if (/^\d*>>?$/.test(a)) { i++; continue; }
-    if (/^\d*>>?\S/.test(a)) continue;
-    if (!afterDashes && a === "--") { afterDashes = true; continue; }
-    if (!afterDashes && a.startsWith("-")) continue;
-    // Single quotes keep `$TMPDIR` literal, so it is a relative path, not the temp root.
-    targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
-  }
-  return targets;
-}
-
-function rmReason(segment: string, scope?: TurnScope): string | null {
-  const forced = RM_FORCED.test(segment);
-  const root = RM_ROOT.test(segment);
-  if (!forced && !root) return null;
-  const args = segment.slice(segment.search(/\brm\b/)).split(/\s+/).slice(1);
-  const targets = rmTargets(args);
-  const unquoted = targets.map((t) => t.replace(/^["']|["']$/g, ""));
-  const allOwned = unquoted.length > 0 && unquoted.every((t) => targetAllowed(t, scope));
-  if (allOwned) return null;
-  return root ? "rm sulla radice o sulla home" : "rm ricorsivo o forzato";
-}
 
 const MKDIR_CALL = /\bmkdir\b([^;&|\n]*)/g;
 const WORKTREE_ADD_CALL = /\bgit\s+worktree\s+add\s+([^;&|\n]*)/g;
@@ -254,18 +193,7 @@ export function decide(
   // auto-apply: si lavora, ma le cose irreversibili no.
   if (tool === "bash") {
     const cmd = String(input.command ?? "");
-    for (const seg of cmd.split(/[;&|\n]+/)) {
-      const what = rmReason(seg, scope);
-      if (what) {
-        return {
-          allow: false,
-          reason:
-            `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
-            `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente. ` +
-            `rm su /tmp e sulle cartelle temporanee è invece permesso.`,
-        };
-      }
-    }
+    // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
     for (const d of DESTRUCTIVE) {
       if (d.re.test(cmd)) {
         return {
@@ -275,6 +203,16 @@ export function decide(
             `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.`,
         };
       }
+    }
+    const what = rmGuardRefusal(cmd, scope);
+    if (what) {
+      return {
+        allow: false,
+        reason:
+          `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
+          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente. ` +
+          `rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`,
+      };
     }
   }
 

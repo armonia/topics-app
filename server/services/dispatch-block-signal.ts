@@ -186,6 +186,32 @@ export function setNodeWaking(taskId: string, note: { node: string; nextAt: stri
   if (note) nodeWakings.set(taskId, note); else nodeWakings.delete(taskId);
 }
 
+/** The cloud's spend pace holds a card in the local queue: the sentence to show, keyed by card, written by the overflow round. */
+const cloudPaceHolds = new Map<string, string>();
+
+export function setCloudPaceHold(taskId: string, reason: string | null): void {
+  if (reason) cloudPaceHolds.set(taskId, reason); else cloudPaceHolds.delete(taskId);
+}
+
+export function cloudPaceHoldOf(taskId: string): string | null {
+  return cloudPaceHolds.get(taskId) ?? null;
+}
+
+/**
+ * Every cloud account is refused this card's repository by the GitHub app: the repository and
+ * the instant (ISO) the first refusal expires, when the cloud is a choice again. Keyed by card,
+ * written by the overflow round, cleared when the card finds a seat or the refusal is gone.
+ */
+const cloudRefusalHolds = new Map<string, { repo: string; until: string }>();
+
+export function setCloudRefusalHold(taskId: string, hold: { repo: string; until: string } | null): void {
+  if (hold) cloudRefusalHolds.set(taskId, hold); else cloudRefusalHolds.delete(taskId);
+}
+
+export function cloudRefusalHoldOf(taskId: string): { repo: string; until: string } | null {
+  return cloudRefusalHolds.get(taskId) ?? null;
+}
+
 export function nodeWakingOf(taskId: string): { node: string; nextAt: string } | null {
   return nodeWakings.get(taskId) ?? null;
 }

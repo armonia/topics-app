@@ -38,6 +38,8 @@ function knownTopicsPhrase(tool: string, a: Record<string, unknown>): Phrase | n
     case 'set_goal': return { text: 'Imposta l’obiettivo', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'close_goal': return { text: 'Chiude l’obiettivo', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'update_goal_steps': return { text: 'Aggiorna i passi', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'ask_open_question': return { text: 'Pone una domanda in chat', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'withdraw_open_question': return { text: 'Ritira una domanda', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'wait_for_condition': return { text: 'Aspetta una condizione', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'send_mail': return { text: 'Invia una mail', category: 'network' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'google_call': return { text: 'Chiama Google', category: 'network' };
@@ -59,6 +61,7 @@ function knownTopicsPhrase(tool: string, a: Record<string, unknown>): Phrase | n
     case 'stop_agent': return { text: 'Ferma il sotto-agente', category: 'other' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'list_agents': return { text: 'Elenca gli agenti', category: 'read' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'move_session_to_project': return { text: 'Sposta la sessione', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'move_chat': return { text: 'Sposta una chat', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'switch_topic': return { text: 'Cambia argomento', category: 'other' };
     case 'new_topic': return { text: 'Apre un argomento', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'create_project': return { text: 'Crea un progetto', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239

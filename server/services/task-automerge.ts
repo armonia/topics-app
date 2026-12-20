@@ -29,27 +29,32 @@
 //   • On any non-zero merge we `merge --abort`, so main is never left mid-conflict.
 //   • Serialized per repo path, so two approvals on the same project can't race.
 
+import { addedAfterDeliveryNote, deliveryNotOnBranchNote } from "../../shared/person-copy";
+import { isOwnGitRoot } from "../lib/git-own-root";
 import { join } from "path";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
-import { worktreeRegistrationLost } from "./worktree-registration";
+import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
-import { findAttributionViolations } from "./land-attribution-gate";
+import { findOrResignViolations } from "./land-attribution-gate";
 import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
-import { resolveLandingBase } from "./worktree-base-ref";
+import { resolveLandingBaseFresh } from "./worktree-base-ref";
 import { scratchDir, scratchId } from "./worktree-scratch";
+import { migrationNumberCollision, specIdCollision } from "./realign-collisions";
 import { repairManifestOrder } from "./migrations-manifest-order";
 import { runGit } from "../lib/run-git";
-import { githubPort } from "./ci-evidence";
-import { landViaPullRequest } from "./land-via-pull-request";
+import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
+import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
+import { contentProof, type OnMainProof } from "./task-landing-content-proof";
+import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts } from "./card-pull-request";
+import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
 import { mergeMessageRefused, neutralizeRefusedMergeMessage } from "./land-prepush-message";
 import { missingPackageManager, runScriptArgv } from "../lib/project-scripts";
-import { MIGRATIONS_DIR, findNumberCollisions } from "../../shared/migration-numbers";
 import { applyRenumber, isAmbiguousPlan, isRenumberPlan, planDuplicateIds, rewriteIdReferences } from "../../shared/spec-duplicate-ids";
 import { makeSerialQueue } from "../lib/serial-queue";
 import { bundleBreakageReason } from "../lib/client-bundle";
@@ -101,8 +106,8 @@ export type AutoMergeResult =
        */
       realignConflict?: { behind: number; files: string[] };
     }
-  | { status: "nothing"; branch: string; deliveryDrift?: string | null }
-  | { status: "skipped"; reason: string; code?: LandSkipCode };
+  | { status: "nothing"; branch: string; deliveryDrift?: string | null; onMain?: OnMainProof }
+  | { status: "skipped"; reason: string; code?: LandSkipCode; /** A sentence for the card's thread even though nothing failed (a pull request put back in the merge queue). */ note?: string };
 
 /**
  * PERCHÉ il land non ha atterrato niente. La frase (`reason`) è per l'umano; il
@@ -153,6 +158,8 @@ export type LandSkipCode =
   | "realign-duplicate-id-ambiguous"
   /** The realign merge brings a branch migration that shares its number with one already on main. */
   | "realign-migration-collision"
+  /** The branch adds a requirement id already taken on main or in an active change. */
+  | "realign-spec-id-collision"
   /** The branch on origin holds commits this checkout does not have and the fetch could not bring them in. */
   | "branch-stale"
   /** The delivered commit is not in this checkout: the delivery never arrived here (a node bundle that failed to plant). */
@@ -170,8 +177,13 @@ export type LandSkipCode =
   | "pull-request-land-failed"
   /** The pull request checks are still running: auto-merge stays on and the land resumes at the verdict. */
   | "pull-request-waiting-ci"
+  | "merge-group-red" // the merge queue threw the pull request out for a red job of the card's own (a gate, a test): back to the agent with job and log
+  /** GitHub threw the pull request out of the merge queue for a red of the card's own: back to the agent with the job and its log. */
+  | "merge-queue-ejected-red"
   /** A commit of the branch credits an assistant, or has an author other than the repo identity (LAND-13). */
   | "attribution"
+  /** The fetch of `origin/<main>` failed: a stale copy cannot tell the branch's commits apart, so nothing is judged and the land is retried. */
+  | "base-unrefreshed"
   /** The land found nothing to bring over, or no branch, while the delivered commit is not on main: nothing landed, so the card is not accepted. */
   | "not-on-main"
   /** Eccezione durante il land. */
@@ -227,11 +239,25 @@ const DUPLICATE_ID_INSTRUCTION =
   "definizione a quel numero, aggiorna il suo `@covers` e i riferimenti nei commenti dei file che hai toccato, " +
   "committa, poi rimetti in review con update_task(status=\"review\").";
 
+/** The instruction for the agent when the merge queue threw its pull request out for a red of its own. */
+const EJECTED_INSTRUCTION =
+  "GitHub ha tolto la PR del tuo ramo dalla merge queue: un job del gruppo di merge (il tuo ramo messo sopra main) è " +
+  "rosso. Qui sotto ci sono il job, lo step e il log. Riproduci il rosso sul tuo ramo fuso con origin/main, correggilo, " +
+  "committa, poi rimetti in review con update_task(status=\"review\"). La board non rimette in coda la PR finché il ramo non " +
+  "porta un commit nuovo. Resta vietato toccare main.";
+
 /** The instruction for the agent when the realign finds a migration that shares its number with main. */
 const MIGRATION_COLLISION_INSTRUCTION =
   "Il riallineamento con main ha trovato una migration del tuo ramo con lo stesso numero di una già su main. " +
   "Rinumerala col prefisso timestamp (`bun run migration:new <slug>`, mai le migration già applicate su main), " +
   "rigenera il manifest, committa, poi rimetti in review con update_task(status=\"review\").";
+
+/** The instruction for the agent when the branch takes a requirement id that is already taken. */
+const SPEC_ID_COLLISION_INSTRUCTION =
+  "Prima del push ho trovato nel tuo ramo un id di requisito già preso (in openspec/specs o in una change attiva di " +
+  "openspec/changes). Il `reason` nomina l'id e dove vive. Rinumera la TUA definizione nel primo id libero guardando " +
+  "ENTRAMBE le cartelle (`bun run check:req-ids` lo verifica in 0,1 s), aggiorna i suoi @covers, committa, poi " +
+  "rimetti in review con update_task(status=\"review\").";
 
 /**
  * Dal perché-non-è-atterrato a dove-finisce-la-card. Pura, così la regola si
@@ -245,7 +271,7 @@ const MIGRATION_COLLISION_INSTRUCTION =
  */
 export function landFallout(
   code: LandSkipCode | undefined,
-  ctx: { deliveryCommit?: string | null; priorBranch?: string | null } = {},
+  ctx: { deliveryCommit?: string | null; priorBranch?: string | null; reason?: string } = {},
 ): LandFallout {
   switch (code) {
     case "no-branch":
@@ -276,6 +302,9 @@ export function landFallout(
       return { status: "in_progress", reason: "il ramo porta anche commit di un'altra sessione", resume: REBASE_INSTRUCTION };
     case "attribution":
       return { status: "in_progress", reason: "un commit del ramo porta un'attribuzione non voluta", resume: ATTRIBUTION_INSTRUCTION };
+    // Not the branch's fault and nothing the agent can fix: no resume.
+    case "base-unrefreshed":
+      return { status: "review", reason: "base non aggiornata: il fetch di origin/main non è riuscito, il ramo non è stato giudicato e il land si riprova" };
     case "repo-unresolved":
       return { status: "review", reason: "non si trova il checkout del progetto su cui atterrare il ramo consegnato" };
     case "dirty-checkout":
@@ -304,6 +333,9 @@ export function landFallout(
       return { status: "review", reason: "l'atterraggio automatico avrebbe pubblicato un commit diverso da quello misurato" };
     case "not-on-main":
       return { status: "review", reason: "il land non ha portato niente e il commit consegnato non è su main" };
+    case "merge-group-red": return { status: "in_progress", reason: "la merge queue ha scartato la PR per un job rosso della card", resume: MERGE_GROUP_RED_INSTRUCTION };
+    case "merge-queue-ejected-red":
+      return { status: "in_progress", reason: "GitHub ha tolto la PR dalla merge queue per un job rosso del ramo", resume: `${EJECTED_INSTRUCTION}\n\n${ctx.reason ?? ""}`.trim() };
     case "pull-request-waiting-ci":
       return { status: "review", reason: "la CI della PR è ancora in corso: l'unione automatica resta accesa e il land si riprende al verdetto" };
     case "auto-land-stopped":
@@ -312,6 +344,8 @@ export function landFallout(
       return { status: "in_progress", reason: "il riallineamento ha trovato un id di spec duplicato che non sa attribuire al ramo", resume: DUPLICATE_ID_INSTRUCTION };
     case "realign-migration-collision":
       return { status: "in_progress", reason: "il riallineamento ha trovato una migration del ramo con lo stesso numero di una già su main", resume: MIGRATION_COLLISION_INSTRUCTION };
+    case "realign-spec-id-collision":
+      return { status: "in_progress", reason: "il ramo prende un id di requisito già preso su main o in una change attiva", resume: SPEC_ID_COLLISION_INSTRUCTION };
     default:
       return { status: "review", reason: "il land non è riuscito e il codice non è su main" };
   }
@@ -441,7 +475,7 @@ export type MergeTargetChoice =
 export function chooseMergeTarget(
   live: TaskMergeTarget | null,
   declared: DeclaredDelivery | null | undefined,
-  defaultBranch = "main",
+  defaultBranch: string | ((repoPath: string) => string) = "main",
 ): MergeTargetChoice {
   if (live) return { target: live, via: "worktree" };
 
@@ -459,7 +493,7 @@ export function chooseMergeTarget(
       reason: `la card consegna il ramo \`${branch}\` ma non si trova il checkout del suo progetto: il ramo NON è su main`,
     };
   }
-  return { target: { repoPath, branch, defaultBranch }, via: "delivery" };
+  return { target: { repoPath, branch, defaultBranch: typeof defaultBranch === "function" ? defaultBranch(repoPath) : defaultBranch }, via: "delivery" };
 }
 
 /** What `realign(taskId)` answers: done (with the note for the thread when a
@@ -478,6 +512,8 @@ export interface AutoMergeDeps {
    * in-place with no worktree, or its worktree isn't a `branch`-mode one).
    */
   resolveTaskMerge: (taskId: string) => TaskMergeTarget | null;
+  /** The integration branch of a repo (default `main`): where a declared delivery lands. */
+  defaultBranchOf?: (repoPath: string) => string;
   /**
    * Il ripiego che non passa dall'agente: ciò che la CARD dichiara di aver
    * consegnato. Consultato solo quando `resolveTaskMerge` non risolve nulla.
@@ -509,15 +545,26 @@ export interface AutoMergeDeps {
    */
   verifyBundle?: (publicDir: string) => string | null;
   log?: (msg: string, err?: unknown) => void;
-  /**
-   * Injected for tests. Default: `landViaPullRequest` against the real
-   * `githubPort()`. Tried before the local `git merge` whenever this land
-   * finds the commit to land (the pinned sha, or the branch tip): `"no-pr"`,
-   * `"head-differs"` and `"main-ahead"` fall back to the local merge unchanged.
-   */
+  /** Injected for tests. Default: `landViaPullRequest`, tried before the local merge; `"no-pr"`, `"head-differs"`, `"main-ahead"` fall back to it. */
   landViaPullRequest?: typeof landViaPullRequest;
+  /** Injected for tests: every call the board makes to GitHub through the port. Default: `githubPort()`. */
+  githubPort?: () => GithubPort;
+  /**
+   * Injected for tests. Default: the newest pull request GitHub has for `branch`
+   * (`githubPort().queueState`). Asked by `notOnMain` only, as its last witness.
+   */
+  pullRequestFor?: (cwd: string, branch: string) => Promise<Got<QueuedPullRequest | null>>;
+  /**
+   * Injected for tests. Default: every MERGED pull request of `branch` (`fetchMergedPullRequests`);
+   * with only `pullRequestFor` injected, its single answer. The proof that the work is on main.
+   */
+  mergedPullRequestsFor?: (cwd: string, branch: string) => Promise<Got<QueuedPullRequest[]>>;
   /** Injected for tests. Default: `runStaticGates`. First red as text, or `null`. */
   staticGates?: (cwd: string) => Promise<StaticGateVerdict | null>;
+  /** Injected for tests. Default: the branch's newest pull request on GitHub (`readCardPullRequest`). */
+  cardPullRequest?: CardPullRequestReader;
+  /** Injected for tests. Default: the merge group's jobs through `gh` (`merge-queue-ejection.ts`). */
+  ejection?: EjectionPorts;
 }
 
 /** What `buildClient` answers: the exit code, plus what is ON DISK afterwards. */
@@ -548,7 +595,7 @@ function defaultRunBuild(cwd: string): Promise<GitRunResult> {
  * whole turn under load for a file the script rewrites in seconds. Nothing
  * else is resolved this way: a conflict in code still goes back to the agent.
  */
-const GENERATED_BASELINES: Record<string, string> = {
+export const GENERATED_BASELINES: Record<string, string> = {
   "scripts/bloat-baseline.json": "scripts/check-bloat.ts",
   "scripts/identifier-language-baseline.json": "scripts/check-identifier-language.ts",
   "scripts/comment-language-baseline.json": "scripts/check-comment-language.ts",
@@ -608,45 +655,19 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const staticGates = deps.staticGates ?? defaultStaticGates;
   const verifyBundle = deps.verifyBundle ?? bundleBreakageReason;
   const log = deps.log ?? (() => {});
+  const gh = deps.githubPort ?? githubPort;
+  /** A waiting land while GitHub's merge queue holds the branch's pull request (`card-pull-request.ts`). */
+  const heldByMergeQueue = async (repoPath: string, branch: string): Promise<AutoMergeResult | null> => {
+    const tip = (await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).catch(() => null))?.stdout.trim() || null;
+    const held = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch, tip, deps.ejection);
+    return held && { status: "skipped", code: held.code, reason: held.reason };
+  };
 
   // Serialize per repo path so two approvals on the same project never run
   // overlapping git operations against the same working tree (task e33820da).
   const repoQueue = makeSerialQueue();
   function chain<T>(key: string, fn: () => Promise<T>): Promise<T> {
     return repoQueue.enqueue(key, fn);
-  }
-
-  /**
-   * What the land compares and realigns the branch against: `origin/<main>`,
-   * just fetched. With no remote (or no such ref, or a remote with no history in
-   * common, see `resolveLandingBase`) it stays the local main. A failed fetch
-   * does not stop the land: the local copy of `origin` is used.
-   */
-  async function comparisonBase(repoPath: string, mainBranch: string): Promise<string> {
-    return resolveLandingBase(runGit, repoPath, mainBranch);
-  }
-
-  /**
-   * Shared by `tryMerge` (land) and the pre-review `realignOnMain`: a migration
-   * number claimed by two different filenames between `defaultBranch` and
-   * `branchName`. `null` = no collision. The rule lives in
-   * `shared/migration-numbers.ts`; this only reads the two trees and phrases it.
-   */
-  async function migrationNumberCollision(repoPath: string, branchName: string, defaultBranch: string): Promise<string | null> {
-    const read = async (ref: string): Promise<string[]> => {
-      const r = await runGit(repoPath, ["ls-tree", "-r", "--name-only", ref, "--", MIGRATIONS_DIR]);
-      return r.code === 0 ? r.stdout.split("\n").filter((l) => l.trim() !== "") : [];
-    };
-    const [base, mine] = await Promise.all([read(defaultBranch), read(branchName)]);
-    const clash = findNumberCollisions(mine, base);
-    if (clash.length === 0) return null;
-    const detail = clash.map((c) => `${c.version}: ${c.files.join(" e ")}`).join(" · ");
-    return (
-      `collisione di numeri di migration (${detail}). Due file con lo stesso contatore vogliono dire che ` +
-      "almeno uno dei due l'ha scelto credendolo libero: l'ordine che qualcuno si aspettava e' gia' saltato. " +
-      "Rinumera la migration del RAMO col prefisso timestamp (`bun run migration:new <slug>`, mai le migration " +
-      "gia' applicate su main) e rigenera il manifest."
-    );
   }
 
   /**
@@ -733,14 +754,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const n = Number(after.stdout.trim());
         if (after.code === 0 && Number.isFinite(n) && n > 0) {
           notes.push(
-            `il ramo porta ${n} commit ${n === 1 ? "aggiunto" : "aggiunti"} DOPO la consegna ` +
-            `(lo scatto approvato era \`${delCommit.slice(0, 8)}\`): ${n === 1 ? "lo pubblico" : "li pubblico"} anch${n === 1 ? "e lui" : "e loro"}`,
+            addedAfterDeliveryNote(n),
           );
         }
       } else {
         notes.push(
-          `il commit consegnato \`${delCommit.slice(0, 8)}\` non è raggiungibile da \`${branch}\` ` +
-          `(ribasato o riscritto dopo la consegna): pubblico la punta del ramo, che può non essere ciò che hai approvato`,
+          deliveryNotOnBranchNote(),
         );
       }
     }
@@ -764,6 +783,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // so the agent fixes the merged tree in the same turn instead of redoing the
     // merge (often against a stale local main on a node) and bouncing again.
     keepMergeOnRed = false,
+    queueHold: () => Promise<AutoMergeResult | null> = () => heldByMergeQueue(target.repoPath, target.branch),
   ) {
     const { repoPath, defaultBranch } = target;
     async function branchWorktree(): Promise<string | null> {
@@ -976,9 +996,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (changed) writeFileSync(abs, text);
       }
 
-      const add = await runGit(cwd, ["add", "-A"]);
-      if (add.code !== 0) return { note: null };
-      await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+      if (!(await amendWithStagedRewrite(cwd, runGit))) return { note: null };
       const note = renamed.length === 1
         ? `l'id \`${renamed[0]!.oldId}\` era definito due volte nella spec fusa: quello del ramo l'ho rinumerato in \`${renamed[0]!.newId}\` (e i suoi @covers/riferimenti nei file che il ramo ha toccato)`
         : `${renamed.length} id erano definiti due volte nella spec fusa: quelli del ramo li ho rinumerati (${renamed.map((r) => `${r.oldId} -> ${r.newId}`).join(", ")}) insieme ai loro @covers/riferimenti`;
@@ -1023,6 +1041,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           const sha = head.code === 0 ? head.stdout.trim() || null : null;
           onRealigned(`il manifest delle migration era fuori ordine dopo una fusione a mano di '${defaultBranch}' nel ramo: l'ho riordinato con un commit`, sha);
         }
+        const clash = await specIdCollision(runGit, repoPath, target.branch, defaultBranch);
+        if (clash) return { status: "skipped", code: "realign-spec-id-collision", reason: clash };
         return null;
       }
       const cnt = await runGit(repoPath, ["rev-list", "--count", `${target.branch}..${defaultBranch}`]);
@@ -1030,6 +1050,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       // Non un numero = git non ha risposto (e non che il ramo sia a posto): si
       // lascia fare al land di prima, che ha già i suoi cancelli per dirlo.
       if (!Number.isFinite(behind) || behind <= 0) return null;
+      const held = await queueHold(); // queued: a new head would take the PR out of the queue
+      if (held) return held;
 
       const live = await branchWorktree();
       const wtPath = live ?? join(scratchDir("realign"), scratchId(repoPath, target.branch));
@@ -1101,7 +1123,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // minutes later in CI: a migration number is a hard stop (the runner would
           // apply both files silently, in file-name order, never what either card
           // meant); a duplicate spec id is renumbered on the branch's own copy.
-          const migClash = await migrationNumberCollision(repoPath, target.branch, defaultBranch);
+          const migClash = await migrationNumberCollision(runGit, repoPath, target.branch, defaultBranch);
           if (migClash) {
             await runGit(wtPath, ["reset", "--hard", headBefore]);
             return { status: "skipped", code: "realign-migration-collision", reason: migClash };
@@ -1116,6 +1138,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
                 `${dup.ambiguous.file} e non riesco a dire con certezza quale sia quella del ramo. Rinumerala tu nel ` +
                 `primo id libero (\`${dup.ambiguous.freeId}\`), aggiorna i suoi @covers/riferimenti, poi rimetti in review`,
             };
+          }
+          // After the renumbering: a duplicate inside `openspec/specs` is settled above, what is left
+          // (typically an id already in an active change) is not the branch's to keep.
+          const specClash = await specIdCollision(runGit, wtPath, "HEAD", defaultBranch);
+          if (specClash) {
+            await runGit(wtPath, ["reset", "--hard", headBefore]);
+            return { status: "skipped", code: "realign-spec-id-collision", reason: specClash };
           }
           const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
           onRealigned(
@@ -1146,14 +1175,26 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // The agent's worktree when there is one, else the branch the card declares:
     // a delivery planted from another machine has a branch and no worktree, and
     // the checks must measure the tree that will land all the same.
-    const target = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null).target;
+    const target = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null, deps.defaultBranchOf).target;
     if (!target) return { ok: true, note: null };
     return chain(target.repoPath, async () => {
       let note: string | null = null;
       let commit: string | undefined;
-      const base = await comparisonBase(target.repoPath, target.defaultBranch);
+      const fresh = await resolveLandingBaseFresh(runGit, target.repoPath, target.defaultBranch);
+      const base = fresh.ref;
+      // Same rule as the land: a merge of a stale trunk is not the tree that will
+      // land, and its gates would blame the agent for main's unseen commits.
+      // Not the agent's fault: the checks run on the branch as it is.
+      if (fresh.stale) {
+        return {
+          ok: false, unmeasured: true,
+          reason: `base non aggiornata: il fetch di '${base}' non è riuscito (${fresh.fetchError}), non riallineo il ramo su una copia vecchia di '${target.defaultBranch}'`,
+        };
+      }
       const blocked = await realignmentFor({ ...target, defaultBranch: base }, (n, c) => { note = n; commit = c ?? undefined; }, staticGates, true).realignOnMain();
       if (!blocked) return { ok: true, note, commit };
+      // Queued on GitHub: nothing merged, nothing to push; the checks measure the branch as it is.
+      if (blocked.status === "skipped" && blocked.code === "pull-request-waiting-ci") return { ok: true, note: null };
       if (blocked.status === "skipped" && blocked.code === "realign-gates-red-kept") return { ok: false, reason: blocked.reason, kept: true };
       if (blocked.status === "conflict") {
         const files = blocked.realignConflict?.files ?? [];
@@ -1175,9 +1216,47 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * 06bf57c1) one of them was said about a commit main did not have. Every such
    * answer now passes here first.
    */
-  async function notOnMain(repo: string, sha: string, mainRef: string): Promise<string | null> {
+  async function mergedPullRequestCarriesOn(repo: string, branch: string, sha: string): Promise<boolean> {
+    const ask = deps.mergedPullRequestsFor
+      ?? (deps.pullRequestFor
+        ? async (cwd: string, b: string): Promise<Got<QueuedPullRequest[]>> => {
+          const one = await deps.pullRequestFor!(cwd, b);
+          return one.ok ? { ok: true, value: one.value ? [one.value] : [] } : one;
+        }
+        : async (cwd: string, b: string): Promise<Got<QueuedPullRequest[]>> => {
+          const slug = await gh().repo(cwd);
+          return slug.ok ? fetchMergedPullRequests(cwd, slug.value, b) : slug;
+        });
+    const got = await ask(repo, branch.replace(/^origin\//, "")).catch((e: unknown): Got<QueuedPullRequest[]> => ({ ok: false, error: String(e) }));
+    return mergedPullRequestCarries(got, sha, async (d, head) => (await runGit(repo, ["merge-base", "--is-ancestor", d, head])).code === 0);
+  }
+
+  async function notOnMain(repo: string, sha: string, mainRef: string, branch?: string): Promise<string | null> {
     if ((await commitIsIn(repo, sha, mainRef, { runGit })) === true) return null;
     if ((await commitStatusFromRepo(repo, sha, mainRef, runGit)) === "merged") return null;
+    // The delivered commit can predate the realign merge that was squashed: the
+    // branch head is what actually landed, so it counts as evidence too.
+    if (branch) {
+      let headSha = "";
+      for (const ref of [branch, `origin/${branch}`]) {
+        const head = await runGit(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+        if (head.code === 0) { headSha = head.stdout.trim(); break; }
+      }
+      // Only a head that descends from the delivery counts: a branch that never
+      // carried it (rebuilt, or level with main) proves nothing about it.
+      const descends = headSha && headSha !== sha && (await runGit(repo, ["merge-base", "--is-ancestor", sha, headSha])).code === 0;
+      if (descends) {
+        // A merge-commit head cannot speak through `commitStatusFromRepo`: ask by content.
+        if ((await commitIsIn(repo, headSha, mainRef, { runGit })) === true) return null;
+        if (await branchContentIsOnMain(repo, headSha, mainRef, runGit)) return null;
+        if (await branchContentWasOnMain(repo, headSha, mainRef, runGit)) return null;
+      }
+    }
+    // Last witness: GitHub. The local main can lag the squash by minutes (cards
+    // f7778c9f and bff04b52, 13/12), and main may since have rewritten the same
+    // lines. A MERGED pull request of THIS branch whose head is, or descends from,
+    // the delivery proves it landed. No answer, or any doubt, keeps the refusal.
+    if (branch && (await mergedPullRequestCarriesOn(repo, branch, sha))) return null;
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
@@ -1191,21 +1270,21 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       };
     }
     const declared = deps.declaredDelivery?.(taskId) ?? null;
-    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), declared);
+    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), declared, deps.defaultBranchOf);
     if (!choice.target) {
       // No branch, yet a delivery commit recorded: "nothing to land" closes the
       // card, so it holds only when that commit is on main.
       const sha = delivery?.commit?.trim();
       const repo = declared?.repoPath?.trim();
       if (choice.code === "no-branch" && sha) {
-        const missing = repo ? await notOnMain(repo, sha, "main") : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
+        const missing = repo ? await notOnMain(repo, sha, deps.defaultBranchOf?.(repo) ?? "main", declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
         if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
       }
       return { status: "skipped", code: choice.code, reason: choice.reason };
     }
     const target = choice.target;
     const { repoPath, defaultBranch } = target;
-    /** What the branch is compared with: `origin/main` (see `comparisonBase`). `defaultBranch` is where the result lands. */
+    /** What the branch is compared with: `origin/main` (`resolveLandingBaseFresh`, refused when stale). `defaultBranch` is where the result lands. */
     let base = defaultBranch;
 
     // Riempiti da `resolveLanding` prima di qualunque merge: `branch` è il ramo
@@ -1216,13 +1295,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     let realigned: string | null = null;
 
     const mergeMsg = `merge task ${taskId}: ${title}`.replace(/\s+/g, " ").slice(0, 200);
-
     /** Every "nothing to land" answer, which accepts the card: refused while the delivered commit is not on main. */
     async function nothingToLand(): Promise<AutoMergeResult> {
-      const sha = delivery?.commit?.trim();
-      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch) : null;
-      if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
-      return { status: "nothing", branch, deliveryDrift: drift };
+      const sha = delivery?.commit?.trim() ?? "";
+      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch) : null;
+      const onMain = missing ? await contentProof(runGit, repoPath, sha, defaultBranch, taskId) : null;
+      return missing && !onMain ? { status: "skipped", code: "not-on-main", reason: missing } : { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }) };
     }
 
     /** The full sha the bar measured (`noRealign` only), set by the pin check below. The merge takes THIS, never the branch name: a name is read again at the merge. */
@@ -1277,10 +1355,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * checkoutato altrove: la scelta fra «fondo dove il ramo vive» e «me ne
      * creo uno» non è un'ottimizzazione, è l'unico modo di non fallire.
      */
+    let queueAnswer: Promise<AutoMergeResult | null> | undefined; // GitHub asked once per land
+    const queueHold = () => (queueAnswer ??= heldByMergeQueue(repoPath, branch));
     const realignOnMain = () => realignmentFor(
       { repoPath, defaultBranch: base, get branch() { return branch; } },
       (note) => { realigned = note; },
-      staticGates,
+      staticGates, false, queueHold,
     ).realignOnMain();
 
     /**
@@ -1307,7 +1387,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // inesistente. Costo letto sul posto: 18 turni di agente, $27,50, spesi a
     // rifare lavoro gia' su main. Un cancello che scatta sempre non protegge:
     // si aggira.
-    const migrationCollision = () => migrationNumberCollision(repoPath, branch, defaultBranch);
+    const migrationCollision = () => migrationNumberCollision(runGit, repoPath, branch, defaultBranch);
 
     /**
      * The FOREIGN commits - reachable from another local branch - that are NOT
@@ -1453,7 +1533,19 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return chain(repoPath, async (): Promise<AutoMergeResult> => {
       try {
         // Inside the queue: the fetch touches the repo like any other land operation.
-        base = await comparisonBase(repoPath, defaultBranch);
+        const fresh = await resolveLandingBaseFresh(runGit, repoPath, defaultBranch);
+        base = fresh.ref;
+        // Fail closed: a branch measured against a stale trunk looks like it
+        // carries every trunk commit this checkout has not seen yet, and the
+        // range gates below (own commits, attribution) would blame the agent.
+        if (fresh.stale) {
+          return {
+            status: "skipped", code: "base-unrefreshed",
+            reason:
+              `base non aggiornata: il fetch di '${base}' non è riuscito (${fresh.fetchError}), e contro una copia vecchia ` +
+              `i commit di '${defaultBranch}' non ancora visti sembrerebbero di '${branch}'. Non giudico il ramo: riprovo al prossimo giro`,
+          };
+        }
         const head = await runGit(repoPath, ["symbolic-ref", "--short", "-q", "HEAD"]);
         const cur = head.stdout.trim();
 
@@ -1672,6 +1764,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // DOPO il controllo qui sopra, non prima: se il ramo non porta niente
         // non c'è nessun land da salvare, e riallinearlo sarebbe un merge
         // gratuito su un ramo che sta per essere potato.
+        // In the merge queue the merge group decides: no realign, no local gate, no push (5f72fa4e).
+        const held = await queueHold();
+        if (held) return held;
         if (delivery?.noRealign) {
           // BOTH tips: the merge lands on the LOCAL main, which usually holds
           // commits origin has not seen. A branch that has `origin/main` but not
@@ -1831,9 +1926,10 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
 
         // Attribution gate (LAND-13): the commits this card would publish must
         // not credit an assistant nor carry a foreign author.
-        const violations = await findAttributionViolations(
-          repoPath, `${base}..${branch}`, others.map((o) => (o.startsWith("refs/") ? o : `refs/heads/${o}`)), runGit,
-        );
+        const attributionExclude = others.map((o) => (o.startsWith("refs/") ? o : `refs/heads/${o}`));
+        const fixed = await findOrResignViolations(repoPath, branch, base, attributionExclude, runGit);
+        const violations = fixed.violations;
+        if (fixed.newTip && pinnedSha) pinnedSha = fixed.newTip;
         if (violations === null) {
           return {
             status: "skipped", code: "unisolable",
@@ -1870,13 +1966,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
          * `cwd` ends up fast-forwarded onto GitHub's merge commit on success,
          * same as a successful local `git merge` leaves it on the merge commit.
          */
-        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean }> {
+        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean; note?: string; code?: LandSkipCode }> {
           const tip = pinnedSha ?? (await runGit(cwd, ["rev-parse", "--verify", `${branch}^{commit}`])).stdout.trim();
           if (tip) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
             const refused = await mergeMessageRefused(cwd, tip, mergeMsg).catch(() => true);
             const mergeMessage = refused ? `merge task ${taskId}` : mergeMsg;
-            const viaPr = await landViaPr({ cwd, branch, mergeMessage, expectedHead: tip }, githubPort());
+            const viaPr = await landViaPr({ cwd, branch, mergeMessage, expectedHead: tip }, gh());
             if (viaPr.status === "merged") {
               if (viaPr.baseMoved) {
                 // Said in the thread: the tree is not the one the pull request tested, so main will rerun the CI.
@@ -1893,17 +1989,15 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               return { ok: false, reason: `la CI della PR #${viaPr.pr} non è verde (rossa, annullata o senza check): niente merge, né su GitHub né in locale` };
             }
             if (viaPr.status === "queued") {
-              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards.
-              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true };
+              // Merge queue on main: GitHub merges it after the queue's own CI; the next land finds it merged and fast-forwards. A re-enqueue after a dequeue is said on the card.
+              return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true, note: viaPr.requeued && requeueNote(viaPr.pr, viaPr.requeued) };
             }
-            if (viaPr.status === "queue-unknown") {
-              // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
-              return { ok: false, reason: viaPr.reason, waiting: true };
-            }
+            // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
+            if (viaPr.status === "queue-unknown") return { ok: false, reason: viaPr.reason, waiting: true };
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
               // Behind a merge queue a local merge could never reach origin: the failure goes back to the card.
-              if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason };
+              if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason, ...(viaPr.ownRed ? { code: "merge-group-red" as const } : {}) };
               // Only a real conflict reported by GitHub stops the land; any other refusal (a repo setting, gh answering oddly) falls back to the local merge.
               if (GITHUB_CONFLICT.test(viaPr.reason)) return { ok: false, reason: viaPr.reason };
               realigned = `GitHub did not take the pull request (${viaPr.reason.slice(0, 200)}), so the land merged locally and main will rerun the CI`;
@@ -1967,7 +2061,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
             const merged = await mergeBranchHere(wtPath);
             if (!merged.ok) {
-              if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+              if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
               return { status: "conflict", branch };
             }
             // Rewritten HERE, before the live folder moves: an amend in the live one would fold its staged files in.
@@ -2036,7 +2130,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // --no-ff keeps a merge commit so the landing is auditable even for a FF.
           const merged = await mergeBranchHere(cwd);
           if (merged.ok) return finishMerged(cwd, live, checkoutBranch, merged.viaPr);
-          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+          if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         };
         if (cur === defaultBranch) return mergeInOpenCheckout(repoPath, cur, true);
@@ -2079,7 +2173,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           if (stopped) return stopped;
           const merged = await mergeBranchHere(wtPath);
           if (merged.ok) return await finishMerged(wtPath, /*live*/ false, cur || "detached HEAD", merged.viaPr);
-          if (merged.reason) return { status: "skipped", code: merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed", reason: merged.reason };
+          if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         } finally {
           await discardWorktree(runGit, repoPath, wtPath);
@@ -2148,11 +2242,33 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
    * even happen.
    */
   function resolveRepoPath(taskId: string): string | null {
-    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null);
+    const choice = chooseMergeTarget(deps.resolveTaskMerge(taskId), deps.declaredDelivery?.(taskId) ?? null, deps.defaultBranchOf);
     return choice.target?.repoPath ?? null;
   }
 
-  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath };
+  /**
+   * The head of the card's MERGED pull request when it is, or descends from,
+   * `sha`; `null` otherwise. A squash leaves main with none of the branch's
+   * commits, and the branch may be deleted after it: the pull request is then
+   * the only witness left (cards 9bffca9a, 2e686774, bff04b52, 13/12). Every
+   * own ref of the card is asked; GitHub silent, an open PR or a foreign head
+   * keep `null`, so the land refuses as before.
+   */
+  async function landedPullRequestProof(taskId: string, sha: string): Promise<string | null> {
+    const declared = deps.declaredDelivery?.(taskId) ?? null;
+    const repo = resolveRepoPath(taskId) ?? declared?.repoPath?.trim() ?? null;
+    if (!repo || !sha) return null;
+    const branches = [...new Set([declared?.branch ?? "", ...(declared?.ownRefs ?? [])].map((b) => b.trim()).filter(Boolean))];
+    for (const branch of branches) if (await mergedPullRequestCarriesOn(repo, branch, sha)) return branch;
+    return null;
+  }
+
+  /** The checkout a land would use, falling back to the project's own when the branch is gone. */
+  function landRepoPath(taskId: string): string | null {
+    return resolveRepoPath(taskId) ?? deps.declaredDelivery?.(taskId)?.repoPath?.trim() ?? null;
+  }
+
+  return { tryMerge, buildClient, whenIdle, realign, resolveRepoPath, landRepoPath, landedPullRequestProof };
 }
 
 export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;
@@ -2180,11 +2296,26 @@ export type TaskAutoMerge = ReturnType<typeof createTaskAutoMerge>;
  * on main, with a false diagnosis written on the card ("uncommitted changes",
  * "detached HEAD").
  */
+/**
+ * Stages the rewritten files and folds them into the merge commit. Refuses
+ * (false) when `cwd` is not the root of its own repo, so a worktree that lost
+ * its `.git` never stages the repo above it.
+ */
+export async function amendWithStagedRewrite(cwd: string, runGit: (cwd: string, args: string[]) => Promise<GitRunResult> = defaultRunGit): Promise<boolean> {
+  if (!(await isOwnGitRoot(cwd))) return false;
+  const add = await runGit(cwd, ["add", "-A"]);
+  if (add.code !== 0) return false;
+  await runGit(cwd, ["commit", "--amend", "--no-edit"]);
+  return true;
+}
+
 export interface WorktreeDirtProbe {
   ok: boolean;
   paths: string[];
   /** The folder's git registration is lost: it is no longer a checkout. */
   unregistered?: boolean;
+  /** The folder has no `.git` at all: reported as broken, never read through a parent repo. */
+  noGit?: boolean;
 }
 
 export async function worktreeDirtProbe(
@@ -2197,6 +2328,10 @@ export async function worktreeDirtProbe(
   // dirty. The dangling `gitdir:` pointer is the one shape that cannot be a
   // checkout any more and that every failed `worktree remove` leaves behind.
   if (worktreeRegistrationLost(path)) return { ok: false, unregistered: true, paths: [] };
+  if (worktreeHasNoGit(path)) {
+    console.warn(`[worktree] ${path} has no .git: broken worktree, left untouched`);
+    return { ok: false, noGit: true, paths: [] };
+  }
   let st: GitRunResult;
   try {
     st = await runGit(path, ["status", "--porcelain"]);

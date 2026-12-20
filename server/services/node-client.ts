@@ -44,6 +44,7 @@ export type NodeFailureReason =
   | "rejected"
   | "model_rejected"
   | "paused"
+  | "blocked_copy"
   | "not_found"
   | "server_error";
 
@@ -84,7 +85,6 @@ export function isNodeError(err: unknown): err is NodeError {
 
 /** The cookie name the node's `buildSessionCookie` uses (server/lib/device-auth.ts). */
 export const NODE_SESSION_COOKIE = "topics_device";
-
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
@@ -171,6 +171,7 @@ export interface CreateRunBody {
    * way `BundleResult` brings the delivery back.
    */
   branchBundle?: string;
+  gitIdentity?: { name: string; email: string }; // origin's commit identity, for the cloud lane (no hook)
   /** The ORIGIN project is paused by its quota limit: the node starts nothing for it. */
   originPaused?: boolean;
 }
@@ -235,6 +236,7 @@ export interface NodeRunReport {
    * counters). An older node does not send it: absent reads as "unknown".
    */
   usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
+  aliveAt?: number | null; // last sign of life on the node, ms (`node-run-liveness.ts`); absent from an older node and the Claude cloud
 }
 
 export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };
@@ -280,6 +282,7 @@ export interface NodeClient {
   cancelRun(input: { baseUrl: string; token: string; runId: string; delegation?: NodeRunBinding }): Promise<void>;
   /** The Claude ids the node's ready Claude coding runtimes list: what its cards can run. */
   codingModels(input: { baseUrl: string; token: string }): Promise<string[]>;
+  codingRuntimes?(input: { baseUrl: string; token: string }): Promise<string[]>; // ready runtimes (`codex`, `jcode`...); a fake client may omit it
   /** What the node can do (MACHINE-20); `null` when a node built before the route does not say. */
   /** MACHINE-20: what the node has. Optional: a fake client without it reports nothing. */
   capabilities?(input: { baseUrl: string; token: string }): Promise<MachineCapabilities | null>;
@@ -311,6 +314,9 @@ export interface NodeVersion {
   freeMemoryMb?: number | null;
   /** Free disk in GB the node reports; `null` on a node built before it said so. */
   freeDiskGb?: number | null;
+  /** CPU busy % the node reports (MACHINE-35); `null` on a node built before it said so. */
+  cpuBusyPercent?: number | null;
+  /** Declares the RAM+CPU report (`resourceReport: 1`, MACHINE-35); false on an older daemon. */ resourceReport?: boolean;
 }
 
 export interface NodeWorktreeReport {
@@ -405,11 +411,8 @@ async function readErrorBody(res: Response): Promise<{ error?: string; code?: st
 }
 
 /**
- * An HTTP answer that is not ok, named. The node's gate writes `code` next to
- * `error` (server.ts, the `host_not_allowed` branch), and the runs route is
- * does the same with `no_such_repo` (older nodes send only `error`): the code wins over the status
- * whenever it is there, because the status alone cannot tell a wrong host
- * from a revoked device (both 403).
+ * An HTTP answer that is not ok, named. The node writes `code` next to `error` (older nodes only
+ * `error`): the code wins over the status, which alone cannot tell a wrong host from a revoked device.
  */
 function isNodeRouteUrl(url: string): boolean {
   try {
@@ -442,6 +445,8 @@ async function nodeErrorFromResponse(res: Response, what: string, url: string): 
   // a verdict, not a silence.
   // The origin project (or the node's own) is paused: nothing started, the card waits for "Continua".
   if (body.code === "project_paused") return new NodeError("paused", msg, res.status);
+  // The node's old copy of the card cannot be replaced: a card there still waits on it. The node is alive.
+  if (body.code === "blocks_live_dependent") return new NodeError("blocked_copy", msg, res.status);
   if (body.code === "invalid_task_model") return new NodeError("model_rejected", msg, res.status);
   if (res.status === 400 || res.status === 422) return new NodeError("rejected", msg, res.status);
   return new NodeError("server_error", msg, res.status);
@@ -654,9 +659,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         comments: Array.isArray(out.comments)
           ? out.comments.map((c) => ({
               ...c,
-              media: Array.isArray((c as { media?: unknown }).media)
-                ? (c as { media: unknown[] }).media.filter((p): p is string => typeof p === "string")
-                : undefined,
+              media: Array.isArray((c as { media?: unknown }).media) ? (c as { media: unknown[] }).media.filter((p): p is string => typeof p === "string") : undefined,
             }))
           : [],
         deliveryBranch: typeof out.deliveryBranch === "string" ? out.deliveryBranch : null,
@@ -666,6 +669,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         reason: typeof out.reason === "string" ? out.reason : null,
         archived: out.archived === true,
         usage: parseRunUsage(out.usage),
+        aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };
     },
 
@@ -720,7 +724,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async readVersion({ baseUrl, token }) {
-      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown; freeDiskGb?: unknown }>(
+      const out = await callJson<{ version?: unknown; worktreeStandard?: unknown; hostname?: unknown; freeMemoryMb?: unknown; freeDiskGb?: unknown; cpuBusyPercent?: unknown; resourceReport?: unknown }>(
         `${baseUrl}/api/version`,
         { method: "GET", headers: headersFor(token) },
         "read version",
@@ -731,6 +735,8 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         hostname: cleanReportedName(out.hostname),
         freeMemoryMb: typeof out.freeMemoryMb === "number" && Number.isFinite(out.freeMemoryMb) && out.freeMemoryMb >= 0 ? out.freeMemoryMb : null,
         freeDiskGb: typeof out.freeDiskGb === "number" && Number.isFinite(out.freeDiskGb) && out.freeDiskGb >= 0 ? out.freeDiskGb : null,
+        resourceReport: out.resourceReport === 1,
+        cpuBusyPercent: typeof out.cpuBusyPercent === "number" && Number.isFinite(out.cpuBusyPercent) && out.cpuBusyPercent >= 0 && out.cpuBusyPercent <= 100 ? out.cpuBusyPercent : null,
       };
     },
 
@@ -763,11 +769,10 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async worktreeGc({ baseUrl, token, dryRun }) {
-      return callJson<Record<string, unknown>>(
-        `${baseUrl}/api/nodes/worktrees/gc${dryRun ? "?dryRun=1" : ""}`,
-        { method: "POST", headers: headersFor(token) },
-        "worktree cleanup",
-      );
+      const url = `${baseUrl}/api/nodes/worktrees/gc${dryRun ? "?dryRun=1" : ""}`;
+      // The long deadline: an older node answers only when its pass is over, past the status one (18/12).
+      return callJson<Record<string, unknown>>(url, { method: "POST", headers: headersFor(token) }, "worktree cleanup",
+        deps.deliveryTimeoutMs ?? NODE_DELIVERY_TIMEOUT_MS);
     },
 
     async capabilities({ baseUrl, token }) {
@@ -775,13 +780,12 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return capabilitiesFromWire(out);
     },
     async codingModels({ baseUrl, token }) {
-      const out = await callJson<Partial<ProvidersSnapshot>>(
-        `${baseUrl}/api/providers/snapshot`,
-        { method: "GET", headers: headersFor(token) },
-        "read models",
-      );
+      const out = await callJson<Partial<ProvidersSnapshot>>(`${baseUrl}/api/providers/snapshot`, { method: "GET", headers: headersFor(token) }, "read models");
       const ready = (out.providers ?? []).filter((p) => p?.status === "ready" && CLAUDE_CODING_PROVIDERS.includes(p.name));
       return [...new Set(ready.flatMap((p) => (Array.isArray(p.models) ? p.models.filter((m) => typeof m === "string") : [])))];
+    },
+    async codingRuntimes({ baseUrl, token }) {
+      return [...new Set(((await callJson<Partial<ProvidersSnapshot>>(`${baseUrl}/api/providers/snapshot`, { method: "GET", headers: headersFor(token) }, "read runtimes")).providers ?? []).filter((p) => p?.status === "ready" && typeof p.name === "string").map((p) => p.name))];
     },
   };
 }

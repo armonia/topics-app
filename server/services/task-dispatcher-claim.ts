@@ -90,6 +90,11 @@ export function createClaim(ctx: DispatcherCtx) {
         continue;
       }
       if (remoteCard(t) && ctx.overflow.pinnedMachineDrained(t)) continue;
+      // MACHINE-72: a card the overflow placed on a machine with no room moves to one that has it.
+      if (remoteCard(t) && ctx.overflow.stealQueued(t, settings, overflowRound)) {
+        remoteIds.delete(t.id);
+        continue;
+      }
       if (remoteCard(t) && ctx.overflow.pinnedMachineFull(t)) {
         ctx.hold.queueChip(t);
         continue;
@@ -289,11 +294,18 @@ export function createClaim(ctx: DispatcherCtx) {
       // (torna una card che non è `done`) questa card non è finita, e il ciclo
       // prosegue fino al claim invece di saltarla.
       const reopenedHumanBy = t.reopenedActor === "human";
-      // Sent back by the red on main after its land: the work is on main and a fix on top is still owed.
-      let reopenedByMainRedCi = t.reopenedActor === "system" && reopenedByMainRed(deps.svc.get(t.id)?.comments ?? []);
-      // The mark holds only while main is still red: repaired elsewhere, "already in main" is right again.
-      if (reopenedByMainRedCi && deps.mainIsRed) {
-        try { reopenedByMainRedCi = await deps.mainIsRed(resolved.path); } catch { /* unknown: stays red */ }
+      // The delivery probe is the only reader of the "sent back by the red on main" mark, so the
+      // card is read (comments, children, subtask counts) only once a card can reach the probe at all:
+      // a card with no delivery commit paid that read on every tick for nothing (measured: claimPass
+      // was the first cause of [LAG] blocks over 2 s on the node).
+      let reopenedByMainRedCi = false;
+      if (t.deliveryCommit && deps.deliveryLanded && !reopenedHumanBy && t.reopenedActor === "system") {
+        // Sent back by the red on main after its land: the work is on main and a fix on top is still owed.
+        reopenedByMainRedCi = reopenedByMainRed(deps.svc.get(t.id)?.comments ?? []);
+        // The mark holds only while main is still red: repaired elsewhere, "already in main" is right again.
+        if (reopenedByMainRedCi && deps.mainIsRed) {
+          try { reopenedByMainRedCi = await deps.mainIsRed(resolved.path); } catch { /* unknown: stays red */ }
+        }
       }
       if (t.deliveryCommit && deps.deliveryLanded && !reopenedHumanBy && !reopenedByMainRedCi) {
         let landed: boolean | null = null;
@@ -602,7 +614,7 @@ export function createClaim(ctx: DispatcherCtx) {
       };
       if (delegated) launchSettings = effectiveDelegatedSettings(launchSettings, delegated);
       // Fire the launch; do NOT await (one board can fill multiple slots).
-      if (taskFanOut > 1 && resolved.projectStoreId) {
+      if (taskFanOut > 1 && resolved.projectStoreId && !t.agentId) {
         if (taskFanOut < wantFanOut) {
           // Detto ad alta voce: un fan-out tagliato in silenzio si legge come un
           // fan-out che "non funziona".

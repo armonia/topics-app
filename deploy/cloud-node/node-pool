@@ -12,7 +12,8 @@ guardiano fa sì che quel nodo esista quando serve e non costi quando non serve.
   node-pool stato       posti, server, spesa del mese del pool
   node-pool spegni      cancella subito ogni server del pool
   node-pool permanent-ci    installa o riallinea i runner della CI sul nodo permanente (deploy/permanent-node/ci-runners.sh)
-  node-pool permanent-overflow-label  SOLO l'etichetta permanent-overflow via API ai runner 1..N vivi: nessun riavvio
+  node-pool permanent-overflow-label  SOLO le etichette via API, nessun riavvio: permanent-overflow ai runner 1..N vivi,
+                        permanent-light ai runner 1..2 (GATE-38, deploy/permanent-node/light-label.md)
   node-pool uplink      only the uplink half of giro: on a secondary, tunnel to the primary up and paired as a node
   node-pool handover-check  exit 0 only once a real handover named this host primary (ExecStartPre, see below)
   node-pool --selftest  le decisioni pure, senza rete
@@ -49,7 +50,7 @@ tranne la 22 dal Mac: il Mac ci parla da un tunnel ssh (-L 3401 -> 3341 del nodo
 che vuole l'appaiamento; -R 3301 -> 3391 del Mac, il solo proxy dei modelli: sul nodo nessun login di
 Claude).
 """
-import base64, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
+import base64, re, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
@@ -103,6 +104,30 @@ CI_REPO = "armonia/topics-app"
 # Behind the Mac commit longer than this with no lossless restart: take no NEW cards (slots follow the
 # running ones, never 0 for hours) until the node realigns
 BEHIND_S = int(os.environ.get("NODE_POOL_BEHIND_MIN", "360")) * 60
+
+# A realign restarts the node's server: 8-10 s of outage and, without the lossless drop-in, cut turns
+# (measured 18/12: 16 restarts in 12.5 h, one per new main commit). So the node realigns only when the
+# commits since the last aligned one touch something the node RUNS, and at most once per this interval.
+# A skipped commit is not lost: the next lap diffs from the aligned commit again, so it is picked up as
+# soon as the interval allows. The node does not gate on its version (nothing compares it with the
+# primary's: capabilities are declared flags, see the PR notes), so a node a few hours behind is safe.
+NODE_HEAD_TIMEOUT_S = 15   # reading the node checkout HEAD must never hold the lap
+REALIGN_MIN_S = int(os.environ.get("NODE_POOL_REALIGN_MIN_MIN", "120")) * 60
+# What the node's server executes, read from its checkout (prefixes, or an exact file name). Anything
+# else (client/, docs/, openspec/, tests/, .github/, deploy/, landing/, the desktop shell) never reaches
+# the node: deploy/ files are pushed by scp from the Mac, not read from the node's checkout, and the
+# client bundle is a deploy artefact (start-prod builds it only when public/ is empty). A test in
+# test_node_pool.py checks that server code imports nothing outside this list.
+NODE_CODE_PATHS = ("server/", "server.ts", "shared/", "services/", "native/", "scripts/",
+                   "desktop-tauri/pty-bridge/", "package.json", "bun.lock", "bunfig.toml", ".bun-version",
+                   "tsconfig.server.json")
+# Inside those paths: tests, fixtures and test harnesses are not executed by the server. Prose is NOT
+# ignored here: the server reads some .md files at runtime (the agents' persona under server/agents/),
+# so a .md counts inside these paths and is ignored only outside them (the list above already does that).
+NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)")
+# A change under these prefixes realigns at once, whatever the interval: the node is a destination of the
+# primary hand-over and its DB must not run on a schema older than the code that is about to write to it.
+NODE_URGENT_PATHS = ("server/db/migrations/",)
 
 
 def log(msg):
@@ -304,6 +329,11 @@ MUX_DIR = os.path.join(HOME, ".ssh", "cm")
 MUX = ["-o", "ControlMaster=auto", "-o", f"ControlPath={MUX_DIR}/topics-node-%C", "-o", "ControlPersist=10m",
        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
 
+# A tunnel is never a mux master: a ControlMaster/ControlPersist from ~/.ssh/config would fork it into the
+# background, so the pid we keep exits at once, every lap opens another one and the forked masters pile up
+# (15/12: one of them spun a core for 23 hours with a dead -L listener).
+NO_MUX = ["-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no"]
+
 
 def ssh(ip, cmd, timeout=120, inp=None):
     known = known_file(ip)
@@ -384,7 +414,7 @@ def from_snapshot_user_data():
     """Il nodo da snapshot ha già tutto: si allinea al commit del Mac e riparte."""
     c = commit_of_mac()
     return f"""#!/bin/bash
-su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
+su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q -B main {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
 systemctl restart topics.service
 touch /var/lib/topics-node-ready
 """
@@ -452,12 +482,35 @@ def tunnel_alive(sl):
     return port_open(LPORT + sl["n"])
 
 
+def stray_tunnels(sl):
+    """Every ssh still carrying this slot's -L, recorded or not. A tunnel whose local listener died stays
+    alive, holds the remote -R port (so every new ssh exits on ExitOnForwardFailure) and can spin a whole
+    core: on 15/12 one ran at 85% CPU for 23 hours after the state had already forgotten its pid."""
+    mark = f"127.0.0.1:{LPORT + sl['n']}:127.0.0.1:3341"
+    try:
+        out = subprocess.run(["pgrep", "-f", "--", mark], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {int(x) for x in out.split() if x.isdigit() and int(x) != os.getpid()}
+
+
 def open_tunnel(sl):
     _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
     if tunnel_alive(sl):
         return True
+    # Not answering means broken: end the old ssh before opening a new one, or the old one lingers forever.
+    close_tunnel(sl)
+    for pid in stray_tunnels(sl):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(10):  # the node frees the -R port only once the old session is gone
+        if not stray_tunnels(sl):
+            break
+        time.sleep(0.5)
     known = known_file(sl['ip'])
-    p = subprocess.Popen(["ssh", "-N", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+    p = subprocess.Popen(["ssh", "-N", *NO_MUX, "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                           "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "StrictHostKeyChecking=accept-new",
                           "-o", f"UserKnownHostsFile={known}", "-L", f"127.0.0.1:{LPORT + sl['n']}:127.0.0.1:3341",
                           "-R", f"127.0.0.1:{rport(sl)}:127.0.0.1:{PROXY}", f"root@{sl['ip']}"],
@@ -867,40 +920,66 @@ def node_lossless(ip):
     return ok
 
 
-def ensure_commit_on_node(ip, c):
-    """(True, "") when the node's checkout has commit `c`. It asks origin first; a commit that exists only on
-    the Mac (a local land not pushed yet) comes in a bundle over ssh, the technique of sync_repo: without it
-    the `checkout` exits 128 and the node stays behind for hours."""
-    have = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin; git cat-file -e {c}^{{commit}}'", timeout=300)
-    if have.returncode == 0:
-        return True, ""
-    head = subprocess.run(["git", "-C", APP_DIR, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if head != c:
-        return False, f"il commit {c[:10]} non è su origin e non è più la testa del Mac"
-    bundle = os.path.join(ST, f"node-{c[:10]}-{os.getpid()}{BUNDLE_SUFFIX}")
-    try:
-        # only what origin lacks: the node has just fetched origin, and the whole history is hundreds of MB
-        b = subprocess.run(["git", "-C", APP_DIR, "bundle", "create", bundle, "--not", "--remotes=origin", "--not", "HEAD"],
-                           capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            return False, f"git bundle: {(b.stderr or '')[-200:]}"
-        known = known_file(ip)
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                        "-o", f"UserKnownHostsFile={known}", bundle, f"root@{ip}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
-    except (subprocess.SubprocessError, OSError) as e:
-        return False, f"bundle non portato: {e}"
-    finally:
-        try:
-            os.remove(bundle)
-        except FileNotFoundError:
-            pass
-    remote = f"/tmp/{os.path.basename(bundle)}"
-    r = ssh(ip, f"trap 'rm -f {remote}' EXIT; chmod 644 {remote}; "
-                f"su - topics -c 'cd topics-app && git fetch -q {remote} HEAD && git cat-file -e {c}^{{commit}}'", timeout=300)
+def runs_on_node(path):
+    """True when a changed file is something the node's server executes."""
+    if NODE_CODE_IGNORED.search(path):
+        return False
+    return any(path == p or (p.endswith("/") and path.startswith(p)) for p in NODE_CODE_PATHS)
+
+
+def changed_files(aligned, target):
+    """Paths that differ between two Mac commits, or None when git cannot say (unknown commit, no
+    repo): the caller then realigns, because not knowing is not a reason to stay behind. `--no-renames`
+    lists both sides of a move, so moving a node file out of the node's paths still counts."""
+    if not aligned or not target:
+        return None
+    r = subprocess.run(["git", "-C", APP_DIR, "diff", "--name-only", "--no-renames", f"{aligned}..{target}"], capture_output=True, text=True)
     if r.returncode != 0:
-        return False, f"bundle non letto dal nodo: {(getattr(r, 'stderr', '') or '').strip()[-200:]}"
-    log(f"commit {c[:10]} portato al nodo permanente con un bundle (non è su origin)")
-    return True, ""
+        return None
+    return [x for x in r.stdout.splitlines() if x]
+
+
+def node_head(ip):
+    """The commit the node's checkout is on, read over ssh, or None when it cannot be read."""
+    try:
+        r = ssh(ip, "su - topics -c 'cd topics-app && git rev-parse HEAD'", timeout=NODE_HEAD_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError):
+        return None   # a hung read must not stop the lap: the saved commit decides
+    out = (getattr(r, "stdout", "") or "").strip()
+    return out if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out) else None
+
+
+def realign_deferral(sl, target, now, ip=None):
+    """Why the node should NOT realign to `target` yet, or None when it should: "no-node-code" when nothing the
+    node runs changed since the commit it runs, "min-interval" when it realigned less than REALIGN_MIN_S ago.
+    The base of the diff is always `aligned`, the commit the server really restarted on: a checkout that
+    succeeded while its restart was deferred (a card started) or timed out leaves HEAD ahead of the running
+    server, and a diff from HEAD would be empty forever. The checkout HEAD only tells that someone moved the
+    node by hand: HEAD is neither `aligned` nor the commit a realign of ours is checking out (`checkout_head`)."""
+    base = sl.get("aligned")
+    head = node_head(ip) if ip else None
+    if head and head != base and head != sl.get("checkout_head"):
+        return None
+    changed = changed_files(base, target)
+    if changed is not None and not any(runs_on_node(x) for x in changed):
+        return "no-node-code"
+    if changed is not None and any(x.startswith(NODE_URGENT_PATHS) for x in changed):
+        return None
+    at = sl.get("aligned_at")
+    if isinstance(at, (int, float)) and now - at < REALIGN_MIN_S:
+        return "min-interval"
+    return None
+
+
+def commit_on_origin(ip, c):
+    """(True, "") when `c` is on the node's origin/main after a fetch. The node serves production only from
+    there: start-prod refuses a checkout with commits that are not on origin/main (a land merge of the Mac
+    is judged against the node's own DB, which never holds that card), and runs an isolated fallback with
+    no daemon state that the pool would restart every minute (13/12). A Mac commit not pushed yet waits."""
+    r = ssh(ip, f"su - topics -c 'cd topics-app && git fetch -q origin && git merge-base --is-ancestor {c} origin/main'", timeout=300)
+    if r.returncode == 0:
+        return True, ""
+    return False, (getattr(r, "stderr", "") or "").strip()[-200:]
 
 
 def hold_seats(sl, key, running, persist=None):
@@ -958,9 +1037,18 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     no new cards from the first lap and a restart as soon as no turn is in flight (`lossless_pending`);
     without the drop-in the 6 hours of BEHIND_S stay the safety net."""
     now = now or time.time()
+    deferred = None
+    if c and sl.get("aligned") != c and sl.get("align_failed") != c:
+        deferred = realign_deferral(sl, c, now, ip)
+        if deferred is None:
+            sl.pop("realign_deferred", None)
+        elif (sl.get("realign_deferred") or {}).get("why") != deferred or sl["realign_deferred"].get("commit") != c:
+            log(f"posto {key}: riallineamento a {c[:10]} rimandato ({deferred})")
+            sl["realign_deferred"] = {"commit": c, "why": deferred}
     # «aligned», not HEAD: a checkout that worked with a failed `bun install` moves HEAD
-    # while the running node is still the old one
-    if not c or sl.get("aligned") == c or sl.get("align_failed") == c:
+    # while the running node is still the old one. A deferred commit leaves the node as it is: no seat
+    # moves and the clock «behind» does not start.
+    if not c or sl.get("aligned") == c or sl.get("align_failed") == c or deferred:
         # the last realign of this commit failed partway: the checkout may be at `c` with a failed
         # `bun install`, and a restart would start that half-installed code. The realign retry does it.
         failed_here = sl.get("align_failed") == c and sl.get("aligned") != c
@@ -979,6 +1067,14 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
             sl.pop("align_failed", None)
             sl.pop("align_error", None)
         return
+    # a commit the node cannot serve yet changes nothing on it: no seat moves, no clock «behind»
+    on_origin, why = commit_on_origin(ip, c)
+    if not on_origin:
+        if sl.get("waiting_origin") != c:
+            log(f"posto {key}: il commit {c[:10]} del Mac non è ancora su origin/main, il nodo aspetta" + (f" ({why})" if why else ""))
+            sl["waiting_origin"] = c
+        return
+    sl.pop("waiting_origin", None)
     sl.setdefault("behind_since", now)
     if sl.get("draining"):
         # state left by an older version of this loop: give the slots back
@@ -1009,26 +1105,31 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     closed = not lossless and bool(sl.get("machine_id"))
     if closed and not hold_seats(sl, key, 0, persist):
         return   # seats not closed (API down): next lap
-    # restart only if the checkout succeeded: a commit of the Mac not yet on origin would
-    # otherwise restart Topics every minute; a failed commit is not retried until the next one
-    have, err = ensure_commit_on_node(ip, c)
-    if have:
-        a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q " + c +
-                " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
-                timeout=600)
-        if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
-            log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
-            return   # the hold stays: the next lap restarts at zero turns
-        if a.returncode == 0:
-            a = ssh(ip, "systemctl restart topics.service", timeout=600)
-        rc, err = a.returncode, (getattr(a, "stderr", "") or "")
-    else:
-        rc = 1
+    # restart only if the checkout succeeded; a failed commit is not retried until the next one
+    # The node's production checkout stays on main: the post-checkout guard puts a detached HEAD back
+    # (every realign from 10/12 failed, the node stayed on 2.5.90), and start-prod refuses to serve
+    # one, running an isolated fallback with no daemon state, so the pool restarted it every minute
+    # (13/12). main is moved to the Mac commit instead, a commit already on origin/main.
+    sl["checkout_head"] = c   # on disk before HEAD moves: a lap that finds HEAD here is our own realign, not a hand move
+    if persist:
+        persist()
+    a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q -B main " + c +
+            " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
+            timeout=600)
+    if a.returncode == 0 and closed and slot_busy(sl.get("machine_id"), running_only=True):
+        log(f"posto {key}: una card è partita prima del riavvio, aspetto che finisca")
+        return   # the hold stays: the next lap restarts at zero turns
+    if a.returncode == 0:
+        a = ssh(ip, "systemctl restart topics.service", timeout=600)
+    rc, err = a.returncode, (getattr(a, "stderr", "") or "")
     if rc != 0:
         sl["align_failed"] = c
         sl["align_error"] = err.strip()[-300:]   # why, for whoever reads the state next; the clock behind keeps running
     else:
         sl["aligned"] = c
+        sl["aligned_at"] = now
+        sl.pop("realign_deferred", None)
+        sl.pop("checkout_head", None)
         sl.pop("align_failed", None)
         sl.pop("align_error", None)
         sl.pop("behind_since", None)
@@ -1053,19 +1154,27 @@ def push_permanent_files(ip, known):
 
 
 OVERFLOW_LABEL = "permanent-overflow"
+# Also carried by the governed runners 1..N (12/12): a queued light job is the only thing that wakes a paused
+# runner, so without this label the four of them sat paused while GitHub was full (scripts/light-placement.sh).
+LIGHT_LABEL = "permanent-light"
+# Only the first runners carry it: a light job that wakes and occupies a runner leaves it unbookable, so the rest stay
+# free for the pn-* bookings of merge groups and pushes (same number as N_GOVERNED_LIGHT in ci-runners.sh).
+LIGHT_GOVERNED = 2
 
 
-def overflow_targets(runners, n):
-    """Ids dei runner governati 1..n del nodo permanente senza OVERFLOW_LABEL (scripts/light-placement.sh).
+def overflow_targets(runners, n, label=OVERFLOW_LABEL):
+    """Ids dei runner governati 1..n del nodo permanente senza `label` (OVERFLOW_LABEL o LIGHT_LABEL) (scripts/light-placement.sh).
     Mai node-0 (esente dal governatore, prepara main) né i light; salta chi ha il marker -held o
     un'etichetta pn-*: è prenotato da un run (anche prima del deploy, senza marker) e
     ci-permanent-reserve.sh gli ridà l'etichetta al rilascio."""
+    if label == LIGHT_LABEL:
+        n = min(n, LIGHT_GOVERNED)
     want = {f"topics-permanent-node-{i}" for i in range(1, n + 1)}
     out = []
     for r in runners:
         names = {l.get("name") for l in r.get("labels", [])}
         booked = any(str(x).startswith("pn-") for x in names)
-        if r.get("name") in want and not booked and not names & {OVERFLOW_LABEL, OVERFLOW_LABEL + "-held"}:
+        if r.get("name") in want and not booked and not names & {label, label + "-held"}:
             out.append(r["id"])
     return sorted(out)
 
@@ -1084,11 +1193,12 @@ def add_overflow_label():
         print("node-pool: lista runner illeggibile, etichetta overflow non aggiunta", file=sys.stderr)
         return 1
     bad = 0
-    for rid in overflow_targets(runners, CI_RUNNERS):
-        a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
-                            "-f", f"labels[]={OVERFLOW_LABEL}"], capture_output=True, text=True, timeout=60)
-        print(f"runner {rid}: +{OVERFLOW_LABEL}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
-        bad |= a.returncode != 0
+    for label in (OVERFLOW_LABEL, LIGHT_LABEL):
+        for rid in overflow_targets(runners, CI_RUNNERS, label):
+            a = subprocess.run(["gh", "api", "-X", "POST", f"repos/{CI_REPO}/actions/runners/{rid}/labels",
+                                "-f", f"labels[]={label}"], capture_output=True, text=True, timeout=60)
+            print(f"runner {rid}: +{label}" if a.returncode == 0 else f"runner {rid}: {a.stderr.strip()}")
+            bad |= a.returncode != 0
     return int(bad)
 
 
@@ -1291,7 +1401,7 @@ def uplink_wants_hub(c):
 
 
 def uplink_argv(c, hub):
-    argv = ["ssh", "-N"]
+    argv = ["ssh", "-N", *NO_MUX]
     if c.get("key"):
         argv += ["-i", c["key"], "-o", "IdentitiesOnly=yes"]
     argv += ["-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
@@ -1611,15 +1721,27 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     branch = head.split("/", 1)[1]
     ref = f"refs/remotes/origin/{branch}"
     bundle = os.path.join(ST, f"{name}-{os.getpid()}{BUNDLE_SUFFIX}")
+    # Only the commits the node lacks travel. A bundle of the whole history (topics-app: ~250 MB) went at
+    # every card dispatch, up to 80 times a day: tens of GB of home upload at 4 MB/s, the line saturated.
+    have = ssh(sl["ip"], f"su - topics -c 'git -C {d} rev-parse -q --verify {ref}' 2>/dev/null", timeout=60)
+    base = (have.stdout or "").strip() if have.returncode == 0 else ""
+    tip = subprocess.run(["git", "-C", repo, "rev-parse", ref], capture_output=True, text=True).stdout.strip()
+    if base and base == tip:
+        revs = None   # already there: no bundle at all
+    elif base and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", base, ref], capture_output=True).returncode == 0:
+        revs = [ref, f"^{base}"]
+    else:
+        revs = [ref]
     # The local bundle goes in every outcome: a failed or timed-out scp used to leave it here,
     # and nothing else ever removed it (26 bundles, 2.7 GB in ten days).
     try:
-        b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, ref], capture_output=True, text=True, timeout=300)
-        if b.returncode != 0:
-            raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
-        _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
-        known = known_file(sl['ip'])
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
+        if revs:
+            b = subprocess.run(["git", "-C", repo, "bundle", "create", bundle, *revs], capture_output=True, text=True, timeout=300)
+            if b.returncode != 0:
+                raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
+            _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
+            known = known_file(sl['ip'])
+            subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
     finally:
         try:
             os.remove(bundle)
@@ -1629,16 +1751,17 @@ def sync_repo(sl, origin, repo, git_name, git_email):
     # sits inside a single-quoted `su -c '...'` that a stray one would break out of.
     name64 = base64.b64encode(git_name.encode()).decode()
     email64 = base64.b64encode(git_email.encode()).decode()
+    fetch = f"""git -C $d fetch -q '$B' "+{ref}:{ref}"
+""" if revs else ""
     script = f"""set -e
 B=/tmp/{os.path.basename(bundle)}
 trap 'rm -f $B' EXIT
-chmod 644 $B
+[ -f $B ] && chmod 644 $B
 su - topics -c '
 set -e
 d={d}
 if [ ! -d $d/.git ]; then mkdir -p $d && git init -q $d && git -C $d remote add origin {origin}; fi
-git -C $d fetch -q '$B' "+{ref}:{ref}"
-git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
+{fetch}git -C $d symbolic-ref refs/remotes/origin/HEAD {ref}
 if ! git -C $d rev-parse -q --verify HEAD >/dev/null; then git -C $d checkout -q -B {branch} {ref}
 elif [ -z "$(git -C $d status --porcelain)" ]; then git -C $d checkout -q {branch} && git -C $d merge -q --ff-only {ref} || true; fi
 git -C $d config user.name "$(echo {name64} | base64 -d)"

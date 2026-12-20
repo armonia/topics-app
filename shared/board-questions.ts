@@ -420,8 +420,9 @@ export interface LandingTicket {
    * - `unverifiable` il merge e' uscito zero ma non si e' potuto rileggere main
    * - `skipped` non c'era niente da atterrare (nessun ramo proprio)
    * - `nothing` il ramo non portava commit che main non avesse gia'
+   * - `waiting` the pull request waits for its CI or the merge queue: the land resumes by itself
    */
-  outcome: 'landed' | 'unlanded' | 'unverifiable' | 'skipped' | 'nothing' | null;
+  outcome: 'landed' | 'unlanded' | 'unverifiable' | 'skipped' | 'nothing' | 'waiting' | null;
   /**
    * La ragione del rifiuto quando `outcome === 'unlanded'`. Corrisponde al
    * testo scritto nel thread della card dal sistema. `null` in tutti gli

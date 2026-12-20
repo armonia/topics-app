@@ -18,6 +18,7 @@ import type { MachineSecurityReport } from "../../shared/machine-health";
 import { cardRunsToday, createMachineHealth, samplesFromMinuteLog, STEP_S, type HealthTarget } from "../lib/machine-health";
 import { applyExposure, poolIpOf } from "../lib/machine-exposure";
 import { memPctFromReadout, readLocalMetrics } from "../lib/machine-metrics";
+import { nodeWorktreeDiskRoots } from "../services/worktree-root";
 import { probeSshServer, readSshServers, resolveSshControlDir, sshServerId, type SshServer } from "../lib/machine-security-ssh";
 import { probeUnavailableReport } from "../lib/machine-security";
 import { runBounded } from "../lib/machine-security-env";
@@ -27,7 +28,8 @@ import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { createTaskService } from "../services/tasks";
 import { getAppSettings } from "../services/app-settings";
 import { createSecurityAlertsRound } from "./machine-security-alerts";
-import { AUDIT_POLL_MS, createDependencyAuditRound, fetchLatestAuditRun, resolveAuditSource } from "./dependency-audit-alert";
+import { AUDIT_POLL_MS, CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, createLatestRun } from "./dependency-audit-alert";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** How long to wait for a node's probe: its commands have 5 s each, in parallel, and the macOS log needs longer. */
 const REMOTE_PROBE_TIMEOUT_MS = 30_000;
@@ -131,7 +133,7 @@ export function startMachineHealth(ctx: AppContext): void {
     readMetrics: async (t) => {
       if (sshServers.has(t.id)) return null;
       if (t.kind === "local") {
-        const local = readLocalMetrics();
+        const local = readLocalMetrics(Date.now(), nodeWorktreeDiskRoots(ctx));
         return { cpu: local.cpuPct, mem: local.memPct };
       }
       const baseUrl = baseUrlOf.get(t.id) ?? "";
@@ -183,17 +185,25 @@ export function startMachineHealth(ctx: AppContext): void {
     svc: createTaskService(ctx.db, {}),
     broadcast: (event) => ctx.broadcastToAll(event as Parameters<typeof ctx.broadcastToAll>[0]),
     projectId: () => getAppSettings().securityAlertsProjectId,
-    latestRun: async (projectId) => {
-      const row = ctx.db.query("SELECT path FROM projects WHERE id = ?").get(projectId) as { path: string } | null;
-      const source = await resolveAuditSource(row?.path ?? null);
-      return source ? fetchLatestAuditRun(source) : null;
-    },
+    latestRun: createLatestRun(ctx.db, () => getAppSettings().securityAlertsProjectId),
+  });
+
+  // Same round for the channels CI: only runs on main (push or nightly) count.
+  const channelsRound = createDependencyAuditRound({
+    db: ctx.db,
+    svc: createTaskService(ctx.db, {}),
+    broadcast: (event) => ctx.broadcastToAll(event as Parameters<typeof ctx.broadcastToAll>[0]),
+    projectId: () => getAppSettings().securityAlertsProjectId,
+    topic: CHANNELS_CI_TOPIC,
+    latestRun: createLatestRun(ctx.db, () => getAppSettings().securityAlertsProjectId, CHANNELS_CI_FILE, { branch: "main" }),
   });
 
   setTimeout(() => {
+    void channelsRound().catch((err) => console.warn("[channels-ci]", err));
+    setInterval(() => void channelsRound().catch((err) => console.warn("[channels-ci]", err)), AUDIT_POLL_MS).unref?.();
     void auditRound().catch((err) => console.warn("[dependency-audit]", err));
     setInterval(() => void auditRound().catch((err) => console.warn("[dependency-audit]", err)), AUDIT_POLL_MS).unref?.();
     void health.tick();
     setInterval(() => void health.tick(), STEP_S * 1000).unref?.();
-  }, FIRST_TICK_DELAY_MS).unref?.();
+  }, bootTimerDelay(FIRST_TICK_DELAY_MS)).unref?.();
 }

@@ -1,6 +1,10 @@
 /**
  * THE RULES ENGINE (rule P9): looks at what the receiving round stored and does the actions of the rules, once.
  *
+ * A message that answers a mail an agent sent (its `In-Reply-To` is in the register of sent mail) is also routed
+ * into the chat that sent it, before and whatever the rules say: that is a `chat` action recorded under the fixed
+ * rule id `REPLY_RULE_ID`, so it goes through the same two steps and happens once.
+ *
  * Three steps, each safe to repeat after a stop at any point:
  *  1. the receiving round writes `mail_rule_owed` in its own transaction (`onStored`): a message is owed a look;
  *  2. `sweep` looks at an owed message, writes one `mail_rule_actions` row per action of each rule that fits (the unique
@@ -11,14 +15,18 @@
  */
 import type { Database } from "bun:sqlite";
 import { createBeat } from "../../lib/beat";
+import { createMailLedger } from "../../lib/outbound-mail-ledger";
 import type { TaskService } from "../../services/tasks";
 import type { InboxAlert } from "../inbox/inbox";
 import type { Mailbox } from "../inbox/mailboxes";
 import type { StoredMessage } from "../inbox/store";
+import type { ChatWakeTarget } from "../waits/chat-wake";
 import { senderFits, senderVerified } from "../waits/store";
+import { chatMailText } from "./chat-text";
+import { skipsModel } from "./prefilter";
 import type { Classify } from "./classify";
-import { clearOwed, closeAction, listRules, oweMessages, owedMessages, pendingActions, planAction, type OwedMessage } from "./store";
-import type { MailRule, RuleActionRow } from "./types";
+import { answersOwnMail, clearOwed, closeAction, listRules, messageFacts, oweMessages, owedMessages, pendingActions, planAction, planRow, sentIdsFor, type OwedMessage } from "./store";
+import { REPLY_RULE_ID, type MailRule, type RuleActionRow } from "./types";
 
 const BEAT_MS = 5_000;
 
@@ -44,6 +52,8 @@ export interface RulesOptions {
   alert: (alert: InboxAlert) => "sent" | "already_today" | "quiet";
   /** The `draft` op of the mailbox's adapter. Returns the draft id. */
   draft: (box: Mailbox, request: { key: string; replyTo: string }) => Promise<string>;
+  /** One turn in a chat, keyed by the target id (the chat side of the waits); null until the boot has a route to send through. */
+  wakeChat?: () => ((target: ChatWakeTarget) => Promise<"done" | "retry" | "gone">) | null;
   /** A card was created: the board is told. */
   onCardCreated?: (taskId: string, projectId: string) => void;
   now?: () => Date;
@@ -63,29 +73,47 @@ function conditionFits(rule: MailRule, box: Mailbox, message: OwedMessage, cls: 
 export function createMailRules(options: RulesOptions) {
   const { db } = options;
   const now = options.now ?? (() => new Date());
+  const ledger = createMailLedger(db);
 
   /** The hook of the receiving round, run inside its transaction. */
   function onStored(box: Mailbox, fresh: StoredMessage[]): void {
-    if (box.rulesEnabled) oweMessages(db, fresh, now());
+    oweMessages(db, fresh, now(), box.rulesEnabled);
+  }
+
+  /** A reply to a mail an agent sent goes into the chat that sent it. 1 when the delivery was planned, 0 when it is not one or was planned already. */
+  function routeReply(message: OwedMessage): number {
+    if (!message.inReplyTo) return 0;
+    const origin = ledger.originOfSent(sentIdsFor(db, message.mailbox, message.inReplyTo));
+    return origin && planRow(db, { id: REPLY_RULE_ID, name: "Reply to a sent mail" }, message, 0, "chat", origin.sessionKey, now()) ? 1 : 0;
   }
 
   async function lookAt(message: OwedMessage): Promise<number> {
     const box = options.mailboxes().find((candidate) => candidate.name === message.mailbox);
-    // A mailbox whose rules were switched off, or that is gone: nothing is done, and the message is not owed any more.
-    if (!box || !box.rulesEnabled || message.own) return 0;
+    // A mailbox that is gone, or a message of ours: nothing is done, and the message is not owed any more.
+    if (!box || message.own) return 0;
+    let planned = routeReply(message);
+    // A mailbox whose rules were switched off gets no rule looked at.
+    if (!box.rulesEnabled) return planned;
     const rules = listRules(db, box.name).filter((rule) => rule.enabled);
     let cls: string | null | undefined;
-    let planned = 0;
     for (const rule of rules) {
       if (rule.condition.messageClass && cls === undefined) {
         const classes = [...new Set(rules.map((candidate) => candidate.condition.messageClass).filter((c): c is string => !!c))];
-        cls = await options.classify(box, message, classes);
+        cls = skipsModel(message) ? null : await options.classify(box, message, classes);
+        // A reply to a mail the owner wrote is never suspicious: it stays an ordinary important mail.
+        if (cls === "suspicious" && answersOwnMail(db, message.mailbox, message.inReplyTo)) cls = "important";
       }
       if (!conditionFits(rule, box, message, cls ?? null)) continue;
       rule.actions.forEach((_, index) => { if (planAction(db, rule, message, index, now())) planned++; });
       if (rule.stop) break;
     }
     return planned;
+  }
+
+  /** The brief the owner wrote in the rule that planned this action; the reply route has none. */
+  function briefOf(row: RuleActionRow): string | undefined {
+    const action = listRules(db, row.mailbox).find((candidate) => candidate.id === row.ruleId)?.actions[row.actionIndex];
+    return action?.kind === "chat" ? action.brief : undefined;
   }
 
   async function perform(row: RuleActionRow): Promise<"done" | "retry" | { failed: string }> {
@@ -105,6 +133,17 @@ export function createMailRules(options: RulesOptions) {
       });
       options.onCardCreated?.(task.id, row.param ?? "");
       return "done";
+    }
+    if (row.kind === "chat") {
+      const facts = messageFacts(db, row.messageRowId);
+      if (!facts) return { failed: "the message is not stored any more" };
+      const wake = options.wakeChat?.();
+      if (!wake) return "retry";
+      const reason = row.ruleId === REPLY_RULE_ID ? { replyTo: facts.inReplyTo ?? "" } : { rule: row.ruleName };
+      const verified = !!box && senderVerified(facts.authResults, box.trustedAuthserv, facts.from).ok;
+      const wakeText = chatMailText({ reason, mailbox: facts.mailbox, from: facts.from, subject: facts.subject, receivedAt: facts.receivedAt, messageId: facts.providerId, snippet: facts.snippet, verified, brief: briefOf(row) });
+      const verdict = await wake({ id: `mail-rule-action:${row.id}`, ownerId: row.param ?? "", wakeText });
+      return verdict === "gone" ? { failed: "the chat is closed or gone" } : verdict;
     }
     if (!box?.adapter?.canDraft) return { failed: "the adapter cannot prepare drafts" };
     await options.draft(box, { key: `mail-rule-action:${row.id}`, replyTo: row.providerId });

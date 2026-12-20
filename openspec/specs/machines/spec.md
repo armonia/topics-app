@@ -251,6 +251,8 @@ MISURA: `bun test tests/unit/test-placement-report.test.ts` green.
 
 ### Requirement: MACHINE-31 - One supervision loop opens one fault card per key, and the offload guard reads only executed text
 
+The offload broker (`scripts/offload-broker.ts`) SHALL start and remove runners over ssh with the commands of the machine's `offload_config`, and its dead man's switch SHALL record a Topics notification when the heartbeat written by `scripts/maintainer.ts` is stale or missing.
+
 `scripts/maintainer-core.ts` SHALL turn findings into actions: apply a safe cure, or open one fault card per key once the fault lasted the configured rounds and minutes, refresh it every 6 hours, and close it when the signal is green; a heartbeat older than the limit SHALL raise a card. `scripts/offload-strip.ts` SHALL keep only the text a shell executes (no quoted strings, comments or plain heredoc bodies; `bash -c`, `eval`, `$( )` and shell-fed heredocs stay). Neither SHALL know a machine, host or account in advance: signals and effects are supplied by the caller.
 
 MISURA: `bun test tests/unit/maintainer-offload.test.ts` green.
@@ -269,14 +271,24 @@ MISURA: `bun test server/lib/offload-orphans.test.ts` green.
 - **GIVEN** a round older than the declared minutes and no process naming its path
 - **THEN** the sweep SHALL remove it and leave young rounds, rounds in use and helper folders
 
-### Requirement: MACHINE-33 - A card leaving the Mac takes a free node before the cloud
+### Requirement: MACHINE-33 - A card leaving the Mac takes the cloud first while its weekly quota allows, otherwise a free node before the cloud
 
-`pickOverflowMachine` SHALL choose an online node with free room and no open breaker before the cloud. The cloud SHALL be chosen only when no node can take the card (full, offline, blocked, or excluded by the caller's narrowing, e.g. a card that needs the Mac bridge) and the cloud can run it (credit, GitHub origin, Claude model). Who may go where SHALL NOT change.
+When the weekly verdict of Jarvis' placement (`placement --cloud-quota`: an account under 90% of its week, read less than 2 h ago; read by `server/services/cloud-quota.ts`, threshold not duplicated) is `ok` and no provider hold applies, `pickOverflowMachine` SHALL choose the cloud first when it has room, a GitHub origin and a Claude model (decision of 14/12/2026, saving). A verdict `over` (over the threshold or a stale reading) SHALL keep the cloud out entirely. With no verdict (command missing or failed, unreadable output, cached answer older than 5 minutes) the order below SHALL hold unchanged, so a failed read never strands a card. «This Mac only» cards and boards, delegated cards, mirror cards and cards with uncommitted work SHALL stay where they are, whatever the verdict.
 
-MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
+Without an `ok` verdict, `pickOverflowMachine` SHALL choose an online node with free room and no open breaker before the cloud. The cloud SHALL be chosen only when no node can take the card (full, offline, blocked, or excluded by the caller's narrowing, e.g. a card that needs the Mac bridge) and the cloud can run it (credit, GitHub origin, Claude model). Who may go where SHALL NOT change.
 
-#### Scenario: free node and free cloud
-- **GIVEN** an online node and the cloud, both with room
+MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts server/services/task-dispatcher-overflow-cloud-first.test.ts` green.
+
+#### Scenario: cloud first with a fresh quota under the threshold
+- **GIVEN** a normal card, the cloud with room and credit, the weekly verdict `ok`, and a free node
+- **THEN** the card SHALL go to the cloud
+
+#### Scenario: weekly quota over the threshold or stale
+- **GIVEN** the weekly verdict `over`
+- **THEN** the cloud SHALL NOT be chosen; a free node takes the card, otherwise it stays on the Mac
+
+#### Scenario: free node and free cloud without a verdict
+- **GIVEN** an online node and the cloud, both with room, and no weekly verdict
 - **THEN** the card SHALL go to the node
 
 #### Scenario: node full
@@ -300,3 +312,130 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts` green.
 - **GIVEN** a card requiring `tool:ssh`, a free Mac with `ssh` on its PATH and no node declaring `ssh`
 - **THEN** the Mac SHALL count `ssh` as declared by default (it holds the owner's keys) and MAY start the card
 - **AND** a machine without `ssh` SHALL leave the card waiting with a readable reason naming the tool
+
+### Requirement: MACHINE-34 - Every node is admitted on its measured RAM, the Windows PC included
+
+`readAvailableMemoryMb` SHALL report the free memory on Windows too (`os.freemem()`, the kernel's available physical memory), so the Windows PC's `/api/version` carries `freeMemoryMb` and `effectiveSlots` admits it on the RAM it reports, like the Linux node (MACHINE-35). A platform with no reading SHALL still report nothing (never zero).
+
+MISURA: `bun test server/lib/available-memory.test.ts` green.
+
+#### Scenario: Windows reports its available memory
+- **GIVEN** a Windows node whose `os.freemem()` is 12 GiB
+- **THEN** the reading SHALL be 12288 MB
+
+#### Scenario: no figure on Windows
+- **GIVEN** `os.freemem()` throws or answers 0
+- **THEN** the reading SHALL be null, and the node takes no new card (MACHINE-35)
+
+### Requirement: MACHINE-35 - A node grows by a step on fresh RAM and CPU readings, and fails closed
+
+Every node SHALL report its CPU busy percent in `/api/version` (`cpuBusyPercent`, from the core counters, since `os.loadavg()` is 0 on Windows). `effectiveSlots` SHALL give a node its running cards plus a step: `min(NODE_STEP_PER_READING (2) minus the cards already sent since the reading, the cards its free RAM over the 4 GB reserve can price at NODE_CARD_PRICE_MB (4 GB until the measured card weight reaches the nodes))`. The step SHALL be 0 when the RAM or the CPU reading is missing or older than two heartbeats (60 s), or when the CPU gate is closed. The gate SHALL close at 60% (the threshold `offload` applies to the PC) and reopen only under 50%. No declared figure SHALL lift a node above `NODE_SAFETY_CEILING` (50); declared 0 stays a drain.
+
+The rule SHALL follow a capability the daemon declares, not its version: a daemon that sends `resourceReport: 1` in `/api/version` is always judged as above, so with no reading, or a stale one, it gets no new card. A daemon that does not declare it SHALL keep the seats main gave it before this requirement, and the board gauge SHALL say «daemon to update». The legacy branch SHALL be removed once every node declares the report.
+
+MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib/cpu-busy.test.ts` green.
+
+#### Scenario: no reading
+- **GIVEN** a node whose daemon declares `resourceReport: 1`, with no CPU or no RAM reading, or one older than 60 s
+- **THEN** it SHALL take no new card
+
+#### Scenario: hysteresis
+- **GIVEN** a node read at 61% and then at 59%
+- **THEN** its gate SHALL stay closed until a reading under 50%
+
+#### Scenario: restart
+- **GIVEN** a primary just restarted (no gate state) and a first reading at 55%
+- **THEN** the gate SHALL start closed
+
+#### Scenario: same reading, two rounds
+- **GIVEN** two dispatch rounds on the same reading
+- **THEN** the second SHALL add no card past the 2 the reading opened
+
+#### Scenario: stepped growth
+- **GIVEN** a node under the threshold with plenty of RAM
+- **THEN** it SHALL take at most 2 new cards per reading
+
+#### Scenario: cap
+- **GIVEN** a node that declares 80 seats
+- **THEN** it SHALL never run more than 50
+
+#### Scenario: old daemon
+- **GIVEN** a node whose daemon does not declare `resourceReport`
+- **THEN** it SHALL keep the seats main computed, and the gauge SHALL say the daemon needs an update
+
+### Requirement: MACHINE-36 - The Mac's machine-wide memory line reads the measured card, not the 4 GB list floor
+
+With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: the 90th percentile of the card trees of the last 24 hours, children included, with their check peaks, from the fifth card; a median would under-price half the cards), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Known lag: the growth of the server tree is split among the cards running together and becomes a vote only when a card ends, so the price follows a heavy card late; the fresh two-minute RAM reading of the floor is what corrects it meanwhile. Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
+
+MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
+
+#### Scenario: measured machine
+- **GIVEN** nine cards measured at 0.5 GB and one at 6 GB, and no board in hand
+- **THEN** the price SHALL be their 90th percentile (1.05 GB), not the median
+
+#### Scenario: nothing measured yet
+- **GIVEN** fewer than five measured cards in the last 24 hours
+- **THEN** the price SHALL stay the list's
+
+### Requirement: MACHINE-45 - A card that names a coding runtime leaves the Mac only for a node that reports that runtime ready
+
+A card whose model names a coding runtime other than the Claude defaults (`codex`, a `gpt-*` id, `jcode:`, `muse:`) SHALL be sent by the overflow, the reassignment and the wake probe only to a node whose last heartbeat reported that runtime ready (the `ready` providers of its `/api/providers/snapshot`). A node that reported no runtimes SHALL count as lacking it (fail closed). When no free machine has it, the card SHALL wait on this machine. A Claude card (no runtime, `claude-code:`, `topics:`, an alias or a `claude-*` id) SHALL overflow as before. A node's «X is unavailable. Connect it in Settings» refusal SHALL read as a verdict on that machine, like a missing model.
+
+MISURA: `bun test server/services/task-dispatcher-overflow-runtime.test.ts` green.
+
+#### Scenario: Codex card, node without Codex
+- **GIVEN** the Mac under its floor, a card with model `codex` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL NOT be sent to the node and SHALL wait here
+
+#### Scenario: Codex card, node with Codex
+- **GIVEN** the same card and a node that reports `codex` ready
+- **THEN** the card SHALL go to that node
+
+#### Scenario: Claude card
+- **GIVEN** the Mac under its floor, a card with model `sonnet` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL go to the node as before
+
+### Requirement: MACHINE-50 - A card held on the cloud's pace brake leaves the cloud after a while
+
+The overflow SHALL NOT pick the cloud while the cloud's pace brake is on (`pickOverflowMachine`, `cloudPaced`), except for cards whose priority passes the brake. A card already pinned on the cloud and held by the brake for longer than `TOPICS_CLOUD_PACE_RELEASE_MINUTES` (default 10, `0` = at once) SHALL lose its machine (`machine_id` and `overflowed_at` cleared), go back to the queue with a note on the card, and SHALL NOT be sent back to the cloud while the brake stays on.
+
+MISURA: `bun test server/services/task-dispatcher-remote-node-wait.test.ts server/usage/cloud-pace.test.ts` green.
+
+#### Scenario: held too long on the cloud
+- **GIVEN** a card pinned on the cloud and held by the pace brake past the limit
+- **THEN** it SHALL be in todo with no machine, a note on the card, and the cloud skipped for it
+
+#### Scenario: held for less than the limit
+- **GIVEN** the same card before the limit
+- **THEN** it SHALL keep its machine and wait
+
+### Requirement: MACHINE-51 - A run on a node cannot open a top-level card in the node's own database
+
+A node's database is not the primary's board: a top-level card created there is born where nobody reads it. `create_task` from a run on a node (a session with a mirror bound to it) SHALL be refused with HTTP 409 and the code `node_run_cannot_create_card`, and nothing SHALL be written. The same refusal SHALL apply to the board route when an agent caller names the topic of a node run as `originTopicId` for a top-level card. Steps under the run's own card (`parent_task_id`) SHALL stay local. On the primary the card SHALL be created as always.
+
+MISURA: `bun test server/routes/tasks.node-run-create.test.ts` green.
+
+#### Scenario: a top-level card from a node run is refused
+- **GIVEN** a session bound to a mirror card on a node
+- **WHEN** it calls `create_task` for a top-level card
+- **THEN** the answer SHALL be 409 `node_run_cannot_create_card` and the database SHALL be unchanged
+
+#### Scenario: a step of the run's own card stays local
+- **GIVEN** the same session
+- **WHEN** it creates a step under its own card
+- **THEN** the step SHALL be created in the node's database
+
+#### Scenario: the primary creates the card as always
+- **GIVEN** a session with no mirror bound to it
+- **WHEN** it calls `create_task`
+- **THEN** the card SHALL be created
+
+### Requirement: MACHINE-52 - A card citing another card's attachments stays on the Mac that holds them
+
+A card whose text names another card's attachments (an attachment word next to a card id) SHALL NOT be sent to a node or the cloud: those files live in the media folder of the Mac and a node never receives them. Declaring `requires` (even empty) SHALL free it.
+
+MISURA: `bun test server/services/dispatch-overflow.cited-attachments.test.ts` green.
+
+#### Scenario: a patch attached to another card
+- **GIVEN** a card saying to apply the patch attached to another card id
+- **THEN** it SHALL NOT be eligible for overflow

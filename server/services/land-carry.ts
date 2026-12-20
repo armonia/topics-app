@@ -16,6 +16,7 @@
  *     the live folder changed is merged three-way (`git merge-file`); if that
  *     conflicts, nothing is moved and the land stops with its own code.
  */
+import { isOwnGitRoot } from "../lib/git-own-root";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +40,8 @@ const names = (out: string): string[] => out.split("\0").filter(Boolean);
 export async function photographWork(git: CarryGit, cwd: string, taskId: string, now: number = Date.now()): Promise<string | null> {
   const dir = mkdtempSync(join(tmpdir(), "land-carry-"));
   try {
+    // Fail closed: never stage a repo that is not this worktree's own.
+    if (!(await isOwnGitRoot(cwd))) return null;
     const gitDir = await git(cwd, ["rev-parse", "--absolute-git-dir"]);
     if (gitDir.code !== 0 || !gitDir.stdout.trim()) return null;
     const index = join(dir, "index");

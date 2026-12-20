@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { readMailConfig, type MailAccount } from "../../lib/outbound-config";
 import type { OwnerAlert } from "../../schedule/deliver/owner-alert";
 import { getAppSettings } from "../../services/app-settings";
-import { commandListAdapter } from "./contract";
+import { commandListAdapter, commandWatchSource } from "./contract";
 import { createInbox, type InboxOptions } from "./inbox";
 import { mergeMailboxes, parseMailboxes, type Mailbox } from "./mailboxes";
 
@@ -19,7 +19,7 @@ export function currentMailboxes(): Mailbox[] {
 
 export function startMailInbox(db: Database, alert: OwnerAlert, now: () => Date, waits?: Pick<InboxOptions, "onStored" | "nextWaitExpiry" | "openWaits">) {
   const inbox = createInbox({
-    db, now, mailboxes: currentMailboxes, ...waits, adapterFor: (box) => commandListAdapter(box),
+    db, now, mailboxes: currentMailboxes, ...waits, adapterFor: (box) => commandListAdapter(box), watchFor: commandWatchSource,
     alert: (request) => { alert({ subject: request.subject, scope: request.scope, title: request.title, body: request.body }); },
   });
   inbox.start();

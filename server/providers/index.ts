@@ -539,7 +539,7 @@ export async function initProviders(): Promise<AIProvider[]> {
   if (!_providers.has("claude-cloud")) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded only to probe the credential
-      const { cloudCredentialsPresent } = require("./claude-cloud/node");
+      const { cloudCredentialsPresent } = require("./claude-cloud/keychain-status");
       if (cloudCredentialsPresent()) {
         const p = createProvider({ type: "claude-cloud", account: process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined });
         p.start();
@@ -630,7 +630,7 @@ export async function initProviders(): Promise<AIProvider[]> {
  * l'alternativa per provarlo sarebbe far partire `initProviders` intero — cioè
  * spawnare CLI vere per misurare una decisione che è una riga di filtro.
  */
-function freeModelsConfigured(): boolean {
+export function freeModelsConfigured(): boolean {
   try {
     return listDirectEndpoints().some((endpoint) => endpoint.id === FREE_ENDPOINT_ID);
   } catch {

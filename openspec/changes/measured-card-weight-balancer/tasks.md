@@ -1,0 +1,13 @@
+# Tracce
+
+## T1 Prezzo misurato
+- [x] 1.1 `liveCandidateGB` e riserva sul picco proprio in `server/services/dispatch-card-price.ts`.
+- [x] 1.2 Registro dei picchi per card in `server/lib/card-memory-peaks.ts`, cablato in `server/boot/dispatcher.ts`.
+- **Barra**: test `peso misurato dal vivo` in `dispatch-card-price.test.ts`.
+
+## T2 Peso visibile
+- [x] 2.1 `cardWeights` nel payload di capacità; chip `card-live-weight` su `Card.tsx`.
+
+## T3 Fasi successive (card a parte)
+- [x] 3.1 Finding of the 50 MB process measured (stdio MCP bridge, PSS ~20 MB) and alternatives in design.md; network per card decided against; HTTP MCP transport is the follow-up card.
+- [x] 3.2 Queue weight in the capacity payload and a chip in the In progress column (placement itself is `remote-check` on main).

@@ -178,6 +178,7 @@ Commands:
   video-check <video>    Check a video for off-beat cuts, repeated clips, changing faces
   ui-audit [--opts json] Print the DOM layout-audit snippet to run in a page
   psj [-a] [-n] [-x]     Process list with readable names and LAN-exposed ports
+  mac-health [--weekly]  Mac health check (startup, security, backup, disk); see mac-health --help
   kill                   Alias for "daemon stop" (SIGTERM fallback)
 
 Env:
@@ -358,6 +359,11 @@ async function main() {
     console.log(usage());
     return;
   }
+  if (cmd === "-v" || cmd === "--version") {
+    const pkg = (await import("../package.json")).default as { version?: string };
+    console.log(pkg.version ?? "unknown");
+    return;
+  }
   switch (cmd) {
     case "open":
       return cmdOpen(rest);
@@ -378,7 +384,8 @@ async function main() {
     case "vis":
     case "video-check":
     case "ui-audit":
-    case "psj": {
+    case "psj":
+    case "mac-health": {
       let r: { code: number; out: string };
       if (cmd === "vis") {
         const { runVis } = await import("./vis");
@@ -389,6 +396,9 @@ async function main() {
       } else if (cmd === "ui-audit") {
         const { runUiAudit } = await import("./ui-audit");
         r = runUiAudit(rest);
+      } else if (cmd === "mac-health") {
+        const { runMacHealth } = await import("./mac-health");
+        r = runMacHealth(rest);
       } else {
         const { runPsj } = await import("./psj");
         r = await runPsj(rest);

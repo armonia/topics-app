@@ -15,6 +15,9 @@ chrono = "0.4"
 chrono-tz = "0.10"
 async-trait = "0.1"
 ureq = { version = "3", features = ["json"] }
+# SigV4 of the primary-lease read (primary_lease.rs): versions already in the lock through other crates
+sha2 = "0.11"
+hmac = "0.13"
 # senza "simd", che vuole il compilatore nightly
 # dal repository, non da crates.io: la 0.7.0 (agosto) non entra nelle chiamate di gruppo su invito (PR 1602/1617/1621)
 # e butta il 5% della voce in arrivo a ogni sbalzo di rete (PR 1815), che Gemini poi capisce male. Commit del 07/11 con
@@ -30,6 +33,14 @@ rustls = { version = "0.22", optional = true, default-features = false, features
 # kill(-gruppo, 0): sapere se il gruppo di un giro staccato è ancora vivo (detach_run.rs)
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# ogni file in tests/ diventa un binario: con le info di debug complete erano ~470 MB l'uno (71 binari, 33 GB per
+# un `cargo test`). Solo le tabelle di riga: i panic tengono file:riga, e le dipendenze non portano debug.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # la build del servizio deve essere istantanea dopo una modifica: niente LTO (il collegamento rifaceva tutto, 47 s),
 # compilazione incrementale e a pezzi. Il binario cresce un po', la memoria del servizio no.
@@ -53,5 +64,9 @@ discord = ["dep:serenity"]
 
 # serenity 0.12.5: checked_shutdown spins forever on a socket that is already closed (None from next()).
 # Patched copy in vendor/serenity, one added match arm; drop it when upstream ships the fix.
+[dev-dependencies]
+# paused time in the tests of a slow send (tests/primary_lease.rs): no real minute waited
+tokio = { version = "1", features = ["test-util"] }
+
 [patch.crates-io]
 serenity = { path = "vendor/serenity" }

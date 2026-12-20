@@ -104,19 +104,18 @@ async function misura(page: Page): Promise<Misura> {
     // loro scatole passa mezzo passo mentre fra le cose dipinte ne passa uno
     // intero. Le card si riconoscono dal rientro laterale, che in questa
     // colonna ce l'hanno solo loro (`mx-1.5` = ROW_INSET in `sidebarRowCard`).
-    const card = Array.from(colonna.querySelectorAll('[class*="mx-1.5"]')).filter(dipinge);
-    const perParent = new Map<Element, Element[]>();
-    for (const c of card) {
-      if (!c.parentElement) continue;
-      const lista = perParent.get(c.parentElement) ?? [];
-      lista.push(c);
-      perParent.set(c.parentElement, lista);
-    }
-    const fratelli = [...perParent.values()].find((v) => v.length >= 2) ?? [];
+    // Stacked cards only: since LAYOUT-43 the first cards (Automazioni, Agenti,
+    // Board) are tiles SIDE BY SIDE in one nav row, which carries the inset
+    // itself, so siblings of one parent are no longer the stack. The stack is
+    // the outermost inset cards in reading order, each one below the last.
+    const card = Array.from(colonna.querySelectorAll('[class*="mx-1.5"]'))
+      .filter(dipinge)
+      .filter((c, _i, all) => !all.some((o) => o !== c && o.contains(c)))
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
     const passi: number[] = [];
-    for (let i = 1; i < Math.min(fratelli.length, 4); i++) {
-      const a = fratelli[i - 1].getBoundingClientRect();
-      const b = fratelli[i].getBoundingClientRect();
+    for (let i = 1; i < Math.min(card.length, 4); i++) {
+      const a = card[i - 1].getBoundingClientRect();
+      const b = card[i].getBoundingClientRect();
       passi.push(Math.round((b.top - a.bottom) * 10) / 10);
     }
     return {

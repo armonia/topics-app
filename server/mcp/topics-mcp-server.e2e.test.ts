@@ -126,7 +126,7 @@ describe("MCP stdio server (subprocess)", () => {
       "browser_save_state", "browser_load_state", "browser_status", "browser_upload",
       "run_script", "run_command", "list_processes",
       "read_process_output", "wait_for_process", "stop_process",
-      "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "update_goal_steps",
+      "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "ask_open_question", "withdraw_open_question", "update_goal_steps",
       "update_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait", "read_mail", "search_mail", "label_task", "comment_task",
       // The two doors that leave the machine. Their schemas live in
       // `outbound-tools.ts` and are spread into the list here.
@@ -134,12 +134,14 @@ describe("MCP stdio server (subprocess)", () => {
       "create_scheduled_job", "list_scheduled_jobs", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "ask_user_question",
       "show_view",
+      "phone_test",
       // Il canale di permesso, pubblicato sempre: lo designa
       // `--permission-prompt-tool` e la CLI lo toglie da sé dall'elenco che
       // il modello vede. Non esiste una combinazione in cui la CLI lo cerchi
       // e il bridge non ce l'abbia — la versione a due flag ce l'aveva.
       "approval_prompt",
       "move_session_to_project",
+      "move_chat",
       "spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
       "send_chat_message", "read_chat_messages",

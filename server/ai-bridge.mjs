@@ -19,6 +19,8 @@ import { userInfo } from 'node:os';
 import { StringDecoder } from 'node:string_decoder';
 // runtime-dep-ok: import ESM fratello, non uno spawn (come in pty-bridge.mjs).
 import { guiSessionName } from './pty-bridge-platform.mjs';
+// runtime-dep-ok: sibling ESM import (pool module), not a spawn.
+import { createPool } from './ai-bridge-pool.mjs';
 
 // The user's REAL home (getpwuid, not $HOME): the daemon can be respawned by a
 // server whose $HOME was clobbered by a sandbox ancestor. An explicit per-spawn
@@ -41,7 +43,13 @@ function realHome() {
 // 4: every reply to a request echoes the request's `rid`, so the client pairs an
 //    ack with the request it answers instead of with the oldest one of its shape
 //    (server/lib/ai-bridge-client.ts, handleFrame). Broadcasts carry none.
-const PROTOCOL = 4;
+// 5: `spawn` takes `pool: { key, max, lifetime }`: the session is one of several
+//    sharing a host process, the daemon multiplexing that process's pipes (see
+//    "Pooled hosts" below). Everything else about it (store, attach, replay,
+//    list, kill, exit) is a session's own. An older daemon ignores the field and
+//    starts a process per session, which is why a pooled program must also run
+//    alone.
+const PROTOCOL = 5;
 
 // --- Configuration ---
 function argOf(flag) {
@@ -222,6 +230,9 @@ function replayTo(session, socket, fromOffset) {
   session.attached.set(socket, end);
 }
 
+
+const pool = createPool({ sessions, emit, broadcast, sendTo, replyTo, replayTo, buildEnv, realHome, killGraceMs: KILL_GRACE_MS });
+
 function handleMessage(msg, client) {
   switch (msg.type) {
     case 'spawn': {
@@ -257,6 +268,8 @@ function handleMessage(msg, client) {
       let storeFd;
       try { storeFd = fs.openSync(storePath, 'w'); } // truncate: a new child = a fresh output stream
       catch (e) { replyTo(client, msg, { type: 'error', id, error: `store open failed: ${e.message}` }); break; }
+
+      if (msg.pool && typeof msg.pool === 'object') { pool.spawn(msg, client, storePath, storeFd); break; }
 
       let child;
       try {
@@ -319,7 +332,7 @@ function handleMessage(msg, client) {
         const mark = Buffer.from(JSON.stringify({ type: 'topics_delivered', mark: msg.mark }) + '\n');
         if (s.midLine) (s.pendingMarks ??= []).push(mark); else emit(s, mark);
       }
-      try { s.child.stdin.write(msg.data); } catch (e) { replyTo(client, msg, { type: 'error', id: msg.id, error: e.message }); }
+      try { if (s.host) pool.write(s, msg.data); else s.child.stdin.write(msg.data); } catch (e) { replyTo(client, msg, { type: 'error', id: msg.id, error: e.message }); }
       break;
     }
     case 'attach': {
@@ -336,12 +349,15 @@ function handleMessage(msg, client) {
     }
     case 'signal': {
       const s = sessions.get(msg.id);
-      if (s && s.alive) { try { s.child.kill(msg.signal || 'SIGINT'); } catch { /* process may already have exited */ } }
+      if (s && s.alive && !s.host) { try { s.child.kill(msg.signal || 'SIGINT'); } catch { /* process may already have exited */ } }
       break;
     }
     case 'kill': {
       const s = sessions.get(msg.id);
-      if (s && !s.alive) {
+      if (s && s.host) {
+        sessions.delete(msg.id);
+        pool.kill(s);
+      } else if (s && !s.alive) {
         // Already exited (the usual case for a native turn killed after its
         // `end`): onDead has run and will not run again, so the teardown it
         // would do on exit happens here, or the fd and the file leak forever.
@@ -632,7 +648,8 @@ async function start() {
 
   function shutdown(signal) {
     console.error(`[AI Bridge] ${signal} — shutting down, killing ${sessions.size} session(s).`);
-    for (const s of [...sessions.values(), ...dying]) { try { s.child.kill('SIGTERM'); } catch { /* process may already have exited */ } try { fs.closeSync(s.storeFd); } catch { /* fd may already be closed */ } }
+    for (const s of [...sessions.values(), ...dying]) { try { s.child?.kill('SIGTERM'); } catch { /* process may already have exited */ } try { fs.closeSync(s.storeFd); } catch { /* fd may already be closed */ } }
+    pool.shutdown();
     sessions.clear();
     dying.clear();
     server.close();

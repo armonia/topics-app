@@ -30,6 +30,7 @@ import { runProviderTurn } from "./chat-run";
 import { runHttpFallback } from "./chat-fallback";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
+import { setStrayAnswerSink, writeStrayAnswer } from "../lib/stray-turn-answer";
 import { getProvider, type AIProvider } from "../providers";
 import { hasPendingAsk } from "../lib/ask-user-bridge";
 import { recentActiveRows } from "../lib/ask-answer-routing";
@@ -46,7 +47,7 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { attendedBySteer, chatTurnOrigin, isMachineBody, steeredMark } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
-import { getSubagentBySessionKey } from "../lib/subagent-store";
+import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
 import { wireSavingHold } from "./chat-saving-hold";
 
@@ -84,6 +85,7 @@ import {
 } from "../lib/turn-steer";
 import { onTurnEnded } from "../lib/turn-ended";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
+import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 
 /**
  * The keys of the messages already taken, to recognise a resend: the fast
@@ -392,6 +394,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     ...(body.fastMode === true ? { fastMode: true } : {}),
   });
 
+  setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
   setSteerSink({
     taken(sessionKey, item) {
       const key = steerKey(item);
@@ -722,14 +725,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           );
         }
       }
-      // Turno guidato dalla board (runHeadlessTurn), non una chat umana: si
-      // propaga sul `stream:end` di completamento così la push di fine risposta
-      // lo esclude (vedi server/push-triggers.ts). Decine di turni d'agente = spam.
+      // Dispatched turns suppress completion push notifications.
       const dispatched = body.dispatched === true;
       turn.dispatched = dispatched;
-      // The card comments this envelope delivers, when the dispatcher is
-      // resuming an agent on words somebody wrote while it was busy. Filtered
-      // here rather than trusted: the body is input.
+      // Card comments the dispatcher delivers to an agent on resume.
       const dispatchedFor: string[] = Array.isArray(body.dispatchedFor)
         ? (body.dispatchedFor as unknown[]).filter((id): id is string => typeof id === "string" && id.length > 0)
         : [];
@@ -737,10 +736,11 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // O(1) UNIQUE-index lookup — replaces a full topics scan per chat send.
       const matchedTopic = getTopicBySessionKey(sessionKey);
       turn.matchedTopic = matchedTopic;
-      // A board agent's topic for the attention state (rule 2): the turn the
-      // dispatcher sent, and every other turn of a topic its running card
-      // owns, its CLI's own wakes, a reattach, a command's wake. Only the
-      // dispatched one says so on the wire; the card is the subject of all.
+      const worktreeId = matchedTopic?.worktreeId;
+      if (worktreeId && ctx.worktreeStore.get(worktreeId)?.archivedCheckoutRef) {
+        return json({ error: "Reopen the chat to restore its worktree before sending a message.", code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+      }
+      // Attention belongs to the running card even for its own CLI wakes and reattaches.
       const boardAgentTurn = dispatched || (!!matchedTopic && runningTaskOwnsTopic(ctx.db, matchedTopic.id));
       turn.boardAgentTurn = boardAgentTurn;
       // The `before` snapshot of THIS turn, when one was taken: its label and
@@ -908,15 +908,15 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       turn.continuation = continuation;
       // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake, a scheduled job's turn).
       const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation && !isMachineBody(body);
-      turn.sentByPerson = sentByPerson;
+      turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);
       }
       const subagentOfChat = getSubagentBySessionKey(ctx.db as never, sessionKey);
-      // A native sub-agent's chat: whoever writes (a person, the resume,
-      // send_to_agent), a message is the child's prompt, never a chat command.
-      const nativeChildChat = subagentOfChat?.runtime === "topics";
+      // A native sub-agent's chat: whoever writes (a person, the resume, send_to_agent), a message is the child's prompt, never a chat command.
+      // An adopted chat (card 43ff321b) is still a person's chat: commands and other agents' messages work there.
+      const nativeChildChat = subagentOfChat?.runtime === "topics" && !isAdoptedSubagent(ctx.db as never, subagentOfChat.id);
       turn.nativeChildChat = nativeChildChat;
       // It is driven by its parent through send_to_agent: an agent writing
       // here would open a turn nobody owns and a second result.

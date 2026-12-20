@@ -1,7 +1,10 @@
 /**
  * Card previews, auto-merge, worktree cleanup and the delivery references a card's branch is read through.
  */
+import { existsSync } from "node:fs";
 import { basename, join } from "path";
+import { quietSkip } from "../lib/quiet-mode";
+import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
 import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
@@ -9,6 +12,7 @@ import { runGit } from "../lib/run-git";
 import { createNodeProver, createWorktreeLending } from "../services/node-delivery-proof";
 import { ensureScratchDir } from "../services/worktree-scratch";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
+import { probeLiveWorktreeAt } from "../services/live-worktree-probe";
 import { imageShape, isBlankLikeImage } from "../services/image-shape";
 import { createPreviewManager, PREVIEW_NOTE_PREFIX, PREVIEW_NOTE_SLOT, VISUAL_PROOF_NOTE_SLOT, type PreviewProcess } from "../services/preview-manager";
 import { createPreviewBrowser } from "../services/preview-browser";
@@ -17,6 +21,7 @@ import { recordServerSpawn } from "../lib/spawn-metrics";
 import { registerPreviewProcess, unregisterPreviewProcess, trackedScriptPidTrees } from "../routes/processes";
 import { killProcessTree } from "../lib/process-tree";
 import { resolvePreviewCommand } from "../services/preview-command";
+import { integrationBranchSync } from "../services/integration-branch";
 import { branchExistsInRepo, resolveCommit, worktreeDiffStat } from "../services/branch-status";
 import { deliveryPointer, resolveMainRef } from "../services/own-commits";
 import { resolveDeliveryReference } from "../services/task-delivery-reference";
@@ -351,12 +356,13 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
   // ne attraversano piu' nessuna. Senza questa passata resterebbero cieche per
   // sempre (erano 9 su 16 il 20/08). Differita e best-effort come la spazzata
   // delle anteprime vive qui sotto.
-  setTimeout(() => {
+  // A quiet copy builds and serves nobody's repo: an install there may reach the registry.
+  if (!quietSkip("review previews sweep (builds and dev servers)")) setTimeout(() => {
     try {
       const n = dispatcherSvc.sweepReviewPreviews();
       if (n) console.log(`[preview] spazzata d'avvio: ${n} card in review hanno di nuovo un'anteprima`);
     } catch (err) { console.error("[preview] spazzata delle anteprime in review fallita", err); }
-  }, 8_000).unref?.();
+  }, bootTimerDelay(8_000)).unref?.();
 
 
   setTimeout(() => {
@@ -367,12 +373,13 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
 
 
   const taskAutoMerge = createTaskAutoMerge({
+    defaultBranchOf: integrationBranchSync,
     resolveTaskMerge: (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
       const repoPath = ctx.projectStore.get(wt.projectId)?.path;
       if (!repoPath) return null;
-      return { repoPath, branch: wt.branchName, defaultBranch: "main" };
+      return { repoPath, branch: wt.branchName, defaultBranch: integrationBranchSync(repoPath) };
     },
     // Il ripiego che NON passa dall'agente. `worktreeOfTask` risolve attraverso
     // `assigned_topic_id`, che si svuota ogni volta che l'agente viene rilasciato
@@ -525,6 +532,13 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     const wt = worktreeOfTask(taskId);
     if (!wt || wt.mode !== "branch") return null;
     try { return await worktreeRealDirt(wt.absPath); } catch { return null; }
+  };
+  // A resume that leaves for another machine leaves its worktree behind: dirty files or a branch
+  // other than the recorded one would be lost. `null` = no worktree, nothing to lose.
+  late.probeLiveWorktree = async (taskId: string) => {
+    const wt = worktreeOfTask(taskId);
+    if (!wt || !existsSync(wt.absPath)) return null;
+    return probeLiveWorktreeAt(wt.absPath);
   };
 
 

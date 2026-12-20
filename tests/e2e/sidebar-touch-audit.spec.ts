@@ -464,7 +464,10 @@ test.describe("Sidebar col dito — audit misurato", () => {
     const geom = await rows.evaluateAll((els) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
-        return { h: Math.round(r.height), x: Math.round(r.x), label: el.getAttribute("aria-label") ?? "" };
+        // A tile of the nav row (LAYOUT-43) sits beside the first one: only
+        // the row itself, i.e. its first tile, opens on the column's edge.
+        const tile = el.parentElement?.matches('[data-testid="sidebar-nav-row"]') && el !== el.parentElement.firstElementChild;
+        return { h: Math.round(r.height), x: Math.round(r.x), label: el.getAttribute("aria-label") ?? "", tile };
       }),
     );
     expect(geom.length, "nessuna riga misurata: il test sarebbe verde per vuoto").toBeGreaterThan(0);
@@ -472,7 +475,7 @@ test.describe("Sidebar col dito — audit misurato", () => {
     const heights = [...new Set(geom.map((g) => g.h))];
     expect(heights, `altezze diverse fra le righe: ${JSON.stringify(geom)}`).toEqual([44]);
 
-    const lefts = [...new Set(geom.map((g) => g.x))];
+    const lefts = [...new Set(geom.filter((g) => !g.tile).map((g) => g.x))];
     expect(lefts, `bordi sinistri disallineati: ${JSON.stringify(geom)}`).toHaveLength(1);
   });
 

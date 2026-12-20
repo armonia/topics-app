@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
@@ -13,7 +14,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
+import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
@@ -32,6 +33,7 @@ import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt"
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { createAgentWorktree, resolveAgentProject, worktreeReadyMs } from "../services/worktree-for-agent";
 import { agentWorkspaceForSession } from "../lib/agent-workspace";
+import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 import { type TerminalSession, reloadingSessionIds, revivingSessions, sessionSockets, sessions, terminalActivity, terminalMemPressure } from "./terminal-state";
 import { agentProfilesFor, boardAgentCap, boardSpawnMode, childrenBeingResumed, endedChildForRead, isCodexBridgeOnlyTopic, resolveOwnedChild, seedAgentPrompt, seedPromptFingerprintForSession, spawnedAgentDepth, stopLiveCliChild, subAgentNotFound } from "./terminal-children";
 import { scheduleClaudeSubAgentIdCapture } from "./terminal-subagent-transcript";
@@ -196,6 +198,10 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
     );
   }
 
+  const PROJECT_PAUSED_SPAWN_REFUSAL =
+    "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. "
+    + "Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
+
   /**
    * The project of whoever LAUNCHES or WRITES (project quota brake): the parent
    * chat's project, else the folder of the parent's terminal, else `fallbackCwd`.
@@ -339,7 +345,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       // terminal under a code block, CHAT-RUN-05). The paired-device gate below
       // applies to the resolved folder exactly as to one sent by hand.
       const cwdOf = typeof body.cwdOf === "string" && body.cwdOf ? body.cwdOf : null;
-      const suppliedCwd = typeof body.cwd === "string" && body.cwd ? body.cwd : cwdOf ? agentWorkspaceForSession(cwdOf) : null;
+      const requestedCwd = typeof body.cwd === "string" && body.cwd ? body.cwd : null;
+      const worktreeId = !requestedCwd && cwdOf ? ctx.getTopicBySessionKey(cwdOf)?.worktreeId : null;
+      if (worktreeId && ctx.worktreeStore.get(worktreeId)?.archivedCheckoutRef) {
+        return json({ error: "Reopen the chat to restore its worktree before opening a terminal.", code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+      }
+      const suppliedCwd = requestedCwd ?? (cwdOf ? agentWorkspaceForSession(cwdOf) : null);
       // A cwd sent by a PAIRED DEVICE must sit inside a known project (or be
       // the broad default). The cwd of every terminal session becomes a root
       // of the file-route allowlist (`services/known-project-dirs.ts`, source
@@ -737,6 +748,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // `$HOME` for every chat: 55 children out of 55 spawned without `cwd`
         // landed there, projects and card worktrees included.
         let cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : (parent?.cwd || topicCwd || process.env.HOME || "/");
+        // SUBAGENT-36: a folder that vanished (moved project, removed worktree) is a caller error with
+        // its own name, not a 500 from deep inside a git probe.
+        if (!existsSync(cwd)) return errorResponse(400, `working directory does not exist: ${cwd}`);
         // PROJECT QUOTA BRAKE (limiti-consumo-progetto, USAGE-32), before any // allow-italian: openspec change name
         // worktree or process is paid for. The project is the one of whoever
         // LAUNCHES (the parent chat or tab), never the folder the child is
@@ -747,7 +761,19 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const launcherCwd = parent?.cwd ?? topicCwd ?? cwd;
         const spawnGate = turnGate(getDatabase(), automation("agent-spawn"), launcherProjectId(parentKey, launcherCwd), Date.now(), { folder: launcherFolder(parentKey, launcherCwd), sessionKey: parentKey, targetFolder: cwd });
         if (!spawnGate.allowed) {
-          return errorResponse(429, spawnGate.message ?? "In pausa: limite del progetto");
+          return errorResponse(429, spawnGate.message ?? PROJECT_PAUSED_SPAWN_REFUSAL);
+        }
+        // The project the child WORKS in is braked too: a coordinator outside every
+        // project that points its child at a project folder spends that project's day.
+        // Both checks hold, so aiming elsewhere never dodges the launcher's own brake.
+        if (typeof body.cwd === "string" && body.cwd) {
+          let targetProject: string | null = null;
+          try { targetProject = projectIdOfFolder(getDatabase(), body.cwd); } catch {
+            // fail open: an unreadable lookup never blocks a launch
+          }
+          if (targetProject && !turnGate(getDatabase(), automation("agent-spawn"), targetProject).allowed) {
+            return errorResponse(429, PROJECT_PAUSED_SPAWN_REFUSAL);
+          }
         }
         // Model, profile and effort (SUBAGENT-08/09/10), refused BEFORE any
         // process or worktree exists. The profiles are those of the directory
@@ -808,6 +834,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
             runtime: body.runtime,
+            machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
           });
@@ -942,8 +969,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (listM && method === "GET") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(listM.sessionKey);
+        // Where the child runs: this machine, or the name of the node that holds its run.
+        const machineOf = (remoteMachineId: string | null | undefined): string =>
+          remoteMachineId ? (ctx.machineStore.list().find((m) => m.id === remoteMachineId)?.name ?? remoteMachineId) : "local";
         const live = liveChildrenOf(parentKey).map(s => ({
           agentId: s.id,
+          machine: "local",
           name: getSubagent(getDatabase(), s.id)?.name ?? s.name,
           cwd: s.cwd,
           // An isolated child's branch, re-read from its directory: the parent
@@ -954,12 +985,17 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           state: "running",
           phase: childPhase(s.id),
         }));
-        live.push(...(liveNativeChildren(parentKey) as typeof live));
+        live.push(...liveNativeChildren(parentKey).map(({ remoteMachineId, ...a }) => ({ ...a, machine: machineOf(remoteMachineId) })) as typeof live);
+        // A child running on a node has no PTY here and is no native chat: only its row says it is alive.
+        for (const r of runningSubagents(getDatabase(), parentKey)) {
+          if (!r.remoteMachineId || live.some((a) => a.agentId === r.id)) continue;
+          live.push({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, busy: true, state: "running", phase: null } as unknown as (typeof live)[number]);
+        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         const liveIds = new Set(live.map((a) => a.agentId));
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
-          .map((r) => ({ agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
+          .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
         return json({ agents: [...live, ...ended] });
       }
 
@@ -1012,7 +1048,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             // wakes the parent it was born under, which the answer names.
             if (!input) return errorResponse(400, "input (string) is required");
             const owner = row.parentSessionKey;
-            if (row.state !== "running") {
+            // An adopted chat has no window to close and holds no slot: it is a chat (card 43ff321b).
+            if (row.state !== "running" && !isAdoptedSubagent(getDatabase(), row.id)) {
               const verdict = resumeVerdict(row);
               if (!verdict.ok) return errorResponse(verdict.status, `cannot resume sub-agent "${row.name}": ${verdict.reason}`);
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
@@ -1167,7 +1204,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           }
           if (row?.runtime === "topics") {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
-            await stopNativeChild(row, { archive: true });
+            // An adopted chat is stopped, never archived: a person opened it and still reads it.
+            await stopNativeChild(row, { archive: !isAdoptedSubagent(getDatabase(), row.id) });
             return json({ ok: true, branch: row.branch });
           }
         }

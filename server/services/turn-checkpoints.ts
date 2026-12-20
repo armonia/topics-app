@@ -58,6 +58,7 @@
  * pure read of the worktree plus a write of loose objects.
  */
 
+import { isOwnGitRoot } from "../lib/git-own-root";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,6 +142,15 @@ type GitResult = { code: number; stdout: string; stderr: string };
  */
 export const GIT_TIMEOUT_MS = 30_000;
 
+function spawnGit(args: string[], cwd: string, env?: Record<string, string>) {
+  return Bun.spawn(["git", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    env: env ? { ...process.env, ...env } : process.env,
+  });
+}
+
 /**
  * One `git`, with a ceiling. Exported, and with the ceiling as a parameter,
  * only so the ceiling can be PROVEN in milliseconds instead of thirty seconds:
@@ -150,12 +160,19 @@ export const GIT_TIMEOUT_MS = 30_000;
 export async function runGit(
   args: string[], cwd: string, env?: Record<string, string>, timeoutMs: number = GIT_TIMEOUT_MS,
 ): Promise<GitResult> {
-  const proc = Bun.spawn(["git", ...args], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: env ? { ...process.env, ...env } : process.env,
-  });
+  // Bun reports a missing cwd as `ENOENT ... posix_spawn 'git'`, which reads
+  // like a PATH problem. Answer like a failed git (127) with the real reason
+  // instead of throwing, so callers such as spawn_agent do not turn a vanished
+  // directory into an HTTP 500.
+  if (!existsSync(cwd)) {
+    return { code: 127, stdout: "", stderr: `working directory does not exist: ${cwd}` };
+  }
+  let proc: ReturnType<typeof spawnGit>;
+  try {
+    proc = spawnGit(args, cwd, env);
+  } catch (err) {
+    return { code: 127, stdout: "", stderr: `cannot start git: ${err instanceof Error ? err.message : String(err)}` };
+  }
   const work = (async (): Promise<GitResult> => {
     const [stdout, stderr] = await Promise.all([
       new Response(proc.stdout).text(),
@@ -298,6 +315,7 @@ export async function withWorktreeIndex<T>(
     // `add -A` on a fresh index records the worktree as it stands, honouring
     // .gitignore: tracked edits, untracked new files, and (by their absence)
     // deletions.
+    if (!(await isOwnGitRoot(projectPath, { strict: false }))) throw new Error("refusing to snapshot: no repo of its own here");
     await gitOrThrow(["add", "-A", "--", "."], projectPath, env);
     return await fn(env);
   } finally {

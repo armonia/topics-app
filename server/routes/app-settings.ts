@@ -2,7 +2,10 @@ import { isAbsolute } from "node:path";
 import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
-import { getAppSettings, readAppSettings, updateAppSettings, type AppSettings } from "../services/app-settings";
+import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
+import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
+import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { reconcileDiscordPresence } from "../services/discord-presence";
@@ -12,10 +15,11 @@ import { normalizeFeedUrl, resetCalendarCache } from "../services/calendar-feed"
 import { clampBrowserStoreReapDays } from "../../shared/browser-store-reap";
 import { OUTPUT_LANGUAGES, DISCORD_DETAIL_LEVELS, AGENT_RUNTIMES } from "../../shared/types";
 import { normalizeWorktreeRoot, worktreeRootRefusal, type WorktreeRootRefusal } from "../lib/worktree-root-setting";
+import { normalizeErasableFolders, widensErasableFolders } from "../lib/deletable-folders";
 import { normalizeTimeZone } from "../lib/device-time-zone";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
-import { defaultWorktreeRootDir } from "../services/worktree-root";
+import { defaultWorktreeRootDir, worktreeRootDir } from "../services/worktree-root";
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -32,6 +36,41 @@ import {
   WORKTREE_MAX_PER_PROJECT_RANGE,
   clampInto,
 } from "../../shared/worktree-settings";
+import {
+  DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  DEFAULT_MEM_GATE_FREE_MB,
+  DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MB,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MIN,
+  MEM_GATE_COMPRESSOR_PCT_RANGE,
+  MEM_GATE_FREE_MB_RANGE,
+  MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_GROWTH_MB_RANGE,
+  MEM_GATE_SWAP_GROWTH_MIN_RANGE,
+} from "../../shared/memory-gate-settings";
+
+/**
+ * Does this patch move a guard on the agents toward less control, compared with
+ * what is in force now (setting, else env, else the code default)? Clearing an
+ * override counts through the value it falls back to.
+ */
+function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
+  const before = getAppSettings();
+  const after = { ...before, ...patch };
+  if ("claudeCodePermissionMode" in patch) {
+    const was = resolveClaudeCodePermissionMode(before) ?? DEFAULT_PERMISSION_MODE;
+    const now = resolveClaudeCodePermissionMode(after) ?? DEFAULT_PERMISSION_MODE;
+    if (claudeModeLoosens(was, now)) return true;
+  }
+  if ("codexApprovalMode" in patch) {
+    const was = resolveCodexApprovalMode(before) ?? "auto";
+    const now = resolveCodexApprovalMode(after) ?? "auto";
+    if (modeRank(CODEX_MODE_RANK, now) > modeRank(CODEX_MODE_RANK, was)) return true;
+  }
+  // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
+  if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  return false;
+}
 
 /**
  * GET/PUT /api/app-settings — the promoted behaviour toggles (env-var audit,
@@ -220,6 +259,14 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   dockCount: { kind: "string", allow: new Set<string>(["lit", "needs-you"]) },
   // 0 = never: a finished subject without a question stays lit until seen.
   finishedSeenAfterHours: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 24 * 365) },
+  // The macOS pressure gate (`mac-memory-pressure-gate.ts`): bounded dials, clamped like the disk floor.
+  memGateCompressorPct: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT) },
+  memGatePressureLevel: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL) },
+  memGateFreeMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_FREE_MB_RANGE, DEFAULT_MEM_GATE_FREE_MB) },
+  memGateSwapGrowthMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB) },
+  memGateSwapGrowthMin: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN) },
+  // Folders agents may delete: every entry judged by path alone, one bad entry refuses the value (card 047a51be).
+  agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
@@ -421,6 +468,11 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       const { patch, errors } = validateSettingsPatch(parsed as Record<string, unknown>, ctx.projectStore?.list?.() ?? [], host);
       if (errors.length > 0) {
         return json({ ok: false, errors }, 400);
+      }
+      // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
+      // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
+      if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
+        return json(personOnlyBody("loosening an agent permission, approval mode or deletable folders"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into

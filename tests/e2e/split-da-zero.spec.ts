@@ -33,6 +33,25 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
+/**
+ * Brings a real drag to rest at (x, y): the pointer goes there, then one more
+ * step over the same element and back.
+ *
+ * Measured with a capture listener on window (12 pointer steps, main and this
+ * branch alike, 12/12): under Playwright each pointer step that crosses into a
+ * new element delivers dragenter/dragleave and no dragover, and a drag at rest
+ * fires none of the periodic dragovers a person's drag does. The overlay is
+ * decided on dragover, so the step that arrives on the target can leave the
+ * previous one (or none) on screen. A second step inside the target is the
+ * dragover a hand resting there owes the page: one deterministic move, no
+ * synthetic event, no retry.
+ */
+async function restDragAt(page: Page, x: number, y: number): Promise<void> {
+  await page.mouse.move(x, y);
+  await page.mouse.move(x + 2, y + 2);
+  await page.mouse.move(x, y);
+}
+
 /** The row menu's Layout level, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
@@ -229,6 +248,7 @@ test.describe("split, from zero", () => {
     await page.mouse.down();
     await page.mouse.move(src.x + src.width / 2 + 12, src.y + src.height / 2 + 6, { steps: 4 });
     await page.mouse.move(main.x + main.width - 24, main.y + main.height / 2, { steps: 12 });
+    await restDragAt(page, main.x + main.width - 24, main.y + main.height / 2);
 
     // The footprint is the right half, and it carries the name of what lands.
     const footprint = page.locator('[data-grid-split-overlay="right"]');
@@ -249,6 +269,7 @@ test.describe("split, from zero", () => {
     await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 4 });
     // The pane body, above the composer (which takes drops of its own).
     await page.mouse.move(right.x + right.width / 2, right.y + right.height / 3, { steps: 12 });
+    await restDragAt(page, right.x + right.width / 2, right.y + right.height / 3);
     const centerOverlay = page.locator('[data-grid-split-overlay="center"]');
     await expect(centerOverlay).toBeVisible({ timeout: 5_000 });
     await expect(centerOverlay).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -281,6 +302,47 @@ test.describe("split, from zero", () => {
     } finally {
       await deleteTopic(request, one.id).catch(() => {});
       await deleteTopic(request, two.id).catch(() => {});
+      removeTmpDir(projectPath);
+    }
+  });
+
+  test("SPLIT-03h: with the tabs at the side a cell of a divided project carries only its tab in front", async ({ page, request }) => {
+    // 18/12: inside a divided project every group drew its bar with ALL its
+    // tabs, the same ones the column already lists. At the side a cell names
+    // only its pane in front; on top the bar keeps every tab of the group.
+    const projectPath = canonicalTmpDir("e2e-split-one-tab");
+    mkdirSync(projectPath, { recursive: true });
+    const projectName = projectPath.split("/").pop()!;
+    const stamp = Date.now();
+    const chats: Array<{ id: string; name: string }> = [];
+    for (const n of ["one", "two", "three"]) chats.push(await createTopic(request, `split-tab-${n}-${stamp}`, { projectPath, provider: "claude-code" }));
+    const [, two] = chats;
+    const win = page.getByTestId("project-window");
+    /** The tabs in each cell's bar, left to right. */
+    const tabsPerCell = () => win.evaluate((el) => [...el.querySelectorAll<HTMLElement>("[data-split-card]")]
+      .filter((c) => c.getBoundingClientRect().width > 0)
+      .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+      .map((c) => c.querySelectorAll('[data-testid="panel-tab-bar"] [role="tab"], [data-testid="cell-title-tab"] [role="tab"]').length));
+    try {
+      await resetPaneStore(request, []);
+      await seedProjectPane(request, projectPath);
+      await seedProjectInnerChats(request, projectPath, chats.map((c) => c.id));
+      await goToApp(page);
+      await expect(projectRow(page, projectName)).toBeVisible({ timeout: 20_000 });
+      await expect(row(page, two.name)).toBeVisible({ timeout: 20_000 });
+      await openBeside(page, two.name, /^(Apri a destra|Open on the right)$/);
+      await expect(win.locator("[data-split-card]")).toHaveCount(2, { timeout: 10_000 });
+
+      // At the side: one tab per cell, the column has the rest.
+      await expect.poll(tabsPerCell).toEqual([1, 1]);
+
+      // On top: the bar is where the tabs are, so it lists the whole group.
+      await page.evaluate(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
+      await page.reload();
+      await expect(win.locator("[data-split-card]")).toHaveCount(2, { timeout: 20_000 });
+      await expect.poll(tabsPerCell).toEqual([2, 1]);
+    } finally {
+      for (const c of chats) await deleteTopic(request, c.id).catch(() => {});
       removeTmpDir(projectPath);
     }
   });
@@ -391,6 +453,7 @@ test.describe("split, from zero", () => {
       await page.mouse.down();
       await page.mouse.move(src.x + src.width / 2 + 12, src.y + src.height / 2 + 6, { steps: 4 });
       await page.mouse.move(target.x + target.width - 24, target.y + target.height / 2, { steps: 12 });
+      await restDragAt(page, target.x + target.width - 24, target.y + target.height / 2);
       await expect(page.locator('[data-grid-split-overlay="right"]')).toBeVisible({ timeout: 5_000 });
       await page.mouse.up();
       await expect.poll(async () => (await cellTitles(page)).filter(Boolean).at(-1)).toContain(projectName);
@@ -645,19 +708,20 @@ test.describe("split, from zero", () => {
         return {
           tab: box(q(`[role="treeitem"][aria-label="${chat}"]`)),
           board: box(q('[data-testid="sidebar-board-generale"]')),
-          system: box(q('[data-testid="sidebar-system"]')),
           me: box(q('[data-testid="identity-me-profile"]')),
           header: box(proc),
           island: box(proc?.closest("[data-section-island]")),
         };
       }, inner.name) as Promise<Record<string, Box>>;
+      // Since LAYOUT-43 Board is a tile of the nav row: 44 high, the tile's own
+      // 4px inset, and no ground at rest like every row here.
       const row = (ground: string) => ({ h: 34, pl: "8px", pr: "8px", ground });
       // Pointer parked on the page, colours settled (`transition-colors`).
       await page.mouse.move(900, 500);
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
         // The reference: an open tab has its ground, it is active.
         tab: { ...row(NONE), ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: row(NONE), system: row(NONE), me: row(NONE), header: row(NONE),
+        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
         // A closed island is only its header: no ground of its own either.
         island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
       });

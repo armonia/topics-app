@@ -47,6 +47,19 @@ import {
   type GcForeignMode,
 } from "../../shared/worktree-settings";
 import {
+  DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  DEFAULT_MEM_GATE_FREE_MB,
+  DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MB,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MIN,
+  MEM_GATE_COMPRESSOR_PCT_RANGE,
+  MEM_GATE_FREE_MB_RANGE,
+  MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_GROWTH_MB_RANGE,
+  MEM_GATE_SWAP_GROWTH_MIN_RANGE,
+} from "../../shared/memory-gate-settings";
+import type { MacMemoryPressureThresholds } from "./mac-memory-pressure-gate";
+import {
   OUTPUT_LANGUAGES,
   type OutputLanguage,
   DISCORD_DETAIL_LEVELS,
@@ -165,7 +178,7 @@ export interface AppSettings {
   productionCheckout: string | null; // folder served in production; NULL = no release after a land
   /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
   quotaDefaultLimit: number | null;
-  /** `pct` | `points` | `currency`. NULL = pct (a share of the day's quota). */
+  /** `pct` | `points` | `currency`. NULL = pct (a share of one account's week). */
   quotaDefaultUnit: string | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice (migration `app-settings-task-model`).
@@ -182,6 +195,17 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  agentDeletableFolders: string | null; // absolute folders, one per line; NULL = none
+  /** macOS pressure gate: compressor RAM, % of total RAM, above which nothing is admitted with free pages short. NULL = `DEFAULT_MEM_GATE_COMPRESSOR_PCT`. */
+  memGateCompressorPct: number | null;
+  /** macOS pressure gate: kernel pressure level at or above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_PRESSURE_LEVEL`. */
+  memGatePressureLevel: number | null;
+  /** macOS pressure gate: free pages, MB, under which a high compressor closes admissions. NULL = `DEFAULT_MEM_GATE_FREE_MB`. */
+  memGateFreeMb: number | null;
+  /** macOS pressure gate: swap growth, MB, above which nothing is admitted. NULL = `DEFAULT_MEM_GATE_SWAP_GROWTH_MB`. */
+  memGateSwapGrowthMb: number | null;
+  /** macOS pressure gate: the swap growth window, minutes. NULL = `DEFAULT_MEM_GATE_SWAP_GROWTH_MIN`. */
+  memGateSwapGrowthMin: number | null;
 }
 
 const EMPTY: AppSettings = {
@@ -236,6 +260,12 @@ const EMPTY: AppSettings = {
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
+  agentDeletableFolders: null,
+  memGateCompressorPct: null,
+  memGatePressureLevel: null,
+  memGateFreeMb: null,
+  memGateSwapGrowthMb: null,
+  memGateSwapGrowthMin: null,
 };
 
 interface Row {
@@ -290,6 +320,12 @@ interface Row {
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
+  agent_deletable_folders: string | null;
+  mem_gate_compressor_pct: number | null;
+  mem_gate_pressure_level: number | null;
+  mem_gate_free_mb: number | null;
+  mem_gate_swap_growth_mb: number | null;
+  mem_gate_swap_growth_min: number | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -353,6 +389,12 @@ function rowToSettings(r: Row): AppSettings {
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
+    agentDeletableFolders: r.agent_deletable_folders ?? null,
+    memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
+    memGatePressureLevel: r.mem_gate_pressure_level ?? null,
+    memGateFreeMb: r.mem_gate_free_mb ?? null,
+    memGateSwapGrowthMb: r.mem_gate_swap_growth_mb ?? null,
+    memGateSwapGrowthMin: r.mem_gate_swap_growth_min ?? null,
   };
 }
 
@@ -384,7 +426,8 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, agent_deletable_folders,
+                mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -459,6 +502,12 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
+  agentDeletableFolders: "agent_deletable_folders",
+  memGateCompressorPct: "mem_gate_compressor_pct",
+  memGatePressureLevel: "mem_gate_pressure_level",
+  memGateFreeMb: "mem_gate_free_mb",
+  memGateSwapGrowthMb: "mem_gate_swap_growth_mb",
+  memGateSwapGrowthMin: "mem_gate_swap_growth_min",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
@@ -732,6 +781,17 @@ export function resolveWorktreeMaxPerProject(s = getAppSettings()): number {
 /** Free GB under which the dispatcher stops admitting cards (replaces the old constant, which is now the default). */
 export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
   return clampInto(s.worktreeDiskFloorGb, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB);
+}
+
+/** The macOS pressure gate's thresholds: each setting, else its default (`shared/memory-gate-settings.ts`). */
+export function resolveMacMemoryGateThresholds(s = getAppSettings()): MacMemoryPressureThresholds {
+  return {
+    pressureLevel: clampInto(s.memGatePressureLevel, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL),
+    freeMB: clampInto(s.memGateFreeMb, MEM_GATE_FREE_MB_RANGE, DEFAULT_MEM_GATE_FREE_MB),
+    compressorPct: clampInto(s.memGateCompressorPct, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT),
+    swapGrowthMB: clampInto(s.memGateSwapGrowthMb, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB),
+    swapGrowthMin: clampInto(s.memGateSwapGrowthMin, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN),
+  };
 }
 
 export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {

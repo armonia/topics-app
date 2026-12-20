@@ -8,7 +8,8 @@
  * 503 "Bundle not built yet" (14 cards photographed it) or read the machine's
  * real data. So:
  *
- *   1. the client dependencies, when missing;
+ *   1. the root and client dependencies, when missing (an install from bun's
+ *      cache: no second copy on disk);
  *   2. the bundle built OUTSIDE the checkout (`build:client --out`), so
  *      `public/` is never left half empty;
  *   3. the isolated test server (`start-test-server.sh`: its own DATA_DIR,
@@ -21,8 +22,9 @@
  * up in the reason written on the card.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { dirsMissingDeps } from "./preview-deps";
 import { freshPreviewDataDir } from "./preview-data";
 import { previewServerEnv } from "./preview-env";
 import { seedPreviewData } from "./preview-seed";
@@ -54,9 +56,9 @@ function step(label: string, cmd: string[], cwd: string): void {
 const deepLinkFile = process.env.PREVIEW_DEEP_LINK_FILE;
 if (deepLinkFile) rmSync(deepLinkFile, { force: true });
 
-const clientDir = join(REPO_ROOT, "client");
-if (!existsSync(join(clientDir, "node_modules"))) {
-  step("client dependencies", ["bun", "install", "--frozen-lockfile"], clientDir);
+// Root first: the server imports from it, and the sweep that frees disk removes it too.
+for (const dir of dirsMissingDeps(REPO_ROOT)) {
+  step(`dependencies (${dir === REPO_ROOT ? "root" : "client"})`, ["bun", "install", "--frozen-lockfile"], dir);
 }
 step("client bundle", ["bun", "run", "scripts/build-client.ts", "--out", bundleDir], REPO_ROOT);
 
@@ -77,14 +79,32 @@ server.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 
 const base = `http://127.0.0.1:${port}`;
 
+/**
+ * One seed call. A server that just opened its port is still warming up under
+ * load: a 5xx or a stalled answer is retried with a growing pause instead of
+ * ending the seed (a seed that stops announces nothing and costs the photo).
+ * A 4xx is a real refusal and is thrown at once.
+ */
 async function api(method: string, path: string, body?: unknown): Promise<any> {
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`${method} ${path} answered ${res.status}`);
-  return res.json().catch(() => ({}));
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * 2 ** (attempt - 1)));
+    try {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.ok) return await res.json().catch(() => ({}));
+      lastError = new Error(`${method} ${path} answered ${res.status}`);
+      if (res.status < 500) throw lastError;
+    } catch (err) {
+      if (err === lastError) throw err;
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(`${method} ${path} failed`);
 }
 
 /** Waits for the server to answer, polling fast: the seed should land before anyone opens the page. */

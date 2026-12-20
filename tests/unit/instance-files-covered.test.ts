@@ -54,6 +54,7 @@ const NOT_CARRIED: Record<string, string> = {
   "unread.json": "exposed on the app context, no module reads it any more: unread state lives in the DB",
   "topics-dev.json": "a flag file of the dev checkout (existence = on), never part of an installation",
   "agent-tools.json": "paths of MCP files and skill folders of THIS machine: meaningless on another",
+  "card-memory-peaks.json": "measured card memory peaks of THIS machine: they price its own admission gate, meaningless on another",
   "tool-sources.json": "gateway child list and per-source switches that name MCP servers of THIS machine: meaningless on another",
   "browser-deps": "a download cache of the browser runtime, rebuilt by the machine that needs it",
   "chromium-sidecar": "the browser profile of this machine",
@@ -63,6 +64,7 @@ const NOT_CARRIED: Record<string, string> = {
   "revisione-pr": "working data of the PR review runs on this machine",
   "temp-hygiene-rule.json": "the temp-folder cleanup rule of this machine: its targets are paths of THIS machine's temp folder",
   "media-cleanup-log.json": "the log of what the cleanup moved to the Trash on this machine: meaningless elsewhere",
+  "mcp-gateway.json": "the MCP gateway of this machine: child commands and skill folders are paths of THIS machine",
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -163,7 +165,7 @@ describe("the server keeps its state in the folder the switch collects", () => {
       process.env.TOPICS_DATA_DIR = join(root, "legacy");
       mkdirSync(join(root, "legacy"), { recursive: true });
       writeFileSync(join(root, "legacy", "vapid-keys.json"), "the key of the old place");
-      const keysPath = join(root, "state", "vapid-keys.json");
+      const keysPath = join(root, "state", ".state", "vapid-keys.json");
       adoptLegacyVapidKeys(keysPath);
       expect(readFileSync(keysPath, "utf-8")).toBe("the key of the old place");
     } finally {

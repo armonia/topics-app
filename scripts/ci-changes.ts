@@ -71,6 +71,15 @@ export const OUTPUT_NAME: Record<Surface, string> = { e2e: "e2e", tauri: "tauri"
 export const ALL_TAURI_SYSTEMS: readonly string[] = ["macos-latest", "windows-latest", "ubuntu-latest"];
 const SERVER_ONLY_TAURI_SYSTEMS: readonly string[] = ["ubuntu-latest"];
 
+/**
+ * THE E2E SCREENS OF A PULL REQUEST (18/12/2026). A pull request runs no e2e shard; the
+ * review of a UI card still looks at the shots of the specs its diff touches, before the
+ * approval (the merge group starts only after it). These paths start the light
+ * `pr-screens` job of ci.yml: the touched specs, their png and webm as `e2e-screens`.
+ * A server-only diff gets no such job. scripts/ci-pr-jobs.test.ts.
+ */
+export const SCREENS_TRIGGERS: readonly RegExp[] = [/^client\/src\//, /^tests\/e2e\//];
+
 /** A change to the workflow or to this file re-judges everything: no surface is inert for it. */
 const REBUILDS_ALL: readonly RegExp[] = [/^\.github\/workflows\/ci\.yml$/, /^scripts\/ci-changes\.ts$/];
 
@@ -113,7 +122,7 @@ const TEST_RUNTIME: readonly RegExp[] = [
 /** The four test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit)\.ts$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib)\.ts$/,
   /^scripts\/claude-hooks\//,
 ];
 
@@ -125,7 +134,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell)\.(ts|sh)$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -188,6 +197,10 @@ export type Verdict = {
   run: Record<Surface, boolean>;
   /** The systems `tauri` runs on, empty when it does not run. */
   tauriSystems: string[];
+  /** A file whose behaviour differs on macOS changed: the macOS legs of a pull request run (5 macOS slots in all). */
+  macos: boolean;
+  /** A file the review of a UI card looks at changed (`SCREENS_TRIGGERS`): a pull request takes its e2e screens. */
+  screens: boolean;
   why: Record<Surface, string>;
 };
 
@@ -199,6 +212,8 @@ export function runEverything(why: string): Verdict {
   return {
     run: { e2e: true, tauri: true, processGroups: true },
     tauriSystems: [...ALL_TAURI_SYSTEMS],
+    macos: true,
+    screens: true,
     why: { e2e: why, tauri: why, processGroups: why },
   };
 }
@@ -211,8 +226,10 @@ export function runEverything(why: string): Verdict {
 export function classify(changed: readonly string[], osSensitive?: ReadonlySet<string>): Verdict {
   const files = changed.map(clean).filter(Boolean);
   if (files.length === 0) return runEverything("no changed file is known: everything runs");
+  // The screens follow the files even when the workflow re-judges every job: ci.yml alone shows no UI.
+  const screens = files.some((f) => matchesAny(SCREENS_TRIGGERS, f));
   const rebuilder = files.find((f) => matchesAny(REBUILDS_ALL, f));
-  if (rebuilder) return runEverything(`${rebuilder} re-judges every job`);
+  if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens };
 
   const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|shared)\//.test(f));
   const outsideInert = files.find((f) => !matchesAny(E2E_INERT, f));
@@ -223,6 +240,8 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   return {
     run: { e2e: outsideInert !== undefined, tauri: tauriHit !== undefined, processGroups: processHit !== undefined },
     tauriSystems: tauriHit === undefined ? [] : [...(everySystem ? ALL_TAURI_SYSTEMS : SERVER_ONLY_TAURI_SYSTEMS)],
+    macos: everySystem,
+    screens,
     why: {
       e2e: outsideInert ? `${outsideInert} is read by the shards` : `all ${files.length} files are inert for the shards`,
       tauri: tauriHit ? `${tauriHit} is an input of the job${everySystem ? "" : ", on Ubuntu only"}` : none,
@@ -292,10 +311,10 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
 
 /** `name=value` lines for the outputs of the job. */
 export function renderOutputs(verdict: Verdict): string[] {
-  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`];
+  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`, `screens=${verdict.screens}`];
 }
 
-type EventPayload = { pull_request?: { number?: number }; before?: string; after?: string; forced?: boolean };
+type EventPayload = { pull_request?: { number?: number }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
 
 const NO_COMMIT = /^0+$/;
 
@@ -318,6 +337,17 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
       if (!(await previousPushIsGreen(repo, before, token, fetcher))) return runEverything("the previous commit of main has no green push run: everything runs");
       const files = await pushFiles(repo, before, after, token, fetcher);
       return files ? classify(files, osSensitive) : runEverything("the file list of the push is unreadable, too long or not a straight line: everything runs");
+    }
+    if (event === "merge_group") {
+      // The group is main plus the queued commits: the files between its base and its head are what the group adds.
+      // Without this every group ran every macOS leg, and the 5-slot macOS pool starved the queue (card 68810404).
+      const { base_sha: base, head_sha: head } = payload.merge_group ?? {};
+      if (!base || !head) return runEverything("a merge group without base or head: everything runs");
+      const files = await pushFiles(repo, base, head, token, fetcher);
+      if (!files) return runEverything("the file list of the merge group is unreadable, too long or not a straight line: everything runs");
+      // The queue still runs every surface whatever the diff; only the macOS legs follow the files.
+      const narrowed = classify(files, osSensitive);
+      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.macos ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
     }
     return runEverything(`the ${event ?? "unknown"} event is judged in full: everything runs`);
   } catch (error) {
