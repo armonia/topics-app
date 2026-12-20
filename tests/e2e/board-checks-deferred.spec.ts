@@ -58,8 +58,8 @@ test.describe("Board · checks with the e2e deferred", () => {
     for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]]) {
       execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: REPO });
     }
-    const proj = await request.post(`${API}/projects`, { data: { name: `e2e-checksdeferred-${Date.now()}`, path: REPO } });
-    expect(proj.ok()).toBe(true);
+    const project = await request.post(`${API}/projects`, { data: { name: `e2e-checksdeferred-${Date.now()}`, path: REPO } });
+    expect(project.ok()).toBe(true);
     projectTopicId = (await createTopic(request, "E2E-ChecksDeferred", { projectPath: REPO })).id;
     const taskRes = await request.post(`${API}/boards/${PROJECT_ID}/tasks`, { data: { text: TITLE, status: "review" } });
     expect(taskRes.ok()).toBe(true);
