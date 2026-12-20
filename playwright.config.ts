@@ -462,7 +462,7 @@ export default defineConfig({
   // e ha fatto cadere TAB-SYNC-03 due volte di fila il 25/08.
   //
   // `E2E_PORT` c'e' solo quando a lanciare e' lo sharder, quindi una corsa singola non cambia.
-  outputDir: process.env.E2E_PORT ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
+  outputDir: process.env.E2E_PORT && process.env.E2E_PORT !== "13334" ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
   projects: [
     // Screenshot baselines (tests/visual): defined only inside the pinned
     // Playwright image of visual.yml, so no e2e shard on another machine ever

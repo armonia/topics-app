@@ -7,7 +7,11 @@
 export type SecurityStatus = "ok" | "warn" | "problem" | "unknown";
 /** `info` is a note that does not weigh on the verdict (e.g. an unencrypted system disk on a server). */
 export type CheckStatus = SecurityStatus | "info";
-export type CheckKey = "updates" | "disk" | "access" | "antivirus";
+/** The four security checks, every machine reports each of them. */
+export type SecurityCheckKey = "updates" | "disk" | "access" | "antivirus";
+/** The optional health checks, present only where they apply (`server/lib/machine-health-probes.ts`). */
+export type HealthCheckKey = "pressure" | "services" | "backup";
+export type CheckKey = SecurityCheckKey | HealthCheckKey;
 
 /** A sentence the client words in its own language: `code` picks the text, `params` fill it. */
 export interface CheckMsg {
