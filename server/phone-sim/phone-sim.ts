@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { createRequire } from "module";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
+import { captureConsole, findInspectorSocket, type ConsoleCapture } from "./ios-inspector";
 
 export type PhoneBackend = "ios-simulator" | "android-emulator" | "webkit-playwright" | "cloud";
 export type PhoneAction = "open" | "screenshot" | "record_start" | "record_stop" | "console" | "close" | "status";
@@ -31,6 +32,8 @@ export interface PhoneEnv {
   hasPlaywrightWebkit: () => Promise<boolean>;
   /** Absolute path of the playwright module the server resolves, so a script run from the temp dir can load it. */
   playwrightModule: () => string | null;
+  /** Page console of the iOS Simulator through its Web Inspector (macOS only). Absent = system log only. */
+  inspectConsole?: (udid: string, opts: { url?: string; seconds: number; reload: boolean }) => Promise<ConsoleCapture>;
   sleep: (seconds: number) => Promise<void>;
   now: () => number;
 }
@@ -146,7 +149,9 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     if (!url) throw new Error("open needs a url");
     const r = await env.run(["xcrun", "simctl", "openurl", udid, url]);
     if (!ok(r)) throw new Error(`openurl failed: ${r.stderr.trim()}`);
-    await env.sleep(Math.min(seconds ?? 6, 30));
+    const wait = Math.min(seconds ?? 6, 30);
+    // The Web Inspector listens during the wait (it needs a reload to see the load-time output), so the wait is not extra time.
+    const consoleNote = await captureOpenConsole(env, udid, url, wait);
     const media = await shot();
     // Session cap: the booted simulator heats the machine, so it shuts itself down if nobody calls close.
     // runtime-dep-ok: macOS only (Xcode simulator), reached only after the platform check
@@ -154,14 +159,10 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
     cancelSessionTimer(env);
     const timerPid = env.spawn(["sh", "-c", `sleep ${MAX_SESSION_SECONDS} && xcrun simctl shutdown ${udid}`], MAX_SESSION_SECONDS + 30);
     writeFileSync(timerFile(env), JSON.stringify({ pid: timerPid }));
-    return { text: `Opened ${url} in Safari on the iOS Simulator. The simulator shuts itself down at most ${MAX_SESSION_SECONDS / 60} minutes after an open (call close earlier to free it).`, media };
+    return { text: `Opened ${url} in Safari on the iOS Simulator. The simulator shuts itself down at most ${MAX_SESSION_SECONDS / 60} minutes after an open (call close earlier to free it).\n${consoleNote}`, media };
   }
   if (action === "screenshot") return { text: "Screenshot taken.", media: await shot() };
-  if (action === "console") {
-    const r = await env.run(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "2m", "--style", "compact", "--predicate", 'process == "MobileSafari" OR process == "com.apple.WebKit.WebContent"'], { timeoutMs: 60_000 });
-    const lines = r.stdout.split("\n").slice(-60).join("\n");
-    return { text: `System log of Safari/WebContent, last 2 minutes (best effort: not the Web Inspector console, so page console.log may be missing):\n${lines}` };
-  }
+  if (action === "console") return { text: await liveConsole(env, udid, seconds) };
   if (action === "record_start") {
     const file = join(env.mediaDir, `phone-ios-${stamp(env)}.mp4`);
     const cap = Math.min(seconds ?? MAX_RECORD_SECONDS, MAX_RECORD_SECONDS);
@@ -172,6 +173,40 @@ async function iosAction(env: PhoneEnv, action: PhoneAction, url: string | undef
   }
   // record_stop
   return stopRecording(env, "ios");
+}
+
+const consoleFile = (env: PhoneEnv) => join(env.stateDir, "phone-ios-console.txt");
+
+const formatLines = (c: ConsoleCapture) => (c.lines.length ? c.lines.join("\n") : "(the page logged nothing)");
+
+/** Console of a fresh open: reloads the page once under the inspector and keeps the lines for later `console` calls. */
+async function captureOpenConsole(env: PhoneEnv, udid: string, url: string, wait: number): Promise<string> {
+  rmSync(consoleFile(env), { force: true });
+  if (!env.inspectConsole) { await env.sleep(wait); return "Console: Web Inspector not available here, call console for the system log."; }
+  try {
+    const c = await env.inspectConsole(udid, { url, seconds: wait, reload: true });
+    const text = `Console of ${c.page || url} from the Web Inspector (the page was reloaded once to capture the load, so scripts ran twice):\n${formatLines(c)}`;
+    writeFileSync(consoleFile(env), text);
+    return text;
+  } catch (e) {
+    await env.sleep(wait);
+    return `Console: Web Inspector unavailable (${(e as Error).message}), call console for the system log.`;
+  }
+}
+
+/** The console action: lines saved by the last open, plus a live listen on the current page; system log if the inspector fails. */
+async function liveConsole(env: PhoneEnv, udid: string, seconds?: number): Promise<string> {
+  const saved = existsSync(consoleFile(env)) ? `${readFileSync(consoleFile(env), "utf-8")}\n\n` : "";
+  let why = "Web Inspector not available here";
+  if (env.inspectConsole) {
+    try {
+      const c = await env.inspectConsole(udid, { seconds: Math.min(seconds ?? 3, 30), reload: false });
+      return `${saved}Live console of ${c.page} (what the page has logged and what it logs in the next seconds):\n${formatLines(c)}`;
+    } catch (e) { why = (e as Error).message; }
+  }
+  const r = await env.run(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "2m", "--style", "compact", "--predicate", 'process == "MobileSafari" OR process == "com.apple.WebKit.WebContent"'], { timeoutMs: 60_000 });
+  const lines = r.stdout.split("\n").slice(-60).join("\n");
+  return `${saved}System log of Safari/WebContent, last 2 minutes (Web Inspector failed: ${why}, so page console.log may be missing):\n${lines}`;
 }
 
 async function stopRecording(env: PhoneEnv, backend: string): Promise<Omit<PhoneResult, "backend">> {
@@ -299,22 +334,29 @@ function playwrightPath(): string | null {
 /** The real environment: Bun processes, files under the app data dir. */
 export function realPhoneEnv(): PhoneEnv {
   const base = process.env.APP_DATA_DIR || join(homedir(), ".topics");
+  const realRun: Runner = async (cmd, opts) => {
+    const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts?.timeoutMs ?? 30_000 });
+    if (opts?.stdoutFile) {
+      const [bytes, stderr, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text(), proc.exited]);
+      if (code === 0) writeFileSync(opts.stdoutFile, new Uint8Array(bytes));
+      return { code, stdout: "", stderr };
+    }
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { code, stdout, stderr };
+  };
   return {
     platform: process.platform,
     mediaDir: join(base, "media", "phone"),
     stateDir: join(base, "phone-sim"),
     now: () => Date.now(),
-    run: async (cmd, opts) => {
-      const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", timeout: opts?.timeoutMs ?? 30_000 });
-      if (opts?.stdoutFile) {
-        const [bytes, stderr, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text(), proc.exited]);
-        if (code === 0) writeFileSync(opts.stdoutFile, new Uint8Array(bytes));
-        return { code, stdout: "", stderr };
-      }
-      const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      return { code, stdout, stderr };
-    },
+    run: realRun,
     sleep: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
+    inspectConsole: async (udid, opts) => {
+      const run = async (cmd: string[]) => { const r = await realRun(cmd); return { code: r.code, stdout: r.stdout }; };
+      const socket = await findInspectorSocket(run, udid);
+      if (!socket) throw new Error("webinspectord socket of the simulator not found");
+      return captureConsole(socket, opts);
+    },
     playwrightModule: playwrightPath,
     spawn: (cmd, maxSeconds) => {
       // SIGINT at the cap so the recorder can close the video file
