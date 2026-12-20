@@ -212,6 +212,10 @@ jobs:
       # true when the diff touches client/src or tests/e2e (ci-changes.ts SCREENS_TRIGGERS):
       # a pull request then runs `pr-screens`, the touched specs and their shots.
       screens: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.screens }}
+      # true when a pull request changes a Playwright pin in bun.lock (ci-changes.ts playwrightBumped):
+      # it then runs the whole e2e tier like the merge group (ci-impact.ts already plans the whole tier
+      # for bun.lock), instead of leaving the reds to the queue.
+      e2e_full: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e_full }}
     steps:
       # Only the directories the script reads: it builds the import closure of what
       # the macOS and Windows legs execute (scripts/ci-changes.ts, osSensitiveFiles),
@@ -1970,7 +1974,7 @@ jobs:
     needs: [changes, hcloud]
     # Not on a pull request: `changes` makes its plan. Merge group and push plan the
     # whole tier here, as always.
-    if: ${{ !cancelled() && needs.changes.result == 'success' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}
     # No prep runner online: the run's booked Hetzner runners (`bundle`, permanent, they take a shard after it) before
     # GitHub, or the booked runners sit idle while this job queues there (11/12, run 48696908665).
     runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && (fromJSON(needs.hcloud.outputs.placement || '{}').prep || fromJSON(needs.hcloud.outputs.placement || '{}').bundle) || 'ubuntu-24.04' }}
@@ -2301,7 +2305,7 @@ jobs:
     # reaches main unmeasured. The board reads a pull request run whose e2e jobs are all
     # skipped, with `changes` green, as "e2e in the merge group" (E2E_DEFERRED_TO_QUEUE in
     # server/services/ci-evidence.ts), not as NOT MEASURED. scripts/ci-pr-jobs.test.ts.
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare-e2e.result == 'success' }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') && needs.prepare-e2e.result == 'success' }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
     # and only its first step runs; every other step of this job carries
     # `needs.changes.outputs.e2e != 'false'`. It ends `success`, which is what the
