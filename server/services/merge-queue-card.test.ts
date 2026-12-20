@@ -201,14 +201,24 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
 
     // Environmental, or any other reason (a `manual` removal, the last one of #4143 live): the board
     // does not realign, push or re-arm. The land waits; putting it back in the queue is not its business.
-    for (const [json, jobs] of [[ejected(tip), [nodeHung]], [ejected(tip, "manual"), []], [ejected(tip, "manual"), [demoRed]], [ejected(tip, "failed_checks", 2), [nodeHung]]] as const) {
+    for (const [json, jobs] of [[ejected(tip, "manual"), []], [ejected(tip, "manual"), [demoRed]], [ejected(tip, "failed_checks", 2), [nodeHung]]] as const) {
       const wait = await board(json, [...jobs]).tryMerge("t-demo", "Demo della landing");
       expect(wait).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci" });
       expect(await board(json, [...jobs]).realign("t-demo")).toMatchObject({ ok: true, note: null });
       expect(git(dir, "rev-parse", BRANCH)).toBe(tip);
       expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
     }
-    expect(await board(ejected(tip), [nodeHung]).tryMerge("t-demo", "x")).toMatchObject({ reason: expect.stringContaining("Setup Node") });
+    expect(await board(ejected(tip, "failed_checks", 2), [nodeHung]).tryMerge("t-demo", "x")).toMatchObject({ reason: expect.stringContaining("Setup Node") });
+
+    // The runners' red, first ejection of this head: the land goes straight on to the queue land
+    // (`requeueDequeued` puts it back, once), with the head untouched: no realign, no push.
+    const landed: string[] = [];
+    const requeueing = landOn(dir, { cardPullRequest: github(ejected(tip)), ejection: evidenceOf([nodeHung]), staticGates: async () => null, githubPort: () => spy,
+      landViaPullRequest: async (input) => { landed.push(input.expectedHead); return { status: "queued", pr: 4143, requeued: { attempt: 1, max: 1 } }; } });
+    await requeueing.tryMerge("t-demo", "Demo della landing");
+    expect(landed).toEqual([tip]);
+    expect(git(dir, "rev-parse", BRANCH)).toBe(tip);
+    expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
 
     // Control: once the agent commits a fix the tip is past the ejected head, and the branch is realigned as before.
     git(dir, "switch", "-q", BRANCH); commit(dir, "demo-fix.txt"); git(dir, "switch", "-q", "main");

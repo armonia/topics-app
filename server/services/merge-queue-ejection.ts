@@ -116,11 +116,13 @@ export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise
 /** What the board does with an ejected pull request whose head is still the branch's tip: never a re-arm. */
 export type EjectionDecision =
   | { code: "merge-queue-ejected-red"; reason: string }
-  | { code: "pull-request-waiting-ci"; reason: string };
+  | { code: "pull-request-waiting-ci"; reason: string }
+  /** Only the infrastructure broke and the head was not put back yet: the land goes on to `requeueDequeued`, without realign. */
+  | { code: "merge-queue-requeue"; reason: string };
 
-/** From a failed_checks ejection to a decision. Re-queueing is `requeueDequeued`'s, never this board's. */
+/** From a failed_checks ejection to a decision. Re-queueing (once per head) is `requeueDequeued`'s, reached through `merge-queue-requeue`. */
 export async function decideEjection(
-  evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string,
+  evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string, canRequeue = true,
 ): Promise<EjectionDecision> {
   const commit = head.slice(0, 10);
   if (!evidence.ok) {
@@ -139,6 +141,9 @@ export async function decideEjection(
         `\nlog: gh run view --job ${job.id} --log-failed -R ${repo}` +
         (log ? `\n--- ultime righe del log di ${job.name} ---\n${log}` : ""),
     };
+  }
+  if (canRequeue) {
+    return { code: "merge-queue-requeue", reason: `PR #${pr} tolta dalla merge queue per un rosso ambientale (${verdict.why}): rimessa in coda una sola volta dal land, senza riallineamento né push${runUrl}` };
   }
   return {
     code: "pull-request-waiting-ci",

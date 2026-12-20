@@ -22,6 +22,7 @@
  * than the field (2.89 lists no `mergeQueueEntry`) refuses the `--json` form outright.
  */
 import { githubPort, spawnCapped, type Got } from "./ci-evidence";
+import { MAX_REQUEUES_PER_HEAD } from "./land-via-pull-request";
 import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader } from "./merge-queue-ejection";
 
 /** One queue event of the timeline, GraphQL names (`RemovedFromMergeQueueEvent` carries `reason`). */
@@ -47,6 +48,8 @@ export interface QueueEjection {
   at: string | null;
   /** GitHub's reason is failed checks: the merge group's jobs can say whose red it was. */
   failedChecks: boolean;
+  /** Removals since the head's last push: the same count `requeueDequeued` caps. */
+  times: number;
 }
 
 export interface CardPullRequest {
@@ -70,7 +73,9 @@ const FAILED_CHECKS = /failed[\s_-]*checks?/i;
 function ejectionOf(nodes: readonly QueueTimelineJson[] | undefined): QueueEjection | null {
   const last = nodes?.at(-1);
   if (last?.__typename !== "RemovedFromMergeQueueEvent") return null;
-  return { reason: last.reason ?? "", at: last.createdAt ?? null, failedChecks: FAILED_CHECKS.test(last.reason ?? "") };
+  const lastPush = Math.max(-1, ...(nodes ?? []).map((n, i) => (n.__typename === "PullRequestCommit" || n.__typename === "HeadRefForcePushedEvent" ? i : -1)));
+  const times = (nodes ?? []).slice(lastPush + 1).filter((n) => n.__typename === "RemovedFromMergeQueueEvent").length;
+  return { reason: last.reason ?? "", at: last.createdAt ?? null, failedChecks: FAILED_CHECKS.test(last.reason ?? ""), times };
 }
 
 /** Normalizes one answer. `null` = not a pull request (no `state`). */
@@ -132,7 +137,7 @@ export async function mergeQueueHold(
     ? await (ports.evidence ?? ghEjectionEvidence(spawnCapped))(repoPath, slug.value, pr.value.number, pr.value.ejected.at)
       .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     : slug;
-  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>");
+  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>", pr.value.ejected.times <= MAX_REQUEUES_PER_HEAD);
 }
 
 const QUERY = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName headRefOid mergeQueueEntry{state position} mergeCommit{oid} timelineItems(last:20,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}}}}}}";

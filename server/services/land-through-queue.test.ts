@@ -11,7 +11,8 @@ import { spawnSync } from "node:child_process";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { githubPort, type GithubPort, type QueuedPullRequest } from "./ci-evidence";
 import type { RequeueState } from "./merge-queue-graphql";
-import type { MergeGroupRun } from "./merge-group-verdict";
+import { classifyMergeGroup, type MergeGroupRun } from "./merge-group-verdict";
+import sample from "./__fixtures__/merge-group-run-50617962556-jobs.json";
 import { mergeQueueOn, resetMergeQueueCache, setMergeQueueStore, type QueueStore } from "./merge-queue";
 import { pushMainToOrigin, sweepUnpushedMains } from "./main-on-origin";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -150,6 +151,26 @@ describe("PR uscita dalla merge queue senza essere unita: rimessa in coda", () =
     // Mutation (limit back to 2): the second exit would be put back in the queue.
     expect(got).toEqual({ status: "failed", reason: expect.stringContaining("uscita dalla merge queue"), noLocalMerge: true });
     expect(calls.filter((c) => c[0] === "enqueue" || c[0] === "auto")).toEqual([]);
+  });
+
+  test("(real run) the jobs of run 50617962556: aggregators are not the card's, requeued once and only once", async () => {
+    const real: MergeGroupRun = { url: "https://gh/runs/50617962556", sha: "g".repeat(40), jobs: sample.jobs as unknown as MergeGroupRun["jobs"] };
+    expect(classifyMergeGroup(real.jobs).kind).toBe("infra");
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, GREEN, real), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 1, why: expect.any(String) } });
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
+    // The same group after the second ejection of the head: not put back again.
+    const again: Calls = [];
+    const second = await landViaPullRequest(input, dequeuedPort(again, 2, GREEN, real), { fastForwardMain: ffNever });
+    expect(second.status).toBe("failed");
+    expect(again.filter((c) => c[0] === "enqueue")).toEqual([]);
+    // A failed test in a leaf job of the same group stays the card's.
+    const withTest: MergeGroupRun = { ...real, jobs: real.jobs.map((j) => j.name === "unit (2)" ? { ...j, steps: [{ name: "Run unit tests", status: "completed", conclusion: "failure" }] } : j) };
+    expect(classifyMergeGroup(withTest.jobs).kind).toBe("own");
+    const own: Calls = [];
+    expect(await landViaPullRequest(input, dequeuedPort(own, 1, GREEN, withTest), { fastForwardMain: ffNever })).toMatchObject({ status: "failed", ownRed: true });
+    expect(own.filter((c) => c[0] === "enqueue")).toEqual([]);
   });
 
   test("(own) testa verde ma gruppo rosso su un job della card: land fallito verso l'agente con job e log, nessun enqueue", async () => {

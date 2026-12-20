@@ -17,6 +17,7 @@
  * Pure: the jobs come in through the port, the verdict and the text go out.
  */
 import type { GithubJob } from "./ci-evidence";
+import { isAggregatorJob } from "./merge-queue-ejection";
 
 /** The completed `merge_group` run(s) of the pull request's latest group, and their jobs. */
 export type MergeGroupRun = { url: string; sha: string; jobs: GithubJob[] };
@@ -32,7 +33,9 @@ export type GroupVerdict =
   | { kind: "unknown"; why: string };
 
 /** The jobs that only add up the others: red because a needed job was, never on their own account while one is. */
-const AGGREGATE_JOBS = new Set(["verdict", "inherited verdict"]);
+const isAggregate = (job: GithubJob): boolean => isAggregatorJob(job.name);
+const isPureVerdict = (job: GithubJob): boolean => AGGREGATE_VERDICTS.has(job.name);
+const AGGREGATE_VERDICTS = new Set(["verdict", "inherited verdict"]);
 const NOT_FAILED = new Set(["success", "skipped", "neutral"]);
 /** A job the runner ended, not the code. */
 const RUNNER_CONCLUSIONS = new Set(["cancelled", "timed_out"]);
@@ -46,8 +49,10 @@ const failedStep = (job: GithubJob): string | null =>
 export function classifyMergeGroup(jobs: GithubJob[]): GroupVerdict {
   const failed = jobs.filter((j) => j.status === "completed" && j.conclusion && !NOT_FAILED.has(j.conclusion));
   // The aggregate job is red because of the others: judge the others, and it alone only when it is all there is.
-  const own = failed.filter((j) => !AGGREGATE_JOBS.has(j.name));
-  const judged = own.length ? own : failed;
+  const own = failed.filter((j) => !isAggregate(j));
+  // Only aggregators left: a `check` or `unit` still has a step to read, the pure verdict is the last resort.
+  const aggregators = failed.filter((j) => !isPureVerdict(j));
+  const judged = own.length ? own : aggregators.length ? aggregators : failed;
   if (!judged.length) return { kind: "unknown", why: "il run del gruppo è rosso ma nessun job risulta fallito" };
   const red: GroupFailure[] = [];
   const runner: string[] = [];
