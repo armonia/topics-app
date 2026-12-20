@@ -1897,6 +1897,105 @@ jobs:
           fi
           exit "$rc"
 
+  # CLICK TO INK ON THE PULL REQUEST (card 37b02528, spec-flow D12). Until now the budget ran only after the
+  # merge (`gates`, push), so a slow gesture reached main before anything measured it. Here it blocks the PR:
+  # a bench that produces no number is RED (exit 2 is not forgiven), and so is a result file with fewer than
+  # 10 measured gestures. The INP of the engine source is judged in the same job, in WebKit.
+  ink-budget:
+    timeout-minutes: 30
+    needs: light-placement
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Install server deps (root)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Rebuild node-pty (Linux)
+        run: npm rebuild node-pty
+
+      - name: Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato)
+        run: bun run scripts/fix-node-pty-exec-bit.ts
+
+      - name: Install client deps
+        run: bun install --frozen-lockfile
+        working-directory: client
+
+      - name: Install Playwright browsers (Chromium and WebKit)
+        id: setup
+        uses: ./.github/actions/playwright-browsers
+        with:
+          browsers: chromium webkit
+
+      - name: Build client for the ink bench
+        run: bun run build:client
+
+      # Exit 1 = over budget, exit 2 = nothing measured: BOTH stop the pull request.
+      - name: Click-to-ink budget (pull request, blocking)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun run check:ink
+
+      - name: Click-to-ink budget (spec-flow check-perf)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          test -f test-results/ink-latency.json || { echo "::error title=check-perf::no test-results/ink-latency.json: the bench measured nothing"; exit 1; }
+          n=$(bun -e 'const r=JSON.parse(require("fs").readFileSync("test-results/ink-latency.json","utf8"));console.log(Object.keys(r.gestures??{}).length)')
+          echo "measured gestures: $n"
+          if [ "$n" -lt 10 ]; then
+            echo "::error title=check-perf::only $n gestures measured, at least 10 are required"
+            exit 1
+          fi
+          bunx spec-flow check-perf
+
+      # The engine source of INP. While its baseline is not recorded the run records it and hands it over as an
+      # artifact to commit (`scripts/inp-shell-baseline.json`); once recorded, a measure over budget is red.
+      - name: Interaction responsiveness budget (engine)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          if grep -A3 '"engine"' scripts/inp-shell-baseline.json | grep -q '"recorded": false'; then
+            bun run check:inp-shell -- --source=engine --update-baseline
+            echo "::warning title=INP engine baseline recorded::Commit scripts/inp-shell-baseline.json from the artifact: until then this run only records, it does not judge."
+          else
+            bun run check:inp-shell -- --source=engine
+          fi
+
+      - name: Upload the recorded INP baseline
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: inp-shell-baseline
+          path: scripts/inp-shell-baseline.json
+          if-no-files-found: ignore
+
+      - name: Upload the ink measurements
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ink-latency
+          path: test-results/ink-latency.json
+          if-no-files-found: ignore
+
   check:
     timeout-minutes: 30
     needs: [changes, unit, gates, pr-unit, pr-guards, gates-2]
@@ -3444,7 +3543,7 @@ jobs:
   # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -3481,7 +3580,7 @@ jobs:
   # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
   verdict:
     name: verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

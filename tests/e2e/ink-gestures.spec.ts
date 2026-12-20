@@ -1,0 +1,126 @@
+/**
+ * ink-gestures.spec.ts: click to ink on the everyday gestures that
+ * `ink-latency.spec.ts` and `ink-scale.spec.ts` do not cover.
+ *
+ *   menu-open   click the add-pane "+" -> its menu rows are painted
+ *   pane-open   pick "Dashboard" in that menu -> the new pane is painted
+ *   board-open  click the board tab from a chat -> a card's title is readable
+ *
+ * It does not judge: it writes its part of `test-results/ink-latency.json`
+ * and `scripts/check-ink-latency.ts` (and `spec-flow check-perf`) compare it
+ * with `ink-budget.json`. Gestures that cannot be measured by this probe are
+ * listed under `excluded` in that file, each with its reason (card 37b02528).
+ *
+ * @covers PERF-02
+ */
+import { expect, test } from "@playwright/test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { hermetic } from "./fixtures/hermetic";
+import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { installInkStall, measureInk, median, type InkSample } from "./helpers/ink";
+import { E2E_BASE } from "./helpers/test-server";
+
+hermetic(test);
+
+const SAMPLES = 5;
+const STALL_MS = Number(process.env.INK_STALL_MS ?? 0);
+const BOARD_ID = "inkbench-e2e002";
+const OUT_PATH = resolve(__dirname, "../../test-results/ink-latency.json");
+const stamp = Date.now();
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+test.describe("INK: click to ink on the everyday gestures", () => {
+  test.describe.configure({ timeout: 240_000 });
+
+  test("measures menu open, pane open and board open", async ({ page, request }, testInfo) => {
+    const topic = await createTopic(request, `E2E-Ink-G-${stamp}`);
+    const cardTitle = `Ink gesture card ${stamp}`;
+    const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: cardTitle, status: "todo" } });
+    expect(res.ok(), "the board API refused to seed a card").toBe(true);
+    const cardId = ((await res.json()) as { id: string }).id;
+    try {
+      const fresh = async () => {
+        await resetPaneStore(request, [topic.id, "__board__"]);
+        await page.goto("/");
+        await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
+        if (STALL_MS > 0) await installInkStall(page, STALL_MS);
+      };
+      const trigger = () => page.getByTestId("pane-add-menu-trigger").first();
+
+      // menu-open: the menu is closed again with Escape between samples.
+      await fresh();
+      const menuRow = page.getByTestId("pane-add-menu-dashboard");
+      const menuOpen: InkSample[] = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        menuOpen.push(
+          await measureInk(page, {
+            gesture: "pointerdown",
+            target: { selector: '[data-testid="pane-add-menu-dashboard"]' },
+            act: () => trigger().click(),
+          }),
+        );
+        await page.keyboard.press("Escape");
+        await expect(menuRow).toHaveCount(0, { timeout: 10_000 });
+      }
+
+      // pane-open: every sample starts from a workspace without the pane.
+      const paneOpen: InkSample[] = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        await fresh();
+        await trigger().click();
+        await expect(menuRow).toBeVisible({ timeout: 10_000 });
+        paneOpen.push(
+          await measureInk(page, {
+            gesture: "pointerdown",
+            target: { selector: '[data-testid="dashboard-pane"]' },
+            act: () => menuRow.click(),
+          }),
+        );
+      }
+
+      // board-open: the board tab is resident under display:none while a chat is active.
+      await fresh();
+      await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
+      await expect(page.locator(`[data-testid="chat-panel"][aria-label="${topic.name} panel"]`).first()).toBeVisible({ timeout: 20_000 });
+      const boardOpen: InkSample[] = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        boardOpen.push(
+          await measureInk(page, {
+            gesture: "pointerdown",
+            target: { selector: '[data-testid="kanban-board"]', text: cardTitle },
+            act: () => page.locator('[data-pane-id="__board__"]').first().click(),
+          }),
+        );
+        await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
+        await expect(page.getByTestId("kanban-board")).toBeHidden({ timeout: 10_000 });
+      }
+
+      const gestures: Record<string, unknown> = {};
+      for (const [key, samples] of Object.entries({ "menu-open": menuOpen, "pane-open": paneOpen, "board-open": boardOpen })) {
+        const ms = samples.map((s) => s.ms);
+        gestures[key] = {
+          samples: ms.map(round1),
+          frames: samples.map((s) => s.frames),
+          medianMs: round1(median(ms)),
+          minMs: round1(Math.min(...ms)),
+          maxMs: round1(Math.max(...ms)),
+        };
+        expect(Math.min(...ms), `${key}: a sample measured <= 0ms, the probe is lying`).toBeGreaterThan(0);
+      }
+      testInfo.annotations.push({ type: "ink-gestures", description: JSON.stringify(gestures) });
+
+      let current: { gestures?: Record<string, unknown> } = {};
+      try {
+        current = JSON.parse(readFileSync(OUT_PATH, "utf8"));
+      } catch {
+        // Nothing to merge into.
+      }
+      mkdirSync(resolve(__dirname, "../../test-results"), { recursive: true });
+      writeFileSync(OUT_PATH, `${JSON.stringify({ ...current, gestures: { ...(current.gestures ?? {}), ...gestures } }, null, 2)}\n`);
+    } finally {
+      await deleteTask(request, BOARD_ID, cardId).catch(() => {});
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
+});
