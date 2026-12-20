@@ -34,7 +34,7 @@ intentions.
 | Pane residency cap | how many panes stay mounted | `tests/e2e/pane-residency-cap.spec.ts` | yes (E2E shard) |
 | Transcript eviction | how many chats stay hydrated | `tests/e2e/chat-transcript-residency.spec.ts` | yes (E2E shard) |
 | Browser pane streaming | fps, p95 input latency, bandwidth, first frame | `tests/e2e/browser-ws-streaming.spec.ts` plus `perf-baseline.json` | yes (E2E shard) |
-| **Idle cost of the real app** | CPU (median, p90) and max RSS of the server and the Topics webview, every 5 s for 10 min with the user's own sessions open. Thresholds: server median 15%, webview median 10%, server 1200 MB, webview 1500 MB | `scripts/idle-cost.sh 600 5` | no (needs the live app). New 2026-12-04, first reading: server 35% / 2202 MB, webview 27.8% / 2796 MB |
+| **Idle cost of the real app** | CPU (median, p90) and max RSS of the server and the Topics webview, every 5 s for 10 min with the user's own sessions open. Thresholds: server median 15%, webview median 10%, server 1200 MB, webview 1500 MB | `scripts/idle-cost.sh 600 5` (since 2026-12-20 it also reads the app shell, threshold 3%, and the WebKit GPU process) | no (needs the live app). New 2026-12-04, first reading: server 35% / 2202 MB, webview 27.8% / 2796 MB |
 | Writes at rest | API writes an IDLE window sends in 30s (after a 20s settle) | `node scripts/check-idle-writes.mjs` | not yet — **`pane-store-v2` cycle CLOSED (27→0); a SECOND channel still spikes, see below** |
 | Dropped frames under gesture | % of frames dropped while scrolling, median of 5 runs | `node scripts/check-frames.mjs` | not yet |
 | Compositor layer growth | `owned unmapped (graphics)` regions per minute on the REAL window | `bun run scripts/layer-growth.ts` | no (needs a live window) |
@@ -1064,3 +1064,45 @@ JIT, pool) are idle. So on this reading the live server sits at the edge of the
 bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
 window. The 5-minute bar after the cure needs the cured release in service and
 is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
+
+## App shell and window at rest (card 1bc4902a, 2026-12-20)
+
+**Status: the bar is NOT proven. Nothing was cured by this card, because the
+cause was not found.** The bar (5 minutes at rest, one chat open: shell under
+3%, renderer under 600 MB) can only be read on the live Mac, and this card ran
+in a Linux container with no Topics.app, no `sample`, no `footprint`.
+
+**What was read, and what it rules out.**
+
+- Shell timers (Rust, `desktop-tauri/src-tauri/src`): every loop that runs at
+  rest is slow. Tray quota poll 60 s, tray nodes poll 15 s, upstream watchdog
+  3 s, updater tick 30 s, perf sampler window 2 s. The one fast loop is
+  `tray-agents` (`tray_poller.rs`): it wakes every 120 ms (`FRAME_MS`) even with
+  no agent working, and each wake takes a mutex and compares two small structs.
+  That is 8 wake-ups a second of almost no work: not a 26% cause, left as it is
+  (slowing it would delay the first frame of the working loader).
+- The shell is also the proxy of the webview (`proxy_loop`,
+  `copy_bidirectional`), so its CPU at rest is the bytes the page and the
+  server exchange. A page that polls or streams while nothing happens shows up
+  as shell CPU too. That is the most likely link between the 26% and the
+  renderer, and it needs the live data to see.
+- Client, one chat open and nothing happening, on a clean test server
+  (Chromium, `idle-frame-budget.spec.ts` 4/4 green, plus a 60 s CDP window):
+  0.41 s of main-thread task in 60 s (0.7%), 15 layouts, 14 style recalcs,
+  29 fetches (presence every ~7.5 s, agents-health and streaming every 15 s), the
+  only recurring timer a 4 s one. So the client does NOT pump on a quiet
+  database. The consumption of the real window needs the real data (1000+
+  topics, many parked sessions, long chats), which a clean server does not have.
+
+**What to run on the Mac** (the numbers for this card), in this order:
+
+1. `MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh 300 5` with one chat open and
+   hands off. It prints shell, webview and GPU CPU (median/p90/max, delta of
+   `ps -o time=`) and the footprint of server and webview, and exits non-zero on
+   the bar. This is the same method as the 19/12 reading.
+2. If the shell is over 3%: `sample <shell pid> 10 -file` twice. A main thread in
+   `kevent` is idle; a main thread in the proxy copy or in `run_on_main_thread`
+   names the cause.
+3. If the renderer is over 600 MB: arm `dev-layout-probe` in the ui-state and
+   read who dirties the layout; `footprint -p <pid>` against the 15/08 reading
+   (319 MB) says which release grew it.
