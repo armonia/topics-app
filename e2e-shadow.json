@@ -7836,6 +7836,138 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50575182670",
       "shard": "5",
       "at": "2026-12-20T03:48:31.121Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "2",
+      "at": "2026-12-20T04:02:33.283Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"683f6d35-7bf5-4c67-ae4d-20ef2f5cb91a\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"683f6d35-7bf5-4c67-ae4d-20ef2f5cb91a\"]')",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "7",
+      "at": "2026-12-20T04:01:24.009Z"
+    },
+    {
+      "file": "board-queue-reason-chip.spec.ts",
+      "title": "cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-task-card=\"34b36b4f-bab1-4627-b7f4-cd33d44f5e20\"]').getByTestId('queue-reason-chip')\nExpected: \"cloud_refused\"\nReceived: \"resource_floor\"\nTimeout:  15000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 15000ms\n  - waiting for locator('[data-task-card=\"34b36b4f-bab1-4627-b7f4-cd33d44f5e20\"]').getByTestId('queue-reason-chip')\n    9 × locator resolved to <span data-tone=\"stalled\" data-kind=\"resource_floor\" data-testid=\"queue-reason-chip\" class=\"inline-flex min-w-0 shrink items-center rounded px-1.5 py-0.5 tex…",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "7",
+      "at": "2026-12-20T04:01:24.009Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "3",
+      "at": "2026-12-20T04:00:13.861Z"
+    },
+    {
+      "file": "ripresa-resend-refused-live.spec.ts",
+      "title": "both windows read the traced notice, the hidden one too, and keep its Retry",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: window A reads the traced row\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "3",
+      "at": "2026-12-20T04:00:13.861Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/starlit-tower` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/starlit-tower` (il ramo è intatto).\", \"createdAt\": \"2026-12-20T03:49:37.813Z\", \"id\": \"df7ba8b6-070d-4fc2-bb38-5e29cb192863\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"0a032165-61aa-493b-…",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "1",
+      "at": "2026-12-20T04:02:44.469Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "1",
+      "at": "2026-12-20T04:02:44.469Z"
+    },
+    {
+      "file": "motion-floating-surfaces.spec.ts",
+      "title": "MOTION-01: nothing that starts while the user walks the app lasts longer than 1ms",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-add-menu')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('pane-add-menu')",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "1",
+      "at": "2026-12-20T04:02:44.469Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "an answered question stays out of the folded turn: [tool, answered question, tool, text] after a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "5",
+      "at": "2026-12-20T04:04:18.573Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"0deb8f91-b578-4bd5-ae9b-a6a02896a857\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797738887945\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "5",
+      "at": "2026-12-20T04:04:18.573Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "37fe4b8726fa5f7f4cba1b8257422ff3305ba96a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50577172081",
+      "shard": "5",
+      "at": "2026-12-20T04:04:18.573Z"
     }
   ]
 }
