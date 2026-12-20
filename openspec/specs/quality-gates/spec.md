@@ -1180,6 +1180,11 @@ pausa/ripresa in 24 h, 240 nell'ora peggiore). Provato da `python3 deploy/perman
 - **WHEN** load1 resta a 17, poi scende a 12
 - **THEN** i runner liberi SHALL andare in pausa e poi SHALL essere ripresi
 
+#### Scenario: PSI della memoria
+- **GIVEN** `/proc/pressure/memory` con `some avg10` sopra `CI_PSI_MAX` (predefinito 40) mentre load1 è basso
+- **WHEN** arriva un job ordinario
+- **THEN** il governatore SHALL metterlo in pausa e riprenderlo solo quando `some avg10` scende a `CI_PSI_MAX - CI_PSI_MARGIN` o sotto; senza il file PSI il controllo resta spento
+
 #### Scenario: job pn-* con load alto o dentro la banda
 - **GIVEN** il freno attivo e un job `pn-*` in coda per un runner in pausa
 - **WHEN** load1 vale 48 oppure 15
