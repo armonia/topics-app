@@ -425,7 +425,7 @@ export const TOOLS = [
         task_id: { type: "string", description: "Your task id." },
         reason: { type: "string", description: "What you are waiting for (shown as the note on the card)." },
         minutes: { type: "number", description: "Retry-after window in minutes (default 15, clamped 1–1440)." },
-        until_task_id: { type: "string", description: "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done." },
+        until_task_id: { type: "string", description: "Optional. The card (full id or 8-char prefix, same project, still open and not in backlog) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done." },
       },
       required: ["task_id", "reason"],
     },

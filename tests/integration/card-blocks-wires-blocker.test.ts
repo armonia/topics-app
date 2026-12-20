@@ -37,14 +37,24 @@ describe("card opened with blocks", () => {
   test("the blocked card gets blocked_by_task_id set to the new card", async () => {
     const blocked = await open("Analisi del flusso di dispatch sotto carico");
     expect(await blockerOf(blocked.id)).toBeNull();
-    const blocker = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id });
+    const blocker = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id, status: "todo" });
     expect(await blockerOf(blocked.id)).toBe(blocker.id);
   });
 
   test("a blocker the card already has is not overwritten", async () => {
     const blocked = await open("Analisi del flusso di dispatch sotto carico");
-    const first = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id });
-    await open("Rimborso dei tentativi ai riavvii da rivedere", { blocks: blocked.id });
+    const first = await open("Indice mancante sulla tabella dei dispatch", { blocks: blocked.id, status: "todo" });
+    await open("Rimborso dei tentativi ai riavvii da rivedere", { blocks: blocked.id, status: "todo" });
     expect(await blockerOf(blocked.id)).toBe(first.id);
+  });
+  test("a new blocker left in backlog is NOT wired, and the response and the blocked card say why", async () => {
+    const blocked = await open("Analisi del flusso di dispatch sotto carico");
+    const res = (await (await rawCall(router, "POST", "/api/boards/pB/tasks", {
+      kind: "product", text: "Indice mancante sulla tabella dei dispatch", createdBy: "agent:jarvis", blocks: blocked.id,
+    }))!.json()) as { blocksRefused?: string };
+    expect(res.blocksRefused).toContain("backlog");
+    expect(await blockerOf(blocked.id)).toBeNull();
+    const notes = db.prepare("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE '%NOT set%'").all(blocked.id);
+    expect(notes.length).toBe(1);
   });
 });

@@ -23,6 +23,8 @@ describe("session route POST /tasks forwards blockedByTaskId", () => {
     const db = freshDb();
     const r = createTasksRouter(makeCtx(db, []));
     const blocker = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "blocker" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
+    // The session route opens cards in backlog; a blocker must be one that can start.
+    db.prepare("UPDATE tasks SET status = 'todo' WHERE id = ?").run(blocker.id);
 
     const res = await rawCall(
       r, "POST", "/api/sessions/s1/tasks",
@@ -43,6 +45,8 @@ describe("session route PATCH /tasks/:id accepts blockedByTaskId from an agent",
     const db = freshDb();
     const r = createTasksRouter(makeCtx(db, []));
     const blocker = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "blocker" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
+    // The session route opens cards in backlog; a blocker must be one that can start.
+    db.prepare("UPDATE tasks SET status = 'todo' WHERE id = ?").run(blocker.id);
     const dependent = await (await rawCall(r, "POST", "/api/sessions/s1/tasks", { text: "step" }, withOwnSessionToken("/api/sessions/s1/tasks")))!.json();
 
     const res = await rawCall(
