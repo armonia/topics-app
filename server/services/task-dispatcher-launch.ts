@@ -532,7 +532,20 @@ export function createLaunch(ctx: DispatcherCtx) {
       try {
         const failTask = deps.svc.get(taskId)?.task;
         const cap = failTask ? attemptCap(failTask) : DEFAULT_RETRY_CAP;
-        const exhausted = (failTask?.dispatchAttempts ?? cap) >= cap;
+        // A base branch that origin lacks is a condition outside the card (the
+        // branch is pushed, or the card is moved, and the next round works):
+        // parked in backlog nobody sees it, so it goes back to Todo with a note.
+        const baseMissing = isBaseBranchMissing(err);
+        const exhausted = !baseMissing && (failTask?.dispatchAttempts ?? cap) >= cap;
+        if (baseMissing) {
+          try {
+            deps.svc.addComment({
+              taskId,
+              author: "system",
+              content: `Il ramo base non è su origin: la card resta in Todo e riparte quando il ramo è pubblicato. Motivo: ${startErrorText(err)}`,
+            });
+          } catch { /* the note is best-effort, the requeue is not */ }
+        }
         ctx.queue.releaseAndEmit({
           taskId,
           requeue: !exhausted,
@@ -550,6 +563,12 @@ export function createLaunch(ctx: DispatcherCtx) {
     }
   }
   return { launch };
+}
+
+/** `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin. */
+function isBaseBranchMissing(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return /base branch '[^']*' is not on origin/.test(text);
 }
 
 /** The message of a start failure, trimmed to what fits a card chip. */

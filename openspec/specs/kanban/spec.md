@@ -6707,3 +6707,14 @@ punto della card si consegna con la sua prova sul vero.
 - **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco, anche se separata da `\r` solo, U+2028 o altri separatori di riga
 
 > Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.
+
+### Requirement: KANBAN-CHECKS-DEFERRED-01 — A check deferred to the merge group reads as deferred, not as red or unknown
+
+When the pull request CI runs no e2e and the merge group runs the whole suite, the check row is a skipped row marked `deferredToQueue`. The checks line of the card drawer SHALL name it as deferred to the merge group, never as a failure and never as the generic "skipped, no commit of its own".
+
+#### Scenario: card with the e2e deferred
+- **GIVEN** a card in review whose checks pass with an e2e row marked `deferredToQueue`
+- **WHEN** the drawer opens its delivery panel
+- **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
+
+> Tests: `tests/e2e/board-checks-deferred.spec.ts`.
