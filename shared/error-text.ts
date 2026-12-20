@@ -38,7 +38,12 @@ function closingBrace(text: string, start: number): number {
   return -1;
 }
 
+/** The line chat-finalize writes for a failed turn: `⚠️ API 429: {…}`. Nothing else is touched. */
+const API_ERROR_LINE = /^\s*⚠️\s*API \d{3}:/;
+
 export function readableErrorText(raw: string): string {
+  // Only the error lines: a normal message may carry inline JSON on purpose.
+  if (!API_ERROR_LINE.test(raw)) return raw;
   let out = "";
   let at = 0;
   for (;;) {

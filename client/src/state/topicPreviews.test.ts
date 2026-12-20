@@ -260,3 +260,9 @@ describe("error JSON in the last message (card 3b1f876c)", () => {
     expect(out).toBe("⚠️ API 429: All 6 accounts rate limited (retried 27 times)");
   });
 });
+
+describe("inline JSON in a normal message", () => {
+  test("is kept as written", () => {
+    expect(cleanPreviewText('Passa {"message":"ciao"} al webhook.')).toBe('Passa {"message":"ciao"} al webhook.');
+  });
+});
