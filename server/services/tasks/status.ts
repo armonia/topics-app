@@ -272,7 +272,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (!row || (projectId && row.project_id !== projectId)) {
         throw new TaskServiceError("not_found", `task ${taskId} not found`);
       }
-      const current: TaskStatus = row.status; patch = capReviewBounce(this, db, row, current, taskId, patch);
+      const current: TaskStatus = row.status; patch = capReviewBounce(this, db, row, current, taskId, patch, actor, by);
 
       // A task model choice configures its next new session. Updating this
       // field cannot migrate an already-bound conversation to another agent.

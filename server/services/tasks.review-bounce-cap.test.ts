@@ -5,7 +5,7 @@
  * the coordinator. After MAX_REVIEW_BOUNCES sends back, the next one is refused:
  * the card stays in review and waits for the owner.
  *
- * @covers KANBAN-50
+ * @covers KANBAN-REVIEW-BOUNCE-01
  */
 import { test, expect, describe, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -28,26 +28,58 @@ describe("tetto ai rimbalzi review → lavoro", () => {
   let db: Database; let s: TaskService;
   beforeEach(() => { db = freshDb(); s = svc(db); });
   const mv = (id: string, status: string) => s.update({ taskId: id, actor: "human", by: "user", patch: { status: status as never } });
+  const bot = (id: string, status: string) => s.update({ taskId: id, actor: "agent", by: "dispatcher", patch: { status: status as never } });
+  const lines = (id: string) => (s.get(id)!.task.description ?? "").split("\n").filter((l) => l.startsWith("aspetta:"));
 
-  test("al quarto rimbalzo la card resta in review con la riga aspetta", () => {
+  function bounced(n: number) {
     const t = s.create({ projectId: PID, text: "Una card che rimbalza" });
     mv(t.id, "todo");
     mv(t.id, "in_progress");
-    for (let i = 1; i <= MAX_REVIEW_BOUNCES; i++) {
+    for (let i = 1; i <= n; i++) {
       mv(t.id, "review");
-      expect(mv(t.id, "in_progress").status).toBe("in_progress");
+      expect(bot(t.id, "in_progress").status).toBe("in_progress");
     }
+    return t;
+  }
+
+  test("al quarto rimbalzo dell'agente la card resta in review con la riga aspetta", () => {
+    const t = bounced(MAX_REVIEW_BOUNCES);
     mv(t.id, "review");
-    const fourth = mv(t.id, "in_progress");
-    expect(fourth.status).toBe("review");
-    expect(s.get(t.id)!.task.description).toMatch(/aspetta: attilio/i);
+    expect(bot(t.id, "in_progress").status).toBe("review");
+    expect(lines(t.id)).toHaveLength(1);
+    expect(lines(t.id)[0]).toMatch(/^aspetta: attilio/);
   });
 
   test("sotto il tetto il rimbalzo passa", () => {
-    const t = s.create({ projectId: PID, text: "Una card che rimbalza poco" });
-    mv(t.id, "todo");
-    mv(t.id, "in_progress");
+    bounced(1);
+  });
+
+  test("i tentativi ripetuti aggiornano la riga invece di aggiungerne", () => {
+    const t = bounced(MAX_REVIEW_BOUNCES);
     mv(t.id, "review");
+    bot(t.id, "in_progress");
+    bot(t.id, "in_progress");
+    expect(lines(t.id)).toHaveLength(1);
+  });
+
+  test("la mossa di una persona passa sempre e toglie la riga", () => {
+    const t = bounced(MAX_REVIEW_BOUNCES);
+    mv(t.id, "review");
+    bot(t.id, "in_progress");
     expect(mv(t.id, "in_progress").status).toBe("in_progress");
+    expect(lines(t.id)).toHaveLength(0);
+  });
+
+  test("dopo lo sblocco di una persona il contatore riparte", () => {
+    const t = bounced(MAX_REVIEW_BOUNCES);
+    mv(t.id, "review");
+    bot(t.id, "in_progress");
+    mv(t.id, "in_progress");
+    for (let i = 1; i < MAX_REVIEW_BOUNCES; i++) {
+      mv(t.id, "review");
+      expect(bot(t.id, "in_progress").status).toBe("in_progress");
+    }
+    mv(t.id, "review");
+    expect(bot(t.id, "in_progress").status).toBe("review");
   });
 });
