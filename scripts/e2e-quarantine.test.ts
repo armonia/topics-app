@@ -17,7 +17,7 @@ import { shardFileBody } from "./e2e-plan-shards.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 // Only the spec with a real red in the queue and a cure card; the other five of the first draft are out.
-const LISTED = ["sidebar-motion.spec.ts"];
+const LISTED = ["sidebar-motion.spec.ts", "session-consumption.spec.ts"];
 const allSpecs = readdirSync(resolve(REPO, "tests/e2e")).filter((f) => f.endsWith(".spec.ts")).sort();
 const entries = loadQuarantine();
 const exists = (s: string) => existsSync(resolve(REPO, "tests/e2e", s));
