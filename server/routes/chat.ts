@@ -15,8 +15,8 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
-import type { ChannelRecall } from "../lib/channel-recall";
-import type { ChatTurnScope } from "./chat-turn-scope";
+import { resolveFullIdSessionKey } from "./chat-session-key";
+import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
 import { assembleTurnContext } from "./chat-context";
 import { resolveTurnProvider } from "./chat-provider";
@@ -649,16 +649,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         try { senderAuthors.set(req, authorForSender(ctx.db as never, sender)); }
         catch (err) { console.warn(`[chat] sender not resolved: ${err instanceof Error ? err.message : String(err)}`); }
       }
-      // A key carrying the topic's full uuid ("topic:<uuid>") is not the stored key ("topic:<8 chars>"):
-      // resolve it by id so the message lands on the real chat, and refuse an id that names no chat.
-      let sessionKey = body.sessionKey;
-      const fullIdKey = typeof sessionKey === "string" ? /^topic:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(sessionKey) : null;
-      if (fullIdKey) {
-        const byId = getTopicBySessionKey(sessionKey) ?? ctx.getTopicById(fullIdKey[1]);
-        if (!byId) return json({ error: "chat not found" }, 404);
-        sessionKey = byId.sessionKey;
-        body.sessionKey = sessionKey;
-      }
+      const sessionKey = body.sessionKey = resolveFullIdSessionKey(ctx, body.sessionKey); if (sessionKey === null) return json({ error: "chat not found" }, 404);
       turn.sessionKey = sessionKey;
       // A trusted sender names where the message came from (CHAT-RECALL-01); registered only once it reaches a turn, never while held.
       const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;

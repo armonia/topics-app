@@ -1,5 +1,7 @@
 /**
  * A SEND TO "topic:<full uuid>" LANDS ON THE CHAT'S REAL KEY "topic:<8>", AND AN UNKNOWN ID IS A 404.
+ *
+ * @covers CHAT-QUEUE-06
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
