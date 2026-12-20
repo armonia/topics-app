@@ -1292,7 +1292,7 @@ export function TopicTree({
             first child's margin would escape the clip and land at the end. */}
         <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
           {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
-          {cards && <TopicCardRows cards={cards} depth={depth + 1} />}
+          {cards && <TopicCardRows cards={cards} depth={depth + 1} topicId={topic.id} />}
         </DisclosureBody>
       </div>
     );
