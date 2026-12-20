@@ -800,6 +800,13 @@ export interface TaskService {
    */
   setDeliveryStat(args: { taskId: string; filesChanged: number; insertions: number; deletions: number }): boolean;
   setDeliveryBranch(taskId: string, branch: string): void;
+  /**
+   * Register the branch of a round as the card's own history (`past_delivery_branches`),
+   * without touching `delivery_branch`, the commit or the landing verdict. A round whose
+   * delivery never reaches review (empty, red checks, plant failed) leaves its branch
+   * behind; unregistered, the land would count it as another session's work.
+   */
+  rememberAttemptBranch(taskId: string, branch: string): void;
   /** Esito dei checks pre-review sul task (evidenza per il reviewer). */
   recordChecks(args: {
     taskId: string;

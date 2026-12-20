@@ -16,6 +16,8 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createTaskAutoMerge, declaredDeliveryFor, type AutoMergeDeps } from "./task-automerge";
+import { cardOwnBranchesOf } from "./card-own-branches";
+import { freshDb, svc, PID } from "./tasks-test-db";
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -174,4 +176,57 @@ describe("an unregistered round branch named after the card", () => {
     expect(refused.code).toBe("foreign-commits");
     expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
   }, WITH_REAL_GIT);
+});
+
+/**
+ * The production wiring, end to end: the task service registers the branch of a round as soon as
+ * a node reports it (delivered or not), `cardOwnBranchesOf` is what `preview-delivery` hands the
+ * land as `ownBranches`, and the land reads it. The branch is born outside any delivery pointer.
+ */
+describe("a round branch registered by the node report, read through the production wiring", () => {
+  function wiredLand(repo: string, taskId: string, s: ReturnType<typeof svc>, attemptBranches: string[] = []) {
+    return landOn(repo, {
+      ownBranches: (id) => cardOwnBranchesOf({
+        getTask: (t) => s.get(t)?.task,
+        attemptBranches: () => attemptBranches,
+        worktreeBranch: () => null,
+        sessionKeyOfTopic: () => null,
+        childBranchesOf: () => [],
+      }, id),
+    });
+  }
+
+  test("an attempt branch with no delivery does not refuse the land", async () => {
+    const { repo } = incidentRepo();
+    const s = svc(freshDb());
+    const task = s.create({ projectId: PID, text: "x" });
+    s.rememberAttemptBranch(task.id, ROUND);
+    const mainBefore = git(repo, "rev-parse", "main");
+    const landed = await wiredLand(repo, task.id, s).tryMerge(task.id, "Card with an empty round");
+    expect(landed.status).toBe("merged");
+    expect(git(repo, "rev-parse", "main")).not.toBe(mainBefore);
+  }, WITH_REAL_GIT);
+
+  test("a branch born outside the board, never registered, stays refused", async () => {
+    const { repo } = incidentRepo();
+    const s = svc(freshDb());
+    const task = s.create({ projectId: PID, text: "x" });
+    s.rememberAttemptBranch(task.id, "topics/some-other-round");
+    const mainBefore = git(repo, "rev-parse", "main");
+    const refused = await wiredLand(repo, task.id, s).tryMerge(task.id, "Card with a stray branch");
+    if (refused.status !== "skipped") throw new Error(`expected skipped, got ${refused.status}`);
+    expect(refused.code).toBe("foreign-commits");
+    expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
+  }, WITH_REAL_GIT);
+
+  test("registering the same branch twice, or the live delivery branch, adds nothing", () => {
+    const s = svc(freshDb());
+    const task = s.create({ projectId: PID, text: "x" });
+    s.rememberAttemptBranch(task.id, ROUND);
+    s.rememberAttemptBranch(task.id, ROUND);
+    s.recordDelivery({ taskId: task.id, branch: BRANCH, commit: "c1" });
+    s.rememberAttemptBranch(task.id, BRANCH);
+    expect(s.get(task.id)!.task.pastDeliveryBranches).toEqual([ROUND]);
+    expect(s.get(task.id)!.task.deliveryBranch).toBe(BRANCH);
+  });
 });
