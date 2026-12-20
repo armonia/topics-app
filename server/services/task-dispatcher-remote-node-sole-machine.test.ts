@@ -9,7 +9,7 @@
  * @covers KANBAN-76
  */
 import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
-import { CLOUD, PC, harness } from "./task-dispatcher-overflow.harness";
+import { CLOUD, harness } from "./task-dispatcher-overflow.harness";
 import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS } from "./node-run-stall";
 
 const CARD = "card-linux";
