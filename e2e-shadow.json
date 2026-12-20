@@ -10728,6 +10728,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50617962556",
       "shard": "8",
       "at": "2026-12-20T11:30:19.946Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "2",
+      "at": "2026-12-20T12:55:04.668Z"
+    },
+    {
+      "file": "layout-navigation.spec.ts",
+      "title": "LAYOUT-04: ProjectWindow opens with sub-panels and add-pane menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('button').filter({ hasText: /topics-app/i }).first()",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "2",
+      "at": "2026-12-20T12:55:04.668Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "8",
+      "at": "2026-12-20T12:42:35.550Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "8",
+      "at": "2026-12-20T12:42:35.550Z"
+    },
+    {
+      "file": "browser-own-layout.spec.ts",
+      "title": "the mirror stays put when the Mac has the other row of the pair at its reading point",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "4",
+      "at": "2026-12-20T12:55:17.598Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"8879b8d1-e7d4-43d8-b898-544def6f0380\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797770045521\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "3",
+      "at": "2026-12-20T12:42:34.749Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"66f23a8a-d58e-43c4-964f-edebd1f6cdbb\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"66f23a8a-d58e-43c4-964f-edebd1f6cdbb\"]')",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "5",
+      "at": "2026-12-20T12:43:09.292Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
+      "shard": "5",
+      "at": "2026-12-20T12:43:09.292Z"
     }
   ]
 }
