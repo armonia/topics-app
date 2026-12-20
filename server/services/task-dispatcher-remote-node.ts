@@ -24,7 +24,7 @@ import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
-import { NODE_UNREACHABLE_ERROR, isThreadSpeech } from "../../shared/board";
+import { NODE_UNREACHABLE_ERROR, isPersonSpeech, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
 import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
@@ -201,6 +201,8 @@ export function isNodeSessionKey(sessionKey: string): boolean {
  */
 /** Opens the thread note of a branch the push-guard refused; the next refusal looks for it. */
 const GUARD_REFUSAL_HEAD = "Push rifiutato dal push-guard, ramo";
+/** Head of the thread line of a stall on the only machine that fits the card (`requeueOnSoleMachine`). */
+const SOLE_MACHINE_HEAD = "Unica macchina idonea";
 
 export const NODE_DEAD_POLLS = 30;
 
@@ -358,6 +360,8 @@ export interface RemoteNodeHost {
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
+  /** Whether an online machine outside `skip` satisfies the card's `requires` (load ignored). Absent = always skip. */
+  machineFitsElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
   recordDelegatedPhase?: (input: {
@@ -562,6 +566,15 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * `false` = the requeue itself failed, and the caller decides what that means.
    */
   function requeueOffMachine(taskId: string, note: string, replaces?: string, skipMachineId?: string): boolean {
+    // The ONLY machine that can run the card must not be skipped: the card would sit in the queue with
+    // nowhere to go and no line in the log (os:linux with the cloud the one Linux machine). It stays
+    // eligible there; the SECOND stall on it goes to review with the reason, a person decides.
+    if (skipMachineId && host.machineFitsElsewhere) {
+      const card = svc.get(taskId)?.task;
+      let elsewhere = true;
+      if (card) { try { elsewhere = host.machineFitsElsewhere(card, [...(card.overflowSkipMachines ?? []), skipMachineId]); } catch { /* unsure: skip as before */ } }
+      if (card && !elsewhere) return requeueOnSoleMachine(card, skipMachineId, note);
+    }
     try { releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true }); }
     catch (err) { log(`nodo: la card ${taskId} non è tornata in coda`, err); return false; }
     // The skip names THAT machine for a while: the overflow does not send the card back there, any other seat is fair game.
@@ -571,6 +584,35 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     try { emit(svc.update({ taskId, actor: "agent", by: "dispatcher", patch: { machineId: null, ...(skip ? { overflowSkip: skip } : {}) } })); }
     catch (err) { log(`nodo: la card ${taskId} non ha lasciato la macchina fissa`, err); }
     try { svc.addComment({ taskId, author: "system", kind: "service", content: note, ...(replaces ? { replaces } : {}) }); }
+    catch { /* the requeue stands without its line */ }
+    return true;
+  }
+
+  /**
+   * `skipMachineId` is the only online machine that satisfies the card's `requires`. First stall: back
+   * to the queue with no skip, still eligible there. Second stall on it with nobody having spoken in
+   * between: review, with the reason as a question. Same shape as `returnGuardRefusalToAgent`.
+   */
+  function requeueOnSoleMachine(task: Task, machineId: string, note: string): boolean {
+    const name = nodeName(machineId);
+    const comments = svc.get(task.id)?.comments ?? [];
+    // Only a PERSON resets the count: an agent comment in the second run must not send the card round again, forever.
+    const last = comments.filter((c) => isPersonSpeech(c) || c.content.startsWith(SOLE_MACHINE_HEAD));
+    const stalledBefore = last.at(-1)?.content.startsWith(SOLE_MACHINE_HEAD) ?? false;
+    try { releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true }); }
+    catch (err) { log(`nodo: la card ${task.id} non è tornata in coda`, err); return false; }
+    try {
+      if (stalledBefore) {
+        // `actor: "human"` is the permission axis, as in `returnEmptyNodeRunToTodo`: a system bounce to review is no delivery.
+        emit(svc.update({ taskId: task.id, actor: "human", by: "dispatcher", patch: { status: "review", machineId: null } }));
+      } else {
+        emit(svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null } }));
+      }
+    } catch (err) { log(`nodo: la card ${task.id} non ha lasciato la macchina fissa`, err); }
+    const content = stalledBefore
+      ? `${SOLE_MACHINE_HEAD}: la corsa su «${name}» si è fermata di nuovo, e «${name}» è l'unica macchina online che soddisfa i requisiti della card (${(task.requires ?? []).join(", ") || "nessuno dichiarato"}). Non la rilancio da sola: vuoi che riprovi su «${name}», che cambi i requisiti della card o che la chiuda?`
+      : `${SOLE_MACHINE_HEAD}: ${note} Nessun'altra macchina online soddisfa i requisiti della card: resta idonea su «${name}» e riparte lì. Se si ferma ancora, va in review con una domanda.`;
+    try { svc.addComment({ taskId: task.id, author: "system", kind: "service", content }); }
     catch { /* the requeue stands without its line */ }
     return true;
   }
