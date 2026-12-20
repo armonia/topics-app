@@ -86,7 +86,7 @@ describe("tetto ai rimbalzi review → lavoro", () => {
   });
 
   describe("porta reviewDecision(reject), quella della Regia", () => {
-    const regia = (id: string) => s.reviewDecision({ taskId: id, by: "agent:unknown", decision: "reject", comment: "rifai" });
+    const director = (id: string) => s.reviewDecision({ taskId: id, by: "agent:unknown", decision: "reject", comment: "rifai" });
     const persona = (id: string) => s.reviewDecision({ taskId: id, by: "user", decision: "reject", comment: "rifai tu" });
 
     test("sotto il tetto la Regia rimanda in lavoro", () => {
@@ -94,17 +94,17 @@ describe("tetto ai rimbalzi review → lavoro", () => {
       mv(t.id, "todo"); mv(t.id, "in_progress");
       for (let i = 0; i < MAX_REVIEW_BOUNCES; i++) {
         mv(t.id, "review");
-        expect(regia(t.id).status).toBe("in_progress");
+        expect(director(t.id).status).toBe("in_progress");
       }
     });
 
     test("al quarto la card resta in review con una sola riga aspetta, e persone e Regia si comportano come in update()", () => {
       const t = s.create({ projectId: PID, text: "Rimbalzo Regia" });
       mv(t.id, "todo"); mv(t.id, "in_progress");
-      for (let i = 0; i < MAX_REVIEW_BOUNCES; i++) { mv(t.id, "review"); regia(t.id); }
+      for (let i = 0; i < MAX_REVIEW_BOUNCES; i++) { mv(t.id, "review"); director(t.id); }
       mv(t.id, "review");
-      expect(regia(t.id).status).toBe("review");
-      expect(regia(t.id).status).toBe("review");
+      expect(director(t.id).status).toBe("review");
+      expect(director(t.id).status).toBe("review");
       expect(lines(t.id)).toHaveLength(1);
       expect(persona(t.id).status).toBe("in_progress");
       expect(lines(t.id)).toHaveLength(0);
