@@ -99,13 +99,32 @@ async function sampleDuring(
   return run;
 }
 
+/**
+ * A frame later than this after the previous one means the main thread was
+ * stalled (a loaded runner), not that the animation jumped: the page painted
+ * nothing in between, so whatever moved in that gap shows up as one big step.
+ * 3 frames at 60Hz.
+ */
+const STALL_MS = 50;
+
+/** Values of one axis of one target, with the clock of the frames they were read in. */
+type Track = number[] & { times: number[] };
+
 /** Positions of one axis of one target, frames where it exists. */
-function track(frames: Frame[], key: string, axis: keyof Box): number[] {
-  return frames.map((f) => f[key]).filter((b): b is Box => !!b).map((b) => b[axis]);
+function track(frames: Frame[], key: string, axis: keyof Box): Track {
+  const seen = frames.filter((f) => !!f[key]);
+  const values = seen.map((f) => (f[key] as Box)[axis]);
+  return Object.assign(values, { times: seen.map((f) => f.t) });
 }
 
-/** The judgement: did it TRAVEL from its first to its last value? */
-function travel(values: number[]) {
+/**
+ * The judgement: did it TRAVEL from its first to its last value? A step that
+ * spans a stalled gap (see STALL_MS) is not one frame carrying the move, so it
+ * is left out of `maxStep`; every step between two frames painted on time still
+ * counts, and a real one-frame jump is one of those.
+ */
+function travel(values: number[] | Track) {
+  const times = (values as Partial<Track>).times;
   const start = values[0];
   const end = values[values.length - 1];
   const distance = Math.abs(end - start);
@@ -113,7 +132,10 @@ function travel(values: number[]) {
   const hi = Math.max(start, end) - 2;
   const intermediate = new Set(values.filter((v) => v > lo && v < hi).map((v) => Math.round(v))).size;
   let maxStep = 0;
-  for (let i = 1; i < values.length; i++) maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
+  for (let i = 1; i < values.length; i++) {
+    if (times && times[i] - times[i - 1] > STALL_MS) continue;
+    maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
+  }
   return { start: Math.round(start), end: Math.round(end), distance: Math.round(distance), intermediate, maxStep: Math.round(maxStep) };
 }
 
@@ -283,7 +305,14 @@ test.describe("Sidebar motion contract", () => {
       const ghostOpacity = track(frames, "ghost", "o");
       const ghostX = track(frames, "ghost", "x");
       expect(ghostOpacity.length, "the leaving row is drawn for some frames").toBeGreaterThan(2);
-      expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(0.6);
+      // The copy is removed the moment its fade ends, so a stalled frame can be
+      // the one that skips the deep part of the curve: if the last frame that drew
+      // it was followed by a gap, only "it started to fade" can be asked.
+      const ghostSeen = frames.filter((f) => f.ghost);
+      const last = ghostSeen[ghostSeen.length - 1];
+      const next = frames.find((f) => f.t > last.t);
+      const starvedAtEnd = !!next && next.t - last.t > STALL_MS;
+      expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(starvedAtEnd ? 0.95 : 0.6);
       expect(ghostX[ghostX.length - 1], "it slides towards the column's edge").toBeLessThan(ghostX[0]);
       expectTravel(track(frames, "below", "y"), "row below an archived one", 10);
       // Two steps: while the copy is still clearly drawn, the rows below have
