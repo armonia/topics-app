@@ -10608,6 +10608,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50593314033",
       "shard": "8",
       "at": "2026-12-20T07:11:43.994Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"a76cfd06-c817-4b69-ae7f-ef714c6744a1\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"a76cfd06-c817-4b69-ae7f-ef714c6744a1\"]')",
+      "sha": "c15213e91b4d168270b0a57bb57a7bdbc894ac10",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
+      "shard": "7",
+      "at": "2026-12-20T10:05:59.248Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "c15213e91b4d168270b0a57bb57a7bdbc894ac10",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
+      "shard": "3",
+      "at": "2026-12-20T10:03:05.893Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "c15213e91b4d168270b0a57bb57a7bdbc894ac10",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
+      "shard": "3",
+      "at": "2026-12-20T10:03:05.893Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "c15213e91b4d168270b0a57bb57a7bdbc894ac10",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
+      "shard": "1",
+      "at": "2026-12-20T10:03:35.695Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"46933468-b170-4a7a-9afc-cbcf9b44e0fa\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797760794622\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "c15213e91b4d168270b0a57bb57a7bdbc894ac10",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
+      "shard": "5",
+      "at": "2026-12-20T10:09:26.076Z"
+    },
+    {
+      "file": "chat-goal.spec.ts",
+      "title": "il goal dell'agente: etichetta, passi chiusi finché non li apri, progresso, e l'umano se lo prende",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "c15213e91b4d168270b0a57bb57a7bdbc894ac10",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
+      "shard": "5",
+      "at": "2026-12-20T10:09:26.076Z"
     }
   ]
 }
