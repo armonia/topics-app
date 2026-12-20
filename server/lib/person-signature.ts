@@ -115,7 +115,7 @@ async function passkeyIsValid(req: Request, now: number): Promise<boolean> {
   if (digest === null) return false;
   const url = new URL(req.url);
   const verdict = passkeyAssertionIsValid(header, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), Number(tsText), now);
-  return verdict && consumeNonce(nonce, now);
+  return verdict !== null && consumeNonce(nonce, now);
 }
 
 async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {
