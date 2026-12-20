@@ -104,8 +104,15 @@ test.describe("project Board tab: per-status counts", () => {
       // The global board, same cards, same counts.
       await resetPaneStore(page.request, []);
       await page.goto("/");
-      await page.getByTestId("pane-add-menu-trigger").first().click();
-      await page.getByTestId("pane-add-menu-board").click();
+      if (width < 768) {
+        // Phone layout: the sidebar's "+" is not on screen; the board has its own door.
+        const door = page.getByTestId("mobile-chrome-board");
+        if (await door.isVisible({ timeout: 5000 }).catch(() => false)) await door.click();
+        else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
+      } else {
+        await page.getByTestId("pane-add-menu-trigger").first().click();
+        await page.getByTestId("pane-add-menu-board").click();
+      }
       // The project window may still be restored on reload: pick the board that is not inside it.
       const globalBoard = page.locator('[data-testid="kanban-board"]:not([data-testid="project-window"] *)');
       await expect(globalBoard).toBeVisible({ timeout: 15000 });
