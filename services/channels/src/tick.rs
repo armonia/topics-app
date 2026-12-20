@@ -540,6 +540,27 @@ pub(crate) fn failure_text(j: &Job) -> String {
     }
 }
 
+/// Note mark of a lost job whose silence the code already broke (`announce_lost`).
+const LOST_TOLD: &str = "lost_told";
+/// How long after the loss the agent's own round has to speak before the code does.
+const LOST_GRACE_MS: i64 = 30 * 60_000;
+/// A loss older than this is history, not something to announce now.
+const LOST_WINDOW_MS: i64 = 7 * 86_400_000;
+
+/// Lost jobs nobody has written about: no line of the tick, no message of the agent, no round still running.
+pub(crate) fn lost_unannounced(db: &Db, now: i64) -> Vec<Job> {
+    let mut jobs = jobs_where(db, "state = 'lost' AND ended IS NOT NULL");
+    jobs.retain(|j| {
+        let at = j.ended.unwrap_or(0);
+        now - at >= LOST_GRACE_MS
+            && now - at <= LOST_WINDOW_MS
+            && !has_note(db, j.id, LOST_TOLD)
+            && !db.lock().unwrap().query_row("SELECT 1 FROM bg_rounds WHERE job_id = ?1", [j.id], |_| Ok(())).is_ok()
+            && !told_failure(db, j, None)
+    });
+    jobs
+}
+
 /// Il tentativo `n` a parole: «secondo», «terzo», poi «4°».
 fn nth_attempt(n: i64) -> String {
     match n {
@@ -828,6 +849,7 @@ impl TurnQueue {
         let Some(probe) = self.probe.lock().unwrap().clone() else { return };
         self.stale_back(&probe, now).await;
         self.bg_progress(&probe, now).await;
+        self.announce_lost(now);
         self.bg_wakes(&probe, now).await;
         self.bg_returns(now);
     }
@@ -2150,6 +2172,23 @@ impl TurnQueue {
     /// L'agente ha taciuto su un guasto di un lavoro del proprietario: una riga fatta dal codice, con cosa è fallito, il
     /// codice e le ultime righe del log. Dove il testo del sistema non entra (un gruppo a invio esplicito, ci sono anche gli
     /// ospiti) i dettagli vanno nella chat principale del proprietario; senza, resta nel gruppo una riga senza etichetta.
+    /// A lost job never ends in silence (card 15b4404f): the extra round to the agent may answer NO_REPLY, fail on quota or
+    /// never run (a group chat, a restart), and nothing else would speak. A grace period after the loss lets that round
+    /// and the agent's own `jc s` come first; if nobody has written about the job by then, the code says what happened and
+    /// what is left to do, in the chat the job came from. Once per job (`lost_told`), never at night outside the owner's
+    /// private chat (`waits_for_day`).
+    pub(crate) fn announce_lost(&self, now: i64) {
+        for j in lost_unannounced(&self.db, now) {
+            if j.waits_for_day(&self.db, now) {
+                continue;
+            }
+            add_note(&self.db, j.id, LOST_TOLD);
+            let text = format!("⚠️ {}: {}. Non è stato rilanciato: se serve ancora, va rifatto da capo.", j.label, failure_text(&j));
+            self.outbox.enqueue_once(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &text, origin: &format!("bg:{}:perso_detto", j.id), media: None });
+            note(&self.db, "bg_perso_detto", &format!("lavoro:{} {}", j.id, j.label));
+        }
+    }
+
     async fn failure_fallback(self: &Arc<Self>, j: &Job) {
         let what = failure_text(j);
         let main = self.main_chat.lock().unwrap().clone();

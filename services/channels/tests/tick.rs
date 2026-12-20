@@ -893,7 +893,7 @@ async fn a_job_lost_long_ago_that_topics_still_sees_running_returns_at_the_first
     let old_lost = started + 6 * 3_600_000;
     for id in [alive, finished, missing] {
         h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'lost', ended = ?2, notified = 2 WHERE id = ?1", (id, old_lost)).unwrap();
-        h.db.lock().unwrap().execute("INSERT INTO bg_notes (job_id, mark) VALUES (?1, 'start'), (?1, '15'), (?1, '45'), (?1, '90'), (?1, 'lost')", [id]).unwrap();
+        h.db.lock().unwrap().execute("INSERT INTO bg_notes (job_id, mark) VALUES (?1, 'start'), (?1, '15'), (?1, '45'), (?1, '90'), (?1, 'lost'), (?1, 'lost_told')", [id]).unwrap();
     }
     h.probe.set_scripts(vec![script("p-alive", "running", None, false), script("p-done", "done", Some(0), false)]);
     h.probe.set_output("p-alive", "⏳ Fase C: controllo dei difetti\n");
@@ -1904,4 +1904,26 @@ fn a_step_is_what_a_person_reads() {
     assert_eq!(human_step("Fase A: cancelli statici verdi, commit", now).as_deref(), Some("Fase A: cancelli statici verdi, commit"));
     assert_eq!(human_step("controllo src/**/*.rs", now).as_deref(), Some("controllo src/**/*.rs"));
     assert_eq!(step_media("MEDIA:/nessun/file/così.png"), None, "only a file that exists");
+}
+
+/// Card 15b4404f: a lost job in a group whose agent answers NO_REPLY to the extra round used to end in silence.
+/// The next round after the grace period says it in the origin chat, once.
+#[tokio::test]
+async fn a_lost_job_whose_agent_stays_silent_is_announced_in_its_chat_once() {
+    let h = Harness::new("lost-silent", "printf NO_REPLY");
+    let id = h.job("g1", "group", &guest_group(), "command", "p9", "pubblica offerta", day());
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.state(id).0, "lost");
+    assert!(!h.texts().iter().any(|t| t.contains("pubblica offerta")), "the agent chose silence: {:?}", h.texts());
+    h.tick(day() + 60 * MIN).await;
+    let said: Vec<_> = h.lines().into_iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).collect();
+    assert_eq!(said.len(), 1, "{:?}", h.lines());
+    assert_eq!(said[0].1, "g1", "to the chat the job came from");
+    assert!(said[0].3.contains("pubblica offerta") && said[0].3.contains("senza notizie") && said[0].3.contains("rifatto"), "{}", said[0].3);
+    h.tick(day() + 90 * MIN).await;
+    assert_eq!(h.lines().iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).count(), 1, "once only");
+    h.done();
 }
