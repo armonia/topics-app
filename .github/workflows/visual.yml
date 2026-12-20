@@ -100,7 +100,7 @@ jobs:
         with:
           name: visual-diff
           path: test-results/artifacts/**/*.png
-          retention-days: 14
+          retention-days: 3
       - name: Keep the new baselines
         if: ${{ !cancelled() && env.UPDATE == 'true' }}
         uses: actions/upload-artifact@v4

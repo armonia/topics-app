@@ -153,7 +153,7 @@ jobs:
           path: |
             test-results/**/*.webm
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       - name: Carica il trace e il report
         if: always()
@@ -164,4 +164,4 @@ jobs:
             test-results/**/trace.zip
             test-results/html-report
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
