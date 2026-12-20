@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @covers LAYOUT-02
  * @covers LAYOUT-28
  * @covers ROWEXIT-01
@@ -394,41 +394,46 @@ test.describe("Sidebar motion contract", () => {
       // at 200ms. A transform-only slide covers only 375*(1-p), so it needs a
       // shorter, harder-decelerating curve to keep that pace.
       //
-      // Judged on the transition's OWN clock (`currentTime` of the drawer's
-      // transform transition), not on the wall clock: a loaded CI machine
-      // stretches the wall clock and would make the test about the machine.
+      // Judged on the transition's OWN clock, and read by seeking it: the
+      // transition is paused as soon as it exists and stepped 1ms at a time, so
+      // the curve does not depend on which frames a loaded runner managed to
+      // paint (a stalled main thread skipped from 17ms to 83ms and made the
+      // first sampled frame past half look late).
       await openPhone(page);
       await page.evaluate(() => {
-        const w = window as unknown as { __reveal: { ct: number | null; right: number }[]; __revealStop: boolean };
-        w.__reveal = [];
-        w.__revealStop = false;
+        const w = window as unknown as { __reveal: { ct: number; right: number }[] | null };
+        w.__reveal = null;
         const nav = document.querySelector('[aria-label="Topics sidebar"]') as HTMLElement;
         const tick = () => {
           const transition = nav.getAnimations().find((a) => (a as Animation & { transitionProperty?: string }).transitionProperty === "transform");
-          const ct = transition ? Number(transition.currentTime) : null;
-          w.__reveal.push({ ct, right: Math.max(0, nav.getBoundingClientRect().right) });
-          if (!w.__revealStop) requestAnimationFrame(tick);
+          if (!transition) return void requestAnimationFrame(tick);
+          transition.pause();
+          const total = Number(transition.effect?.getComputedTiming().endTime ?? 0);
+          const curve: { ct: number; right: number }[] = [];
+          for (let ct = 0; ct <= total; ct++) {
+            transition.currentTime = ct;
+            curve.push({ ct, right: Math.max(0, nav.getBoundingClientRect().right) });
+          }
+          transition.finish();
+          w.__reveal = curve;
         };
         requestAnimationFrame(tick);
       });
       await page.locator(row(NAMES.top)).tap();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __reveal: unknown }).__reveal !== null), { timeout: 5_000 }).toBe(true);
       await expect.poll(() => page.locator(SIDEBAR).evaluate((el) => Math.max(0, el.getBoundingClientRect().right)), { timeout: 5_000 }).toBe(0);
-      const samples = await page.evaluate(() => {
-        const w = window as unknown as { __reveal: { ct: number | null; right: number }[]; __revealStop: boolean };
-        w.__revealStop = true;
-        return w.__reveal;
-      });
+      const samples = await page.evaluate(() => (window as unknown as { __reveal: { ct: number; right: number }[] }).__reveal!);
       const width = 375;
       // First frame in which at most `left` of the drawer still covers the chat.
       const at = (left: number) => samples.find((s) => s.right <= left * width);
       const half = at(0.5);
       const ninety = at(0.1);
-      const trace = samples.filter((s) => s.ct !== null).slice(0, 12).map((s) => `${Math.round(s.ct!)}ms:${Math.round(s.right)}`).join(" ");
+      const trace = samples.filter((s) => s.ct % 20 === 0).map((s) => `${s.ct}ms:${Math.round(s.right)}`).join(" ");
       expect(half?.ct ?? null, `half of the chat uncovered while the slide runs (${trace})`).not.toBeNull();
       expect(ninety?.ct ?? null, `90% of the chat uncovered while the slide runs (${trace})`).not.toBeNull();
       // One 60Hz frame (17ms) of slack on top of the old slide's pace.
-      expect(half!.ct!, `THE DEFECT: half of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(28 + 17);
-      expect(ninety!.ct!, `THE DEFECT: 90% of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(74 + 17);
+      expect(half!.ct, `THE DEFECT: half of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(28 + 17);
+      expect(ninety!.ct, `THE DEFECT: 90% of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(74 + 17);
       const duration = await page.locator(SIDEBAR).evaluate((el) => getComputedStyle(el).transitionDuration);
       expect(duration.split(",").map((d) => parseFloat(d) * (d.trim().endsWith("ms") ? 1 : 1000)).every((ms) => ms <= 200), `the whole slide lasts no longer than the old 200ms (${duration})`).toBe(true);
     });
@@ -436,7 +441,7 @@ test.describe("Sidebar motion contract", () => {
     test("Pencil, with the list showing: the drawer gets out of the way", async ({ page }) => {
       await openPhone(page);
       // The pencil (mobile-chrome-feedback A6): the tap IS the new chat, so
-      // there is no menu step any more — the drawer closes over the draft
+      // there is no menu step any more â€” the drawer closes over the draft
       // straight from the door, which is what this probe samples.
       await page.getByTestId("pane-add-menu-trigger").tap();
       // Judged on the FIRST frame the drawer is off screen, sampled in the page:
