@@ -199,7 +199,7 @@ test.describe("Obiettivo della chat", () => {
     const bar = page.getByTestId("goal-bar");
     await expect(bar).toBeVisible({ timeout: 10_000 });
 
-    // Il chevron apre i passi e la scelta sopravvive al reload.
+    // The chevron opens the steps and the choice survives a reload.
     const toggle = bar.getByTestId("goal-bar-toggle");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -207,22 +207,22 @@ test.describe("Obiettivo della chat", () => {
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
     await expect(page.getByTestId("goal-bar-toggle")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
 
-    // Nasconde l'intera striscia: resta solo l'icona per riaprirla.
+    // Hides the whole strip: only the icon to reopen it stays.
     await page.getByTestId("goal-hide").click();
     await expect(page.getByTestId("goal-bar")).toHaveCount(0);
     await expect(page.getByTestId("goal-bar-show")).toBeVisible();
 
-    // Solo la vista: il modello continua a ricevere l'obiettivo.
+    // View only: the model still receives the goal.
     const block = (await systemBlocks(request)).find((b) => b.id === "synthetic:goal");
     expect(block?.content).toContain("Obiettivo da nascondere");
 
-    // Dopo il reload è ancora nascosta.
+    // After a reload it is still hidden.
     await page.reload();
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
     await expect(page.getByTestId("goal-bar-show")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("goal-bar")).toHaveCount(0);
 
-    // E si riapre.
+    // And it reopens.
     await page.getByTestId("goal-bar-show").click();
     await expect(page.getByTestId("goal-bar")).toContainText("Obiettivo da nascondere");
     await expect(page.getByTestId("goal-bar-show")).toHaveCount(0);
