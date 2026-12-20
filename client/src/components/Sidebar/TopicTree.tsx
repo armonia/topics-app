@@ -37,7 +37,7 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardTileCounts } from './BoardTileCounts';
+import { BoardTileCounts, ProjectBoardCounts } from './BoardTileCounts';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
@@ -1808,7 +1808,7 @@ export function TopicTree({
               <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
             </span>
             <span className="truncate flex-1">{BOARD_LABEL}</span>
-            {kanbanOpenCards > 0 && <span className="text-mini tabular-nums text-app-text-tertiary">{kanbanOpenCards}</span>}
+            <ProjectBoardCounts projectPath={pp} />
           </button>
         )}
 

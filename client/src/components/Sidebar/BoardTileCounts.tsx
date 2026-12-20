@@ -6,6 +6,8 @@ import { boardRowCounts } from '../../lib/boardTabCounts';
 import { useAttentionRows } from '../../state/attention';
 import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
+import { useBoardAttention, useBoardTabCounts } from '../Layout/BoardTabCounts';
+import type { StatusCount } from '../../lib/boardTabCounts';
 
 /**
  * The Board tile's counts, beside its glyph: the lit cards first (ATTN-16,
@@ -15,10 +17,29 @@ import { useT } from '../../hooks/useT';
  * whose tasks they are.
  */
 export function BoardTileCounts({ byStatus }: { byStatus: Record<TaskStatus, BoardTask[]> | undefined }) {
-  const tr = useT();
   const rows = useAttentionRows();
   const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
   const counts = useMemo(() => boardRowCounts(byStatus, lit).slice(0, 2), [byStatus, lit]);
+  return <StatusCountChips counts={counts} />;
+}
+
+/**
+ * The same counts for ONE project's Board sub-tab: the lit cards (review) and
+ * the cards in progress of that board, read through the hooks the project's
+ * board tab uses, so the sub-tab and the tab say the same numbers.
+ */
+export function ProjectBoardCounts({ projectPath }: { projectPath: string }) {
+  const lit = useBoardAttention(projectPath).count;
+  const counts = useBoardTabCounts(projectPath);
+  const merged = useMemo<StatusCount[]>(() => {
+    const inProgress = counts.find((c) => c.status === 'in_progress')?.n ?? 0;
+    return [{ status: 'review' as TaskStatus, n: lit }, { status: 'in_progress' as TaskStatus, n: inProgress }].filter((c) => c.n > 0);
+  }, [lit, counts]);
+  return <StatusCountChips counts={merged} />;
+}
+
+function StatusCountChips({ counts }: { counts: StatusCount[] }) {
+  const tr = useT();
   if (counts.length === 0) return null;
   return (
     <span className="flex items-center gap-1" data-testid="board-status-counts">
