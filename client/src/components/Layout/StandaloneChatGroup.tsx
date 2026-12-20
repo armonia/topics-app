@@ -1198,7 +1198,7 @@ export function StandaloneChatGroup({
                 const crumb = projectHeader(getProjectName(surfaceInFront.projectPath), headerTopicName(surfaceInFront.projectPath)).crumb;
                 // The file explorer's own breadcrumb, leading into the title tab (LAYOUT-USAB-03).
                 return crumb ? (
-                  <BreadcrumbTrail items={[{ key: 'folder', label: crumb, title: crumb }]} trailingSeparator testId="title-breadcrumb" className="flex-shrink-0 max-w-[30%] mr-1" />
+                  <BreadcrumbTrail items={[{ key: 'folder', label: crumb, title: crumb, onSelect: () => openTopicFromBoard(surfaceInFront.id) }]} trailingSeparator testId="title-breadcrumb" className="flex-shrink-0 max-w-[30%] mr-1" />
                 ) : null;
               })()}
               {!projectInTitle && surfaceInFront && (() => {
