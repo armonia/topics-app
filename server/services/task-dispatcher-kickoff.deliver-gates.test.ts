@@ -55,3 +55,11 @@ describe("kickoff names the pre-delivery gate", () => {
     expect(cmd).not.toContain("||");
   });
 });
+
+describe("kickoff and resume demand tests on real producer data", () => {
+  test("buildKickoff carries the real-data rule", () => {
+    const text = kickoff();
+    expect(text).toContain("built from a real sample or from the producer's own builder");
+    expect(text).toContain("starting state is the production one");
+  });
+});
