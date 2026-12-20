@@ -36,6 +36,7 @@ import { profileInstructions, type AgentProfile } from "./agent-profiles";
 import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
+import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -593,6 +594,27 @@ type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
  * reported by its end. `refusalIsResult`: the spawn, which already answered
  * its caller, reports a refusal as the turn's `failed` result instead.
  */
+/** Children the spend ceiling stopped, with the sentence the parent reads. */
+const capHits = new Map<string, string>();
+const SPEND_WATCH_MS = 15_000;
+
+/** While a turn runs: look at the child's spend and stop it, grandchildren included, when it passes its ceiling. */
+function watchSpend(id: string): () => void {
+  const timer = setInterval(() => {
+    try {
+      const row = getSubagent(getDatabase(), id);
+      if (!row?.sessionKey || capHits.has(id)) return;
+      const v = spendCapVerdict(getDatabase(), row.sessionKey);
+      if (!v.over) return;
+      capHits.set(id, v.detail);
+      deps?.log?.(`${id}: ${v.detail}`);
+      void stopNativeChild(row, { archive: false });
+    } catch { /* the next tick looks again */ }
+  }, SPEND_WATCH_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
+}
+
 function driveTurn(id: string, text: string, opts: { refusalIsResult: boolean }): Promise<RouteAnswer> {
   let answered!: (a: RouteAnswer) => void;
   const answer = new Promise<RouteAnswer>((r) => { answered = r; });
@@ -616,6 +638,8 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   noteChildSeeded(id, { working: true });
   let routeError: string | null = null;
   let status = 0;
+  capHits.delete(id);
+  const stopWatching = watchSpend(id);
   try {
     const url = new URL("http://localhost/api/chat");
     const resp = await d.route(
@@ -679,6 +703,7 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     }
   } finally {
     // Never left behind: an id stuck here refused every later send with a 409.
+    stopWatching();
     driving.delete(id);
     drivenKeys.delete(id);
     startedKeys.delete(key);
@@ -700,10 +725,16 @@ function reportTurn(id: string, turnId: string, opts: { end: TurnEndInfo | null;
   if (byParent && stopTurns.get(id) !== turnId) return;
   const { opener, rows } = turnOf(row.sessionKey, turnId);
   const last = rows.at(-1);
-  const outcome: SubAgentOutcome = opts.lost && !opts.end
+  const capDetail = capHits.get(id);
+  let outcome: SubAgentOutcome = opts.lost && !opts.end
     ? { status: "lost", partial: true, text: last?.content ?? "", reason: { code: "exited-mid-turn" } }
     : nativeTurnOutcome({ end: opts.end, text: last?.content ?? "", routeError: opts.routeError ?? null, stopped: byParent });
+  // A child the spend ceiling stopped says so, instead of reading as the parent's own Stop.
+  if (capDetail && outcome.status === "stopped") {
+    outcome = { status: "failed", partial: true, text: outcome.text, reason: { code: "api-error", detail: capDetail } };
+  }
   if (claimTurnReport(db, id, turnId, outcome.status)) {
+    try { recordChildTurnUsage(db, { sessionKey: row.sessionKey, cwd: row.cwd, model: row.model }, rows); } catch (err) { deps?.log?.(`usage of ${id}: ${err instanceof Error ? err.message : String(err)}`); }
     if (byParent) stopTurns.delete(id);
     const durationMs = last?.latencyMs ?? (last && opener ? Date.parse(last.timestamp) - Date.parse(opener.timestamp) : null);
     reportNativeChildTurn(
@@ -711,7 +742,7 @@ function reportTurn(id: string, turnId: string, opts: { end: TurnEndInfo | null;
       row.turnsReported + 1,
       outcome,
       { model: (last as { model?: string } | undefined)?.model ?? row.model, durationMs: durationMs != null && durationMs >= 0 ? durationMs : null },
-      { stoppedByParent: byParent },
+      { stoppedByParent: byParent && !capDetail },
     );
   }
   // A later turn is open on the chat already: that turn closes the child.
