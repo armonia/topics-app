@@ -566,7 +566,7 @@ export function createLaunch(ctx: DispatcherCtx) {
 }
 
 /** `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin. */
-export function isBaseBranchMissing(err: unknown): boolean {
+function isBaseBranchMissing(err: unknown): boolean {
   const text = err instanceof Error ? err.message : String(err);
   return /base branch '[^']*' is not on origin/.test(text);
 }
