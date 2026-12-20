@@ -59,7 +59,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { loadBaseline, loadBaselineAtRef, type Baseline, type BaselineEntry } from "./bloat-baseline-io";
+import { loadBaseline, loadBaselineAtRef, makeBaseLines, type Baseline, type BaselineEntry } from "./bloat-baseline-io";
 import { baseRegressions, exceptionIsLive, newlyExcepted, refusedEntries, type BloatException } from "./bloat-exceptions";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "..");
@@ -675,9 +675,14 @@ function main(): void {
 
   const tol = 1 + baseline.tolerance_pct / 100;
   const problems: string[] = [];
+  const baseLines = makeBaseLines(opts.root, opts.baseRef);
 
   for (const f of over) {
     const was = baseline.files[f.file];
+    const onBase = baseLines(f.file);
+    // Not grown by this change: main already had it at least this long. Whoever
+    // made it too long answers for it, not the next PR in the queue.
+    if (typeof onBase === "number" && f.lines <= onBase) continue;
     if (was === undefined) {
       problems.push(
         `NEW offender  ${f.file} is ${f.lines} lines (threshold ${opts.maxLines}).\n` +
@@ -689,7 +694,13 @@ function main(): void {
     // The floor matters more than the percentage on the small end: 5% of an
     // 810-line file is 40 lines, which is one honest bug fix. The gate is not
     // trying to stop a commit, it is trying to stop a file from doubling.
-    const ceiling = Math.max(was + GROWTH_FLOOR, Math.floor(was * tol));
+    // When main sits at (or past) the ceiling, the PR is judged on the growth it
+    // brings: up to GROWTH_FLOOR over the size main had.
+    const ceiling = Math.max(
+      was + GROWTH_FLOOR,
+      Math.floor(was * tol),
+      typeof onBase === "number" ? onBase + GROWTH_FLOOR : 0,
+    );
     if (f.lines > ceiling) {
       problems.push(
         `GREW  ${f.file}: ${was} -> ${f.lines} lines (+${f.lines - was}, ceiling ${ceiling}).\n` +
@@ -736,6 +747,7 @@ function main(): void {
   // refactor would turn the file into the merge magnet the v2 format fights.
   for (const [file, was] of Object.entries(baseline.files)) {
     const now = sizes.find((s) => s.file === file);
+    if (now && baseLines(file) === now.lines) continue; // untouched by this change: not its debt
     if (!now) {
       problems.push(`STALE  ${file} is in the baseline (${was}) but gone (renamed or deleted). Run --update-baseline.`);
     } else if (now.lines <= opts.maxLines) {
