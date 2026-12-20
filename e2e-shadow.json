@@ -11064,6 +11064,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50626166617",
       "shard": "6",
       "at": "2026-12-20T12:57:22.588Z"
+    },
+    {
+      "file": "dashboard-consumi.spec.ts",
+      "title": "phone, 390 px: one column, nothing wider than the screen",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 390\nReceived:    625",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "8",
+      "at": "2026-12-20T13:04:19.081Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "8",
+      "at": "2026-12-20T13:04:19.081Z"
+    },
+    {
+      "file": "automations.spec.ts",
+      "title": "votes, notes, a silence and «Risolvi tu» reach the hub and are read back",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: getByTestId('automation-detail').getByTestId('automation-run-cost').first()\nExpected: \"2 agenti · 0,42% della settimana\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for getByTestId('automation-detail').getByTestId('automation-run-cost').first()",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "4",
+      "at": "2026-12-20T13:05:28.968Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"1ce4bdd8-e4e7-46cf-9f7d-b785a17c6c16\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797771437754\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "3",
+      "at": "2026-12-20T13:05:41.442Z"
+    },
+    {
+      "file": "user-menu-forms.spec.ts",
+      "title": "USERMENU-06d: la conferma chiesta da un livello aperto al passaggio non lo chiude",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('dialog', { name: 'Togli la licenza' })\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('dialog', { name: 'Togli la licenza' })",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "3",
+      "at": "2026-12-20T13:05:41.442Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"be3c668c-111b-4c98-af9a-bb946ab13103\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"be3c668c-111b-4c98-af9a-bb946ab13103\"]')",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "5",
+      "at": "2026-12-20T13:09:34.272Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "5",
+      "at": "2026-12-20T13:09:34.272Z"
+    },
+    {
+      "file": "browser-mobile-keyboard.spec.ts",
+      "title": "ogni campo apre la SUA tastiera, un bottone non ne apre nessuna, e la scala non si muove [MOBILE-KBD]",
+      "project": "chromium-touch-wide",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: un campo email deve dare la tastiera email, non quella di testo\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: \"email\"\nReceived: \"text\"",
+      "sha": "a1391565ef3705ef35ed534d6512d0fc787736bc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50626634047",
+      "shard": "6",
+      "at": "2026-12-20T13:08:11.576Z"
     }
   ]
 }
