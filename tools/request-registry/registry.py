@@ -55,6 +55,8 @@ RETRY_LIMIT = 3  # 6 attempts x (60 s wait + 20 s pause) on a slow provider cost
 RATE_LIMIT_RETRIES = 6  # providers limit tokens per minute: several 65 s waits are normal on a busy night
 INGEST_DEADLINE_S = 1800  # past this ingest stops cleanly: what is already extracted is in the registry, the next run takes the rest
 PROVIDER_TIMEOUT_S = 60
+KEYCHAIN_TIMEOUT_S = 8
+KEYCHAIN_ITEM_NOT_FOUND = 44  # The shell exit status for macOS errSecItemNotFound (-25300).
 INGEST_SLICE = 20  # messages per slice: each slice is written to the registry before the next, so a run stopped by time loses nothing
 BATCH_TOKEN_BUDGET = 5000
 MAX_BATCH_MESSAGES = 4
@@ -663,14 +665,21 @@ def append_cache(entries):
 
 
 def keychain_secret(service):
-    try:
-        result = subprocess.run(
-            ["security", "find-generic-password", "-s", service, "-w"],
-            capture_output=True, text=True, timeout=8, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+    command = ["security", "find-generic-password", "-s", service, "-w"]
+    for attempt in range(2):
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=KEYCHAIN_TIMEOUT_S, check=False)
+            break
+        except subprocess.TimeoutExpired:
+            if attempt == 1:
+                raise RuntimeError(f"Keychain lookup timed out twice ({KEYCHAIN_TIMEOUT_S} s per attempt)") from None
+        except OSError:
+            raise RuntimeError("could not start the Keychain lookup") from None
+    if result.returncode == KEYCHAIN_ITEM_NOT_FOUND:
         return ""
-    return result.stdout.strip() if result.returncode == 0 else ""
+    if result.returncode != 0:
+        raise RuntimeError(f"Keychain lookup failed (exit {result.returncode})")
+    return result.stdout.strip()
 
 
 def retry_delay(value, default=20.0):
@@ -723,7 +732,10 @@ def connection_failure(error):
 
 def call_provider(provider, batch, usage):
     name, model, url, service = provider
-    secret = keychain_secret(service)
+    try:
+        secret = keychain_secret(service)
+    except RuntimeError as error:
+        raise RuntimeError(name + ": " + str(error)) from None
     if not secret:
         raise RuntimeError(name + ": API key missing from the keychain")
     system_prompt, user_prompt = prompt_for(batch)
