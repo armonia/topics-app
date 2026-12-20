@@ -3,6 +3,7 @@ import { E2E_BASE } from "./tests/e2e/helpers/test-server";
 import { CHROMIUM_LAUNCH } from "./tests/e2e/helpers/remote-gpu";
 import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
+import { quarantinedGlobs } from "./scripts/e2e-quarantine";
 
 // Two-tier E2E: the PR gate runs a fast, deterministic subset; the full suite —
 // including slow/perf/network/two-window/reload-persistence specs — runs nightly
@@ -94,6 +95,11 @@ const NIGHTLY_ONLY_SPECS = [
   // beforeAll: the tag alone would still pay that seeding on the PR gate.
   "dom-node-budget",
 ].map((name) => `**/${name}.spec.ts`);
+
+// The specs in the versioned quarantine (scripts/e2e-quarantine.json) leave the tier that blocks the
+// merge queue and run only in the nightly. A PROJECT `testIgnore` replaces the global one, so the
+// `chromium` project repeats this list.
+const QUARANTINED_SPECS = IS_PR ? quarantinedGlobs() : [];
 
 // ── Velocità vs. evidenza ────────────────────────────────────────────────────
 // Il default è VELOCE. `E2E_EVIDENCE=1` accende trace e video su OGNI test, per
@@ -260,7 +266,7 @@ export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
   testDir: "./tests/e2e",
   testMatch: "*.spec.ts",
-  testIgnore: IS_PR ? NIGHTLY_ONLY_SPECS : [],
+  testIgnore: IS_PR ? [...NIGHTLY_ONLY_SPECS, ...QUARANTINED_SPECS] : [],
   grepInvert: IS_PR ? /@nightly/ : undefined,
   globalTeardown: "./tests/e2e/global-teardown.ts",
   timeout: 30_000,
@@ -518,6 +524,7 @@ export default defineConfig({
         // Event Timing on the engine of the desktop shell: runs only in `webkit`.
         "**/inp-shell.spec.ts",
         ...(IS_PR ? NIGHTLY_ONLY_SPECS : []),
+        ...QUARANTINED_SPECS,
       ],
     },
     /**

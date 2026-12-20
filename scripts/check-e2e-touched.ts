@@ -68,6 +68,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, basename, dirname, extname, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { quarantinedSpecs } from "./e2e-quarantine.ts";
 
 /** More than this many specs and it is not a gate any more, it is the suite. */
 const MAX_SPECS = 8;
@@ -387,7 +388,9 @@ function main(): number {
     return 0;
   }
 
-  const picked = selectSpecs(changed, specs());
+  // A spec in the quarantine (scripts/e2e-quarantine.json) is not run by the merge queue, this step included.
+  const quarantined = quarantinedSpecs();
+  const picked = selectSpecs(changed, specs()).filter((p) => !quarantined.has(basename(p.file)));
   if (picked.length === 0) {
     console.log(
       `check:e2e-touched: ${changed.length} changed file(s), no spec names any of their testids, ` +
