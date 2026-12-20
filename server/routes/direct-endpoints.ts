@@ -24,7 +24,7 @@ import {
 import { validateDirectEndpoint, type DirectEndpointConfig } from "../../shared/direct-endpoints";
 import { OpenAICompatibleProvider } from "../providers/openai-compatible";
 import { FREE_ENDPOINT_ID } from "../../shared/free-models";
-import { handleFreeRouterRequest, isInServerFreeRouter, sharedFreeRouter } from "./free-router";
+import { handleFreeRouterRequest, sharedFreeRouter } from "./free-router";
 import type { FreeRouter } from "../providers/free-router/router";
 
 /** What a client is allowed to see: everything except the secret. */
@@ -87,22 +87,9 @@ export function createDirectEndpointsRouter(deps: EndpointRouterDeps) {
     if (freeRouterResponse) return freeRouterResponse;
 
     // GET /api/providers/endpoints/free-router/usage: today's free tokens per
-    // channel (shared/free-models.ts), read from the DB the in-server router
-    // writes. While the configured endpoint still points at the standalone
-    // router, that one holds the count, so the server relays it: the client
-    // cannot reach a loopback port from another device.
+    // channel (shared/free-models.ts), read from the DB the in-server router writes.
     if (method === "GET" && pathname === `/api/providers/endpoints/${FREE_ENDPOINT_ID}/usage`) {
-      const endpoint = getDirectEndpoint(FREE_ENDPOINT_ID, stateDir);
-      if (!endpoint || isInServerFreeRouter(endpoint.baseUrl)) {
-        return json({ ok: true, usage: (freeRouter ?? sharedFreeRouter)().usageReport() });
-      }
-      try {
-        const res = await fetch(`${endpoint.baseUrl}/usage`, { signal: AbortSignal.timeout(5_000) });
-        if (!res.ok) return json({ ok: false, error: `free-router answered ${res.status}.` }, 502);
-        return json({ ok: true, usage: await res.json() });
-      } catch (err) {
-        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502);
-      }
+      return json({ ok: true, usage: (freeRouter ?? sharedFreeRouter)().usageReport() });
     }
 
     // POST /api/providers/endpoints/test — probe without saving.
