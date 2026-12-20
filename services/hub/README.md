@@ -49,6 +49,18 @@ configuration file and from environment variables, all empty by default:
 
 `hub-service --print-paths` shows the paths in effect.
 
+### The Node side (`--hub-dir`)
+
+A few reads and the shed tick still run short-lived Node scripts
+(`bin/hub-read.mjs`, `bin/hub-tick.mjs`). Those scripts and their `src/`
+tree are not part of this repository. `--hub-dir DIR` (or `USAGE_HUB_DIR`)
+names the folder that holds them, together with `config.json` and
+`services.json`. The default is empty: the working directory. With no Node
+folder there, the native reads and the proxy work as usual and only the
+reads that go through the bridge fail with a clear error. To keep the
+configuration files in the data folder, point `--hub-dir` at a folder that
+links to them, or set `USAGE_HUB_CONFIG` to the file.
+
 ## Left out of the import
 
 The original project is a Node dashboard with the Rust service replacing its
