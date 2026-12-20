@@ -265,7 +265,7 @@ export const MAIN_SYNC_RULE =
  * green tests into inert fixes (recurrence of card cf1033f5).
  */
 export const REAL_DATA_RULE =
-  "A fix reading another module\'s data is tested on a real sample or the producer\'s builder, from the production state.";
+  "A fix reading another module's data is tested on a real sample or the producer's builder, from the production state.";
 
 /**
  * Cosa deve essere verde prima di consegnare codice, e la regola dello script
