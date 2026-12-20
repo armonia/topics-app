@@ -3939,7 +3939,6 @@ async fn an_agent_closed_as_stale_that_writes_again_returns_to_running() {
     h.done();
 }
 
-/// @covers CHANNELS-STALE-01
 /// Card 6653ccd5: tre ore di silenzio in chat non sono un fermo (un turno lungo non scrive), la soglia è sei ore.
 #[tokio::test]
 async fn an_agent_silent_for_three_hours_is_not_closed_as_stale() {
@@ -3952,7 +3951,6 @@ async fn an_agent_silent_for_three_hours_is_not_closed_as_stale() {
     h.done();
 }
 
-/// @covers CHANNELS-STALE-01
 /// Card 6653ccd5: un messaggio a meno di due minuti dalla chiusura è il giro di ripresa stesso: non è un rientro.
 #[tokio::test]
 async fn a_message_within_a_minute_of_the_stale_closure_is_not_a_return() {
