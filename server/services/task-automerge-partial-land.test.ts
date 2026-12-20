@@ -184,7 +184,7 @@ describe("an unregistered round branch named after the card", () => {
  * land as `ownBranches`, and the land reads it. The branch is born outside any delivery pointer.
  */
 describe("a round branch registered by the node report, read through the production wiring", () => {
-  function wiredLand(repo: string, taskId: string, s: ReturnType<typeof svc>, attemptBranches: string[] = []) {
+  function wiredLand(repo: string, s: ReturnType<typeof svc>, attemptBranches: string[] = []) {
     return landOn(repo, {
       ownBranches: (id) => cardOwnBranchesOf({
         getTask: (t) => s.get(t)?.task,
@@ -202,7 +202,7 @@ describe("a round branch registered by the node report, read through the product
     const task = s.create({ projectId: PID, text: "x" });
     s.rememberAttemptBranch(task.id, ROUND);
     const mainBefore = git(repo, "rev-parse", "main");
-    const landed = await wiredLand(repo, task.id, s).tryMerge(task.id, "Card with an empty round");
+    const landed = await wiredLand(repo, s).tryMerge(task.id, "Card with an empty round");
     expect(landed.status).toBe("merged");
     expect(git(repo, "rev-parse", "main")).not.toBe(mainBefore);
   }, WITH_REAL_GIT);
@@ -213,7 +213,7 @@ describe("a round branch registered by the node report, read through the product
     const task = s.create({ projectId: PID, text: "x" });
     s.rememberAttemptBranch(task.id, "topics/some-other-round");
     const mainBefore = git(repo, "rev-parse", "main");
-    const refused = await wiredLand(repo, task.id, s).tryMerge(task.id, "Card with a stray branch");
+    const refused = await wiredLand(repo, s).tryMerge(task.id, "Card with a stray branch");
     if (refused.status !== "skipped") throw new Error(`expected skipped, got ${refused.status}`);
     expect(refused.code).toBe("foreign-commits");
     expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
