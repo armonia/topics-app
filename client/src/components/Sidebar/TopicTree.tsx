@@ -37,7 +37,7 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardTileCounts, ProjectBoardCounts } from './BoardTileCounts';
+import { BoardTileBadge, BoardTileDetail, ProjectBoardCounts } from './BoardTileCounts';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
@@ -60,7 +60,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_DETAIL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -73,7 +73,6 @@ import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
 const noToggle = () => {};
-import { BoardBrakeTag } from './BoardBrakeTag';
 import { AutomationsRow } from './AutomationsRow';
 import { AgentsRow } from './AgentsRow';
 import { DoorRow } from './DoorRow';
@@ -2207,15 +2206,16 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            {/* The counts hang off the glyph's sides, out of the flow: in
-                the flow they pushed the glyph off the tile's centre, away from
-                the other two (card 76c69af7). */}
+            {/* The same three layers as Automazioni and Agenti (card 76c69af7,
+                18/12): the glyph with its badge beside the corner, the name,
+                then the status line. Beside the glyph, the counts and the
+                «Frenato» tag crowded into the closing circle's corner. */}
             <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <BoardTileCounts />
+              <BoardTileBadge className={NAV_TILE_BADGE} />
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
-            <BoardBrakeTag />
+            <BoardTileDetail className={NAV_TILE_DETAIL} />
             {/* Its cell in the split, like every row that stands for a pane:
                 top left, the closing circle owns the top right. */}
             <span className="absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>

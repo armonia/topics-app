@@ -2317,6 +2317,18 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0;
     pointer-events: none;
   }
+  /* A NAV TILE KEEPS ITS CIRCLE IN THE CORNER (card 76c69af7, 18/12). The rule
+   * above centres the rail on the row's right edge, which on a 77px tile is
+   * over the name («Agenti» read «Agent○»): on a tile it stays where the
+   * tile's own classes put it, top right, the same place as with a finger.
+   * The badge beside the glyph reaches that corner, so it gives way to the
+   * command the way a row's quiet signals do. */
+  .nav-tile > .row-actions { top: 0; right: 0; transform: none; }
+  .row-card:hover:has(> .row-actions) .nav-tile-badge,
+  .row-card:focus-within:has(> .row-actions) .nav-tile-badge,
+  .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
+    opacity: 0;
+  }
 }
 
 /* THE PROJECT ROW'S SHARE OF THE WEEK, ON HOVER (HUBBR-16). The hint is a
