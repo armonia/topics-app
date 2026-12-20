@@ -9,7 +9,6 @@ import { Database } from "bun:sqlite";
 import { commentAsksHuman, createTaskService, isLandActionLabel, isPublishActionLabel, LAND_ACTION_LABEL, projectIdForPath, TaskServiceError, type TaskService } from "./tasks";
 import { ARCHIVE_PARKED_LABEL, PUBLISH_ACTION_LABEL, REQUEUE_PARKED_LABEL } from "../../shared/board";
 import { deliveryNotesInFlight } from "./tasks/shared";
-import { AGENT_WAIT_WINDOW_MINUTES } from "../../shared/agent-wait-cap";
 import { PARKED_WAITED_OUT, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, parseQuestionBlock, pendingQuestion } from "../../shared/board";
 import { freshDb, svc, PID } from "./tasks-test-db";
 
