@@ -2984,7 +2984,9 @@ impl TurnQueue {
                 if failed && !stopped {
                     let _ = tx.execute("UPDATE turns SET status = 'failed', error = ?1 WHERE id = ?2", (&why, r.id));
                 } else {
-                    let _ = tx.execute("UPDATE turns SET status = 'done', text = '' WHERE id = ?1", [r.id]);
+                    // chosen silence is written by the turn itself, so health can count every other quiet end as lost
+                    let chosen = matches!(crate::policy::decide(&text), crate::policy::Verdict::Cancel("no_reply"));
+                    let _ = tx.execute("UPDATE turns SET status = 'done', text = '', silence = CASE WHEN ?2 THEN 'voluto' END WHERE id = ?1", rusqlite::params![r.id, chosen]);
                 }
                 if !stopped || ask_again {
                     let _ = tx.execute(
