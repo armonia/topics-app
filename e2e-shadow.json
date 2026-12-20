@@ -13908,6 +13908,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50663227315",
       "shard": "1",
       "at": "2026-12-20T18:43:44.090Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "2",
+      "at": "2026-12-20T18:44:37.074Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"36109b72-e9f0-4db7-a203-f7f389cabff6\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797792107729\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "3",
+      "at": "2026-12-20T18:47:38.996Z"
+    },
+    {
+      "file": "topic-browser-window-remote-return.spec.ts",
+      "title": "TOPIC-BROWSER-01x: un dispositivo assente durante il ritorno, al rientro, lascia la pane e non la riconsegna",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "3",
+      "at": "2026-12-20T18:47:38.996Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "4",
+      "at": "2026-12-20T18:43:56.834Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1280: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=760\nat rest the right edge should fade and the left not: {\"s\":true,\"e\":false,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at rest the right edge should fade and the left not: {\\\"s\\\":true,\\\"e\\\":false,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "5",
+      "at": "2026-12-20T18:48:34.520Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"63c7b366-7bd0-4751-b026-7a78866c244e\"\nReceived string:        \"{\\\"4d7b99a7-f696-40a2-937f-09a9a3afc2c7\\\":{\\\"id\\\":\\\"4d7b99a7-f696-40a2-937f-09a9a3afc2c7\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:4d7b99a7\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-20T18:31:22.859Z\\\",\\\"updatedAt\\\":\\\"2026-12-20T18:31:22.859Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"72ae4754-abb5-476f-af23-d6661367…",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "5",
+      "at": "2026-12-20T18:48:34.520Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "5",
+      "at": "2026-12-20T18:48:34.520Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "5",
+      "at": "2026-12-20T18:48:34.520Z"
+    },
+    {
+      "file": "model-panels-providers.spec.ts",
+      "title": "the palette and the plan-limit doors open this chip's selector on the right level (AC-26)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  getByTestId('provider-model-picker')\nExpected: focused\nReceived: inactive\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeFocused\" with timeout 10000ms\n  - waiting for getByTestId('provider-model-picker')\n    14 × locator resolved to <button type=\"button\" aria-expanded=\"false\" aria-haspopup=\"listbox\" title=\"Provider e modello\" data-home-anchor-focused=\"\" data-home-anchor=\"providers\" data-model=\"claude-opus-5-5\" data-testid=\"provider-model-picker\" class=\"inline-flex h-8 coarse:h-11 flex-shrink-0 coarse:shrink coarse:min-w-11 items-center gap-1…",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "5",
+      "at": "2026-12-20T18:48:34.520Z"
+    },
+    {
+      "file": "turn-interrupted-banner.spec.ts",
+      "title": "il watchdog ha chiuso il turno: il banner dice perché, nella lingua di chi legge",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('[data-testid=\"chat-message\"][data-role=\"assistant\"]').last()\nExpected substring: \"Il documento parla di tre cose. La prima\"\nReceived string:    \"↩↻Il server si è riavviato e ha ripreso da solo: questa è la risposta rifatta.okjust now·0.0s\"\nTimeout: 15000ms\n\nCall log:\n  - Expect \"toContainText\" with timeout 15000ms\n  - waiting for locator('[data-testid=\"chat-message\"][data-role=\"assistant\"]').last()\n    19 × locator resolved to <div class=\"mb-1.5 \" data-role=\"assistant\" data-testid=\"chat-message\" data-message-id=\"28cee845-…",
+      "sha": "ab4a47d0bddaf175adc535d83369912e5dd15dcc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50663225682",
+      "shard": "1",
+      "at": "2026-12-20T18:43:29.241Z"
     }
   ]
 }
