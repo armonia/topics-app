@@ -1336,14 +1336,16 @@ callback, which runs before that.
 
 Switching to a tab already on the page SHALL draw its final content on the first
 frame after the input, from what the client already holds (store, cache), and
-SHALL keep it there in every frame after, whatever the server's latency (a
-frame count, not a clock: the milliseconds of a frame belong to the runner): a slow or stalled server updates the pane afterwards and never sits in
-the path of the switch.
+SHALL keep it there in every frame after, whatever the server's latency, and
+SHALL read it no later than 3 times the same switch costs with a fast server on
+the same machine (a ratio, not a fixed number of milliseconds: those belong to
+the runner): a slow or stalled server updates the pane afterwards and never sits
+in the path of the switch.
 
 #### Scenario: the server answers in 5 seconds
 - **GIVEN** two chats open as tabs, both already read once, and every API answer delayed by 5 s
 - **WHEN** the user clicks from one tab to the other and back
-- **THEN** the target's last message is on the first frame after the click and in every frame after it, and the switch asks nothing of the server
+- **THEN** the target's last message is on the first frame after the click and in every frame after it, within 3 times the time of the same switch with a fast server, and the switch asks nothing of the server
 
 ### Requirement: FEEDCOST-01 — The board feed costs its rows, not the width of the table
 
