@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
-import { TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
+import { applyNamedWaitBlocker, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
 import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
@@ -179,24 +179,6 @@ export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: Re
       });
     } catch { /* un avviso non fa mai fallire lo spostamento di una card */ }
   }
-
-// The card a free-text wait names ("aspetta la card 978bcf9b"): a full id or its 8-char prefix, only if it
-// is a live, open card of the same project that is not blocked by the waiter (no two-card loop).
-function namedWaitBlocker(text: string, waiterId: string): string | null {
-    const waiter = getTaskRow(waiterId);
-    if (!waiter) return null;
-    for (const m of text.matchAll(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\b/gi)) {
-      const ref = m[0].toLowerCase();
-      const hit = (ref.length === 8
-        ? db.prepare("SELECT * FROM tasks WHERE id LIKE ? || '%' AND id != ? LIMIT 2").all(ref, waiterId)
-        : db.prepare("SELECT * FROM tasks WHERE id = ? AND id != ?").all(ref, waiterId)) as Array<Record<string, unknown>>;
-      if (hit.length !== 1) continue;
-      const b = hit[0];
-      if (b.project_id !== waiter.project_id || b.archived === 1 || b.status === "done" || b.blocked_by_task_id === waiterId) continue;
-      return b.id as string;
-    }
-    return null;
-}
 
 // Re-parenting. At creation the walk is unnecessary (a fresh id can never be
 // an ancestor of an existing row); MOVING an existing task can close a loop —
@@ -1014,16 +996,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (patch.status === "done" && current !== "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
       }
-      // The block closed: a card that waited on it by words is released with it (the block itself clears by
-      // `isDispatchBlocked`, the wait would otherwise sit out its window). Mail waits keep their own wake.
-      if (patch.status === "done" && current !== "done") {
-        db.prepare(
-          `UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL,
-              dispatch_state = 'queued', dispatch_error = NULL, updated_at = ?
-            WHERE blocked_by_task_id = ? AND status = 'todo' AND archived = 0
-              AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%'`,
-        ).run(now(), taskId);
-      }
+      if (patch.status === "done" && current !== "done") releaseWaitsOnBlocker(db, taskId, now());
       // A recurring agent card that only reports closes itself: review is for a question or for code (SCHED-11).
       if (patch.status === "review" && current !== "review" && actor === "agent" && !systemAction && !row.parent_task_id
         && reportClosesItself(db, taskId, { hasRealQuestion: !!humanAsk && !askFromFallback, summary: patch.summary }) && !hasActiveChildren(taskId)) {
@@ -1383,11 +1356,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
             wait_streak = ?, wait_reason = ?, wait_since = ?, updated_at = ?
           WHERE id = ?`,
       ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), ownBranch, streak, chiave || null, since, ts, taskId);
-      // A wait that names a card IS a block on that card: the text stays as the note, the board owns the release.
-      if (!row.blocked_by_task_id) {
-        const named = namedWaitBlocker(detto, taskId);
-        if (named) db.prepare("UPDATE tasks SET blocked_by_task_id = ? WHERE id = ?").run(named, taskId);
-      }
+      applyNamedWaitBlocker(db, taskId, detto);
       if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
       markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
       return rowToTask(getTaskRow(taskId));
