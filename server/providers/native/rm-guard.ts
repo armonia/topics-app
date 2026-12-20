@@ -399,8 +399,7 @@ function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefin
  */
 function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: string | null, feeder: boolean): string | null {
   if (name === "rm") return rmVerdict(args, state, cwd, feeder);
-  // ssh runs its trailing words on the remote side: a word that is not a literal there is a command nobody can read.
-  if (name === "ssh" && args.some((w) => literalWord(w, state) === null)) return REASON_UNRESOLVED;
+  if (name === "ssh" && args.some((w) => literalWord(w, state) === null)) return REASON_UNRESOLVED; // remote words nobody can read
   if (SHELLS.has(name)) return judgeShell(args, { ...state, cwd });
   if (name === "eval") {
     const code = args.map((w) => literalWord(w, state));
