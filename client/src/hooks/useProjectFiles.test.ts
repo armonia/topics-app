@@ -176,7 +176,7 @@ describe('applyWSMessage coalescing', () => {
     store.lastWatchLoadAt = Date.now();
     const realSetTimeout = globalThis.setTimeout;
     let scheduled = 0;
-    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+    globalThis.setTimeout = ((_fn: () => void, ms?: number) => {
       scheduled++;
       return realSetTimeout(() => {}, ms ?? 0);
     }) as unknown as typeof setTimeout;
