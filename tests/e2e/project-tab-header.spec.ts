@@ -31,7 +31,7 @@ for (const width of [1440, 375]) {
 
       const toggle = page.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first();
       // The first rendered element of the title row (crumb, tab bar or inner-tab slot).
-      const tabSlot = page.getByTestId("cell-title-row").locator("> *:visible").first();
+      const tabSlot = page.locator('[data-testid="cell-title-tab"]:visible, [data-testid="panel-tab-bar"]:visible').first();
       if (width === 375) {
         await expect(toggle).toBeVisible({ timeout: 15_000 });
         await expect(tabSlot).toBeVisible({ timeout: 15_000 });
@@ -43,7 +43,7 @@ for (const width of [1440, 375]) {
       // The indicators strip never pushes the title under its minimum width.
       const indicators = page.getByTestId("tab-project-indicators");
       if (await indicators.count()) {
-        const tabBox = await page.getByTestId("cell-title-row").boundingBox();
+        const tabBox = await tabSlot.boundingBox();
         const ind = await indicators.first().boundingBox();
         if (tabBox && ind) expect(ind.x + ind.width).toBeLessThanOrEqual(tabBox.x + tabBox.width + 1);
       }
