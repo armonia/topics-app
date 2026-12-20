@@ -106,9 +106,7 @@ export function Column(props: ColumnProps) {
 export type ColumnProps = {
   /** Present while the board shows «For you»: an empty column then offers the way to the whole board. */
   onShowAll?: () => void;
-  /** Done only: the loaded closed cards are all drawn and more wait on the server: read them. */
-  onLoadRest?: () => void;
-  status: TaskStatus; tasks: BoardTask[];
+  status: TaskStatus; tasks: BoardTask[]; onLoadRest?: () => void; // Done only: more closed cards wait on the server
   /** The workflow column this is, when it is not the plain one of `status` (today only CI). */
   columnId?: string;
   /** Its header; absent = the status label. */
@@ -196,10 +194,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   }, [viewKey, colKey, shown]);
   const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
-  const showMore = () => {
-    setShown((n) => n + COLUMN_PAGE);
-    if (onLoadRest && unloaded > 0 && shown + COLUMN_PAGE > tasks.length) onLoadRest();
-  };
+  const showMore = () => { setShown((n) => n + COLUMN_PAGE); if (onLoadRest && unloaded > 0 && shown + COLUMN_PAGE > tasks.length) onLoadRest(); };
   const moreRef = useLoadOnReach(showMore, { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
   // fresh array only when the task set actually changes, not every render. The

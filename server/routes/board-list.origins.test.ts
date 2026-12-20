@@ -7,6 +7,8 @@
  * list. This test builds a board with every shape of origin, reads it both ways
  * and compares the chip numbers the client computes (`countOwners`,
  * `channelTree`, the no-channel count).
+ *
+ * @covers FEEDCOST-02
  */
 import { test, expect, describe } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -26,7 +28,7 @@ function seed(db: Database, closed: number, spread = 0) {
   topic.run("ch-wa", "Famiglia", "WhatsApp", null);
   topic.run("chat-plain", "una chat", null, null);
   topic.run("chat-agent", "agente", null, "/home/u/.topics/agents/gtm");
-  const ins = db.prepare(`INSERT INTO tasks (id, project_id, text, status, priority, kanban_order, created_at, updated_at, completed_at,
+  const insertTask = db.prepare(`INSERT INTO tasks (id, project_id, text, status, priority, kanban_order, created_at, updated_at, completed_at,
     created_by, assigned_to, scheduled_by, channel_topic_id, origin_topic_id, created_by_topic_id)
     VALUES (?, ?, ?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const shapes: Array<[string | null, string | null, string | null, string | null, string | null, string | null]> = [
@@ -52,11 +54,11 @@ function seed(db: Database, closed: number, spread = 0) {
   for (let i = 0; i < closed; i++) {
     const [by, as, sch, ch, org0, cby] = shapes[i % shapes.length];
     const org = spread && i % 3 ? `sp-${i % spread}` : org0;
-    ins.run(`d${i}`, BOARD, `closed ${i}`, "done", i, stamp(i), stamp(i), stamp(i), by, as, sch, ch, org, cby);
+    insertTask.run(`d${i}`, BOARD, `closed ${i}`, "done", i, stamp(i), stamp(i), stamp(i), by, as, sch, ch, org, cby);
   }
   for (let i = 0; i < 6; i++) {
     const [by, as, sch, ch, org, cby] = shapes[(i * 3) % shapes.length];
-    ins.run(`o${i}`, BOARD, `open ${i}`, i % 2 ? "todo" : "review", 1000 + i, stamp(i), stamp(i), null, by, as, sch, ch, org, cby);
+    insertTask.run(`o${i}`, BOARD, `open ${i}`, i % 2 ? "todo" : "review", 1000 + i, stamp(i), stamp(i), null, by, as, sch, ch, org, cby);
   }
   db.run("COMMIT");
 }
