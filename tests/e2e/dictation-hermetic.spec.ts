@@ -61,6 +61,9 @@ test.describe.configure({ timeout: 90_000 });
  * Il device audio e' finto ma vero (produce campioni reali), quindi il POST
  * contiene un file audio con dei byte — si verifica che il body non sia vuoto.
  */
+/** Byte count of each POST /api/stt seen by the stub. */
+const sttBodyBytes: number[] = [];
+
 async function stubStt(page: Page, transcript: string) {
   await page.route("**/api/stt/capabilities", (route) =>
     route.fulfill({
@@ -77,10 +80,13 @@ async function stubStt(page: Page, transcript: string) {
   );
 
   await page.route("**/api/stt", async (route) => {
-    const body = route.request().postDataBuffer();
-    // Il registratore deve aver prodotto dei byte. Zero byte significa che
-    // getUserMedia non ha restituito segnale (flusso muto).
-    expect(body ? body.length : 0, "il POST /api/stt e' arrivato senza corpo: il microfono non ha prodotto audio").toBeGreaterThan(0);
+    // Never assert inside the handler: a throw here leaves the request
+    // unanswered and the composer never receives the transcript. Playwright 1.60
+    // may report no buffer for a streamed Blob body, so fall back to the header.
+    const request = route.request();
+    const buffered = request.postDataBuffer()?.length ?? 0;
+    const declared = Number(request.headers()["content-length"] ?? 0);
+    sttBodyBytes.push(Math.max(buffered, declared));
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -145,6 +151,9 @@ test.describe.serial("Dettatura ermetica — cursore e testo esatto", () => {
     expect(value.startsWith("prima "), `il testo non inizia con «prima »: "${value}"`).toBe(true);
     expect(value.trimEnd().endsWith("dopo"), `il testo non finisce con «dopo»: "${value}"`).toBe(true);
     expect(value).not.toBe("prima dopo");
+    // The recorder must have produced audio (a muted stream posts zero bytes).
+    expect(sttBodyBytes.length, "no POST /api/stt reached the stub").toBeGreaterThan(0);
+    expect(Math.max(...sttBodyBytes), "POST /api/stt arrived without a body: the microphone produced no audio").toBeGreaterThan(0);
   });
 
   test("⌘⇧R: la nota vocale porta il TESTO detto nella bolla, non il path", async ({ page, chatPage }) => {
