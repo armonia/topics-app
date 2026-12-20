@@ -28,6 +28,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
       try { settings = deps.svc.getBoardSettings(task.projectId); } catch { /* no board row: the card's own model */ }
       return ctx.overflow.seatForCard(task, settings, skip);
     },
+    machineFitsElsewhere: (task, skip) => ctx.overflow.machineFitsElsewhere(task, skip),
     recordDelegatedPhase: deps.recordDelegatedPhase,
     languageOf: (...args) => ctx.kickoff.langFor(...args),
     deliveryLanded: deps.deliveryLanded,

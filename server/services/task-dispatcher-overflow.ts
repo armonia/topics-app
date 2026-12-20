@@ -376,6 +376,26 @@ export function createOverflow(ctx: DispatcherCtx) {
       && machineLoad(m.id) < effectiveSlots(m, machineLoad(m.id), Date.now(), cardMb));
   }
   /**
+   * Whether some ONLINE machine outside `skip` satisfies the card's `requires`, load ignored
+   * (`seatForCard` also asks for a free seat). Asked before a stalled machine is skipped: when
+   * it is the only machine that can run the card, skipping it leaves the card queued with
+   * nowhere to go. The local machine counts: a card without a bridge need may run here.
+   */
+  function machineFitsElsewhere(t: Task, skip: readonly string[]): boolean {
+    // No machine list, or it fails: unknown, answered "yes" so the caller skips the machine as it always did.
+    if (!deps.overflowMachines) return true;
+    let candidates: OverflowMachine[] = [];
+    try { candidates = deps.overflowMachines(); } catch { return true; }
+    const requires = effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview ?? null }) ?? [];
+    if (candidates.some((m) => !skip.includes(m.id) && m.online && machineFitsRequires(m, requires))) return true;
+    // The local machine counts too, listed or not: with its capabilities unknown it counts only for a card that requires nothing.
+    let localId: string | null = null;
+    try { localId = deps.node?.localMachineId?.() ?? null; } catch { /* unknown */ }
+    if (!localId || skip.includes(localId)) return false;
+    if (!deps.localCapabilities) return requires.length === 0;
+    try { return missingCapabilities(deps.localCapabilities(), requires).length === 0; } catch { return false; }
+  }
+  /**
    * MACHINE-72, work stealing: a Todo card the overflow placed on a machine
    * (`overflowedAt`) that still has no room for it after `STEAL_AFTER_MS`, or
    * a cloud card held by the cloud's pace, leaves that machine when another
@@ -603,5 +623,5 @@ export function createOverflow(ctx: DispatcherCtx) {
     return capabilityWaitReason(missing, holder);
   }
 
-  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden, seatForCard, stealQueued };
+  return { macBridgeFor, anyOverflowSeatElsewhere, capabilityWait, localMissing, repoOf, beginOverflowRound, forgetOverflowClock, isRemoteTask, machineLoad, markMemoryHeld, overflowCardToFreeSeat, overflowOriginUnresolved, pinnedMachineDrained, pinnedMachineFull, pruneOverflowClocks, pruneOverflowClocksOutside, reassignFromForbidden, seatForCard, machineFitsElsewhere, stealQueued };
 }
