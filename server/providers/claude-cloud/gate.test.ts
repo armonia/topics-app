@@ -45,3 +45,20 @@ describe("cloud gate: credentials re-read while the cloud is off", () => {
     expect(q.recheck()).toBe(false);
   });
 });
+
+describe("cloud probe: locked Keychain", () => {
+  it("never spawns `security` while the Keychain is locked", async () => {
+    const { cloudCredentialsProbe } = await import("./keychain-status");
+    const spawn = Bun.spawnSync;
+    let spawned = 0;
+    (Bun as { spawnSync: unknown }).spawnSync = (...a: unknown[]) => { spawned++; return (spawn as (...x: unknown[]) => unknown)(...a); };
+    try {
+      const was = process.platform;
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      try {
+        expect(cloudCredentialsProbe(() => false)).toEqual({ present: false, locked: false });
+      } finally { Object.defineProperty(process, "platform", { value: was }); }
+    } finally { (Bun as { spawnSync: unknown }).spawnSync = spawn; }
+    expect(spawned).toBe(0);
+  });
+});

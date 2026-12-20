@@ -15,7 +15,6 @@ import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
 import { decideCloudPermission } from "./permission-policy";
-import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
 import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
@@ -40,22 +39,6 @@ export const CLOUD_NODE_HOST = "claude-cloud";
 export const CLOUD_NODE_NAME = "Cloud Claude";
 /** The lane refuses a node without a token: for the cloud, authentication is the Claude Code login. */
 export const CLOUD_NODE_TOKEN = "claude-cloud";
-
-/**
- * Is the cloud reachable from this machine? Claude Code's own login in the Keychain, the
- * same credential `claude --cloud` uses. `TOPICS_CLAUDE_CLOUD=0` switches it off.
- */
-export function cloudCredentialsPresent(): boolean { return cloudCredentialsProbe().present; }
-/** The same read, plus `locked`: any Keychain answer that is neither found nor "item not found" (44), so the heartbeat backs off. */
-export function cloudCredentialsProbe(): { present: boolean; locked: boolean } {
-  const no = { present: false, locked: false };
-  if (process.env.TOPICS_CLAUDE_CLOUD === "0") return no;
-  if (cloudConfigDirs().length > 0) return { present: pickDirLogin(cloudConfigDirs()) !== null, locked: false };
-  if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return no;
-  // One synchronous call with a timeout: at boot, then at most once per heartbeat while the cloud is off.
-  const probe = Bun.spawnSync(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeout: 5_000 });
-  return { present: probe.exitCode === 0, locked: probe.exitCode !== 0 && probe.exitCode !== 44 };
-}
 
 export function isCloudBaseUrl(baseUrl: string | null | undefined): boolean {
   return !!baseUrl && baseUrl.startsWith(CLOUD_NODE_BASE_URL);
