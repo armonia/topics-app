@@ -669,7 +669,7 @@ test.describe("a tab switch is instant", () => {
     expect(backSkeleton, `back to the first group: the chat mounts from what it measured. seq=${back.report.seq}`).toBeLessThanOrEqual(REMOUNT_SKELETON_CAP);
   });
 
-  test("with a server that answers in 5 s a tab switch is still final on the first frame", async ({ page, request }) => {
+  test("with a server that answers in 5 s a tab switch is still final on the first frame and no slower than with a fast server", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABSWITCH-04" });
     test.setTimeout(180_000);
     const a = await seedChat(request, "TSI slow A", SHORT_COUNT, "SLOW-A-END");
@@ -695,6 +695,16 @@ test.describe("a tab switch is instant", () => {
     await expect(rowOf(b.topicId, "SLOW-B-END")).toBeVisible({ timeout: 20_000 });
     await page.locator(tab(a.topicId)).first().click();
     await expect(rowOf(a.topicId, "SLOW-A-END")).toBeVisible({ timeout: 20_000 });
+    // The yardstick, taken on this runner under this load with the server still
+    // fast: the same two switches, measured. The slow-server switches below are
+    // judged against it, never against a fixed number of milliseconds.
+    const baselineMs: number[] = [];
+    for (const [target, id] of [[{ key: b.topicId, needle: "SLOW-B-END", ...b }, b.topicId], [{ key: a.topicId, needle: "SLOW-A-END", ...a }, a.topicId]] as const) {
+      const s = await measureSwitch(page, target, { event: "click" }, () => page.locator(tab(id)).first().click());
+      expect(s.report.firstContent, `baseline: content on the first frame. seq=${s.report.seq}`).toBe(1);
+      baselineMs.push(s.report.firstContentMs ?? Number.POSITIVE_INFINITY);
+    }
+    const baseline = Math.max(...baselineMs);
     // From here on every API answer takes 5 s: a switch that waits for one is
     // 5000 ms and hundreds of frames, which no machine load can fake.
     await page.route("**/api/**", async (route) => {
@@ -711,6 +721,11 @@ test.describe("a tab switch is instant", () => {
       // same first frame (red on three merge-queue groups, card 06c6027c). The
       // frame count holds on any machine, and a switch that waited for the 5 s
       // answer would also show a frame without the content or a request for it.
+      // The time, relative: the same switch with a fast server costs `baseline`
+      // on this runner, so the slow server must not add to it. A load that
+      // stretches both stretches the yardstick too; a main thread blocked for a
+      // second, or a wait on the 5 s answer, stretches only this one.
+      expect(s.report.firstContentMs, `${label}: click to first content within 3x the same switch with a fast server (${baseline} ms)`).toBeLessThanOrEqual(3 * baseline);
       expect(s.report.seq, `${label}: final from the first frame on, no frame without the content. seq=${s.report.seq}`).toMatch(/^C+$/);
       expect(s.requests, `${label}: the switch asks nothing of the slow server`).toEqual([]);
     }
