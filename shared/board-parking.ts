@@ -128,13 +128,6 @@ export function isMachineNote(content: string): boolean {
 export const WAIT_STREAK_CAP = 6;
 
 /**
- * The count cap for a wait the AGENT declared: it costs a whole turn to come
- * back and find the condition still absent, so the card parks on the second
- * consecutive wait for the same reason (kanban KANBAN-92).
- */
-export const AGENT_WAIT_STREAK_CAP = 1;
-
-/**
  * Il tetto sull'ALTRA grandezza: quanto è lunga la serie in orologio.
  *
  * Serve perché `minutes` lo sceglie l'agent e arriva a 1440: due attese da
@@ -165,7 +158,8 @@ export function waitReasonKey(reason: string): string {
     .trim();
 }
 
-const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?!\d)/i;
+// A date is d/m, d/m/y or d.m.yyyy. A bare "4.8" with a dot is a version ("passa al 4.8"), not a date.
+const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(?:(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?![\d./])/i;
 
 /**
  * A wait that names its own date ("recheck from 22/12"): that date, as epoch ms (UTC
@@ -175,15 +169,16 @@ const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(\
 export function parseWaitUntil(reason: string, nowMs: number): number | null {
   const m = WAIT_UNTIL_RE.exec(reason);
   if (!m) return null;
-  const day = Number(m[1]), month = Number(m[2]);
+  const day = Number(m[1] ?? m[4]), month = Number(m[2] ?? m[5]);
+  const yearText = m[3] ?? m[6];
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   const thisYear = new Date(nowMs).getUTCFullYear();
-  let year = m[3] ? Number(m[3]) : thisYear;
+  let year = yearText ? Number(yearText) : thisYear;
   if (year < 100) year += 2000;
   let at = Date.UTC(year, month - 1, day);
   if (new Date(at).getUTCDate() !== day) return null;
   // No year given and the date already went by: it means the next occurrence.
-  if (!m[3] && at <= nowMs) {
+  if (!yearText && at <= nowMs) {
     at = Date.UTC(thisYear + 1, month - 1, day);
     if (new Date(at).getUTCDate() !== day) return null;
   }

@@ -101,6 +101,14 @@ describe("parseWaitUntil", () => {
   test("a future year-less date stays in the current year", () => {
     expect(parseWaitUntil("ricontrollo dal 22/12", now)).toBe(Date.UTC(2026, 11, 22));
   });
+  test("a version after a preposition is not a date", () => {
+    expect(parseWaitUntil("passa al 4.8", now)).toBeNull();
+    expect(parseWaitUntil("riprovo dal 4.0.8", now)).toBeNull();
+    expect(parseWaitUntil("aspetto fino al 2.12", now)).toBeNull();
+  });
+  test("a dotted date with a four-digit year still reads as a date", () => {
+    expect(parseWaitUntil("fino al 22.12.2026", now)).toBe(Date.UTC(2026, 11, 22));
+  });
   test("an explicit past year is ignored", () => {
     expect(parseWaitUntil("fino al 7/01/2026", now)).toBeNull();
   });

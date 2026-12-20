@@ -9,6 +9,7 @@ import { Database } from "bun:sqlite";
 import { commentAsksHuman, createTaskService, isLandActionLabel, isPublishActionLabel, LAND_ACTION_LABEL, projectIdForPath, TaskServiceError, type TaskService } from "./tasks";
 import { ARCHIVE_PARKED_LABEL, PUBLISH_ACTION_LABEL, REQUEUE_PARKED_LABEL } from "../../shared/board";
 import { deliveryNotesInFlight } from "./tasks/shared";
+import { AGENT_WAIT_WINDOW_MINUTES } from "../../shared/agent-wait-cap";
 import { PARKED_WAITED_OUT, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, parseQuestionBlock, pendingQuestion } from "../../shared/board";
 import { freshDb, svc, PID } from "./tasks-test-db";
 
@@ -1802,17 +1803,30 @@ describe("attesa dichiarata: rimborso del tentativo e contatore separato", () =>
     expect(s.get(t.id)!.comments.map((c) => c.content).join("\n")).toContain("la decisione torna a te");
   });
 
-  test("an AGENT wait parks on the second consecutive wait for the same reason (AGENT_WAIT_STREAK_CAP)", () => {
+  test("repeated AGENT waits stay in todo and the window grows: 15 min, 1 h, 6 h, 24 h", () => {
     const t = s.create({ projectId: PID, text: "aspetta la CI", status: "todo" });
     const prima = s.deferForWait({ taskId: t.id, reason: "la CI sta girando", minutes: 15, by: "claude" }); // no `source`: the agent
     expect(prima.status).toBe("todo");
     expect(prima.dispatchState).toBe("waiting");
-    expect(prima.dispatchAttempts).toBe(0);
-    passa(16);
-    const second = attende(t.id, "la CI sta girando", 15, "agent");
-    expect(second.status).toBe("backlog");
-    expect(second.dispatchState).toBe(PARKED_WAITED_OUT);
-    expect(second.waitStreak).toBe(2);
+    const windows: number[] = [];
+    let cur = prima;
+    for (let i = 2; i <= 5; i++) {
+      windows.push(Math.round((Date.parse(cur.dispatchDeferredUntil!) - clock.t) / 60_000));
+      passa(AGENT_WAIT_WINDOW_MINUTES[Math.min(i - 2, 3)]! + 1);
+      cur = attende(t.id, "la CI sta girando", 15, "agent");
+      expect(cur.status).toBe("todo");
+      expect(cur.dispatchState).toBe("waiting");
+      expect(cur.dispatchDeferredUntil).not.toBeNull();
+      expect(cur.dispatchAttempts).toBe(0);
+      expect(cur.waitStreak).toBe(i);
+    }
+    expect(windows).toEqual([15, 60, 360, 1440]);
+    // The ladder is spent and its top rung was repeated: the next one parks.
+    passa(1441);
+    const parked = attende(t.id, "la CI sta girando", 15, "agent");
+    expect(parked.status).toBe("backlog");
+    expect(parked.dispatchState).toBe(PARKED_WAITED_OUT);
+    expect(parked.waitStreak).toBe(6);
   });
 
   test("il tetto dell'agente è per ragione: una condizione NUOVA è un primo rimando", () => {
