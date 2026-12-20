@@ -59,7 +59,7 @@ const SPEC = "tests/e2e/ink-latency.spec.ts";
 /** Second measurement, on a seeded workspace; it merges its gestures into the same result file, so the two run serially. */
 const SCALE_SPEC = "tests/e2e/ink-scale.spec.ts";
 /** Third measurement, the everyday gestures (menus, panes, board); merges into the same result file. */
-const GESTURES_SPEC = "tests/e2e/ink-gestures.spec.ts";
+const GESTURES_SPEC = "tests/e2e/ink-merge-gestures.spec.ts";
 const BUDGET_PATH = join(REPO_ROOT, "tests/e2e/ink-budget.json");
 const RESULT_PATH = join(REPO_ROOT, "test-results/ink-latency.json");
 
