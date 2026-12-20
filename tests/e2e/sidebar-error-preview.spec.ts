@@ -16,7 +16,7 @@ hermetic(test);
 
 const RAW_ERROR =
   '⚠️ API 429: {"type":"error","error":{"type":"rate_limit_error","message":"All 6 accounts rate limited (retried 27 times)"}}';
-const SENTENCE = "Troppe richieste al servizio: riprova tra poco.";
+const SENTENCE = "⚠️ Troppe richieste al servizio: riprova tra poco.";
 
 test.describe("sidebar error preview", () => {
   let topicId = "";
