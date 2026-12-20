@@ -69,6 +69,12 @@ push: e2e step Upload the e2e screens of this shard runs differently
 push: job screens added or removed
 merge_group: e2e matrix differs
 push: light-placement step lane runs differently
+merge_group: light-placement step place changed
+merge_group: light-placement step lane changed
+merge_group: gates-2 step Corsia riservata ai gruppi di merge (light-placement.merge-lane) runs differently
+push: light-placement step place changed
+push: light-placement step lane changed
+push: gates-2 step Corsia riservata ai gruppi di merge (light-placement.merge-lane) runs differently
 merge_group: e2e step Upload card evidence runs differently
 push: e2e step Upload card evidence runs differently
 merge_group: e2e step e2e-screens runs differently
