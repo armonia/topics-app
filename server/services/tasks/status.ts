@@ -1323,19 +1323,13 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       // itself (`sweepMachineWaitedOut`). Written before the caps so the park
       // right below reads it too.
       db.prepare("UPDATE tasks SET wait_source = ? WHERE id = ?").run(source === "machine" ? "machine" : "agent", taskId);
-      // A machine wait still parks at its caps (it comes back by itself). An
-      // agent wait never parks: it stays in todo and the window GROWS with
-      // each repeat instead of landing in backlog.
       const isMachine = source === "machine";
-      // The same external condition awaited more than WAIT_STREAK_CAP times parks the
-      // card for an agent too (the key ignores dates and numbers). The clock cap stays
-      // machine-only: an agent's single dated wait can legitimately be long.
       if (streak > WAIT_STREAK_CAP || (isMachine && serieMs >= WAIT_SERIES_MAX_MS)) {
         return parkWaitedOut(this, { row, streak, serieMs, chiave, since, detto, ts, refundAttempt: true });
       }
-      // A wait that names its own date («ricontrollo dal 22/12») sleeps once until then.
+      // A wait naming its own date sleeps once until then.
       const untilMs = parseWaitUntil(detto, Date.parse(ts));
-      const dated = untilMs !== null ? Math.ceil((untilMs - Date.parse(ts)) / 60_000) : null;
+      const dated = untilMs && Math.ceil((untilMs - Date.parse(ts)) / 60_000);
       const mins = dated ?? (isMachine ? askedMins : Math.max(askedMins, agentWaitWindowMinutes(streak)));
 
       const note = waitNote(detto, mins, streak);

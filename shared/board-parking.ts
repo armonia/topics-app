@@ -161,7 +161,7 @@ export function waitReasonKey(reason: string): string {
 const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?!\d)/i;
 
 /**
- * «ricontrollo dal 22/12»: the date a wait names for itself, as epoch ms (UTC
+ * A wait that names its own date ("recheck from 22/12"): that date, as epoch ms (UTC
  * midnight), or null when there is none or it is not in the future. A wait with
  * a date sleeps ONCE until then instead of being re-declared every window.
  */
