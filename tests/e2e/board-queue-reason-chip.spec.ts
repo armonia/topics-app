@@ -156,6 +156,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
   test.afterAll(async ({ request }) => {
     // The staged macOS reading is process-wide too: hand the probe back.
     await stageMacReading(request, null).catch(() => {});
+    await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: true } }).catch(() => {});
     // Interruttore e tetto tornano com'erano: sono GLOBALI, e lasciarli mossi
     // cambierebbe il mondo sotto le spec che girano dopo (`board.spec.ts`
     // asserisce «the test env starts manual»).
@@ -374,6 +375,84 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     const review = page.getByTestId("kanban-column-body-review");
     await expect(review).toBeVisible();
     await review.screenshot({ path: "test-results/queue-reason-review.png" });
+  });
+
+  /**
+   * CLOUD REFUSED BY EVERY ACCOUNT. A card whose repository the GitHub app refuses to all cloud
+   * accounts says so in its chip, with the hour the refusal expires. Shot at phone and desktop widths.
+   * The hold is the one the overflow round writes, seeded through the suite's setup verb.
+   */
+  test("cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440", async ({ page, request }) => {
+    // The cards the earlier tests left in Todo are not part of this scene: they crowd the waiting
+    // group and stretch the queue, and what the group shows then depends on the order specs ran in.
+    for (const key of [...createdTasks].reverse()) {
+      const [pid, tid] = key.split(":");
+      await deleteTask(request, pid, tid);
+    }
+    createdTasks.length = 0;
+    // The memory floor outranks the cloud refusal in the chip. It holds only while our work runs on
+    // the machine and the memory window is still filling (the first 120 s of the server's life), and
+    // this spec creates that work itself (the "working" card below). So the scene reads the admission
+    // verdict, records whether the floor held, and polls until it lets go, BEFORE it opens the page.
+    // A reading staged by the memory scene (an earlier attempt of this file) would close it too: hand
+    // the probe back first.
+    test.setTimeout(150_000);
+    await stageMacReading(request, null);
+    const until = new Date(Date.now() + 6 * 3600_000).toISOString();
+    const busy = await createTask(request, { text: "Card che tiene lo slot", status: "in_progress" });
+    const refused = await createTask(request, { text: "Card col cloud rifiutato", status: "todo" });
+    await setGlobalCap(request, 1);
+    await bindTopic(request, busy.id, projectTopicId!, "working");
+    await setAutoDispatch(request, true);
+    const floorHolds = async () => {
+      const res = await request.get(`${BASE}/api/system/dispatch-capacity`);
+      expect(res.ok(), await res.text()).toBe(true);
+      const body = (await res.json()) as { admission?: { blockedBy?: string | null; reason?: string } | null };
+      return body.admission?.blockedBy === "floor" ? (body.admission.reason ?? "floor") : null;
+    };
+    // The case with the floor active is covered here: what it was is recorded, then it must be gone.
+    const floorBefore = await floorHolds();
+    // console.log, not an annotation: the CI line reporter prints the first and drops the second.
+    console.log(`memory-floor-before-seed: ${floorBefore ?? "not holding"}`);
+    // The window fills 120 s after the server's first reading, so the wait outlasts it.
+    await expect.poll(floorHolds, { timeout: 125_000, intervals: [1000, 2000, 5000] }).toBeNull();
+    // The overflow round rewrites this hold on every tick (it clears it when it finds no refusal
+    // of its own), so the board keeps its overflow off: the seeded hold is then the only writer.
+    const noOverflow = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: false } });
+    expect(noOverflow.ok(), await noOverflow.text()).toBe(true);
+    try {
+      await dispatchGate(request, refused.id, { cloudRefusal: { repo: "acme/widgets", until } });
+
+      await page.goto("/");
+      await openProjectBoard(page);
+      await openWaitingGroup(page);
+      await expect(page.locator(`[data-task-card="${refused.id}"]`)).toBeVisible({ timeout: 10000 });
+      const chip = chipOf(page, refused.id);
+      await expect(chip).toHaveAttribute("data-kind", "cloud_refused", { timeout: 15000 });
+      await expect(chip).toHaveText(/^cloud rifiutato fino alle \d{1,2}[:.]\d{2} · .*acme\/widgets/);
+
+      for (const [name, width, height] of [["390", 390, 844], ["1440", 1440, 900]] as const) {
+        await page.setViewportSize({ width, height });
+        // The layout swap re-renders the column: the waiting group may fold again and the old
+        // elements are detached, so open it and resolve the card and the chip afresh.
+        await openWaitingGroup(page);
+        const card = page.locator(`[data-task-card="${refused.id}"]`);
+        await expect(card).toBeVisible({ timeout: 10000 });
+        await card.scrollIntoViewIfNeeded();
+        const freshChip = chipOf(page, refused.id);
+        await expect(freshChip).toBeVisible();
+        await expect(freshChip).toHaveAttribute("data-kind", "cloud_refused");
+        // The text stays readable and inside the card border.
+        const box = await freshChip.boundingBox();
+        const cardBox = await card.boundingBox();
+        expect(box && cardBox && box.x >= cardBox.x - 1 && box.x + box.width <= cardBox.x + cardBox.width + 1).toBe(true);
+        await page.screenshot({ path: `test-results/queue-reason-cloud-refused-${name}.png` });
+      }
+    } finally {
+      // Hand the board back as the next scenes expect it: overflow on and no auto dispatch.
+      await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { dispatchOverflow: true } }).catch(() => {});
+      await setAutoDispatch(request, false).catch(() => {});
+    }
   });
 
   /**
