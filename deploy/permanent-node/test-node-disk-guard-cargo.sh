@@ -19,7 +19,7 @@ mk shared/cargo/new_1 200 60                   # same, one hour: kept
 mkdir -p "$t/tmp/topics-tt-old_1/x" "$t/tmp/topics-tt-new_1/x" "$t/tmp/topics-test-data-old_2" "$t/tmp/other-old_3"
 find "$t/tmp/topics-tt-old_1" "$t/tmp/topics-test-data-old_2" "$t/tmp/other-old_3" -exec touch -d "-2000 min" {} +
 ( cd "$t/off/w/busy_1/sub" && exec sleep 300 ) & holder=$!; sleep 1
-run() { NODE_DISK_OFFLOAD=$t/off NODE_DISK_CARGO_SHARED=$t/shared/cargo NODE_DISK_TMP=$t/tmp TARGET_CAP_GB=1 \
+run() { NODE_DISK_SRV=$t/no-srv NODE_DISK_OFFLOAD=$t/off NODE_DISK_CARGO_SHARED=$t/shared/cargo NODE_DISK_TMP=$t/tmp TARGET_CAP_GB=1 \
   NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=$1 NODE_DISK_STATE=$t/s.json "$G"; }
 chk() { if printf '%s\n' "$out" | grep -q "$1.*$2"; then [ "$3" = drop ]; else [ "$3" = keep ]; fi && echo "ok   $2 $3 ($4)" || { echo "FAIL $2 should $3 ($4)"; fail=1; }; }
 out=$(run 60)
