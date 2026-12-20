@@ -10680,6 +10680,42 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50609324791",
       "shard": "5",
       "at": "2026-12-20T10:09:26.076Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "30969fdfb1fa5ef74e8e15be5795c3f2ea2b8407",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50608373143",
+      "shard": "3",
+      "at": "2026-12-20T09:56:07.557Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"5084dc0d-595f-4f54-ac65-9ec71420df39\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797760202809\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "30969fdfb1fa5ef74e8e15be5795c3f2ea2b8407",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50608373143",
+      "shard": "5",
+      "at": "2026-12-20T09:57:06.526Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "30969fdfb1fa5ef74e8e15be5795c3f2ea2b8407",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50608373143",
+      "shard": "5",
+      "at": "2026-12-20T09:57:06.526Z"
     }
   ]
 }
