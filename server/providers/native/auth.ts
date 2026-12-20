@@ -893,10 +893,58 @@ export async function recoverAfter401(staleToken: string): Promise<string | null
  * asked at least twice per turn (the topic's provider, the stream's transport)
  * and on every recompute of the default provider. The answer is the one of
  * `readCredentials() !== null`, "is there any candidate", so the files are asked
- * first: they cost no process, and the Keychain (a `spawnSync`) is asked only
- * when no file holds a pair.
+ * first: they cost no process, and the Keychain is answered from a memory
+ * refreshed asynchronously with a deadline (never a process on the caller's turn).
  */
 export function hasCredentials(): boolean {
   if (fileCredentials().length > 0) return true;
-  return keychainEnabled() && readKeychainCredentials() !== null;
+  if (!keychainEnabled()) return false;
+  // The Keychain is answered from memory: a `security` that hangs on a saturated Mac (20/12/2026)
+  // must not stop the loop from the `connected` getter. The reading is refreshed off the loop.
+  if (_keychainPresent === null || Date.now() - _keychainPresentAt > KEYCHAIN_PRESENCE_TTL_MS) void refreshKeychainPresence();
+  return _keychainPresent ?? false;
+}
+
+/** How long the remembered answer of "is there an item in the Keychain" counts as current. */
+const KEYCHAIN_PRESENCE_TTL_MS = 30_000;
+let _keychainPresent: boolean | null = null;
+let _keychainPresentAt = 0;
+let _keychainPresentInflight: Promise<boolean> | null = null;
+
+/**
+ * Asks the Keychain, without stopping the loop and with the runner's deadline, whether it holds a usable
+ * pair, and remembers the answer for `hasCredentials`. One question at a time. A question that does not
+ * answer reads as "no item" for this round, and the runner logs the skip.
+ */
+export function refreshKeychainPresence(): Promise<boolean> {
+  if (!keychainEnabled()) return Promise.resolve(false);
+  if (_keychainPresentInflight) return _keychainPresentInflight;
+  _keychainPresentInflight = readKeychainCredentialsAsync()
+    .then((kc) => kc !== null, () => false)
+    .then((present) => {
+      _keychainPresent = present;
+      _keychainPresentAt = Date.now();
+      return present;
+    })
+    .finally(() => { _keychainPresentInflight = null; });
+  return _keychainPresentInflight;
+}
+
+/**
+ * `hasCredentials` for BOOT ONLY (the provider registry, before the server listens): the Keychain is
+ * asked once, synchronously, and the answer primes the memory the getter reads afterwards.
+ */
+export function hasCredentialsAtBoot(): boolean {
+  if (fileCredentials().length > 0) return true;
+  if (!keychainEnabled()) return false;
+  _keychainPresent = readKeychainCredentials() !== null;
+  _keychainPresentAt = Date.now();
+  return _keychainPresent;
+}
+
+/** @internal */
+export function resetKeychainPresenceForTests(): void {
+  _keychainPresent = null;
+  _keychainPresentAt = 0;
+  _keychainPresentInflight = null;
 }

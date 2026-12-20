@@ -14,7 +14,9 @@ import { createCloudGate } from "../providers/claude-cloud/gate";
 import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
 import { runBounded } from "../lib/bounded-spawn";
 import { refreshClaudeSubscription, readClaudeSubscription, resetClaudeSubscriptionForTests } from "../providers/claude/subscription";
-import { setKeychainRunnerForTests } from "../providers/native/auth";
+import { setKeychainRunnerForTests, hasCredentials, resetKeychainPresenceForTests, refreshKeychainPresence } from "../providers/native/auth";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const SERVER = join(import.meta.dir, "..");
 /** Modules the heartbeat runs through: the beat itself, the gate it re-reads, and the probe behind it. */
@@ -99,6 +101,51 @@ describe("heartbeat with a system command that does not answer for 30 s", () => 
       console.warn = origWarn;
       setKeychainRunnerForTests(null);
       resetClaudeSubscriptionForTests();
+      Object.defineProperty(process, "platform", { value: prevPlatform });
+      if (prevKc === undefined) delete process.env.TOPICS_CREDENTIALS_KEYCHAIN; else process.env.TOPICS_CREDENTIALS_KEYCHAIN = prevKc;
+    }
+  }, 15_000);
+
+  test("`connected` (hasCredentials) with no credential file does not wait for a hung `security`", async () => {
+    const prevPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    const prevKc = process.env.TOPICS_CREDENTIALS_KEYCHAIN;
+    const prevHome = process.env.HOME;
+    const home = mkdtempSync(join(tmpdir(), "hb-connected-"));
+    process.env.TOPICS_CREDENTIALS_KEYCHAIN = "1";
+    process.env.HOME = home; // the normal Mac: no credential file, the Keychain is the only candidate
+    const warns: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...a: unknown[]) => { warns.push(a.join(" ")); };
+    let syncCalls = 0;
+    resetKeychainPresenceForTests();
+    setKeychainRunnerForTests(
+      () => { syncCalls++; return { status: 0, stdout: "", stderr: "" }; },
+      async () => {
+        const r = await runBounded(["sleep", "30"], { stdout: "pipe", stderr: "pipe", timeoutMs: 1_500 });
+        if (r.timedOut) console.warn("[auth] Keychain read skipped: no answer within deadline");
+        return { status: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+      },
+    );
+    try {
+      let worst = 0;
+      let last = performance.now();
+      const ticker = setInterval(() => { const n = performance.now(); worst = Math.max(worst, n - last - 50); last = n; }, 50);
+      const t0 = performance.now();
+      const answers = [hasCredentials(), hasCredentials()]; // the getter, asked as often as a turn asks it
+      expect(performance.now() - t0).toBeLessThan(100);
+      expect(answers).toEqual([false, false]);
+      await refreshKeychainPresence();
+      clearInterval(ticker);
+      expect(worst).toBeLessThan(1_000);
+      expect(syncCalls).toBe(0);
+      expect(warns.some((w) => w.includes("skipped"))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+      setKeychainRunnerForTests(null);
+      resetKeychainPresenceForTests();
+      rmSync(home, { recursive: true, force: true });
+      if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
       Object.defineProperty(process, "platform", { value: prevPlatform });
       if (prevKc === undefined) delete process.env.TOPICS_CREDENTIALS_KEYCHAIN; else process.env.TOPICS_CREDENTIALS_KEYCHAIN = prevKc;
     }

@@ -513,8 +513,8 @@ export async function initProviders(): Promise<AIProvider[]> {
   if (!_providers.has("topics")) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- native/auth is loaded only when the native runtime is not registered yet
-      const { hasCredentials } = require("./native/auth");
-      if (hasCredentials()) {
+      const { hasCredentialsAtBoot } = require("./native/auth");
+      if (hasCredentialsAtBoot()) {
         const p = createProvider({
           type: "native",
           defaultWorkspace: process.env.TOPICS_WORKSPACE || undefined,
