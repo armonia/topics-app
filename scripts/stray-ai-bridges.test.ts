@@ -15,13 +15,17 @@ import { TEST_RUN_ENV, aiBridgesOfRun, newTestRunId, stopOwnAiBridges } from "./
 const ROOT = join(import.meta.dir, "..");
 const FIXTURE = "./scripts/stray-ai-bridges.leaves-daemon.fixture.ts";
 
-function runSuite(extraEnv: Record<string, string>) {
+function runSuite(extraEnv: Record<string, string>, { topLevel = false } = {}) {
+  const env: Record<string, string | undefined> = { ...process.env, [GATE_HELD_ENV]: "stray-ai-bridges.test", TOPICS_UNIT_SHARDS: "1", ...extraEnv };
+  // `topLevel`: this suite is a run of its own, not one nested in the run that
+  // started this file (which would hand it that run's marker and its judgement).
+  if (topLevel) delete env[TEST_RUN_ENV];
   const run = spawnSync(process.execPath, ["scripts/test-unit-shards.ts", FIXTURE], {
     cwd: ROOT,
     encoding: "utf8",
     // Already inside this run's slot: the inner `bun test` must not queue for another.
     // One shard: the fixture races no neighbour while it is proven.
-    env: { ...process.env, [GATE_HELD_ENV]: "stray-ai-bridges.test", TOPICS_UNIT_SHARDS: "1", ...extraEnv },
+    env,
   });
   return { code: run.status, stderr: run.stderr };
 }
@@ -39,6 +43,32 @@ describe("the check at the end of a unit run", () => {
     expect(stderr).not.toContain("still alive");
     expect(code).toBe(0);
   }, slackMs(60_000));
+});
+
+describe("a neighbour run on the same host", () => {
+  const foreignRows = () =>
+    execFileSync("ps", ["-A", "-ww", "-o", "pid=,args="], { encoding: "utf8" })
+      .split("\n")
+      .filter((l) => /--socket \/tmp\/topics-test\/foreign-run-\S+\/ai-bridge\.sock/.test(l))
+      .map((l) => ({ pid: Number(l.trim().split(/\s+/)[0]), dir: /(\/tmp\/topics-test\/foreign-run-[^/\s]+)\//.exec(l)![1]! }));
+
+  afterAll(() => {
+    for (const { pid, dir } of foreignRows()) {
+      try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a daemon of another run, alive beside this one, neither turns it red nor is ended by it", () => {
+    // CI judgement on, as on a runner: the shared base is diffed at the end.
+    const { code, stderr } = runSuite({ STRAY_FIXTURE_STOP: "1", STRAY_FIXTURE_FOREIGN: "1", CI: "1", GITHUB_ACTIONS: "true" }, { topLevel: true });
+    const survivors = foreignRows();
+    expect(stderr).not.toContain("still alive");
+    expect(stderr).not.toContain("voci apparse");
+    expect(code).toBe(0);
+    // Not this run's: left alone, not ended with its strays.
+    expect(survivors.length).toBe(1);
+  }, slackMs(90_000));
 });
 
 describe("which daemons belong to a run", () => {

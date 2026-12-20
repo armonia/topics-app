@@ -37,6 +37,25 @@ test("starts a daemon", async () => {
   expect(existsSync(socket)).toBe(true);
 }, slackMs(30_000));
 
+// `STRAY_FIXTURE_FOREIGN=1` plays the NEIGHBOUR run of the same host: a daemon
+// of a different run (its own marker), alive on a socket in the shared base,
+// appearing while this run is in flight. It is not this run's to count or to
+// end, and its folder is not this run's leak. The test that sets the variable
+// stops it afterwards: nothing here does, on purpose.
+test.skipIf(process.env.STRAY_FIXTURE_FOREIGN !== "1")("a neighbour run's daemon appears on the same host", async () => {
+  const foreignDir = mkdtempSync(join(shortBase, "foreign-run-"));
+  const foreignSocket = join(foreignDir, "ai-bridge.sock");
+  const daemon = spawn(
+    process.execPath,
+    [join(import.meta.dir, "..", "server", "ai-bridge.mjs"), "--socket", foreignSocket, "--store-dir", join(foreignDir, "store")],
+    { detached: true, stdio: "ignore", env: { ...process.env, TOPICS_TEST_RUN_ID: "00000000deadbeef" } },
+  );
+  daemon.unref();
+  const deadline = Date.now() + slackMs(10_000);
+  while (Date.now() < deadline && !existsSync(foreignSocket)) await Bun.sleep(50);
+  expect(existsSync(foreignSocket)).toBe(true);
+}, slackMs(30_000));
+
 afterAll(() => {
   if (process.env.STRAY_FIXTURE_STOP === "1" && pid) process.kill(pid, "SIGTERM");
   // This file's own scratch: leaving it behind marks the file red under the

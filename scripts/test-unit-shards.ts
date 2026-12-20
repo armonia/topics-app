@@ -61,7 +61,7 @@ import { randomBytes } from "crypto";
 import { GATE_HELD_ENV } from "./gate-slot.ts";
 import { clampSlowdown, gateSlowdownLine } from "../shared/gate-slowdown.ts";
 import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-slack.ts";
-import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
+import { TEST_RUN_ENV, newTestRunId, pathsHeldByOtherRuns, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
 import { parseState } from "../shared/ci-quarantine.ts";
@@ -610,6 +610,11 @@ if (import.meta.main) {
   }
   // Every file inherits it, and so does every daemon a test starts: the check
   // at the end finds this run's leftovers by it (scripts/stray-ai-bridges.ts).
+  // A run started from inside a test of ANOTHER run inherits that run's marker:
+  // the shared temp roots are then the outer run's to judge (it sees whatever
+  // this one leaves behind), not this one's, which would blame the outer run's
+  // sibling tests for entries they write at the same time.
+  const nestedInRun = Boolean(process.env[TEST_RUN_ENV]);
   const runId = newTestRunId();
   process.env[TEST_RUN_ENV] = runId;
 
@@ -712,7 +717,7 @@ if (import.meta.main) {
   // machine too, and there the hub and native builds wrote into the real temp folder
   // and turned card 8e9c2873 red with no test at fault. `GITHUB_ACTIONS` is set only by a runner,
   // and `CI` stays required so a caller that unsets it still switches the check off.
-  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true"
+  const escapedCandidates = process.env.CI && process.env.GITHUB_ACTIONS === "true" && !nestedInRun
     ? OUTER_TEMP_ROOTS.flatMap((dir, i) =>
         newEntries(outerBefore[i]!, dir)
           // The short base `testTmpDir` makes on purpose: what is INSIDE it is judged by the second root.
@@ -722,6 +727,9 @@ if (import.meta.main) {
           .map((name) => join(dir, name))
           .filter((path) => !isOtherUsersEntry(path)))
     : [];
+  // Scratch a live process of another run is using is that run's, not a leak of ours.
+  const heldByOthers = pathsHeldByOtherRuns(runId, escapedCandidates);
+  const escaped = escapedCandidates.filter((path) => !heldByOthers.has(path));
 
   // Reprint the output of the red files: the bar must see WHICH tests failed.
   // The first MAX_REPRINT in full; the names of all of them below.
