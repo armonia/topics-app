@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
-import { configureAttentionStore, getAttention, setBackgroundTasks, resetAttentionStore } from "../attention/store";
+import { configureAttentionStore, setBackgroundTasks, resetAttentionStore } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { Topic } from "../types";
@@ -36,11 +36,10 @@ describe("a turn that fails with a JSON error body", () => {
       backgroundState: () => "running", hasBackgroundWork: () => true,
       adoptWokenTurn: (_sk: string, h: StreamHandler) => { captured = h; return true; },
     } as unknown as AIProvider;
-    let unreadBumps = 0;
     const chatRouter = createChatRouter(ctx, {
       resolveProvider: () => provider, detectLocalhostAutoNav: () => {}, bindTopicToProject: () => {}, resolveProjectRef: () => null,
       getProjectIdForTopic: () => null, getWorkspaceProjects: () => [], autoBindProject: () => {}, watchSessionForSubagents: () => {},
-      updateUnreadCount: () => { unreadBumps++; }, browserNavigatedTopics: new Set<string>(), WORKSPACE_DIR: `${ROOT}/ws`,
+      updateUnreadCount: () => {}, browserNavigatedTopics: new Set<string>(), WORKSPACE_DIR: `${ROOT}/ws`,
     } as never);
     const sk = "topic:err-json";
     ctx.saveSingleTopic({ id: "t-err-json", name: "wake", slug: "wake", parentId: null, links: [], sessionKey: sk, color: "#5865f2",
