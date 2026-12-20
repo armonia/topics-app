@@ -387,9 +387,10 @@
     "client/src/lib/buildSidebarItems.ts": 1067,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 4055,
+      "lines": 4060,
       "why": [
-        "2026-12-19, changed-files strip (D6): 4055 measured after merging main (4050 there); +5 strings for the branch and base summary and its Merge / Discard actions.",
+        "2026-12-20, changed-files strip (D6): 4060 measured after merging main (4055 there); +5 strings for the branch and base summary and its Merge / Discard actions.",
+        "2026-12-20, refused cloud as a queue brake (card 987a542f): 3860 -> 4055 measured after merging main. Main alone grew it 3860 -> 4052 since the last record (other cards' strings); this branch +3: the «cloud refused until HH:MM» brake text. --update-baseline refuses on the other files main grew past 800 lines, so the entry is raised by hand, as in the earlier records.",
         "2026-11-29, fuso-del-dispositivo (PR 1903): 3860 measured after merging main (3854 there, 2 lines under the 3856 ceiling). This branch +6: the Appearance «Time zone» row (label, aria, device option, hint) and the scheduled card's «Follows the user» / «Fixed zone» choice.",
         "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
         "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
@@ -456,7 +457,6 @@
 
     "relay/src/ponte.ts": 933,
 
-    "scripts/ci-pr-jobs.test.ts": 810,
 
     "scripts/board-arms.ts": 1136,
 
