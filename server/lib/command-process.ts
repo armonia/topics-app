@@ -274,10 +274,15 @@ export const WATCHDOG_TICK_SEC = 5;
  * before its own trap simply ends it.
  */
 
-export const WATCHDOG_TERM_HANDLER = '_topics_try=0; while [ "$_topics_try" -lt 500 ]; do _topics_try=$((_topics_try+1)); case "$(ps -o stat= -p "$!" 2>/dev/null)" in ""|Z*) break;; esac; kill "$!" 2>/dev/null; done; exit 0';
+/**
+ * Repeats the TERM until `ps` shows the sleep gone or a zombie: a just-forked dash child still runs shell code
+ * with the inherited handler and discards a TERM that lands before its `exec`. The TERM goes first, so a host
+ * without `ps` (slim images) falls back to a single kill, never to none. Capped at 500 turns against a recycled pid.
+ */
+export const WATCHDOG_TERM_HANDLER = '_topics_try=0; while :; do kill "$!" 2>/dev/null; command -v ps >/dev/null 2>&1 || break; _topics_try=$((_topics_try+1)); [ "$_topics_try" -ge 500 ] && break; case "$(ps -o stat= -p "$!" 2>/dev/null)" in ""|Z*) break;; esac; done; exit 0';
 
 /**
- * The wrapper of a scheduled command (R11, R13): argv instead of a shell line,
+ * The wrapper of a scheduled command (CMDRUN-07): argv instead of a shell line,
  * the exit code written beside the log, and a time limit the wrapper enforces
  * itself, so it holds with the server stopped. At the limit it marks the
  * timeout file and sends TERM to its own group; the command ends and the
