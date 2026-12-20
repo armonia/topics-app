@@ -101,6 +101,15 @@ export const CI_API_ERRORS_MAX = 5;
 export const CI_CALL_TIMEOUT_MS = 60_000;
 export const CI_CONFIG_PATH = ".github/workflows/ci.yml";
 export const CI_BASE_BRANCH = "main";
+/** The label `visual.yml` reads to regenerate the reference screenshots on a pull request. */
+export const SCREENSHOT_LABEL = "aggiorna-screenshot";
+
+export interface PullRequestWithLabels { number: number; labels?: Array<{ name?: string }> }
+
+/** True when a pull request other than `pr` still carries the label that asks for the reference screenshots. */
+export function otherPullRequestHoldsScreenshotLabel(prs: PullRequestWithLabels[], pr: number): boolean {
+  return prs.some((p) => p.number !== pr && (p.labels ?? []).some((l) => l.name === SCREENSHOT_LABEL));
+}
 
 /** What unblocks a row whose run ended without a verdict, in the words of the card. */
 const NEEDS_A_NEW_COMMIT = "this same commit cannot be measured again, only a new commit can";
@@ -580,6 +589,11 @@ export interface GithubPort {
   openPullRequest(cwd: string, repo: string, branch: string): Promise<Got<PullRequestRef | null>>;
   draftPullRequest(cwd: string, repo: string, branch: string, title: string, body: string): Promise<Got<PullRequestRef>>;
   closePullRequest(cwd: string, repo: string, pr: number, comment: string): Promise<Got<"closed">>;
+  /**
+   * Moves the label that asks for the reference screenshots to be regenerated from the card's
+   * earlier pull requests (any state) that still wear it to `pr`. Optional so older fakes keep compiling.
+   */
+  carryScreenshotLabel?(cwd: string, repo: string, tag: string, pr: number): Promise<Got<"carried" | "none">>;
   setPullRequestTitle?(cwd: string, repo: string, pr: number, title: string): Promise<Got<"titled">>; // optional: older fakes keep compiling
   /** Takes a draft pull request out of draft, so GitHub will actually merge it. */
   markReady(cwd: string, repo: string, pr: number): Promise<Got<"ready">>;
@@ -850,6 +864,15 @@ export function githubPort(): GithubPort {
         return { number: n, url };
       });
     },
+    carryScreenshotLabel: async (cwd, repo, tag, pr) => {
+      // The label is spent (removed) once the baselines are committed, so a sibling pull request that still wears it is an unmet request.
+      const held = await call(
+        ["gh", "pr", "list", "--repo", repo, "--state", "all", "--search", `"${tag}" in:title`, "--json", "number,labels", "--limit", "20"], cwd,
+        (o) => otherPullRequestHoldsScreenshotLabel(JSON.parse(o) as PullRequestWithLabels[], pr));
+      if (!held.ok) return held;
+      if (!held.value) return { ok: true, value: "none" };
+      return call(["gh", "pr", "edit", String(pr), "--repo", repo, "--add-label", SCREENSHOT_LABEL], cwd, () => "carried" as const);
+    },
     runs: (repo, sha) => conditionalCall(`repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     jobs: (repo, runId) => conditionalCall(`repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
@@ -991,6 +1014,8 @@ export async function awaitCiEvidence(
     if (!pr.ok) return fault("draft-pr", `cannot open or find the draft pull request: ${pr.error}`, true);
     await supersedePreviousDelivery(port, { cwd, repo: repo.value, taskId: input.taskId, branch: branchName, sha, pr: pr.value, baseBranch: CI_BASE_BRANCH })
       .catch(() => undefined);
+    // A redelivery opens a NEW pull request: the request to regenerate the screenshots must follow it (417e8c5e, 5 rounds red).
+    await port.carryScreenshotLabel?.(cwd, repo.value, cardTag(input.taskId), pr.value.number).catch(() => undefined);
   }
   const ctx: RunContext = { repo: repo.value, prUrl: pr.value.url };
   const pushedAt = now();
