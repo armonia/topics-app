@@ -257,19 +257,71 @@ describe("RT-12: the floor, the proof and the opaque parts each decide their sha
 });
 
 describe("command word that is not a literal (card 62c7550d finding)", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-opaque", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const refused = (command: string) =>
+    decide("bash", { command }, "auto-apply").allow === false && decide("bash", { command }, "auto-apply", SCOPE).allow === false;
+  const admitted = (command: string) => decide("bash", { command }, "auto-apply", SCOPE).allow === true;
+
   const OPAQUE = [
     "$(printf cm0=|base64 -d) -rf /etc",
     "`echo rm` -rf /etc",
     "$X -rf /etc",
   ];
-  const REMOTE = ["", "ssh host "];
-  for (const prefix of REMOTE) {
+  for (const prefix of ["", "ssh host "]) {
     for (const cmd of OPAQUE) {
-      const full = prefix + cmd;
-      test(`refused with no deletable folders: ${full}`, () => {
-        expect(decide("bash", { command: full }, "auto-apply").allow).toBe(false);
-        expect(decide("bash", { command: full }, "auto-apply", { tempDir: "/tmp/topics-turn-opaque", cwd: "/home/x/project" }).allow).toBe(false); // allow-shared-tmp: judged as text, never created
+      test(`refused with no deletable folders: ${prefix}${cmd}`, () => {
+        expect(refused(prefix + cmd)).toBe(true);
       });
     }
   }
+
+  // The class: the opaque command word sits behind a launcher, a string of code or an ssh remote.
+  const BEHIND = [
+    "env $X -rf /etc",
+    "env A=1 $X -rf /etc",
+    "command $X -rf /etc",
+    "sudo $X -rf /etc",
+    "nice $X -rf /etc",
+    "exec $X -rf /etc",
+    "xargs $X -rf",
+    "find . -exec $(printf cm0=|base64 -d) -rf {} ;",
+    'eval "$X -rf /etc"',
+    'bash -c "$X -rf /etc"',
+    "ssh host '$X -rf /etc'",
+    "ssh -i key -p 22 host $X -rf /etc",
+    'ssh "$HOST" $X -rf /etc',
+    "ssh host 'cd /etc && $X -rf x'",
+  ];
+  for (const cmd of BEHIND) {
+    test(`refused behind a wrapper: ${cmd}`, () => {
+      expect(refused(cmd)).toBe(true);
+    });
+  }
+
+  // An opaque word alone is not a deletion: nothing destructive in what follows it.
+  const HARMLESS = [
+    '"$(git rev-parse --show-toplevel)/scripts/x.sh"',
+    "${BUN:-bun} test f.test.ts",
+    "$EDITOR file",
+    '"$PY" script.py',
+    "$PWD/scripts/a.sh",
+    'ssh "$HOST" uptime',
+    'ssh -i "$KEY" host uptime',
+    "ssh host uptime",
+    "env $X --version",
+    'eval "$X --version"',
+    'bash -c "$X test f.test.ts"',
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(admitted(cmd)).toBe(true);
+    });
+  }
+  test("a literal target inside the working folder is no evidence", () => {
+    expect(admitted("$X ./build/out.txt")).toBe(true);
+  });
+  test("a literal target outside the working folder is", () => {
+    expect(refused("$X /etc/passwd")).toBe(true);
+    expect(refused("$X ../other")).toBe(true);
+  });
 });
