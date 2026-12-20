@@ -463,10 +463,10 @@ describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned fil
   const b64u = (b: Uint8Array | Buffer) => Buffer.from(b).toString("base64url");
   const sha = (d: string | Uint8Array) => createHash("sha256").update(d).digest();
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const publicKeyDer = b64u(publicKey.export({ type: "publicKeyDer", format: "der" }));
+  const passkeyPublicKey = b64u(publicKey.export({ type: "spki", format: "der" }));
   const credentialId = b64u(Buffer.from("credential-one"));
   const rpId = "phone.example.test";
-  const entry = `${credentialId}:${publicKeyDer}:${rpId}`;
+  const entry = `${credentialId}:${passkeyPublicKey}:${rpId}`;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "passkey-"));
@@ -525,7 +525,7 @@ describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned fil
     const register = async (headers: Record<string, string>) => {
       const ctx = { db, json: (d: unknown, s = 200) => Response.json(d, { status: s }), readJSON: async (r: Request) => r.json() } as unknown as AppContext;
       const clientDataJSON = b64u(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: "x", origin: `https://${rpId}` })));
-      const req = await personRequest("POST", "/api/person-passkey", { headers: { ...INTERFACE_MARK, ...headers }, body: { credentialId, publicKey: publicKeyDer, clientDataJSON } });
+      const req = await personRequest("POST", "/api/person-passkey", { headers: { ...INTERFACE_MARK, ...headers }, body: { credentialId, publicKey: passkeyPublicKey, clientDataJSON } });
       return createPersonKeyRoutes(ctx)(req, new URL(req.url), "/api/person-passkey", "POST") as Promise<Response>;
     };
     test("an agent, or a cookie that is not a paired owner's, gets 403 and nothing is installed", async () => {

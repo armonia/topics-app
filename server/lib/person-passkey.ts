@@ -51,7 +51,7 @@ function toKey(publicKey: string): KeyObject | null {
 export type PasskeyRegistration = { ok: true; fingerprint: string } | { ok: false; status: number; error: string };
 
 /** Adds (or replaces) a passkey; the administrator prompt on the Mac names its fingerprint and must be confirmed. */
-export async function registerPasskey(input: { credentialId: unknown; publicKey: unknown; clientDataJSON: unknown }): Promise<PasskeyRegistration> {
+export async function registerPasskey(input: Record<string, unknown>): Promise<PasskeyRegistration> {
   const { credentialId, publicKey, clientDataJSON } = input;
   if (typeof credentialId !== "string" || typeof publicKey !== "string" || typeof clientDataJSON !== "string"
     || !B64URL.test(credentialId) || !B64URL.test(publicKey) || !B64URL.test(clientDataJSON) || credentialId.length > 1024 || publicKey.length > 512) {

@@ -1,3 +1,8 @@
+/**
+ * The PWA signs reserved actions with the phone passkey (card b08e24b5).
+ *
+ * @covers PERSON-SIG-12
+ */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { __resetPasskeyCacheForTests, fromBase64url, passkeyHeader, toBase64url, withPasskeyRetry } from './passkey';
 
