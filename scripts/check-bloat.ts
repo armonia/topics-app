@@ -493,7 +493,9 @@ function parseOptions(argv: string[]): { opts: Options; baseline: Baseline | nul
   let minCloneLines: number | null = null;
   let json = false;
   let updateBaseline = false;
-  let baseRef = "origin/main";
+  // In a merge group the base is the commit the group sits on (merge_group.base_sha,
+  // which holds the groups ahead of it), not main: CI passes it through this variable.
+  let baseRef = process.env.BLOAT_BASE_REF || "origin/main";
   let top = 20;
 
   for (const arg of argv) {

@@ -313,7 +313,7 @@ if (!import.meta.main) {
   // Imported by its bench: the pure pieces above are what gets verified, and an
   // import must not scan the tree nor call `process.exit` as a side effect.
 } else {
-const baseRef = process.argv.find((a) => a.startsWith("--base-ref="))?.slice("--base-ref=".length) ?? process.env.BUNDLE_BASE_REF ?? "origin/main";
+const baseRef = process.argv.find((a) => a.startsWith("--base-ref="))?.slice("--base-ref=".length) || process.env.BUNDLE_BASE_REF || "origin/main";
 const changed = changedAgainstBase(baseRef);
 if (changed && !touchesBundleInputs(changed)) {
   console.log(

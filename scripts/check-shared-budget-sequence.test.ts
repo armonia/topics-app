@@ -87,8 +87,13 @@ function bundleBaseline(bytes: number): string {
     total_assets: { raw: bytes },
   });
 }
-function runBundle(dir: string): { code: number; out: string } {
-  const r = spawnSync("bun", ["run", BUNDLE, "--base-ref=main"], { cwd: dir, encoding: "utf-8" });
+/** `baseRef` as an argument, or `viaEnv` as CI sets it in a merge group (BUNDLE_BASE_REF). */
+function runBundle(dir: string, baseRef = "main", viaEnv = false): { code: number; out: string } {
+  const r = spawnSync("bun", viaEnv ? ["run", BUNDLE] : ["run", BUNDLE, `--base-ref=${baseRef}`], {
+    cwd: dir,
+    encoding: "utf-8",
+    env: { ...process.env, BUNDLE_BASE_REF: viaEnv ? baseRef : "" },
+  });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -150,6 +155,51 @@ describe("check:bundle on two PRs in sequence", () => {
   });
 });
 
+/**
+ * The merge queue: PR 1 (client) sits in group 1 and is NOT on main yet; PR 2
+ * (server only) is in group 2, built on group 1. main is still the commit
+ * before PR 1, so a diff against main carries PR 1's client files.
+ */
+describe("check:bundle in a merge group behind a client PR", () => {
+  function groups(): { dir: string; base: string } {
+    const dir = newRepo();
+    put(dir, "client/src/app.ts", "export const a = 1;\n");
+    put(dir, "server/api.ts", "export const s = 1;\n");
+    put(dir, "scripts/bundle-baseline.json", bundleBaseline(BASE_GROUP));
+    commit(dir, "main");
+    git(dir, "checkout", "-q", "-b", "group1", "main");
+    put(dir, "client/src/app.ts", "export const a = 2;\n");
+    commit(dir, "pr1");
+    const base = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "group2");
+    put(dir, "server/api.ts", "export const s = 2;\n");
+    commit(dir, "pr2");
+    writeBundle(dir, Math.round(BASE_GROUP * 1.021)); // PR 1's growth, none of it PR 2's
+    return { dir, base };
+  }
+  const BASE_GROUP = 100_000;
+
+  test("measured against main (the old behaviour) it is red", () => {
+    const { dir } = groups();
+    expect(runBundle(dir, "main").code).toBe(1);
+  });
+
+  test("measured against the group base (merge_group.base_sha) it is green", () => {
+    const { dir, base } = groups();
+    const { code, out } = runBundle(dir, base, true);
+    expect(out).toContain("not judged");
+    expect(code).toBe(0);
+  });
+
+  test("a group whose own PR grows the bundle past the margin stays red", () => {
+    const { dir, base } = groups();
+    put(dir, "client/src/app.ts", "export const a = 3;\n");
+    commit(dir, "pr2 grows client");
+    writeBundle(dir, Math.round(BASE_GROUP * 1.05));
+    expect(runBundle(dir, base, true).code).toBe(1);
+  });
+});
+
 // ----------------------------------------------------------------- bloat
 
 const lines = (n: number, salt: string) =>
@@ -166,8 +216,11 @@ const BLOAT_BASELINE = JSON.stringify({
   duplicated_lines: 0,
   clone_groups: 0,
 });
-function runBloat(dir: string): { code: number; out: string } {
-  const r = spawnSync("bun", ["run", BLOAT, `--root=${dir}`, "--base-ref=main"], { encoding: "utf-8" });
+function runBloat(dir: string, baseRef = "main", viaEnv = false): { code: number; out: string } {
+  const r = spawnSync("bun", viaEnv ? ["run", BLOAT, `--root=${dir}`] : ["run", BLOAT, `--root=${dir}`, `--base-ref=${baseRef}`], {
+    encoding: "utf-8",
+    env: { ...process.env, BLOAT_BASE_REF: viaEnv ? baseRef : "" },
+  });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -222,6 +275,53 @@ describe("check:bloat on two PRs in sequence (i18n-en.ts)", () => {
   test("on main itself (HEAD is the base) the full ratchet keeps running", () => {
     const dir = mainPastCeiling();
     const { code, out } = runBloat(dir);
+    expect(code).toBe(1);
+    expect(out).toContain("GREW");
+  });
+});
+
+describe("check:bloat in a merge group behind an i18n-en.ts PR", () => {
+  function groups(): { dir: string; base: string } {
+    const dir = newRepo();
+    put(dir, "client/src/lib/i18n-en.ts", lines(300, "k"));
+    put(dir, "server/other.ts", "export const o = 1;\n");
+    put(dir, "scripts/bloat-baseline.json", BLOAT_BASELINE);
+    commit(dir, "main");
+    // Group 1 holds a PR that grew i18n-en.ts to the ceiling; it is not on main yet.
+    git(dir, "checkout", "-q", "-b", "group1", "main");
+    put(dir, "client/src/lib/i18n-en.ts", lines(415, "k"));
+    commit(dir, "pr1");
+    const base = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "group2");
+    put(dir, "client/src/lib/i18n-en.ts", lines(425, "k"));
+    commit(dir, "pr1 follow-up on the same group");
+    return { dir, base };
+  }
+
+  test("a server-only PR behind it is red against main (the old behaviour)", () => {
+    const { dir } = groups();
+    put(dir, "server/other.ts", "export const o = 2;\n");
+    commit(dir, "pr2");
+    const { code, out } = runBloat(dir, "main");
+    expect(out).toContain("GREW");
+    expect(code).toBe(1);
+  });
+
+  test("the same PR is green against the group base (merge_group.base_sha)", () => {
+    const { dir } = groups();
+    put(dir, "server/other.ts", "export const o = 2;\n");
+    commit(dir, "pr2");
+    const base = git(dir, "rev-parse", "HEAD~2").trim();
+    const { code, out } = runBloat(dir, base, true);
+    expect(out).not.toContain("GREW");
+    expect(code).toBe(0);
+  });
+
+  test("a PR in the group that really grows it past the margin stays red", () => {
+    const { dir, base } = groups();
+    put(dir, "client/src/lib/i18n-en.ts", lines(600, "k"));
+    commit(dir, "pr2 grows i18n");
+    const { code, out } = runBloat(dir, base, true);
     expect(code).toBe(1);
     expect(out).toContain("GREW");
   });
