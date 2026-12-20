@@ -51,6 +51,8 @@ export function WorktreesSection() {
   const [phrases, setPhrases] = useState('');
   const [deletable, setDeletable] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // The refusal of the deletable-folders field sits under that field, not at the top of the form.
+  const [deletableError, setDeletableError] = useState<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -67,14 +69,18 @@ export function WorktreesSection() {
 
   const patch = useCallback(async (body: Partial<AppBehaviorSettings>, failure?: string) => {
     setError(null);
+    setDeletableError(null);
     try {
       const next = await appSettingsApi.update(body);
       if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); setDeletable(next.agentDeletableFolders ?? ''); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
-      const own = 'agentDeletableFolders' in body ? t('worktrees.deletable.refused') : null;
-      if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : own ?? failure ?? t('worktrees.saveFailed'));
+      if ('agentDeletableFolders' in body) {
+        if (alive.current) setDeletableError(t('worktrees.deletable.refused'));
+        return false;
+      }
+      if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : failure ?? t('worktrees.saveFailed'));
       return false;
     }
   }, [t]);
@@ -199,6 +205,7 @@ export function WorktreesSection() {
         onBlur={() => { if (deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
       >
         <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} />
+        {deletableError && <div data-testid="worktrees-deletable-error" className="mt-2 text-compact text-red-600 dark:text-red-400">{deletableError}</div>}
       </div>
 
       <WorktreesMachines />
