@@ -23,7 +23,7 @@ import { resolveDataDir, resolveStateDir } from "../lib/data-dir";
 import {
   CONNECTION_EARLY_RENEW_MS,
   CONNECTION_MAX_RENEW_AGE_MS,
-  type ConnectionKind,
+  type AccessKind,
   type ConnectionRow,
 } from "../../shared/connections";
 
@@ -49,7 +49,7 @@ export function saveConnections(rows: ConnectionRow[], file = connectionsFile())
   writeFileAtomic(file, JSON.stringify(rows, null, 2), { mode: 0o600 });
 }
 
-const KINDS: ConnectionKind[] = ["browser-session", "cli-token", "oauth"];
+const KINDS: AccessKind[] = ["browser-session", "cli-token", "oauth"];
 
 function argv(v: unknown): string[] | null {
   return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && x.length > 0) ? (v as string[]) : null;
@@ -62,7 +62,7 @@ export function newConnection(body: unknown): ConnectionRow | null {
   const check = argv(b.checkCommand);
   const renew = argv(b.renewCommand);
   if (typeof b.name !== "string" || !b.name.trim() || !check || !renew) return null;
-  const kind = KINDS.includes(b.kind as ConnectionKind) ? (b.kind as ConnectionKind) : "cli-token";
+  const kind = KINDS.includes(b.kind as AccessKind) ? (b.kind as AccessKind) : "cli-token";
   return {
     id: randomUUID(),
     name: b.name.trim(),
@@ -144,12 +144,7 @@ export async function runConnectionsRound(deps: {
 }
 
 export const defaultRunner: CommandRunner = async (cmd) => {
-  const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-  const timer = setTimeout(() => proc.kill(), 60_000);
-  try {
-    const stdout = await new Response(proc.stdout).text();
-    return { code: await proc.exited, stdout };
-  } finally {
-    clearTimeout(timer);
-  }
+  const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: 60_000 });
+  const stdout = await new Response(proc.stdout).text();
+  return { code: await proc.exited, stdout };
 };

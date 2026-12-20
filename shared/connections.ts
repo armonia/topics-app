@@ -6,9 +6,9 @@
  * a way to ask "is it still valid" and a way to renew it. The secrets stay
  * where they live; this list only holds commands and a state.
  */
-export type ConnectionKind = "browser-session" | "cli-token" | "oauth";
+export type AccessKind = "browser-session" | "cli-token" | "oauth";
 
-export type ConnectionStatus =
+export type AccessStatus =
   /** The check passed and nothing expires within the early-renewal window. */
   | "valid"
   /** The check passed and reported an expiry date. */
@@ -23,14 +23,14 @@ export type ConnectionStatus =
 export interface ConnectionRow {
   id: string;
   name: string;
-  kind: ConnectionKind;
+  kind: AccessKind;
   /** argv, no shell. Exit 0 = valid. Stdout may carry `{"expiresAt":"<ISO>"}`. */
   checkCommand: string[];
   /** argv, no shell. Run by the round, never by an agent. */
   renewCommand: string[];
   /** Who depends on it, free text ("usage reader", "every topic"). */
   usedBy: string;
-  status: ConnectionStatus;
+  status: AccessStatus;
   expiresAt: string | null;
   lastCheckAt: string | null;
   lastRenewAt: string | null;

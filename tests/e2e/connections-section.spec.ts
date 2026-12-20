@@ -5,8 +5,11 @@
  */
 import { test, expect } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { openHomePanel } from "./helpers/user-menu";
+
+hermetic(test);
 
 for (const width of [375, 768, 1440, 3440]) {
 // A unique tag per attempt: a retry must not meet the rows of the first one.
