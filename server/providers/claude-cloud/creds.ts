@@ -99,6 +99,14 @@ function keychainDirBlob(dir: string): string | null {
   }
 }
 
+/** `keychainDirBlob` without stopping the loop: a deadline, and `null` when the Keychain does not answer in time. */
+async function keychainDirBlobAsync(dir: string): Promise<string | null> {
+  if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return null;
+  const r = await runBounded(["security", "find-generic-password", "-s", dirKeychainService(dir), "-w"], { stdout: "pipe", stderr: "ignore", timeoutMs: 10_000 });
+  if (r.timedOut) console.warn("[claude-cloud] Keychain read skipped: no answer within 10 s");
+  return r.exitCode === 0 ? r.stdout : null;
+}
+
 /** Reads the credentials the official CLI keeps for a folder of its own: `.credentials.json` in the folder
  *  (Linux), else the folder's Keychain item (macOS writes only there, so the file never appears and the
  *  login looked missing). The CLI renews them, never Topics. `readKeychain` is injectable for tests. */
@@ -109,6 +117,10 @@ export function readDirLogin(dir: string, readKeychain: (dir: string) => string 
   } catch {
     text = readKeychain(dir);
   }
+  return parseDirLogin(dir, text);
+}
+
+function parseDirLogin(dir: string, text: string | null): DirLogin | null {
   if (!text) return null;
   try {
     const j = JSON.parse(text).claudeAiOauth;
@@ -119,12 +131,32 @@ export function readDirLogin(dir: string, readKeychain: (dir: string) => string 
   }
 }
 
+/** `readDirLogin` for the heartbeat: the Keychain read is asynchronous and bounded. */
+export async function readDirLoginAsync(dir: string, readKeychain: (dir: string) => Promise<string | null> = keychainDirBlobAsync): Promise<DirLogin | null> {
+  let text: string | null = null;
+  try {
+    text = readFileSync(join(dir, ".credentials.json"), "utf8");
+  } catch {
+    text = await readKeychain(dir);
+  }
+  return parseDirLogin(dir, text);
+}
+
 export const dirLoginCanOpenSessions = (l: DirLogin | null): l is DirLogin => !!l && hasSessionScopes(l.scopes);
 
 /** The first folder whose login can open sessions (sync, no renewal: for a yes/no at boot). */
 export function pickDirLogin(dirs: string[]): DirLogin | null {
   for (const d of dirs) {
     const l = readDirLogin(d);
+    if (dirLoginCanOpenSessions(l)) return l;
+  }
+  return null;
+}
+
+/** `pickDirLogin` for the heartbeat: same answer, no synchronous command. */
+export async function pickDirLoginAsync(dirs: string[]): Promise<DirLogin | null> {
+  for (const d of dirs) {
+    const l = await readDirLoginAsync(d);
     if (dirLoginCanOpenSessions(l)) return l;
   }
   return null;

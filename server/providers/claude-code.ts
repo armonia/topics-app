@@ -62,7 +62,7 @@ import { isWokenTurnLine, bufferWoken, drainWoken, unattendedLineFate, type Wake
 import { resolveWakeSource } from "./claude/wake-source";
 import { attentionBackgroundOf, type AttentionBackground, backgroundWorkKey, closedWork, type ClosedWork, describeBackgroundWork, hasArmedCron, hasLiveTasks, hasTaskWork, isWakeQueued, newBackgroundWork, noteBackgroundLine, wakeQueuedUntil, type BackgroundWorkDetail } from "./claude/background-work";
 import { observePlanUsage } from "./native/usage-window";
-import { readClaudeSubscription, type ClaudeSubscription } from "./claude/subscription";
+import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "./claude/subscription";
 import { noteApiHealth, silentTurnEnd } from "./claude/api-outage";
 import { readFastMode, fastModeCommand, fastModeMultiplier, sameFastMode, type FastModeInfo, type FastModeStatus } from "./fast-mode";
 import { getSnapshotManager } from "./snapshot-manager";
@@ -1438,6 +1438,11 @@ export class ClaudeCodeProvider implements AIProvider {
    *  says it in the tail of «AI providers» (`claude/subscription.ts`). */
   subscription(): ClaudeSubscription | null {
     return readClaudeSubscription();
+  }
+
+  /** The snapshot asks this before `subscription()`: the plan is read off the loop, with a deadline. */
+  refreshSubscription(): Promise<void> {
+    return refreshClaudeSubscription();
   }
 
   // ============ Process Pool Internals ============

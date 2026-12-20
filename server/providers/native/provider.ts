@@ -40,8 +40,8 @@ import { readAgents, registryHome, resolveAgentIdForWorkspace } from "../../agen
 import { compactAtTokensFor, readAgentEngineSettings } from "../../lib/agent-engine-settings";
 import { turnToolSpecsFor } from "../../agents/tool-filter";
 import { readAgentToolsSettings } from "../../lib/agent-tools-settings";
-import { hasCredentials, getAccessToken, readCredentials, unsavedCredentialsError } from "./auth";
-import { readClaudeSubscription, type ClaudeSubscription } from "../claude/subscription";
+import { hasCredentials, getAccessToken, readCredentialsOffLoop, unsavedCredentialsError } from "./auth";
+import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "../claude/subscription";
 import { aiBridgeEnabled, topicsAppBaseUrl } from "../claude-code";
 import { providerHold } from "../../lib/provider-hold";
 import { getTopicWorkspaceForSession } from "../../lib/agent-workspace";
@@ -1515,8 +1515,13 @@ export class NativeProvider implements AIProvider {
     return readClaudeSubscription();
   }
 
+  /** The snapshot asks this before `subscription()`: the plan is read off the loop, with a deadline. */
+  refreshSubscription(): Promise<void> {
+    return refreshClaudeSubscription();
+  }
+
   async diagnose(): Promise<ProviderDiagnostic> {
-    const creds = readCredentials();
+    const creds = await readCredentialsOffLoop();
     const requirements = [
       {
         key: "claude-oauth",
