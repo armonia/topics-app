@@ -36,7 +36,7 @@ for (const width of [1440, 375]) {
         await expect(toggle).toBeVisible({ timeout: 15_000 });
         await expect(tabSlot).toBeVisible({ timeout: 15_000 });
         const t = (await toggle.boundingBox())!;
-        const s = (await tabSlot.boundingBox())!;
+        const s = (await page.locator('[data-testid^="pane-tab-"]:not([data-testid="pane-tab-close"]):visible').first().boundingBox())!;
         expect(s.x, "the title starts under the sidebar button").toBeGreaterThanOrEqual(t.x + t.width);
       }
 
