@@ -222,7 +222,7 @@ describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => 
 
 describe("PERSON-SIG-05: the Secure Enclave key, and a process of the same user without the gesture", () => {
   const savedCommand = process.env.TOPICS_PERSON_KEY_CODE_COMMAND;
-  const savedCompat = process.env.TOPICS_PERSON_COMPAT;
+  const savedLegacyEnv = process.env.TOPICS_PERSON_COMPAT;
   let dir = "";
   /** Gives the server a channel that appends what it receives (the code) to a file the test reads: the owner's phone. */
   function phone(): () => string {
@@ -241,7 +241,7 @@ describe("PERSON-SIG-05: the Secure Enclave key, and a process of the same user 
   beforeEach(() => { resetPersonKeyCodeForTests(); });
   afterEach(() => {
     if (savedCommand === undefined) delete process.env.TOPICS_PERSON_KEY_CODE_COMMAND; else process.env.TOPICS_PERSON_KEY_CODE_COMMAND = savedCommand;
-    if (savedCompat === undefined) delete process.env.TOPICS_PERSON_COMPAT; else process.env.TOPICS_PERSON_COMPAT = savedCompat;
+    if (savedLegacyEnv === undefined) delete process.env.TOPICS_PERSON_COMPAT; else process.env.TOPICS_PERSON_COMPAT = savedLegacyEnv;
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = "";
   });
