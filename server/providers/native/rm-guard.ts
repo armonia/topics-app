@@ -434,7 +434,6 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   if (nested) return nested;
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
-  const text = state.source.slice(command.pos, command.end);
   // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: unknown command, ask.
   if (nameValue === null) return REASON_UNRESOLVED;
   const name = basename(nameValue);
