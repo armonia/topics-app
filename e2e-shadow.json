@@ -7200,6 +7200,114 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50566018316",
       "shard": "5",
       "at": "2026-12-20T01:59:53.768Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "8",
+      "at": "2026-12-20T02:53:30.540Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/hallowed-cactus` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/hallowed-cactus` (il ramo è intatto).\", \"createdAt\": \"2026-12-20T02:53:59.324Z\", \"id\": \"7f3dae22-ba68-4f90-b29f-e99c54163bdf\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"1b576249-05e1-4…",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "1",
+      "at": "2026-12-20T02:57:41.926Z"
+    },
+    {
+      "file": "topic-visited-first-frame.spec.ts",
+      "title": "una copia locale piu' corta della pagina: la risposta non antepone righe sotto gli occhi",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: skeleton, then the rows, and nothing else after them. cached=10 page=21 seq=----------------------...SSSSSSSSCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC trace=23.:it=-1 24.:it=-1 25.:it=-1 26S:it=0 st=0/800 hid cur 27S:it=0 st=25300/26100 hid cur 28S:it=0 st=25300/26100 hid cur 29S:it=0 st=25300/26100 cur 30S:it=0 st=23386/26100 cur 31S:it=2 st=23386/25570 cur 32S:it=2 st=23386/25570 cur 33S:it=2 st=23386/25570 cur 34C:it=2@-1383.9 st=24770/25570 35C:it=1@-1384.0 st=24770/25570 36…",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "1",
+      "at": "2026-12-20T02:57:41.926Z"
+    },
+    {
+      "file": "chat.spec.ts",
+      "title": "@-mention autocomplete shows file suggestions",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-mention-menu]').locator('button[data-mention-idx]').first()\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for locator('[data-mention-menu]').locator('button[data-mention-idx]').first()",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "5",
+      "at": "2026-12-20T02:59:25.364Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"/localhost:13930/api/hub/contesto due to access control checks.\",\n+   \"/localhost:13930/api/hub/hub-config due to access control checks.\",\n+ ]",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "5",
+      "at": "2026-12-20T02:59:25.364Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "an answered question stays out of the folded turn: [tool, answered question, tool, text] after a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13931/\", waiting until \"load\"",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "5",
+      "at": "2026-12-20T02:59:25.364Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "on top: the strip holds the open tabs and the column leaves them out",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-order-id=\"478a544f-b19d-49c2-86e0-52455f02cd5e\"]')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-order-id=\"478a544f-b19d-49c2-86e0-52455f02cd5e\"]')\n    13 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "5",
+      "at": "2026-12-20T02:59:25.364Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"284f5262-ff95-4b9c-bdff-e88baca482d7\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797734855242\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "5",
+      "at": "2026-12-20T02:59:25.364Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"9a23c6a1-cdfb-4082-8242-a34b82ba1fa4\"\nReceived string:        \"{\\\"ec9a1c19-cc31-45ae-81f5-f4e3c8ca20ee\\\":{\\\"id\\\":\\\"ec9a1c19-cc31-45ae-81f5-f4e3c8ca20ee\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:ec9a1c19\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-20T02:38:10.399Z\\\",\\\"updatedAt\\\":\\\"2026-12-20T02:38:10.399Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"813a795f-bfe8-4e82-ac35-c584db19…",
+      "sha": "913b9217f38d4e84177019f92ccb0dee4ba83e54",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50571179450",
+      "shard": "5",
+      "at": "2026-12-20T02:59:25.364Z"
     }
   ]
 }
