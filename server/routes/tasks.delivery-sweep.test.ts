@@ -85,6 +85,21 @@ describe("the draft and the origin branch are closed at the doors that end the b
     expect(swept.map((s) => s.branch)).toEqual(["topics/flowing-dragon"]);
   });
 
+  // The reject path: the branch leaves `delivery_branch` and lands ONLY in `past_delivery_branches`.
+  test("archiviare una card NON cancella un ramo presente SOLO nei `past_delivery_branches` di una card aperta", async () => {
+    const router = routerWith();
+    const id = await delivered(router);
+    attempt(id, 1, "topics/flowing-dragon");
+    const other = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "dopo il rifiuto" }))!.json();
+    db.prepare(
+      "UPDATE tasks SET status = 'todo', delivery_branch = NULL, prior_branch = NULL, base_branch = NULL, " +
+      "past_delivery_branches = 'topics/vecchio topics/scartato' WHERE id = ?",
+    ).run(other.id);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swept.map((s) => s.branch)).toEqual(["topics/flowing-dragon"]);
+  });
+
   test("una card aperta con quel ramo come base lo tiene vivo; chiusa, non piu'", async () => {
     const router = routerWith();
     const id = await delivered(router);
