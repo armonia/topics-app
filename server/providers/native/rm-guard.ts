@@ -563,7 +563,21 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
  * something this floor stopped. So a command this floor refuses passes only
  * when `provenSafe` shows, in the strict sense below, that it is safe.
  */
-const LEGACY_RM_FORCED = /\brm\s+(?:(?:-[a-zA-Z]*|--[a-z-]+)\s+)*(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--recursive|--force)\s/;
+/**
+ * A recursive or forced rm in any spelling GNU rm accepts: a short cluster holding r, R or f, or a long option
+ * abbreviated to any unique prefix (`--r`, `--rec`, `--f`), wherever it sits among the arguments (rm permutes them).
+ */
+function hasForcedFlag(args: string[]): boolean {
+  for (const raw of args) {
+    const a = raw.replace(/["']/g, "");
+    if (a === "--") return false;
+    if (/^-[a-zA-Z]*[rRf]/.test(a) && !a.startsWith("--")) return true;
+    const long = /^--([a-z]+)(?:=.*)?$/.exec(a)?.[1];
+    if (long && ("recursive".startsWith(long) || "force".startsWith(long))) return true;
+  }
+  return false;
+}
+
 const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
 const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
 
@@ -584,19 +598,22 @@ function legacyRmTargets(args: string[]): string[] {
     if (!a) continue;
     if (/^\d*>>?$/.test(a)) { i++; continue; }
     if (/^\d*>>?\S/.test(a)) continue;
-    if (!afterDashes && a === "--") { afterDashes = true; continue; }
-    if (!afterDashes && a.startsWith("-")) continue;
+    const bare = a.replace(/["']/g, "");
+    if (!afterDashes && bare === "--") { afterDashes = true; continue; }
+    if (!afterDashes && bare.startsWith("-")) continue;
     targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
   }
   return targets;
 }
 
 function legacySegmentReason(segment: string, scope?: TurnScope): string | null {
-  const forced = LEGACY_RM_FORCED.test(segment);
   const root = LEGACY_RM_ROOT.test(segment);
-  if (!forced && !root) return null;
-  const args = segment.slice(segment.search(/\brm\b/)).split(/\s+/).slice(1);
+  const start = segment.search(/\brm\b/);
+  const args = start < 0 ? [] : segment.slice(start).split(/\s+/).slice(1);
   const targets = legacyRmTargets(args).map((t) => t.replace(/^["']|["']$/g, ""));
+  // A flag with no target removes nothing (`echo rm -rf`), so only a flag beside a target counts.
+  const forced = targets.length > 0 && hasForcedFlag(args);
+  if (!forced && !root) return null;
   if (targets.length > 0 && targets.every((t) => legacyTargetAllowed(t, scope))) return null;
   return root ? REASON_ROOT : REASON_FORCED;
 }

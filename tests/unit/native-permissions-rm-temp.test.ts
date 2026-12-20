@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "fs";
 import { join } from "path";
 import { decide } from "../../server/providers/native/permissions";
+import { underErasableFolder } from "../../server/providers/native/rm-guard-allow";
 
 const run = (command: string) => decide("bash", { command }, "auto-apply").allow;
 
@@ -86,6 +87,40 @@ describe("rm under the folders the person listed (card 047a51be)", () => {
       expect(decideWith(`ssh host ${rm} /srv/offload/f02`)).toBe(false);
       expect(decideWith(`${rm} /etc`)).toBe(false);
     }
+  });
+  test("flags after the target, abbreviated, quoted or past other options are still recursive", () => {
+    for (const cmd of ["rm /etc -rf", "rm /etc -R", "rm --recu /etc", "rm --r /etc", "rm --interactive=never -r /etc", "rm '-rf' /etc", "'rm' -rf /etc", "rm --f /etc", "rm /etc --recursive"]) {
+      expect(decideWith(`ssh host ${cmd}`)).toBe(false);
+      expect(decideWith(`ssh host ${cmd}`, folders)).toBe(false);
+    }
+    expect(decideWith("ssh host echo rm -rf")).toBe(true);
+  });
+  test("a local rm passes strictly under an entry, never on the entry, a sibling or a parent", () => {
+    expect(decideWith("rm -rf /srv/offload/f02", folders)).toBe(true);
+    expect(decideWith("rm -rf /srv/offload", folders)).toBe(false);
+    expect(decideWith("rm -rf /srv/offload2/x", folders)).toBe(false);
+    expect(decideWith("rm -rf /srv", folders)).toBe(false);
+    expect(decideWith("rm -rf /srv/offload/../etc", folders)).toBe(false);
+    expect(decideWith("rm -rf /srv/offload/a /srv/other/b", folders)).toBe(false);
+  });
+  test("an entry that is the root or not absolute opens nothing", () => {
+    expect(decideWith("rm -rf /etc/x", ["/"])).toBe(false);
+    expect(decideWith("rm -rf /srv/offload/f02", ["srv/offload"])).toBe(false);
+    expect(decideWith("rm -rf /srv/offload/f02", ["/", "srv"])).toBe(false);
+    expect(decideWith("rm -rf /srv/offload/f02", ["relative", "/", "/srv/offload"])).toBe(true);
+    expect(decideWith("ssh host rm -rf /srv/offload/f02", ["srv/offload", "/"])).toBe(false);
+  });
+  test("underErasableFolder, directly", () => {
+    expect(underErasableFolder("/srv/offload/a", ["/srv/offload"])).toBe(true);
+    expect(underErasableFolder("/srv/offload", ["/srv/offload"])).toBe(false);
+    expect(underErasableFolder("/srv/offload2/a", ["/srv/offload"])).toBe(false);
+    expect(underErasableFolder("/srv/a", ["/"])).toBe(false);
+    expect(underErasableFolder("/srv/a", ["srv"])).toBe(false);
+    expect(underErasableFolder("/srv/a", ["srv", "/srv"])).toBe(true);
+    // A relative entry must not be resolved against this process's cwd.
+    expect(underErasableFolder(`${process.cwd()}/srv/a`, ["srv"])).toBe(false);
+    expect(underErasableFolder("/srv/a", undefined)).toBe(false);
+    expect(underErasableFolder("/srv/a", [])).toBe(false);
   });
   test("those spellings open only the listed subtree", () => {
     for (const rm of ["rm -R", "rm --recursive", "rm -v -rf", "rm --force -r"]) {
