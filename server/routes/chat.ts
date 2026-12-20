@@ -44,7 +44,7 @@ import { autoreDaIdentita } from "../lib/message-author";
 import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
-import { attendedBySteer, chatTurnOrigin, isMachineBody, steeredMark } from "../lib/chat-turn-origin";
+import { attendedBySteer, chatTurnOrigin, isMachineBody, isPersonSender, steeredMark } from "../lib/chat-turn-origin";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
@@ -649,6 +649,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         try { senderAuthors.set(req, authorForSender(ctx.db as never, sender)); }
         catch (err) { console.warn(`[chat] sender not resolved: ${err instanceof Error ? err.message : String(err)}`); }
       }
+      // A dispatched turn is a person's when a trusted channel sender says so (`sender.kind`), not a cron, steer or recall.
+      const personDispatch = senderTrusted && isPersonSender(body);
       const sessionKey = body.sessionKey;
       turn.sessionKey = sessionKey;
       // A trusted sender names where the message came from (CHAT-RECALL-01); registered only once it reaches a turn, never while held.
@@ -741,7 +743,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ error: "Reopen the chat to restore its worktree before sending a message.", code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
       }
       // Attention belongs to the running card even for its own CLI wakes and reattaches.
-      const boardAgentTurn = dispatched || (!!matchedTopic && runningTaskOwnsTopic(ctx.db, matchedTopic.id));
+      const boardAgentTurn = (dispatched && !personDispatch) || (!!matchedTopic && runningTaskOwnsTopic(ctx.db, matchedTopic.id));
       turn.boardAgentTurn = boardAgentTurn;
       // The `before` snapshot of THIS turn, when one was taken: its label and
       // the folder it was taken in, held so the end-of-turn `after` reuses
@@ -907,7 +909,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       const continuation = !!(body.goalNudge || body.hookNudge || body.processExit || body.subagentResults || body.cardOutcome || resumeAttempt);
       turn.continuation = continuation;
       // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake, a scheduled job's turn).
-      const sentByPerson = !sentByAgent && !isWoken && !isReattach && !dispatched && !continuation && !isMachineBody(body);
+      const sentByPerson = !sentByAgent && !isWoken && !isReattach && (!dispatched || personDispatch) && !continuation && !isMachineBody(body);
       turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {

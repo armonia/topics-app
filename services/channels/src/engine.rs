@@ -1486,7 +1486,7 @@ fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Steered {
 /// Chi ha scritto, per Topics: `sender` della POST /api/chat e dei record d'uso. Niente per cron e sistema (mittente vuoto).
 fn sender_json(t: &Turn) -> Option<Value> {
     let m = t.meta;
-    (!m.sender_id.is_empty()).then(|| json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner}))
+    (!m.sender_id.is_empty()).then(|| json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner, "kind": "person"}))
 }
 
 /// Il posto da cui è arrivato il messaggio, perché Topics ci riporti la risposta (`recall` di POST /api/chat). Solo per gli
@@ -3918,7 +3918,7 @@ mod sender_usage_tests {
         assert!(b.get("deliverWhenIdle").is_none());
         let s = chat_body("topic:S", "ciao", "k", true, None, recall_json(&turn(&m)));
         assert_eq!(s["recall"], json!({"platform": "whatsapp", "channel": "g"}));
-        assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false}));
+        assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false, "kind": "person"}));
         assert!(b.get("steer").is_none());
         // cron e sistema: niente mittente, niente `sender`
         let cron = Meta::default();
