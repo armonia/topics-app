@@ -13,6 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 
+// Retention-only edits of an upload step still count as a queue change and are declared here too.
 export const QUEUE_CHANGES_FILE = ".github/ci-queue-changes.txt";
 
 /** The lines of `mineText` that `mainText` does not have, trimmed. */
