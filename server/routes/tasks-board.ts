@@ -604,6 +604,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           return json(boardListBody(svc, {
             projectId, status: asTaskStatus(status), labels: parseLabelsParam(params.get("labels")),
             archived, doneLimit: parseDoneLimit(params.get("doneLimit")),
+            doneOrigins: params.get("doneOrigins") === "1",
           }));
         }
         catch (e) { return fail(e); }

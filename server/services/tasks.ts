@@ -38,6 +38,8 @@ import type { BoardSettings, BoardSettingsPatch } from "../../shared/board";
 
 import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
+import { channelKindOfIcon } from "../../shared/channel-origin";
+import { agentOfPath } from "../../shared/agent-home";
 import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
 import { createListQueries } from "./tasks/list-filter";
@@ -93,7 +95,7 @@ const VALID_DISPATCH_MCP = new Set(["bridge-only", "inherit"]);
  */
 export { projectIdForPath } from "../../shared/board";
 
-import type { ServiceOpts, TaskService } from "./tasks-service-types";
+import type { DoneOrigin, ServiceOpts, TaskService } from "./tasks-service-types";
 export type { ServiceOpts, TaskService };
 
 export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskService {
@@ -103,11 +105,13 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
     assertBlockerValid,
     assertNoLiveDependents,
     checkedStage,
+    channelOf,
     childLeftFlight,
     getTaskRow,
     idParam,
     isParentAlive,
     labelsFor,
+    openerOf,
     now,
     readGlobalDispatch,
     releaseContainerFromCardContract,
@@ -392,6 +396,55 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (!query) return 0;
       const row = db.query(`SELECT COUNT(*) AS n FROM tasks ${query.where}`).get(...query.params) as { n: number } | null;
       return row?.n ?? 0;
+    },
+
+    doneOrigins(input: ListTasksInput): DoneOrigin[] {
+      const query = listQueries.countDone(input);
+      if (!query) return [];
+      // Only the columns the owner and the channel are read from, grouped in SQL:
+      // a closed card is never hydrated, and the topic lookups run once per distinct origin.
+      const groups = db.query(
+        `SELECT created_by, scheduled_by IS NOT NULL AND scheduled_by != '' AS scheduled, assigned_to,
+                channel_topic_id, origin_topic_id, created_by_topic_id, COUNT(*) AS n
+           FROM tasks ${query.where}
+          GROUP BY created_by, 2, assigned_to, channel_topic_id, origin_topic_id, created_by_topic_id`,
+      ).all(...query.params) as Array<{
+        created_by: string | null; scheduled: number; assigned_to: string | null;
+        channel_topic_id: string | null; origin_topic_id: string | null; created_by_topic_id: string | null; n: number;
+      }>;
+      // Groups that read the same after the lookups are one origin on the wire.
+      // The chats the groups name, read once (a lookup per group made the groups cost more than the SQL).
+      const ids = new Set<string>();
+      for (const g of groups) for (const id of [g.channel_topic_id, g.origin_topic_id, g.created_by_topic_id]) if (id) ids.add(id);
+      const chats = new Map<string, ReturnType<typeof shared.topicBrief>>();
+      if (ids.size) {
+        try {
+          const found = db.query("SELECT id, name, icon, project_path FROM topics WHERE id IN (SELECT value FROM json_each(?))")
+            .all(JSON.stringify([...ids])) as Array<{ id: string; name?: string | null; icon?: string | null; project_path?: string | null }>;
+          for (const t of found) chats.set(t.id, { name: t.name ?? null, kind: channelKindOfIcon(t.icon), agent: agentOfPath(t.project_path) });
+        } catch { /* a database with no chats reads as no chats, like topicBrief */ }
+      }
+      const brief = (id: string) => chats.get(id) ?? null;
+      const merged = new Map<string, DoneOrigin>();
+      for (const g of groups) {
+        const opener = openerOf(g, brief);
+        const origin: DoneOrigin = {
+          createdBy: g.created_by ?? null,
+          ...(g.scheduled ? { scheduled: { by: "schedule", at: null } } : {}),
+          assignedTo: g.assigned_to ?? null,
+          ...channelOf(g, brief),
+          // The chips only ask whether an opener chat exists, so its id is not part of the origin.
+          ...(opener.openerTopicId ? { openerTopicId: "opener" } : {}),
+          ...(opener.openerAgent ? { openerAgent: opener.openerAgent } : {}),
+          count: 0,
+        };
+        // What the chips read, as a key: the owner rules (createdBy, scheduled, assignee, opener) and the channel's path.
+        const ch = origin.channel;
+        const key = `${origin.createdBy}|${origin.scheduled ? 1 : 0}|${origin.assignedTo}|${origin.openerAgent ?? ""}|${origin.openerTopicId ?? ""}|${ch ? `${ch.topicId}|${ch.kind}|${ch.agent ?? ""}|${ch.name}|${ch.place?.server ?? ""}|${ch.place?.channel ?? ""}|${ch.place?.thread ?? ""}` : ""}`;
+        const seen = merged.get(key);
+        if (seen) seen.count += g.n; else { origin.count = g.n; merged.set(key, origin); }
+      }
+      return [...merged.values()];
     },
 
     findDuplicates({ projectId, text, excludeTaskId, limit, rootsOnly }): Neighbour[] {

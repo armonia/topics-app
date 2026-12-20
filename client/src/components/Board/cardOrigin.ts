@@ -90,12 +90,12 @@ export function ownerKindOfKey(key: OwnerKey): OwnerKind {
   return key.startsWith('agent:') ? 'agent' : (key as OwnerKind);
 }
 
-/** One count per owner present on the given cards, in display order. */
-export function countOwners(tasks: readonly OwnerTask[], personName: string | null): Array<{ key: OwnerKey; count: number }> {
+/** One count per owner present on the given cards, in display order. `weight`: how many cards a row stands for (default 1). */
+export function countOwners<T extends OwnerTask>(tasks: readonly T[], personName: string | null, weight: (t: T) => number = () => 1): Array<{ key: OwnerKey; count: number }> {
   const counts = new Map<OwnerKey, number>();
   for (const t of tasks) {
     const k = cardOwner(t, personName).key;
-    counts.set(k, (counts.get(k) ?? 0) + 1);
+    counts.set(k, (counts.get(k) ?? 0) + weight(t));
   }
   return [...counts].map(([key, count]) => ({ key, count })).sort((x, y) => compareOwnerKeys(x.key, y.key));
 }
@@ -139,7 +139,7 @@ export interface ChannelNode {
 }
 
 /** The channels on the given cards as a tree (kind > server > channel > thread), with counts. */
-export function channelTree(tasks: readonly Pick<BoardTask, 'channel'>[]): ChannelNode[] {
+export function channelTree<T extends Pick<BoardTask, 'channel'>>(tasks: readonly T[], weight: (t: T) => number = () => 1): ChannelNode[] {
   const root: ChannelNode = { value: '', label: '', depth: -1, count: 0, children: [] };
   for (const t of tasks) {
     const path = channelPath(t);
@@ -149,7 +149,7 @@ export function channelTree(tasks: readonly Pick<BoardTask, 'channel'>[]): Chann
       const value = path.slice(0, depth + 1).join(CHANNEL_SEPARATOR);
       let child = node.children.find((c) => c.value === value);
       if (!child) { child = { value, label, depth, count: 0, children: [] }; node.children.push(child); }
-      child.count += 1;
+      child.count += weight(t);
       node = child;
     });
   }

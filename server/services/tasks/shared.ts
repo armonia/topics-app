@@ -82,6 +82,7 @@ export function createTasksShared(db: Database, opts: ServiceOpts) {
     now: merged.now,
     openerNameQuery: merged.openerNameQuery,
     openerOf: merged.openerOf,
+    channelOf: merged.channelOf,
     topicBrief: merged.topicBrief,
     parkedChildren: merged.parkedChildren,
     parkedQuestionStillStanding: merged.parkedQuestionStillStanding,

@@ -12,11 +12,13 @@
  *    say how many older ones it is not showing and fetch them on request.
  *    Without the parameter the list is complete, as it always was: an older
  *    client that does not know about the cap keeps every card it had.
+ *  - `&doneOrigins=1` adds `doneOrigins`: the closed cards grouped by origin, so the
+ *    origin chips count the whole board with only the capped rows on the wire.
  *  - Every row goes through `toProjectListTask`, which drops the fields no reader
  *    takes off this list (`shared/board-feed.ts`, guarded by
  *    `tests/unit/board-feed-fields.test.ts`).
  */
-import type { TaskService } from "../services/tasks-service-types";
+import type { DoneOrigin, TaskService } from "../services/tasks-service-types";
 import type { ListTasksInput } from "../services/task-shapes";
 import type { TaskStatus } from "../../shared/board-base";
 import { toProjectListTask } from "../../shared/board-feed";
@@ -38,9 +40,11 @@ export interface BoardListQuery {
   labels: ListTasksInput["labels"];
   archived: boolean;
   doneLimit: number | undefined;
+  /** `?doneOrigins=1`: also say where the closed cards come from, for the board's origin chips. */
+  doneOrigins?: boolean;
 }
 
-export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: object[]; doneTotal?: number } {
+export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: object[]; doneTotal?: number; doneOrigins?: DoneOrigin[] } {
   // Root tasks only: a step never renders as its own card (drawer tree), plus
   // the orphan steps whose parent closed, which nobody would reach otherwise.
   const input: ListTasksInput = {
@@ -56,5 +60,6 @@ export function boardListBody(svc: TaskService, q: BoardListQuery): { tasks: obj
   };
   const tasks = svc.list(input).map(toProjectListTask);
   if (q.doneLimit === undefined) return { tasks };
-  return { tasks, doneTotal: svc.countDone(input) };
+  const doneTotal = svc.countDone(input);
+  return q.doneOrigins ? { tasks, doneTotal, doneOrigins: svc.doneOrigins(input) } : { tasks, doneTotal };
 }

@@ -13,11 +13,13 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, EyeOff, Hash, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import type { BoardTask } from '../../lib/board';
+import type { BoardTask, DoneOrigin } from '../../lib/board';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Menu } from '../Shared/Menu';
 import { TOOLBAR_CONTROL_H, type BoardFilters } from './constants';
-import { NO_CHANNEL, channelPath, channelTree, countOwners, type ChannelNode } from './cardOrigin';
+import { NO_CHANNEL, type ChannelNode } from './cardOrigin';
+import { chipCounts } from './doneOrigins';
+import { filtersSearchDone } from './unloadedDone';
 import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type BoardPreset } from './taskFilter';
 import { taskWaitsOnPerson } from './boardLanes';
 import { OwnerGlyph } from './OriginChipView';
@@ -29,9 +31,11 @@ const chipBase = `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 whites
 const chipOn = 'border-primary bg-primary/15 text-app-text';
 const chipOff = 'border-app-border text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
 
-export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName }: {
+export function OriginFilterBar({ tasks, doneOrigins = null, doneShown, filters, onChange, personName }: {
   /** The board's cards before any filter. */
   tasks: readonly BoardTask[];
+  /** The closed cards by origin, when `tasks` holds only the newest of them: the counts then read these for the closed ones. */
+  doneOrigins?: readonly DoneOrigin[] | null;
   /** Closed cards are on screen (the Done toggle, or the archive): only then do they count. */
   doneShown: boolean;
   filters: BoardFilters;
@@ -44,17 +48,26 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
 
   const { ownerCounts, tree, noChannel, needsMeCount } = useMemo(() => {
     const ctx = { personName };
+    // Capped rows: the closed cards are counted from the groups, which hold ALL of them. A closed card never
+    // waits on a person, so with «Needs you» or «For you» on none counts, and a search over them reads every card.
+    const grouped = doneShown && !!doneOrigins && !filters.needsMe && !filters.forYou && !filtersSearchDone(filters);
     const shown = doneShown ? tasks : tasks.filter((t) => t.status !== 'done');
-    const forOwners = shown.filter((t) => taskMatchesFilters(t, filters, ctx, { owners: true }));
-    const forChannels = shown.filter((t) => taskMatchesFilters(t, filters, ctx, { channels: true }));
-    const forNeeds = shown.filter((t) => taskMatchesFilters(t, filters, ctx, { needsMe: true }));
+    const rows = grouped ? shown.filter((t) => t.status !== 'done') : shown;
+    const groups = grouped ? doneOrigins : [];
+    const gate = (skip: { owners?: boolean; channels?: boolean; needsMe?: boolean }) => ({
+      rows: rows.filter((t) => taskMatchesFilters(t, filters, ctx, skip)),
+      groups: groups.filter((g) => taskMatchesFilters(g as unknown as BoardTask, filters, ctx, skip)),
+    });
+    const forOwners = gate({ owners: true });
+    const forChannels = gate({ channels: true });
+    const forNeeds = rows.filter((t) => taskMatchesFilters(t, filters, ctx, { needsMe: true }));
     return {
-      ownerCounts: countOwners(forOwners, personName),
-      tree: channelTree(forChannels),
-      noChannel: forChannels.filter((t) => !channelPath(t)).length,
+      ownerCounts: chipCounts(forOwners.rows, forOwners.groups, personName).owners,
+      tree: chipCounts(forChannels.rows, forChannels.groups, personName).tree,
+      noChannel: chipCounts(forChannels.rows, forChannels.groups, personName).noChannel,
       needsMeCount: forNeeds.filter(taskWaitsOnPerson).length,
     };
-  }, [tasks, doneShown, filters, personName]);
+  }, [tasks, doneOrigins, doneShown, filters, personName]);
 
   // A selected owner stays on the row even when no card has it any more, so it can be taken off.
   const shownOwners = [...ownerCounts];

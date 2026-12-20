@@ -1252,21 +1252,25 @@ export interface NightStatus {
   endsInMs: number | null;
 }
 
+/** Closed cards of one origin: what the origin chips read, and how many cards have it (server `doneOrigins`). */
+export type DoneOrigin = Pick<BoardTask, 'createdBy' | 'scheduled' | 'assignedTo' | 'channel' | 'openerAgent' | 'openerTopicId'> & { count: number };
+
 /** One project board's rows. `doneLimit` = only the N most recently closed
  *  cards (the other statuses stay whole), and then `doneTotal` says how many
  *  closed ones the board has; without it the list is complete. */
 function listBoardPage(
   projectId: string,
-  opts: { status?: TaskStatus; labels?: readonly TaskLabel[]; archived?: boolean; doneLimit?: number },
-): Promise<{ tasks: BoardTask[]; doneTotal: number | null }> {
+  opts: { status?: TaskStatus; labels?: readonly TaskLabel[]; archived?: boolean; doneLimit?: number; doneOrigins?: boolean },
+): Promise<{ tasks: BoardTask[]; doneTotal: number | null; doneOrigins: DoneOrigin[] | null }> {
   const qs = new URLSearchParams();
   if (opts.status) qs.set('status', opts.status);
   if (opts.labels?.length) qs.set('labels', opts.labels.join(','));
   if (opts.archived) qs.set('archived', '1');
   if (opts.doneLimit !== undefined) qs.set('doneLimit', String(opts.doneLimit));
+  if (opts.doneOrigins && opts.doneLimit !== undefined) qs.set('doneOrigins', '1');
   const q = qs.toString();
-  return req<{ tasks: BoardTask[]; doneTotal?: number }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`)
-    .then(r => ({ tasks: r.tasks, doneTotal: r.doneTotal ?? null }));
+  return req<{ tasks: BoardTask[]; doneTotal?: number; doneOrigins?: DoneOrigin[] }>(`/boards/${enc(projectId)}/tasks${q ? `?${q}` : ''}`)
+    .then(r => ({ tasks: r.tasks, doneTotal: r.doneTotal ?? null, doneOrigins: r.doneOrigins ?? null }));
 }
 
 /** One delegated sight-ok close, as the server lists it. */

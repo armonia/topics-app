@@ -19,6 +19,25 @@ export function filtersNarrowDone(f: BoardFilters): boolean {
     || f.runComputer.length > 0 || !!f.owners?.length || !!f.channels?.length || !!f.needsMe || !!f.forYou;
 }
 
+/** Does a filter search the closed cards by what they say (text, priority, labels...)? Then the capped rows are not the board: every closed card is read. */
+export function filtersSearchDone(f: BoardFilters): boolean {
+  return !!f.text || f.priority.length > 0 || f.assignedTo.length > 0 || f.projectId.length > 0
+    || f.labels.length > 0 || f.person.length > 0 || f.computer.length > 0 || f.initiator.length > 0
+    || f.runComputer.length > 0;
+}
+
+/**
+ * Must the board read every closed card? Done on screen, and either a search over them
+ * or a view that cannot say how many are left out (a lane, the merged column, the
+ * workflow's stages). The flat Done column does not: it draws the newest, says how many
+ * more there are and reads them when asked, and the origin chips count the rest from
+ * the server's groups (`doneOrigins`).
+ */
+export function doneNeedsFullRead(v: UnloadedDoneView, searching: boolean): boolean {
+  if (!v.doneShown || v.olderDone <= 0) return false;
+  return searching || unloadedInDoneColumn({ ...v, filtersNarrow: false }) === 0;
+}
+
 export interface UnloadedDoneView {
   /** Closed cards left on the server. */
   olderDone: number;

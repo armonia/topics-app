@@ -537,10 +537,10 @@ function topicBrief(id: string): { name: string | null; kind: ChannelKind | null
   }
 
 
-function openerOf(r: { origin_topic_id?: string | null; created_by_topic_id?: string | null }): { openerTopicId?: string; openerName?: string; openerAgent?: string } {
+function openerOf(r: { origin_topic_id?: string | null; created_by_topic_id?: string | null }, brief: typeof topicBrief = topicBrief): { openerTopicId?: string; openerName?: string; openerAgent?: string } {
     const id = r.origin_topic_id ?? r.created_by_topic_id;
     if (!id) return {};
-    const t = topicBrief(id);
+    const t = brief(id);
     // The always-on agent whose chat opened the card (its home folder says which): the card is that agent's work.
     return t ? { openerTopicId: id, ...(t.name ? { openerName: t.name } : {}), ...(t.agent ? { openerAgent: t.agent } : {}) } : {};
   }
@@ -552,10 +552,10 @@ function openerOf(r: { origin_topic_id?: string | null; created_by_topic_id?: st
    * chat. Only while that chat exists and wears a channel mark: a deleted chat
    * would open a ghost tab, and an ordinary chat is not a channel. Display only.
    */
-  function channelOf(r: { channel_topic_id?: string | null; origin_topic_id?: string | null; created_by_topic_id?: string | null }): { channel?: { topicId: string; name: string; kind: ChannelKind; place?: ChannelPlace; agent?: string } } {
+  function channelOf(r: { channel_topic_id?: string | null; origin_topic_id?: string | null; created_by_topic_id?: string | null }, brief: typeof topicBrief = topicBrief): { channel?: { topicId: string; name: string; kind: ChannelKind; place?: ChannelPlace; agent?: string } } {
     for (const id of [r.channel_topic_id, r.origin_topic_id, r.created_by_topic_id]) {
       if (!id) continue;
-      const t = topicBrief(id);
+      const t = brief(id);
       if (t?.kind) {
         let place: ChannelPlace | null = null;
         try { place = channelPlaceOf(t.name ?? ""); } catch { /* the bridge database is optional */ }

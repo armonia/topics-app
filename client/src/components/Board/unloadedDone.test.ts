@@ -1,7 +1,7 @@
 /** @covers FEEDCOST-02 */
 import { describe, expect, test } from 'bun:test';
 import { NO_FILTERS } from './constants';
-import { filtersNarrowDone, unloadedInDoneColumn, type UnloadedDoneView } from './unloadedDone';
+import { doneNeedsFullRead, filtersNarrowDone, filtersSearchDone, unloadedInDoneColumn, type UnloadedDoneView } from './unloadedDone';
 
 const flat: UnloadedDoneView = { olderDone: 180, doneShown: true, detail: 'grid', grouped: false, single: false, filtersNarrow: false, doneColumns: 1 };
 
@@ -35,5 +35,26 @@ describe('filtersNarrowDone', () => {
     expect(filtersNarrowDone({ ...NO_FILTERS, forYou: true })).toBe(true);
     expect(filtersNarrowDone({ ...NO_FILTERS, needsMe: true })).toBe(true);
     expect(filtersNarrowDone({ ...NO_FILTERS, person: ['Ada'] })).toBe(true);
+  });
+});
+
+describe('when the board must read every closed card', () => {
+  const flat: UnloadedDoneView = { olderDone: 2000, doneShown: true, detail: 'grid', grouped: false, single: false, filtersNarrow: false, doneColumns: 1 };
+  test('the flat Done column opens on the newest ones: no full read', () => {
+    expect(doneNeedsFullRead(flat, false)).toBe(false);
+  });
+  test('«For you» and the origin filters do not search the closed cards', () => {
+    expect(filtersSearchDone({ ...NO_FILTERS, forYou: true, needsMe: true, owners: ['me'], channels: ['x'] })).toBe(false);
+    expect(doneNeedsFullRead({ ...flat, filtersNarrow: true }, filtersSearchDone({ ...NO_FILTERS, forYou: true }))).toBe(false);
+  });
+  test('a search, or a view that cannot place the rest, reads them all', () => {
+    expect(doneNeedsFullRead(flat, filtersSearchDone({ ...NO_FILTERS, text: 'x' }))).toBe(true);
+    expect(doneNeedsFullRead({ ...flat, grouped: true }, false)).toBe(true);
+    expect(doneNeedsFullRead({ ...flat, detail: 'workflow' }, false)).toBe(true);
+    expect(doneNeedsFullRead({ ...flat, doneColumns: 2 }, false)).toBe(true);
+  });
+  test('Done hidden, or nothing left on the server: nothing to read', () => {
+    expect(doneNeedsFullRead({ ...flat, doneShown: false }, true)).toBe(false);
+    expect(doneNeedsFullRead({ ...flat, olderDone: 0 }, true)).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mount } from '../test/reactHarness';
-import { boardApi, type BoardTask } from '../lib/board';
+import { boardApi, type BoardTask, type DoneOrigin } from '../lib/board';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { BOARD_DONE_LIMIT, useBoardFeed, type BoardFeed } from './useBoardFeed';
 import { __resetBoardTasks, patchBoardTask, setBoardTasks } from '../lib/boardTasksStore';
@@ -43,7 +43,8 @@ interface Pending {
   projectId: string;
   archived: boolean;
   doneLimit: number | undefined;
-  resolve: (rows: BoardTask[], doneTotal?: number) => void;
+  doneOrigins: boolean;
+  resolve: (rows: BoardTask[], doneTotal?: number, doneOrigins?: DoneOrigin[]) => void;
   reject: (e: Error) => void;
 }
 
@@ -65,11 +66,11 @@ beforeEach(() => {
   __resetBoardTasks();
   jest.useFakeTimers();
   pending = [];
-  boardApi.listPage = ((projectId: string, opts: { archived?: boolean; doneLimit?: number }) =>
+  boardApi.listPage = ((projectId: string, opts: { archived?: boolean; doneLimit?: number; doneOrigins?: boolean }) =>
     new Promise((resolve, reject) => {
       pending.push({
-        projectId, archived: opts.archived === true, doneLimit: opts.doneLimit, reject,
-        resolve: (rows, doneTotal) => resolve({ tasks: rows, doneTotal: doneTotal ?? null }),
+        projectId, archived: opts.archived === true, doneLimit: opts.doneLimit, doneOrigins: opts.doneOrigins === true, reject,
+        resolve: (rows, doneTotal, doneOrigins) => resolve({ tasks: rows, doneTotal: doneTotal ?? null, doneOrigins: doneOrigins ?? null }),
       });
     })) as typeof boardApi.listPage;
 });
@@ -83,7 +84,7 @@ afterEach(() => {
  * Monta l'hook su una board che si può cambiare da fuori, come fa la pane
  * quando l'utente passa a un altro progetto (o apre l'archivio).
  */
-function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?: boolean }) {
+function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?: boolean; withDoneOrigins?: boolean }) {
   // La sonda pubblica ciò che ha in mano da un EFFETTO, non dal corpo del
   // render: scrivere fuori durante il render è un effetto collaterale, e le
   // regole dei hook lo vietano (giustamente — qui poi girerebbe due volte).
@@ -99,6 +100,7 @@ function mountFeed(first: { projectId: string; showArchived?: boolean; allDone?:
       showArchived: box.query.showArchived,
       onError: (m) => { errors.push(m); },
       allDone: box.query.allDone,
+      withDoneOrigins: first.withDoneOrigins,
     });
     useEffect(() => { box.feed = feed; });
     return null;
@@ -411,6 +413,26 @@ describe('useBoardFeed: the cap holds only while no closed card is on screen', (
     pending[0]!.resolve([task('open'), closed('d1'), closed('d2')], 50);
     await settle();
     expect(f.now().olderDone).toBe(48);
+    f.unmount();
+  });
+
+  test('Done on screen, capped: one read that also asks for the closed cards by origin, and hands them over', async () => {
+    const f = mountFeed({ projectId: 'board-A', withDoneOrigins: true });
+    expect(pending.length).toBe(1);
+    expect(pending[0]!.doneLimit).toBe(BOARD_DONE_LIMIT);
+    expect(pending[0]!.doneOrigins).toBe(true);
+    const groups = [{ createdBy: 'human', assignedTo: null, count: 48 }] as unknown as DoneOrigin[];
+    pending[0]!.resolve([task('open'), closed('d1'), closed('d2')], 50, groups);
+    await settle();
+    jest.advanceTimersByTime(400);
+    expect(pending.length, 'no second read: the answer already carries them').toBe(1);
+    expect(f.now().doneOrigins).toEqual(groups);
+    f.unmount();
+  });
+
+  test('Done hidden: the origins are not asked for', async () => {
+    const f = mountFeed({ projectId: 'board-A' });
+    expect(pending[0]!.doneOrigins).toBe(false);
     f.unmount();
   });
 

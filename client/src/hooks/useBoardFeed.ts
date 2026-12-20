@@ -37,7 +37,7 @@
  * chiamare `flushDeferredRead`.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { boardApi, type BoardTask } from '../lib/board';
+import { boardApi, type BoardTask, type DoneOrigin } from '../lib/board';
 import { createCoalescedReader, type Coalescer } from '../lib/burstCoalescer';
 import {
   hasLoadedBoardTasks, patchBoardTask, requestBoardTasksRefresh,
@@ -66,7 +66,7 @@ const queryKey = (projectId: string, showArchived: boolean) => `${projectId}|${s
  *  query it answers, so an answer to the PREVIOUS board never counts as the
  *  answer to this one. */
 type Outcome =
-  | { key: string; ok: true; rows: readonly BoardTask[]; doneTotal: number | null }
+  | { key: string; ok: true; rows: readonly BoardTask[]; doneTotal: number | null; doneOrigins: readonly DoneOrigin[] | null }
   | { key: string; ok: false; message: string };
 
 export interface BoardFeedOptions {
@@ -80,6 +80,9 @@ export interface BoardFeedOptions {
   /** Project mode: read every closed card, as before the cap (Done on screen, the workflow view).
    *  Off: only the `BOARD_DONE_LIMIT` most recent, which is all a board with Done hidden draws. */
   allDone: boolean;
+  /** Capped read with Done on screen: also ask where the closed cards come from, so the origin chips
+   *  count the whole board without its closed cards (`doneOrigins` of the answer). */
+  withDoneOrigins?: boolean;
 }
 
 export interface BoardFeed {
@@ -100,9 +103,11 @@ export interface BoardFeed {
   flushDeferredRead: () => void;
   /** Closed cards of this board that the capped read left on the server. */
   olderDone: number;
+  /** The board's closed cards grouped by origin, while the read is capped (null: the rows hold every closed card, or none was asked). */
+  doneOrigins: readonly DoneOrigin[] | null;
 }
 
-export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }: BoardFeedOptions): BoardFeed {
+export function useBoardFeed({ mode, projectId, showArchived, onError, allDone, withDoneOrigins = false }: BoardFeedOptions): BoardFeed {
   const isAll = mode === 'all';
   const globalTasks = useBoardTasks(isAll);
   const globalLoaded = useBoardTasksLoaded(isAll);
@@ -123,13 +128,14 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
   // frame" was no. `key` is set to the query the seed answers, so `loading`
   // stays false and the columns keep the geometry the reader left behind; the
   // fetch below leaves anyway and overwrites it.
-  const [own, setOwn] = useState<{ key: string; rows: readonly BoardTask[]; doneTotal?: number | null }>(() => {
+  const [own, setOwn] = useState<{ key: string; rows: readonly BoardTask[]; doneTotal?: number | null; doneOrigins?: readonly DoneOrigin[] | null }>(() => {
     const k = queryKey(projectId, showArchived);
     const cached = readBoardRowsCache(k);
     return cached ? { key: k, rows: cached } : { key: '', rows: [] };
   });
   // Read by the loader when it fires, like the query below.
   const allDoneRef = useRef(allDone);
+  const withOriginsRef = useRef(withDoneOrigins);
   const key = queryKey(projectId, showArchived);
 
   // The query lives in a ref because the reader owns a timer: rebuilding it on
@@ -139,6 +145,7 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
   const queryRef = useRef({ projectId, showArchived });
   useEffect(() => { queryRef.current = { projectId, showArchived }; }, [projectId, showArchived]);
   useEffect(() => { allDoneRef.current = allDone; }, [allDone]);
+  useEffect(() => { withOriginsRef.current = withDoneOrigins; }, [withDoneOrigins]);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
@@ -163,22 +170,22 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
           const loadedKey = queryKey(q.projectId, q.showArchived);
           try {
             const capped = !q.showArchived && !allDoneRef.current;
-            const page = await boardApi.listPage(q.projectId, { archived: q.showArchived, doneLimit: capped ? BOARD_DONE_LIMIT : undefined });
-            return { key: loadedKey, ok: true, rows: page.tasks, doneTotal: page.doneTotal };
+            const page = await boardApi.listPage(q.projectId, { archived: q.showArchived, doneLimit: capped ? BOARD_DONE_LIMIT : undefined, doneOrigins: capped && withOriginsRef.current });
+            return { key: loadedKey, ok: true, rows: page.tasks, doneTotal: page.doneTotal, doneOrigins: page.doneOrigins };
           } catch (e) {
             return { key: loadedKey, ok: false, message: e instanceof Error ? e.message : 'failed to load board' };
           }
         },
         apply: (out) => {
           if (out.ok) {
-            setOwn({ key: out.key, rows: out.rows, doneTotal: out.doneTotal });
+            setOwn({ key: out.key, rows: out.rows, doneTotal: out.doneTotal, doneOrigins: out.doneOrigins });
             writeBoardRowsCache(out.key, out.rows);
             onErrorRef.current(null);
           } else {
             // A failed read still ANSWERS the question: the previous rows stay
             // on screen with the error above them, and the spinner goes. A
             // spinner that never ends is the one state that says nothing.
-            setOwn((prev) => ({ key: out.key, rows: prev.rows, doneTotal: prev.doneTotal }));
+            setOwn((prev) => ({ key: out.key, rows: prev.rows, doneTotal: prev.doneTotal, doneOrigins: prev.doneOrigins }));
             onErrorRef.current(out.message);
           }
         },
@@ -267,6 +274,11 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
   useEffect(() => {
     if (allDone && missingDone) ensure().trigger();
   }, [allDone, missingDone, ensure]);
+  // Done coming on screen over a capped answer that did not ask for the origins: one more capped read, with them.
+  const originsMissing = !isAll && !allDone && withDoneOrigins && own.key === key && typeof own.doneTotal === 'number' && !own.doneOrigins;
+  useEffect(() => {
+    if (originsMissing) ensure().trigger();
+  }, [originsMissing, ensure]);
 
   return {
     tasks: frozen ?? source,
@@ -277,5 +289,6 @@ export function useBoardFeed({ mode, projectId, showArchived, onError, allDone }
     endDrag,
     flushDeferredRead,
     olderDone,
+    doneOrigins: !isAll && own.key === key && !allDone ? own.doneOrigins ?? null : null,
   };
 }

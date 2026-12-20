@@ -9,6 +9,9 @@ import { type Neighbour } from "../../shared/task-similarity";
 import type { TaskComment, BoardSettings, TaskWeight, GlobalDispatchCap, GlobalCapPatch, TaskActionOrigin } from "../../shared/board";
 import type { Task, CreateTaskInput, UpdateTaskPatch, ListTasksInput } from "./task-shapes";
 
+/** One origin of closed cards: the fields the board's origin chips read, and how many cards have them. */
+export type DoneOrigin = Pick<Task, "createdBy" | "scheduled" | "assignedTo" | "channel" | "openerAgent" | "openerTopicId"> & { count: number };
+
 export interface ServiceOpts {
   now?: () => string;
   uuid?: () => string;
@@ -85,6 +88,14 @@ export interface TaskService {
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;
+  /**
+   * The closed cards `countDone` counts, grouped by what the origin chips read
+   * (who follows the card, which channel it came from): one stand-in per
+   * distinct origin with its count, never one row per card. The client counts
+   * chips on these and on the open cards, and gets the numbers of the full list
+   * without the full list.
+   */
+  doneOrigins(input: ListTasksInput): DoneOrigin[];
   /**
    * Le board che hanno almeno una radice in coda: SOLO gli id, non i task.
    *
