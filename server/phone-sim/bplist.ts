@@ -1,6 +1,6 @@
 /** Minimal binary plist codec: only the types the WebKit Remote Inspector protocol uses. */
 
-export function encodeBinaryPlist(root: unknown): Buffer {
+export function encodeProperties(root: unknown): Buffer {
   let next = 0;
   const chunks: Buffer[] = [];
   const offsets: number[] = [];
@@ -59,36 +59,36 @@ export function encodeBinaryPlist(root: unknown): Buffer {
   return Buffer.concat([Buffer.from("bplist00"), ...chunks, table, trailer]);
 }
 
-export function decodeBinaryPlist(buf: Buffer): unknown {
-  if (buf.subarray(0, 8).toString() !== "bplist00") throw new Error("not a binary plist");
-  const t = buf.subarray(buf.length - 32);
+export function decodeProperties(bytes: Buffer): unknown {
+  if (bytes.subarray(0, 8).toString() !== "bplist00") throw new Error("not a binary plist");
+  const t = bytes.subarray(bytes.length - 32);
   const offSize = t[6];
   const refSize = t[7];
   const count = Number(t.readBigUInt64BE(8));
   const top = Number(t.readBigUInt64BE(16));
   const tableAt = Number(t.readBigUInt64BE(24));
-  const readUInt = (at: number, size: number) => { let n = 0; for (let i = 0; i < size; i++) n = n * 256 + buf[at + i]; return n; };
+  const readUInt = (at: number, size: number) => { let n = 0; for (let i = 0; i < size; i++) n = n * 256 + bytes[at + i]; return n; };
   const offsetOf = (i: number) => readUInt(tableAt + i * offSize, offSize);
   const lenAt = (at: number): { len: number; start: number } => {
-    const low = buf[at] & 0xf;
+    const low = bytes[at] & 0xf;
     if (low !== 0xf) return { len: low, start: at + 1 };
-    const size = 1 << (buf[at + 1] & 0xf);
+    const size = 1 << (bytes[at + 1] & 0xf);
     return { len: readUInt(at + 2, size), start: at + 2 + size };
   };
   void count;
   const parse = (i: number): unknown => {
     const at = offsetOf(i);
-    const tag = buf[at] >> 4;
-    const low = buf[at] & 0xf;
+    const tag = bytes[at] >> 4;
+    const low = bytes[at] & 0xf;
     switch (tag) {
       case 0x0: return low === 9 ? true : low === 8 ? false : null;
-      case 0x1: { const size = 1 << low; return size > 6 ? Number(buf.readBigInt64BE(at + 1)) : readUInt(at + 1, size); }
-      case 0x2: return low === 3 ? buf.readDoubleBE(at + 1) : buf.readFloatBE(at + 1);
-      case 0x3: return buf.readDoubleBE(at + 1);
-      case 0x4: { const { len, start } = lenAt(at); return Buffer.from(buf.subarray(start, start + len)); }
-      case 0x5: { const { len, start } = lenAt(at); return buf.toString("ascii", start, start + len); }
-      case 0x6: { const { len, start } = lenAt(at); return Buffer.from(buf.subarray(start, start + len * 2)).swap16().toString("utf16le"); }
-      case 0x8: return buf.toString("hex", at + 1, at + 1 + low + 1);
+      case 0x1: { const size = 1 << low; return size > 6 ? Number(bytes.readBigInt64BE(at + 1)) : readUInt(at + 1, size); }
+      case 0x2: return low === 3 ? bytes.readDoubleBE(at + 1) : bytes.readFloatBE(at + 1);
+      case 0x3: return bytes.readDoubleBE(at + 1);
+      case 0x4: { const { len, start } = lenAt(at); return Buffer.from(bytes.subarray(start, start + len)); }
+      case 0x5: { const { len, start } = lenAt(at); return bytes.toString("ascii", start, start + len); }
+      case 0x6: { const { len, start } = lenAt(at); return Buffer.from(bytes.subarray(start, start + len * 2)).swap16().toString("utf16le"); }
+      case 0x8: return bytes.toString("hex", at + 1, at + 1 + low + 1);
       case 0xa: case 0xc: {
         const { len, start } = lenAt(at);
         return Array.from({ length: len }, (_, k) => parse(readUInt(start + k * refSize, refSize)));

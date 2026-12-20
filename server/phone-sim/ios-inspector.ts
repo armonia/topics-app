@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "crypto";
 import { connect } from "net";
-import { decodeBinaryPlist, encodeBinaryPlist } from "./bplist";
+import { decodeProperties, encodeProperties } from "./bplist";
 
 export interface ConsoleCapture {
   /** The page the lines come from (its URL as the inspector reports it). */
@@ -35,7 +35,7 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
     const sender = randomUUID().toUpperCase();
     const sock = connect(socketPath);
     const lines: string[] = [];
-    let buf = Buffer.alloc(0);
+    let inbox = Buffer.alloc(0);
     let app = "";
     let page = 0;
     let pageUrl = "";
@@ -51,7 +51,7 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
       if (err) reject(err); else resolve({ page: pageUrl, lines });
     };
     const send = (selector: string, argument: Record<string, unknown>) => {
-      const body = encodeBinaryPlist({ __selector: selector, __argument: argument });
+      const body = encodeProperties({ __selector: selector, __argument: argument });
       const head = Buffer.alloc(4);
       head.writeUInt32BE(body.length);
       sock.write(Buffer.concat([head, body]));
@@ -95,13 +95,13 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
       send("_rpc_getConnectedApplications:", { WIRConnectionIdentifierKey: conn });
     });
     sock.on("data", (d) => {
-      buf = Buffer.concat([buf, d]);
-      while (buf.length >= 4) {
-        const n = buf.readUInt32BE(0);
-        if (buf.length < 4 + n) break;
+      inbox = Buffer.concat([inbox, d]);
+      while (inbox.length >= 4) {
+        const n = inbox.readUInt32BE(0);
+        if (inbox.length < 4 + n) break;
         let m: Msg;
-        try { m = decodeBinaryPlist(buf.subarray(4, 4 + n)) as Msg; } catch { buf = buf.subarray(4 + n); continue; }
-        buf = buf.subarray(4 + n);
+        try { m = decodeProperties(inbox.subarray(4, 4 + n)) as Msg; } catch { inbox = inbox.subarray(4 + n); continue; }
+        inbox = inbox.subarray(4 + n);
         const a = m.__argument ?? {};
         if (m.__selector === "_rpc_applicationSentListing:" && !page) {
           const listing = (a.WIRListingKey ?? {}) as Listing;
