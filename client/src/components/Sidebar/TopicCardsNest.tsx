@@ -70,7 +70,7 @@ const BUTTON_PAD = 8;
 // Safety net: if the board never says it opened the card, the chat is asked anyway.
 const CHAT_FOCUS_FALLBACK_MS = 3000;
 
-export function openCardWithChat(taskId: string, topicId: string): void {
+function openCardWithChat(taskId: string, topicId: string): void {
   // The board holds the focus until it announces the card is open
   // (`topics:task-opened`): asking for the chat before that, the board wins.
   let done = false;

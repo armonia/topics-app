@@ -8,7 +8,7 @@
  *
  * @covers LAYOUT-43
  */
-import { copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -17,7 +17,6 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
 import { projectIdForPath } from "../../shared/board";
 import { videoAt } from "./video-evidence";
-import { mkdirSync } from "node:fs";
 
 hermetic(test);
 const VIEWPORT = { width: 1440, height: 900 };
