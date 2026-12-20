@@ -256,7 +256,7 @@ const NODE_RETRY_MINUTES = 5;
 const NODE_LEFT_NOTE = "Tolta dal nodo bloccato";
 const CLOUD_PACE_LEFT_NOTE = "Tolta dal cloud sopra il ritmo";
 /** Minutes a card may wait on the cloud's pace brake before it leaves the cloud (`TOPICS_CLOUD_PACE_RELEASE_MINUTES`, 0 = at once). */
-function cloudPaceReleaseMs(): number {
+export function cloudPaceReleaseMs(): number {
   const raw = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
   const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
   return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
@@ -1122,7 +1122,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     settings: { effort: string; model?: string; timeoutMin: number },
   ): Promise<void> | null {
     const claimedTask = svc.get(taskId)?.task;
-    if (!claimedTask?.machineId || claimedTask.machineId === localMachineId()) return null;
+    // A card naming a registry agent runs in that agent's workspace on THIS machine (SCHED-14), whatever machine the board defaults to.
+    if (!claimedTask?.machineId || claimedTask.agentId || claimedTask.machineId === localMachineId()) return null;
     // Its run is over and its visual proof is being written: launching it now would start the work over.
     if (proving.has(taskId)) return Promise.resolve();
     if (!host.client) {
