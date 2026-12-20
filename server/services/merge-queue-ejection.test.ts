@@ -1,6 +1,8 @@
 /**
  * Whose red is a merge group ejection? The jobs of run 50617962556 (20/12, group of #4837, card c31f524e)
  * are the real `gh api repos/armonia/topics-app/actions/runs/50617962556/jobs` answer, kept as a sample.
+ *
+ * @covers LAND-23
  */
 import { describe, expect, test } from "bun:test";
 import { classifyEjection } from "./merge-queue-ejection";
