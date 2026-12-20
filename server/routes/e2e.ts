@@ -150,6 +150,20 @@ import { setCloudRefusalHold } from "../services/dispatch-block-signal";
 
 /** The `sleep` children `POST /api/test/session-usage` spawned (a bun process holding memory), by session key. */
 const e2eSessionChildren = new Map<string, { pid: number; kill: () => void }>();
+/** The session keys whose CLI pid a test route registered (the child above, or the server itself for a background shell). */
+const e2eCliKeys = new Set<string>();
+
+/**
+ * What the hermetic boundary takes back: the children the test routes spawned and every CLI pid they registered.
+ * A pid left behind is not harmless: the server's own pid registered as a dead session's CLI makes the server a
+ * head of that session, so the process attribution no longer shares it between the live sessions of the next file.
+ */
+function releaseE2eSessionPids(): void {
+  for (const child of e2eSessionChildren.values()) child.kill();
+  e2eSessionChildren.clear();
+  for (const key of e2eCliKeys) clearSessionCliPid(key);
+  e2eCliKeys.clear();
+}
 
 /** Attivo solo dove `start-test-server.sh` lo dichiara. */
 export function e2eRoutesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -264,6 +278,8 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       // that shows the pairing screen leaves one pending, and every later file
       // would open under the approval card that covers the bottom-right corner.
       __resetPendingForTests();
+      // The session pids and children the test routes registered for the file that ends.
+      releaseE2eSessionPids();
       const snap = loadBaseline();
       if (!snap) {
         // Meglio un errore esplicito che un reset silenziosamente saltato: chi
@@ -408,6 +424,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         // dichiara un padre vivo (il server stesso) invece di disarmare lo
         // sweep, così il test cammina sulla strada di produzione.
         setSessionCliPid(body.sessionKey, process.pid);
+        e2eCliKeys.add(body.sessionKey);
         registerBackgroundShell({
           sessionKey: body.sessionKey,
           topicId: body.topicId ?? null,
@@ -463,6 +480,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         const child = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore", stderr: "ignore" });
         e2eSessionChildren.set(body.sessionKey, child);
         setSessionCliPid(body.sessionKey, child.pid);
+        e2eCliKeys.add(body.sessionKey);
       }
       if (body.input || body.output || body.cacheRead) {
         recordTurnUsage(body.sessionKey, {
