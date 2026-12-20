@@ -88,7 +88,13 @@ describe("with a real listener on the preferred port", () => {
     // A child process: the module reads its environment once, at load.
     const holder = createServer();
     servers.push(holder);
-    await new Promise<void>((resolve) => holder.listen(13334, "0.0.0.0", resolve)).catch(() => {});
+    // On a shared CI host another runner may already hold 13334: listen() then
+    // emits "error" (it never rejects), so without this handler the test died on
+    // EADDRINUSE instead of taking the "held by someone else" branch below.
+    await new Promise<void>((resolve) => {
+      holder.once("error", () => resolve());
+      holder.listen(13334, "0.0.0.0", () => resolve());
+    });
     const held13334 = holder.listening;
     const env: Record<string, string | undefined> = { ...process.env };
     delete env.E2E_PORT;
