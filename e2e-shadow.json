@@ -12180,6 +12180,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
       "shard": "5",
       "at": "2026-12-20T15:51:02.949Z"
+    },
+    {
+      "file": "ask-user-question.spec.ts",
+      "title": "\"Other\": il testo libero torna al bridge come risposta",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13921/\", waiting until \"load\"",
+      "sha": "55ab98c53e8eb30b56ed3c6879d6573af01b016d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643701976",
+      "shard": "7",
+      "at": "2026-12-20T15:43:11.220Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13920/api/hub/contesto\",\n+   \"request http://localhost:13920/api/hub/hub-config\",\n+ ]",
+      "sha": "55ab98c53e8eb30b56ed3c6879d6573af01b016d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643701976",
+      "shard": "7",
+      "at": "2026-12-20T15:43:11.220Z"
+    },
+    {
+      "file": "sidebar-cards-chip.spec.ts",
+      "title": "a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: opening: frames between the two heights [40,40,40,83,122,127,128,128,128,128,128,128,128,128,128,128,128]\n\nexpect(received).toBeGreaterThanOrEqual(expected)\n\nExpected: >= 3\nReceived:    2",
+      "sha": "55ab98c53e8eb30b56ed3c6879d6573af01b016d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643701976",
+      "shard": "1",
+      "at": "2026-12-20T15:54:58.569Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-04: in fondo alla colonna l'ultima card ha spazio sotto, anche quando la banda cresce",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "55ab98c53e8eb30b56ed3c6879d6573af01b016d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643701976",
+      "shard": "1",
+      "at": "2026-12-20T15:54:58.569Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"5e386729-68b5-4b1c-aacf-2947abf3a59a\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"5e386729-68b5-4b1c-aacf-2947abf3a59a\"]')",
+      "sha": "55ab98c53e8eb30b56ed3c6879d6573af01b016d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643701976",
+      "shard": "5",
+      "at": "2026-12-20T15:42:26.506Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "55ab98c53e8eb30b56ed3c6879d6573af01b016d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643701976",
+      "shard": "5",
+      "at": "2026-12-20T15:42:26.506Z"
     }
   ]
 }
