@@ -1416,6 +1416,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const task = svc.get(taskId)?.task;
     if (!task) return;
     const branch = report.deliveryBranch;
+    // The round's branch is the card's own from the first moment its name is known, even when
+    // this delivery never reaches review (empty, plant failed, red checks): the land would
+    // otherwise count the branch left behind as another session's work.
+    if (branch) {
+      try { svc.rememberAttemptBranch(taskId, branch); }
+      catch (err) { log(`node: round branch ${branch} not registered on ${taskId}`, err); }
+    }
     let planted: PlantBranchResult = {
       planted: false, commit: null, commitCount: 0, reason: report.reason || "il nodo non ha consegnato nessun ramo",
     };

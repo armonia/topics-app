@@ -25,3 +25,34 @@ export function collectCardOwnBranches(src: CardOwnBranchSources): string[] {
   const named = [...src.attemptBranches, ...src.deliveryBranches, ...children];
   return [...new Set(named.filter((b): b is string => typeof b === "string" && b.length > 0))];
 }
+
+/** What the production wiring reads to name a card's branches: the task row, its attempts, its worktree, its agent chats. */
+export interface CardOwnBranchWiring {
+  getTask: (taskId: string) => {
+    deliveryBranch?: string | null;
+    priorBranch?: string | null;
+    pastDeliveryBranches?: string[] | null;
+    assignedTopicId?: string | null;
+    chatId?: string | null;
+  } | null | undefined;
+  attemptBranches: (taskId: string) => Array<string | null | undefined>;
+  worktreeBranch: (taskId: string) => string | null | undefined;
+  sessionKeyOfTopic: (topicId: string) => string | null | undefined;
+  childBranchesOf: (sessionKey: string) => Array<string | null | undefined>;
+}
+
+/**
+ * The card's own branches as the land asks for them (`ownBranches`): attempt branches, delivery
+ * pointers (current, prior, past: a round registers its branch there as soon as a node reports it,
+ * delivered or not) and the worktree branch. One function so the boot and its test share it.
+ */
+export function cardOwnBranchesOf(wiring: CardOwnBranchWiring, taskId: string): string[] {
+  const task = wiring.getTask(taskId);
+  return collectCardOwnBranches({
+    attemptBranches: wiring.attemptBranches(taskId),
+    deliveryBranches: [task?.deliveryBranch, task?.priorBranch, ...(task?.pastDeliveryBranches ?? []), wiring.worktreeBranch(taskId)],
+    // The chat the dispatcher holds is cleared on release, `chatId` keeps the last one.
+    agentSessionKeys: [task?.assignedTopicId, task?.chatId].map((id) => (id ? wiring.sessionKeyOfTopic(id) : null)),
+    childBranchesOf: wiring.childBranchesOf,
+  });
+}

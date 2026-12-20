@@ -25,7 +25,7 @@ import { integrationBranchSync } from "../services/integration-branch";
 import { branchExistsInRepo, resolveCommit, worktreeDiffStat } from "../services/branch-status";
 import { deliveryPointer, resolveMainRef } from "../services/own-commits";
 import { resolveDeliveryReference } from "../services/task-delivery-reference";
-import { collectCardOwnBranches } from "../services/card-own-branches";
+import { cardOwnBranchesOf } from "../services/card-own-branches";
 import { subagentBranchesOf } from "../lib/subagent-store";
 import { getDatabase } from "../db";
 import { resolveDeliveryBranch, type DeliveryBranchDeps } from "../services/delivery-branch-ref";
@@ -465,15 +465,14 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
    * (14/11, 19d684fb and 30f7c880).
    */
   function cardOwnBranches(taskId: string): string[] {
-    const task = dispatcherSvc.get(taskId)?.task;
     const db = getDatabase();
-    return collectCardOwnBranches({
-      attemptBranches: taskAttemptStore.list(taskId).map((a) => a.branch),
-      deliveryBranches: [task?.deliveryBranch, task?.priorBranch, ...(task?.pastDeliveryBranches ?? []), worktreeOfTask(taskId)?.branchName],
-      // The chat the dispatcher holds is cleared on release, `chatId` keeps the last one.
-      agentSessionKeys: [task?.assignedTopicId, task?.chatId].map((id) => (id ? ctx.getTopicById(id)?.sessionKey : null)),
+    return cardOwnBranchesOf({
+      getTask: (id) => dispatcherSvc.get(id)?.task,
+      attemptBranches: (id) => taskAttemptStore.list(id).map((a) => a.branch),
+      worktreeBranch: (id) => worktreeOfTask(id)?.branchName,
+      sessionKeyOfTopic: (id) => ctx.getTopicById(id)?.sessionKey,
       childBranchesOf: (key) => subagentBranchesOf(db, key),
-    });
+    }, taskId);
   }
 
 
