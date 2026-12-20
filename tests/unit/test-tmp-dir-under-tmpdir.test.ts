@@ -6,6 +6,8 @@
  * base was a hard-coded `/tmp/topics-test`. With two runs on one host, one run's
  * `/tmp/topics-test/primary-a-gYUIHm` appeared in the real temp folder of the
  * other while it was judging it, and the unit job went red with no red test.
+ *
+ * @covers GATE-13
  */
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -15,30 +17,30 @@ import { testTmpDir } from "../integration/helpers";
 import { LEGACY_TEST_TMP_BASE, testTmpBase } from "../helpers/test-tmp-base";
 import { orphanGuardDir } from "../helpers/orphan-guard";
 
-const savedTmpdir = process.env.TMPDIR;
+const savedTempEnv = process.env.TMPDIR;
 const made: string[] = [];
 
 afterEach(() => {
-  if (savedTmpdir === undefined) delete process.env.TMPDIR;
-  else process.env.TMPDIR = savedTmpdir;
+  if (savedTempEnv === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = savedTempEnv;
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function privateTmpdir(): string {
+function privateTempRoot(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "tmpdir-base-")));
   made.push(dir);
   return dir;
 }
 
 test("with TMPDIR set, the root is born under TMPDIR", () => {
-  const scratch = privateTmpdir();
+  const scratch = privateTempRoot();
   process.env.TMPDIR = scratch;
   const root = testTmpDir("under-tmpdir");
   expect(root.startsWith(scratch + sep)).toBe(true);
 });
 
 test("the orphan guard registry sits under the same base", () => {
-  const scratch = privateTmpdir();
+  const scratch = privateTempRoot();
   process.env.TMPDIR = scratch;
   expect(orphanGuardDir().startsWith(scratch + sep)).toBe(true);
 });
