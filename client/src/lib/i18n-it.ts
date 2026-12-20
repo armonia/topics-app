@@ -3959,6 +3959,8 @@ const IT: Dict = {
   'ask.submitFailed': 'Invio fallito',
   'ask.jsonPlaceholder': 'Valore JSON (o testo semplice)...',
   'goal.edit': 'Cambia obiettivo',
+  'goal.hide': 'Nascondi la barra dell\u2019obiettivo',
+  'goal.show': 'Mostra la barra dell\u2019obiettivo',
   'goal.achieved': 'Obiettivo raggiunto',
   'openQuestion.title': 'Domanda per te',
   'openQuestion.answer': 'Risposta alla domanda aperta {id} «{question}»: {answer}',

@@ -191,6 +191,43 @@ test.describe("Obiettivo della chat", () => {
     expect(after.goal.steps.length).toBe(4);
   });
 
+  test("la striscia dell'obiettivo si nasconde per chat, resta nascosta al reload e si riapre", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "CTX-GOAL-03" });
+    await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Obiettivo da nascondere" } });
+
+    await openChat(page, chatPage);
+    const bar = page.getByTestId("goal-bar");
+    await expect(bar).toBeVisible({ timeout: 10_000 });
+
+    // Il chevron apre i passi e la scelta sopravvive al reload.
+    const toggle = bar.getByTestId("goal-bar-toggle");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await page.reload();
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await expect(page.getByTestId("goal-bar-toggle")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+
+    // Nasconde l'intera striscia: resta solo l'icona per riaprirla.
+    await page.getByTestId("goal-hide").click();
+    await expect(page.getByTestId("goal-bar")).toHaveCount(0);
+    await expect(page.getByTestId("goal-bar-show")).toBeVisible();
+
+    // Solo la vista: il modello continua a ricevere l'obiettivo.
+    const block = (await systemBlocks(request)).find((b) => b.id === "synthetic:goal");
+    expect(block?.content).toContain("Obiettivo da nascondere");
+
+    // Dopo il reload è ancora nascosta.
+    await page.reload();
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await expect(page.getByTestId("goal-bar-show")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("goal-bar")).toHaveCount(0);
+
+    // E si riapre.
+    await page.getByTestId("goal-bar-show").click();
+    await expect(page.getByTestId("goal-bar")).toContainText("Obiettivo da nascondere");
+    await expect(page.getByTestId("goal-bar-show")).toHaveCount(0);
+  });
+
   test("/goal fatto chiude: via la barra, via il blocco dal contesto", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "CTX-GOAL-01" });
     await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Chiudere questo giro" } });

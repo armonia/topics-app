@@ -3616,6 +3616,8 @@ const EN = {
   'ask.submitFailed': 'Submission failed',
   'ask.jsonPlaceholder': 'JSON value (or plain text)...',
   'goal.edit': 'Change the goal',
+  'goal.hide': 'Hide the goal bar',
+  'goal.show': 'Show the goal bar',
   'goal.achieved': 'Goal reached',
   'openQuestion.title': 'Question for you',
   'openQuestion.answer': 'Answer to open question {id} «{question}»: {answer}',
