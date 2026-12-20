@@ -176,13 +176,9 @@ describe("PERSON-SIG-06: the board's reserved controls", () => {
     return { id: task.id, comment, saved };
   }
 
-  test("the sight-ok: an ok on a card in review needs the signature; the same word on a card not in review is a plain comment", async () => {
+  test("the sight-ok: an ok on a card in review asks for no signature; the same word on a card not in review is a plain comment", async () => {
     const review = await cardIn("review");
-    const refused = await review.comment("ok", false);
-    expect(refused.status).toBe(403);
-    expect(((await refused.json()) as { code: string }).code).toBe("person_only");
-    expect(review.saved("ok")).toBe(false);
-    expect((await review.comment("ok", true)).status).not.toBe(403);
+    expect((await review.comment("ok", false)).status).not.toBe(403);
     expect(review.saved("ok")).toBe(true);
 
     const working = await cardIn("in_progress");

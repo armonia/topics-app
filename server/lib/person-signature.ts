@@ -133,6 +133,15 @@ export function isVerifiedPerson(req: Request, db: Database | null | undefined, 
   return verdict;
 }
 
+/**
+ * Is this request the person's by the interface alone (no agent credential, no signature)? For the oks on
+ * cards: the board closes them under its own name and an ok from the person's screens asks for nothing more
+ * (card b08e24b5). Actions that widen the agents' permissions never use this: they use `isVerifiedPerson`.
+ */
+export function isPersonByInterface(req: Request, db: Database | null | undefined, home: string = topicsHome()): boolean {
+  return resolveRequestSigner(req, db, home).kind === "human";
+}
+
 /** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
 const PERSON_ONLY_CODE = "person_only";
 export function personOnlyBody(what: string): { error: string; code: string } {
