@@ -45,6 +45,7 @@
  * size, which no attribute can say.
  *
  * @covers KANBAN-79
+ * @covers MACHINE-60
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -514,5 +515,63 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await page.setViewportSize({ width: 1440, height: 800 });
     await expect(page.getByTestId("board-brake-band")).toHaveCount(0);
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
+  });
+  test("GAUGE-CQ: heavy checks waiting show the queue chip beside the gauge", async ({ page }) => {
+    await stubMachine(page, 2);
+    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: 18, load1: 3.2, running: 2,
+          machineCpuPct: 41, machineMemPct: 44, oursCores: 1.2, budgetCores: 6,
+          budgetShare: 0.6, budgetCoreUnits: 7.2, usableCoreUnits: 7.2,
+          usedCoreUnits: 1.2, usedMemGB: 4, otherCoreUnits: 1, frozen: 0,
+          reason: "12 core, base 4",
+          checkQueue: { waiting: 3, running: 1, waitingMemMB: 3072 },
+        }),
+      }));
+    await page.goto("/");
+    await openBoard(page);
+    const chip = column(page).getByTestId("check-queue-weight");
+    await expect(chip).toHaveText("3 in coda · 3.0 GB"); // allow-italian: quotes the UI text
+    const box = await chip.boundingBox();
+    expect(box?.height ?? 99).toBeLessThan(24); // chip is one line
+    // The whole header, not just the chip: one row, label/gauge/count inside it, chip below it.
+    const head = await header(page).boundingBox();
+    expect(head?.height ?? 999).toBeLessThan(48);
+    const count = await column(page).getByTestId("kanban-column-count-in_progress").boundingBox();
+    expect((count?.x ?? 0) + (count?.width ?? 0)).toBeLessThanOrEqual((head?.x ?? 0) + (head?.width ?? 0) + 0.5);
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0) - 1);
+    // The proof shows header AND chip: clip from the header's top to the chip's bottom.
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await expect(header(page)).toBeInViewport({ ratio: 1 });
+    const h = (await header(page).boundingBox())!;
+    const c = (await chip.boundingBox())!;
+    await page.screenshot({
+      path: join(SHOTS, "11-check-queue.png"),
+      clip: { x: h.x, y: h.y, width: h.width, height: c.y + c.height + 4 - h.y },
+    });
+  });
+
+  test("GAUGE-CQ0: nothing waiting: no queue chip", async ({ page }) => {
+    await stubMachine(page, 2);
+    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: 18, load1: 3.2, running: 2,
+          machineCpuPct: 41, machineMemPct: 44, oursCores: 1.2, budgetCores: 6,
+          budgetShare: 0.6, budgetCoreUnits: 7.2, usableCoreUnits: 7.2,
+          usedCoreUnits: 1.2, usedMemGB: 4, otherCoreUnits: 1, frozen: 0,
+          reason: "12 core, base 4",
+          checkQueue: { waiting: 0, running: 1, waitingMemMB: 0 },
+        }),
+      }));
+    await page.goto("/");
+    await openBoard(page);
+    await expect(word(page)).toBeVisible();
+    await expect(column(page).getByTestId("check-queue-weight")).toHaveCount(0);
   });
 });

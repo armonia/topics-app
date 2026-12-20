@@ -50,7 +50,9 @@ env:
   # Every build and server in this job shows this number instead of package.json:
   # a release bump would otherwise change pixels on every screen with the version.
   TOPICS_PINNED_APP_VERSION: 0.0.0-test
-  UPDATE: ${{ (github.event_name == 'workflow_dispatch' && inputs.update) || contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') }}
+  UPDATE: ${{ (github.event_name == 'workflow_dispatch' && inputs.update) || (contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') && !startsWith(github.head_ref, 'topics/')) }}
+  # On a card branch the label does not switch the comparison off: `screens` compares, and `regenerate` commits the baselines it finds different.
+  LABEL_AUTHORISES: ${{ contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') && startsWith(github.head_ref, 'topics/') }}
 
 jobs:
   screens:
@@ -169,7 +171,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git status --porcelain tests/visual/__screenshots__ | awk '{print $2}' | sed 's#.*__screenshots__/##' > changed.txt
           # Only the screens the PR declared (tests/visual/expected-changes.txt) may move; one outside the list is a regression and the red stays.
-          if bun run scripts/visual-expected.ts changed.txt tests/visual/expected-changes.txt > verdict.json; then
+          if [ "$LABEL_AUTHORISES" = true ] || bun run scripts/visual-expected.ts changed.txt tests/visual/expected-changes.txt > verdict.json; then
             echo "regenerated=true" >> "$GITHUB_OUTPUT"
             mkdir -p out/shots out/list
             while read -r f; do mkdir -p "out/shots/$(dirname "$f")"; cp "tests/visual/__screenshots__/$f" "out/shots/$f"; done < changed.txt
@@ -226,6 +228,8 @@ jobs:
           git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline rifatte dalla CI" -m "Schermi cambiati in modo voluto dalla card:"$'\n'"$changed"
           git push -q origin "HEAD:$BRANCH"
           pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
+          # The request is spent with the baselines: it must not follow the card to its next pull request.
+          [ -z "$pr" ] || gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label aggiorna-screenshot || true
           [ -z "$pr" ] || gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rifatte dalla CI su questo ramo, solo per questi schermi (prima/dopo/diff nel commento sopra). Il confronto riparte da solo sul commit nuovo."$'\n\n'"$changed"
 
   publish:

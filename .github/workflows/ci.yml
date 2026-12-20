@@ -984,6 +984,19 @@ jobs:
       # (`scripts/english-words.txt`), which is why no install step is needed
       # and why the verdict is the same on every machine.
 
+      # Merge group: the shared budgets (bloat, bundle) judge the growth a PR brings against the commit the group
+      # sits on (it holds the groups ahead), not against main, or a PR behind a client PR inherits that PR's growth.
+      # The two variables reach every later step of the job; elsewhere they stay unset and origin/main applies.
+      - name: Judge the shared budgets against the merge group base
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          GROUP_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+        run: |
+          if [ -z "$GROUP_BASE_SHA" ]; then echo "not a merge group: the budgets judge against origin/main"; exit 0; fi
+          git fetch --no-tags --depth=2 origin "$GROUP_BASE_SHA"
+          echo "BLOAT_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"
+          echo "BUNDLE_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"
+
       - name: Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
@@ -2031,6 +2044,7 @@ jobs:
         # the diff reaches (plus a fixed smoke and `playwright test --only-changed`), and
         # the plan holds only those. Whatever it cannot link, or whatever fails, leaves the
         # whole tier. The push to main always plans the whole tier.
+        # E2E_TIER=pr also leaves out the specs of scripts/e2e-quarantine.json (they run in e2e-nightly.yml).
         run: |
           only=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
