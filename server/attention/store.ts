@@ -1268,6 +1268,7 @@ export interface AttentionBootReader {
  * recomposes everything with `live: false`. By section 4.1 no epoch is born
  * of the same facts; with an empty table only what is true now lights up.
  */
+/** @internal The synchronous form, kept for tests; the boot uses the yielding one. */
 export function recomposeAttentionOnBoot(reader: AttentionBootReader = {}): void {
   for (const _ of recomposeSteps(reader)) { /* run to the end, no pause */ }
 }
