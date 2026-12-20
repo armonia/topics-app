@@ -122,6 +122,29 @@ interface Result {
   stream?: StreamResult;
 }
 
+/** The most the measured load may stretch the limits (x2). Past it a red is a red: the budget is never raised blindly. */
+const LOAD_STRETCH_CAP = 2;
+
+/**
+ * HOW MUCH THE MACHINE'S LOAD STRETCHES A MEASUREMENT, measured and not guessed.
+ * The probe asks for 5 ms of this process's own CPU time, 40 times, and divides the wall time it
+ * took by the CPU time it got: 1.0 on an idle box, ~2 when two runnable threads share each core
+ * (a CI runner at load 29-110 on 16 cores). A gesture is slowed by the same factor, because it is
+ * CPU work that waits for its core. (A sleeping thread would not do: the scheduler wakes sleepers
+ * first, so a sleep reads ~0 ms even at load 9 on 4 cores.) Both limits are multiplied by it,
+ * capped at `LOAD_STRETCH_CAP`, and the figure is printed with the verdict.
+ */
+export function measureLoadStretch(samples = 40, cpuMs = 5): number {
+  const cpuNow = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+  const wallStart = performance.now(); const cpuStart = cpuNow();
+  for (let i = 0; i < samples; i++) {
+    const cpu0 = cpuNow();
+    while (cpuNow() - cpu0 < cpuMs) { /* spin: wall time passes faster than CPU time when the core is shared */ }
+  }
+  const stretch = (performance.now() - wallStart) / Math.max(1, cpuNow() - cpuStart);
+  return Math.min(LOAD_STRETCH_CAP, Math.max(1, Math.round(stretch * 100) / 100));
+}
+
 function main(): number {
   const args = process.argv.slice(2);
   const noRun = args.includes("--no-run");
@@ -166,6 +189,11 @@ function main(): number {
   const budget = (JSON.parse(readFileSync(BUDGET_PATH, "utf8")) as Budget).budget;
   const result = JSON.parse(readFileSync(RESULT_PATH, "utf8")) as Result;
 
+  // The stretch is read right after the run, while the load that disturbed it is still there. An
+  // injected stall (`--stall`) is judged strictly: it is the lever that proves the gate goes red.
+  const stretch = stallMs > 0 ? 1 : measureLoadStretch();
+  const medianLimit = budget.medianMs * stretch;
+  const maxLimit = budget.maxMs * stretch;
   const rows: string[] = [];
   const failures: string[] = [];
   const missing: string[] = [];
@@ -176,8 +204,8 @@ function main(): number {
       rows.push(pad(gesture.label, 18) + "  -  not measured");
       continue;
     }
-    const overMedian = measured.medianMs > budget.medianMs;
-    const overMax = measured.maxMs > budget.maxMs;
+    const overMedian = measured.medianMs > medianLimit;
+    const overMax = measured.maxMs > maxLimit;
     const mark = overMedian || overMax ? "FAIL" : "ok  ";
     rows.push(
       `${pad(gesture.label, 18)}${pad(`${measured.medianMs} ms`, 12)}` +
@@ -185,13 +213,13 @@ function main(): number {
     );
     if (overMedian) {
       failures.push(
-        `${gesture.label}: ${measured.medianMs}ms median, budget ${budget.medianMs}ms ` +
+        `${gesture.label}: ${measured.medianMs}ms median, limit ${medianLimit.toFixed(0)}ms (budget ${budget.medianMs}ms x ${stretch} load) ` +
           `(samples ${measured.samples.join(", ")})`,
       );
     }
     if (overMax) {
       failures.push(
-        `${gesture.label}: one sample at ${measured.maxMs}ms, ceiling ${budget.maxMs}ms ` +
+        `${gesture.label}: one sample at ${measured.maxMs}ms, ceiling ${maxLimit.toFixed(0)}ms (${budget.maxMs}ms x ${stretch} load) ` +
           `(samples ${measured.samples.join(", ")})`,
       );
     }
@@ -243,6 +271,7 @@ function main(): number {
       (result.stallMs > 0 ? ` · WITH a ${result.stallMs}ms injected stall` : ""),
   );
   console.log(`budget: median ≤ ${budget.medianMs} ms, no sample > ${budget.maxMs} ms`);
+  console.log(`load stretch measured on this machine: x${stretch} (cap x${LOAD_STRETCH_CAP}), applied to both limits`);
   console.log(
     `stream budget: parsed ratio ≤ ${streamBudget.parsedRatioMax}, ` +
       `fiber ratio ≤ ${streamBudget.fiberRatioMax}, ` +
@@ -288,4 +317,4 @@ function judge(): number {
   return main();
 }
 
-process.exit(judge());
+if (import.meta.main) process.exit(judge());
