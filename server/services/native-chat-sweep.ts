@@ -70,7 +70,7 @@ async function changedSince(dir: string, since: number): Promise<boolean> {
 }
 
 /** Why the checkout must stay, or null when it can go. */
-async function reasonToKeep(git: GitRunner, path: string, since: number, repo: string, refreshed: Map<string, Promise<boolean>>): Promise<string | null> {
+export async function reasonToKeep(git: GitRunner, path: string, since: number, repo: string, refreshed: Map<string, Promise<boolean>>): Promise<string | null> {
   if (await changedSince(path, since)) return "recent";
   const st = await git(path, ["status", "--porcelain", "--ignored"]);
   if (st.code !== 0) return "status-failed";

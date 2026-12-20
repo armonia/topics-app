@@ -25,7 +25,7 @@
  */
 import { describe, test, expect, afterEach } from "bun:test";
 import { execFileSync } from "child_process";
-import { existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { basename, join } from "path";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeCheckWorktree, openNodeDeliveryCheckout, resolveNodeCheckoutTarget } from "./node-check-worktree";
@@ -594,4 +594,118 @@ describe("openNodeDeliveryCheckout: the router's own closure, called for real", 
     );
     expect(opened).toBeNull();
   });
+});
+
+describe("reuse of a released node checkout (card 677f12d7: fewer GB written per measure)", () => {
+  const headOf = async (cwd: string) => git(cwd, "rev-parse", "HEAD").trim();
+  const countFiles = (dir: string): number => readdirSync(dir, { withFileTypes: true })
+    .reduce((n, e) => (e.name === ".git" ? n : n + (e.isDirectory() ? countFiles(join(dir, e.name)) : 1)), 0);
+
+  test("the second measure reuses the released checkout: same folder, clean tree, on the new commit", async () => {
+    const { repo, checks } = repoWithNodeBranch();
+    const pool = createNodeCheckWorktrees({ git: realGit, root: checks, resolveHead: headOf, maxIdlePerRepo: 1 });
+    const first = git(repo, "rev-parse", BRANCH).trim();
+    const a = await pool.open({ repoPath: repo, commit: first, taskId: "aaaaaaaa-1" });
+    expect(a).not.toBeNull();
+    // What a check leaves behind: an edit, a new file, an ignored build output, a dependency folder.
+    writeFileSync(join(a!.cwd, "server", "f0.txt"), "dirtied\n");
+    writeFileSync(join(a!.cwd, "stray.txt"), "left by a check\n");
+    mkdirSync(join(a!.cwd, "node_modules"), { recursive: true });
+    writeFileSync(join(a!.cwd, "node_modules", "kept.txt"), "installed\n");
+    const path = a!.cwd;
+    await a!.release();
+    expect(existsSync(path)).toBe(true);
+
+    const second = git(repo, "rev-parse", "main").trim();
+    const b = await pool.open({ repoPath: repo, commit: second, taskId: "bbbbbbbb-2" });
+    expect(b!.cwd).toBe(path);
+    expect(await b!.head()).toBe(second);
+    expect(git(b!.cwd, "status", "--porcelain", "--ignored").split("\n").filter((l) => l && !l.includes("node_modules"))).toEqual([]);
+    expect(existsSync(join(b!.cwd, "stray.txt"))).toBe(false);
+    expect(existsSync(join(b!.cwd, "node_modules", "kept.txt"))).toBe(true);
+    expect(existsSync(join(b!.cwd, "main-moved.txt"))).toBe(true);
+    await b!.release();
+    await pool.drain();
+    expect(readdirSync(checks)).toEqual([]);
+  }, WITH_REAL_GIT);
+
+  test("two measures at once never share a checkout, and only one idle checkout is kept per repo", async () => {
+    const { repo, checks } = repoWithNodeBranch();
+    const pool = createNodeCheckWorktrees({ git: realGit, root: checks, resolveHead: headOf, maxIdlePerRepo: 1 });
+    const commit = git(repo, "rev-parse", BRANCH).trim();
+    const [a, b] = await Promise.all([
+      pool.open({ repoPath: repo, commit, taskId: "aaaaaaaa-1" }),
+      pool.open({ repoPath: repo, commit, taskId: "bbbbbbbb-2" }),
+    ]);
+    expect(a!.cwd).not.toBe(b!.cwd);
+    await a!.release();
+    await b!.release();
+    expect(readdirSync(checks)).toHaveLength(1);
+    await pool.drain();
+    expect(readdirSync(checks)).toEqual([]);
+  }, WITH_REAL_GIT);
+
+  test("a reuse writes only what differs between the two commits, not the whole tree", async () => {
+    const { repo, checks } = repoWithNodeBranch();
+    const pool = createNodeCheckWorktrees({ git: realGit, root: checks, resolveHead: headOf, maxIdlePerRepo: 1 });
+    const a = await pool.open({ repoPath: repo, commit: git(repo, "rev-parse", BRANCH).trim(), taskId: "aaaaaaaa-1" });
+    const tracked = countFiles(a!.cwd);
+    const before = new Map<string, number>();
+    const stamp = (dir: string, into: Map<string, number>) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === ".git") continue;
+        const p = join(dir, e.name);
+        if (e.isDirectory()) stamp(p, into); else into.set(p, statSync(p).ino);
+      }
+    };
+    stamp(a!.cwd, before);
+    await a!.release();
+    const b = await pool.open({ repoPath: repo, commit: git(repo, "rev-parse", "main").trim(), taskId: "bbbbbbbb-2" });
+    const after = new Map<string, number>();
+    stamp(b!.cwd, after);
+    const replaced = [...after].filter(([p, ino]) => before.get(p) !== ino).length;
+    // The two commits differ by 2 files; a fresh checkout would have written all of them.
+    expect(replaced).toBeLessThanOrEqual(3);
+    expect(replaced).toBeLessThan(tracked / 5);
+    await b!.release();
+    await pool.drain();
+  }, WITH_REAL_GIT);
+
+  test("a changed lockfile reinstalls the dependencies; an unchanged one does not", async () => {
+    const { repo, checks } = repoWithNodeBranch();
+    git(repo, "switch", "-q", "main");
+    writeFileSync(join(repo, "package.json"), "{}\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "manifest");
+    const withManifest = git(repo, "rev-parse", "HEAD").trim();
+    writeFileSync(join(repo, "package.json"), '{"dependencies":{"x":"1"}}\n');
+    git(repo, "commit", "-qam", "dep bump");
+    const bumped = git(repo, "rev-parse", "HEAD").trim();
+    const installs: string[] = [];
+    const pool = createNodeCheckWorktrees({ git: realGit, root: checks, resolveHead: headOf, maxIdlePerRepo: 1, install: async (p) => { installs.push(p); } });
+    const a = await pool.open({ repoPath: repo, commit: withManifest, taskId: "aaaaaaaa-1" });
+    await a!.release();
+    const b = await pool.open({ repoPath: repo, commit: withManifest, taskId: "bbbbbbbb-2" });
+    expect(installs).toEqual([]);
+    await b!.release();
+    const c = await pool.open({ repoPath: repo, commit: bumped, taskId: "cccccccc-3" });
+    expect(installs).toEqual([c!.cwd]);
+    await c!.release();
+    await pool.drain();
+  }, WITH_REAL_GIT);
+
+  test("an unreachable commit on a kept checkout falls back to a fresh one", async () => {
+    const { repo, checks } = repoWithNodeBranch();
+    const pool = createNodeCheckWorktrees({ git: realGit, root: checks, resolveHead: headOf, maxIdlePerRepo: 1 });
+    const a = await pool.open({ repoPath: repo, commit: git(repo, "rev-parse", BRANCH).trim(), taskId: "aaaaaaaa-1" });
+    const old = a!.cwd;
+    await a!.release();
+    const b = await pool.open({ repoPath: repo, commit: "0".repeat(40), branch: BRANCH, taskId: "bbbbbbbb-2" });
+    // The branch is the fallback, as on a fresh checkout.
+    expect(b).not.toBeNull();
+    expect(await b!.head()).toBe(git(repo, "rev-parse", BRANCH).trim());
+    expect(existsSync(old)).toBe(true);
+    await b!.release();
+    await pool.drain();
+  }, WITH_REAL_GIT);
 });
