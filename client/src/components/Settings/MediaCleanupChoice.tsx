@@ -72,7 +72,7 @@ export function MediaCleanupChoice() {
             data-testid="media-cleanup-list"
             tabIndex={0}
             aria-labelledby={pendingId}
-            className="max-h-40 overflow-y-auto rounded-sm text-mini text-app-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+            className="max-h-40 overflow-y-auto rounded-sm p-1 text-mini text-app-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
           >
             {state.pending!.map((v) => (
               <li key={v.path} className="flex justify-between gap-2" title={v.path}>
