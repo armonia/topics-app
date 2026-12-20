@@ -87,8 +87,10 @@ describe("sweepUnownedBacklog: backlog past ten minutes with nobody on it", () =
 
   test("a card with an owner is not reported", () => {
     const assigned = open({ assignedTo: "jarvis" });
-    const blocker = open();
+    const blocker = open({ status: "todo" });
     const blocked = open({ blockedByTaskId: blocker.id });
+    // The blocker returns to backlog afterwards: only creation/PATCH refuse the edge.
+    db.prepare("UPDATE tasks SET status = 'backlog' WHERE id = ?").run(blocker.id);
     const parent = open();
     const step = s.create({ projectId: PID, text: "step", status: "backlog", createdBy: "agent:jarvis", parentTaskId: parent.id });
     clock.t += 11 * MIN;

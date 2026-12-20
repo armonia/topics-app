@@ -320,6 +320,17 @@ function getTaskRow(taskId: string): any {
     if (!blocker || blocker.archived) {
       throw new TaskServiceError("not_found", `blocker task ${blockerId} not found`);
     }
+    // A blocker parked in backlog is never dispatched, so the dependent would
+    // wait on it forever. Refuse the edge up front; an already-blocked card
+    // whose blocker later returns to backlog is left to the nightly check.
+    // A subtask is a step of its parent's checklist and has no column of its
+    // own (it stays in backlog by design), so it is exempt.
+    if (blocker.status === "backlog" && !blocker.parent_task_id) {
+      throw new TaskServiceError(
+        "invalid_input",
+        `blocker task ${blockerId} is in backlog and will never start: move it to todo first, or do not block on it`,
+      );
+    }
     if (blockerId === taskId) {
       throw new TaskServiceError("invalid_input", "a task cannot be blocked by itself");
     }
