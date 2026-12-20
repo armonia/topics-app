@@ -12096,6 +12096,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50643695024",
       "shard": "6",
       "at": "2026-12-20T15:50:56.643Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a long name keeps its letters before the hint keeps its words",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\n    14 × locator resolved to <span data-open=\"\" data-testid=\"project-hub-week\" title=\"4% della settimana↵Nessun agente da oltre 7 giorni\" class=\"project-hub-hint text-…",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "2",
+      "at": "2026-12-20T15:53:27.790Z"
+    },
+    {
+      "file": "dashboard-consumi.spec.ts",
+      "title": "phone, 390 px: one column, nothing wider than the screen",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 390\nReceived:    625",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "8",
+      "at": "2026-12-20T15:48:54.786Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "8",
+      "at": "2026-12-20T15:48:54.786Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"c64a39d4-8bfa-44d0-98d0-756d077d5604\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797781252612\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "3",
+      "at": "2026-12-20T15:49:03.789Z"
+    },
+    {
+      "file": "chat-compact-drain.spec.ts",
+      "title": "lo stream:end di una compattazione (con riga scartata) fa partire la coda",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: Protocol error (Playwright.navigate): Frame with specified is not from the specified page\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "1",
+      "at": "2026-12-20T15:53:00.391Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "5",
+      "at": "2026-12-20T15:51:02.949Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "2f3bf525405ede91da6f15fc70c36c85c4a78f36",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50643704033",
+      "shard": "5",
+      "at": "2026-12-20T15:51:02.949Z"
     }
   ]
 }
