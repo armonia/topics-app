@@ -1339,7 +1339,10 @@ function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, voi
   }
   for (const [subject, e] of [...entries]) {
     yield;
-    const alive = reader.liveProcess ? reader.liveProcess(subject) : true;
+    // A turn opened while the loop was handed back is live by definition: the
+    // reader may not know it yet, and asking would end it as a restart casualty.
+    const openedMeanwhile = e.live.turnOpen === true && prior.get(subject)?.turnOpen !== true;
+    const alive = openedMeanwhile || (reader.liveProcess ? reader.liveProcess(subject) : true);
     if (!alive) {
       const end = { cause: "restart" as const, commandsOwed: reader.commandOwed?.(subject) === true, subagentsOwed: reader.subagentOwed?.(subject) === true };
       const survivors = survivorsOfProcessEnd(e.row.background, end);
