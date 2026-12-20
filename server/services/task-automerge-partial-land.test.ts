@@ -147,3 +147,31 @@ describe("a card re-delivered on a new branch while the old one is still around"
     expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
   }, WITH_REAL_GIT);
 });
+
+/**
+ * The branches that refused the 20/12 lands were never registered on the card
+ * (`claude/card-<id8>-<suffix>`: rounds whose delivery did not enter review), so the
+ * registered pointers cannot cover them. The node's naming ties them to the card.
+ */
+describe("an unregistered round branch named after the card", () => {
+  const CARD_ID = "c31f524e-1111-2222-3333-444444444444";
+
+  test("the card's own `claude/card-<id8>-*` branch is not another branch: merged whole", async () => {
+    const { repo } = incidentRepo();
+    git(repo, "branch", "-m", ROUND, "claude/card-c31f524e-ab12");
+    const mainBefore = git(repo, "rev-parse", "main");
+    const landed = await landOn(repo).tryMerge(CARD_ID, "Card with an unregistered round");
+    expect(landed.status).toBe("merged");
+    expect(git(repo, "rev-parse", "main")).not.toBe(mainBefore);
+  }, WITH_REAL_GIT);
+
+  test("the same name with another card's id stays refused", async () => {
+    const { repo } = incidentRepo();
+    git(repo, "branch", "-m", ROUND, "claude/card-aaaaaaaa-ab12");
+    const mainBefore = git(repo, "rev-parse", "main");
+    const refused = await landOn(repo).tryMerge(CARD_ID, "Card with a foreign branch");
+    if (refused.status !== "skipped") throw new Error(`expected skipped, got ${refused.status}`);
+    expect(refused.code).toBe("foreign-commits");
+    expect(git(repo, "rev-parse", "main")).toBe(mainBefore);
+  }, WITH_REAL_GIT);
+});

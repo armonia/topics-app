@@ -1870,7 +1870,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         let ownRefs: string[] = [];
         try { ownRefs = deps.ownBranches?.(taskId) ?? []; } catch { ownRefs = []; }
         ownRefs = [...ownRefs, ...(declared?.ownRefs ?? [])];
-        const others = await otherLocalBranches(repoPath, branch, { mainRef: base, runGit, ownRefs });
+        const others = await otherLocalBranches(repoPath, branch, {
+          mainRef: base, runGit, ownRefs,
+          // Rounds of this card whose delivery never entered review are not registered on it.
+          ownRefPrefixes: [`claude/card-${taskId.slice(0, 8)}-`],
+        });
         if (others === null) {
           return {
             status: "skipped", code: "unisolable",
