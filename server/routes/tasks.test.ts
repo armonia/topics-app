@@ -2683,6 +2683,20 @@ describe("doppioni: il cancello alla creazione e la fusione", () => {
     expect(resp.status).toBe(201);
   });
 
+  test("una card aperta con blocks ferma la bloccata, senza toglierle un bloccante che ha già", async () => {
+    const mk = async (text: string, extra: object = {}) =>
+      (await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text, createdBy: "agent:jarvis", ...extra }))!.json());
+    const blocked = await mk("Sonda della CPU vera sotto carico");
+    const blocker = await mk("Cache dei token da rifare", { blocks: blocked.id });
+    const got = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
+    expect(got.task.blockedByTaskId).toBe(blocker.id);
+
+    // Already blocked: a second blocker leaves the first one in place.
+    await mk("Migrazione degli indici da rivedere", { blocks: blocked.id });
+    const again = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
+    expect(again.task.blockedByTaskId).toBe(blocker.id);
+  });
+
   test("il cancello guarda la PROPRIA board: due progetti non si intralciano", async () => {
     await call(router, "POST", "/api/sessions/s1/tasks", { text: CARD });
     const resp = (await call(router, "POST", "/api/sessions/s2/tasks", {

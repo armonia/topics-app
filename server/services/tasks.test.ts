@@ -1274,6 +1274,11 @@ describe("blocked-by dependency", () => {
     expect(s.claim({ taskId: b.id, cap: 5, maxAttempts: 3 })).not.toBeNull();
   });
 
+  test("a blocker in review already on main unblocks its dependent; one not integrated keeps it blocked", () => {
+    const a = s.create({ projectId: PID, text: "blocker", status: "review" }), b = s.create({ projectId: PID, text: "dependent", blockedByTaskId: a.id, status: "todo" });
+    const probe = (st: string) => (db.prepare("UPDATE tasks SET landing_state = ? WHERE id = ?").run(st, a.id), [s.isDispatchBlocked(b.id), s.claim({ taskId: b.id, cap: 5, maxAttempts: 3 })?.id ?? null]);
+    expect([probe("unlanded"), probe("landed")]).toEqual([[true, null], [false, b.id]]);
+  });
   test("an archived blocker does not block, but archiving a LIVE blocker is rejected first", () => {
     const a = s.create({ projectId: PID, text: "blocker" });
     const b = s.create({ projectId: PID, text: "dependent", blockedByTaskId: a.id });
@@ -2465,7 +2470,7 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- 20261203234414: the class of the question and the review verdict commit.
          human_ask_class = 'decision', human_ask_by = 'agent', ai_review_person_commit = 'abc1234',
          -- 20261204152558: what the card needs from a machine (MACHINE-20).
-         requires = '["os:macos","tool:git"]'
+         requires = '["os:macos","tool:git"]', agent_id = 'reporter'
        WHERE id = ?`,
       [
         // UNA DESCRIZIONE CON CARATTERI FUORI DAL PIANO BASE. `substr` di SQLite
@@ -2695,9 +2700,9 @@ describe("bindTopic: al cambio di topic i `done` si archiviano e gli aperti si e
 
     s.bindTopic({ taskId: parent.id, topicId: "topic-b", freshSession: true });
 
-    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("topic-a"));
+    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("Sessione cambiata"));
     expect(nota, "nota di sistema con il topic vecchio").toBeTruthy();
-    expect(nota!.content).toContain("topic-b");
+    expect(nota!.content).not.toContain("topic-");
     expect(nota!.content, "un archiviato, al singolare").toContain("1 sottotask completato archiviato");
     expect(nota!.content, "un ereditato, al singolare").toContain("1 sottotask incompleto ereditato");
     expect(nota!.content, "e QUALE step si eredita, non solo quanti").toContain("- Step rimasto a meta");
@@ -2713,7 +2718,7 @@ describe("bindTopic: al cambio di topic i `done` si archiviano e gli aperti si e
 
     s.bindTopic({ taskId: parent.id, topicId: "topic-b", freshSession: true });
 
-    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("topic-a"))!;
+    const nota = s.get(parent.id)!.comments.find((c) => c.author === "system" && c.content.includes("Sessione cambiata"))!;
     expect(nota.content).toContain("archiviato");
     expect(nota.content, "niente eredità: non c'era niente di aperto").not.toContain("ereditat");
   });

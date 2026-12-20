@@ -7,7 +7,7 @@
  *
  * A checkout goes ONLY when nothing in it can be lost:
  * - its session has no live turn,
- * - no file outside `.git` and `node_modules` changed for `idleMs` (3 days),
+ * - no file outside `.git` and `node_modules` changed for `idleMs` (12 hours),
  * - `git status --porcelain --ignored` is empty apart from `node_modules`
  *   (untracked and ignored files such as `.env` or a DB keep it),
  * - HEAD is contained in a remote branch (`git branch -r --contains HEAD`),
@@ -29,9 +29,12 @@ import { worktreeRepoOf } from "../lib/worktree-discard";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { lastNativeChatClaim, withNativeChatLock } from "./native-chat-lock";
 
-export const NATIVE_CHAT_IDLE_MS = 3 * 24 * 60 * 60_000;
+// 12 hours of quiet: on 17/12 a 3-day window with 20 removals per hour left 136 checkouts (~20 GB).
+// The other guards (clean, HEAD on a remote branch, no live turn, lock) carry the safety, not the wait.
+export const NATIVE_CHAT_IDLE_MS = 12 * 60 * 60_000;
 export const NATIVE_CHAT_SWEEP_EVERY_MS = 60 * 60_000;
-export const NATIVE_CHAT_SWEEP_MAX = 20;
+// One run can drain a backlog of that size; each removal is a few git calls, all async.
+export const NATIVE_CHAT_SWEEP_MAX = 150;
 
 export interface NativeChatSweepOptions {
   root?: string;
@@ -67,7 +70,7 @@ async function changedSince(dir: string, since: number): Promise<boolean> {
 }
 
 /** Why the checkout must stay, or null when it can go. */
-async function reasonToKeep(git: GitRunner, path: string, since: number, repo: string, refreshed: Map<string, Promise<boolean>>): Promise<string | null> {
+export async function reasonToKeep(git: GitRunner, path: string, since: number, repo: string, refreshed: Map<string, Promise<boolean>>): Promise<string | null> {
   if (await changedSince(path, since)) return "recent";
   const st = await git(path, ["status", "--porcelain", "--ignored"]);
   if (st.code !== 0) return "status-failed";

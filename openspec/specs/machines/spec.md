@@ -376,3 +376,66 @@ MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/di
 #### Scenario: nothing measured yet
 - **GIVEN** fewer than five measured cards in the last 24 hours
 - **THEN** the price SHALL stay the list's
+
+### Requirement: MACHINE-45 - A card that names a coding runtime leaves the Mac only for a node that reports that runtime ready
+
+A card whose model names a coding runtime other than the Claude defaults (`codex`, a `gpt-*` id, `jcode:`, `muse:`) SHALL be sent by the overflow, the reassignment and the wake probe only to a node whose last heartbeat reported that runtime ready (the `ready` providers of its `/api/providers/snapshot`). A node that reported no runtimes SHALL count as lacking it (fail closed). When no free machine has it, the card SHALL wait on this machine. A Claude card (no runtime, `claude-code:`, `topics:`, an alias or a `claude-*` id) SHALL overflow as before. A node's «X is unavailable. Connect it in Settings» refusal SHALL read as a verdict on that machine, like a missing model.
+
+MISURA: `bun test server/services/task-dispatcher-overflow-runtime.test.ts` green.
+
+#### Scenario: Codex card, node without Codex
+- **GIVEN** the Mac under its floor, a card with model `codex` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL NOT be sent to the node and SHALL wait here
+
+#### Scenario: Codex card, node with Codex
+- **GIVEN** the same card and a node that reports `codex` ready
+- **THEN** the card SHALL go to that node
+
+#### Scenario: Claude card
+- **GIVEN** the Mac under its floor, a card with model `sonnet` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL go to the node as before
+
+### Requirement: MACHINE-50 - A card held on the cloud's pace brake leaves the cloud after a while
+
+The overflow SHALL NOT pick the cloud while the cloud's pace brake is on (`pickOverflowMachine`, `cloudPaced`), except for cards whose priority passes the brake. A card already pinned on the cloud and held by the brake for longer than `TOPICS_CLOUD_PACE_RELEASE_MINUTES` (default 10, `0` = at once) SHALL lose its machine (`machine_id` and `overflowed_at` cleared), go back to the queue with a note on the card, and SHALL NOT be sent back to the cloud while the brake stays on.
+
+MISURA: `bun test server/services/task-dispatcher-remote-node-wait.test.ts server/usage/cloud-pace.test.ts` green.
+
+#### Scenario: held too long on the cloud
+- **GIVEN** a card pinned on the cloud and held by the pace brake past the limit
+- **THEN** it SHALL be in todo with no machine, a note on the card, and the cloud skipped for it
+
+#### Scenario: held for less than the limit
+- **GIVEN** the same card before the limit
+- **THEN** it SHALL keep its machine and wait
+
+### Requirement: MACHINE-51 - A run on a node cannot open a top-level card in the node's own database
+
+A node's database is not the primary's board: a top-level card created there is born where nobody reads it. `create_task` from a run on a node (a session with a mirror bound to it) SHALL be refused with HTTP 409 and the code `node_run_cannot_create_card`, and nothing SHALL be written. The same refusal SHALL apply to the board route when an agent caller names the topic of a node run as `originTopicId` for a top-level card. Steps under the run's own card (`parent_task_id`) SHALL stay local. On the primary the card SHALL be created as always.
+
+MISURA: `bun test server/routes/tasks.node-run-create.test.ts` green.
+
+#### Scenario: a top-level card from a node run is refused
+- **GIVEN** a session bound to a mirror card on a node
+- **WHEN** it calls `create_task` for a top-level card
+- **THEN** the answer SHALL be 409 `node_run_cannot_create_card` and the database SHALL be unchanged
+
+#### Scenario: a step of the run's own card stays local
+- **GIVEN** the same session
+- **WHEN** it creates a step under its own card
+- **THEN** the step SHALL be created in the node's database
+
+#### Scenario: the primary creates the card as always
+- **GIVEN** a session with no mirror bound to it
+- **WHEN** it calls `create_task`
+- **THEN** the card SHALL be created
+
+### Requirement: MACHINE-52 - A card citing another card's attachments stays on the Mac that holds them
+
+A card whose text names another card's attachments (an attachment word next to a card id) SHALL NOT be sent to a node or the cloud: those files live in the media folder of the Mac and a node never receives them. Declaring `requires` (even empty) SHALL free it.
+
+MISURA: `bun test server/services/dispatch-overflow.cited-attachments.test.ts` green.
+
+#### Scenario: a patch attached to another card
+- **GIVEN** a card saying to apply the patch attached to another card id
+- **THEN** it SHALL NOT be eligible for overflow

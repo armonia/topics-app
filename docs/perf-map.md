@@ -970,3 +970,97 @@ union. Reading the union alone would have said the change did nothing.
 There is no gate on the profile: it needs a seeded server, a headless Chromium
 and six minutes. The gate is the bun test above; this is the measurement that
 says what the gate is defending.
+
+## Avvio a freddo (2026-12-19, card 23c615c6)
+
+Method: quit the Tauri client (`osascript ... to quit`), wait 6 s, note the clock,
+`open -a Topics`, and stop the clock at the first `POST /api/history/<topic>` in
+the server log (the chat asking for its messages, 20-28 ms to answer). The server
+stays up (it is a separate process), so this is the cost of the CLIENT cold
+start, not of the host. 5 runs, Apple silicon, v2.x release build, the machine
+under normal agent load.
+
+| run | launch to first chat request |
+|---|---|
+| 1-5 | 1.50, 1.45, 2.22, 1.83, 1.56 s (median 1.56 s) |
+
+Milestones: client process alive at 0.04 s, first data request of the bundle
+(`/api/hub-live`) at about 1.1 s, chat history request at about 1.5 s. Painting
+adds a frame or two after that and is not in the number. The shell is already
+native Rust (Tauri); the remaining time is WebKit loading the bundle, which a
+native UI would replace only by dropping the web engine, so a native app could
+win at most about 1 s of 1.5 s, once per launch.
+
+## Energia (card 23c615c6, 2026-12-19)
+
+Method without root: `powermetrics` needs sudo, so the system power is read
+from `ioreg -rw0 -c AppleSmartBattery` (`SystemLoad`, mW, whole machine on AC),
+sampled every 5 s for 10 min (115-118 samples), together with the summed CPU%
+of the Topics processes (client, `bun` server, WebKit helpers) and of all
+processes. Two windows, back to back, Apple silicon laptop.
+
+| window | mean system power | median | Topics CPU (sum) | all-process CPU |
+|---|---|---|---|---|
+| "rest": no agent of mine, but the machine kept its normal card load | 34.7 W | 34.8 W | 73% of a core | 322% |
+| 3 read-only agents working | 28.4 W | 30.8 W | 60% of a core | 297% |
+
+Verdict on the numbers: the second window is LOWER, so the difference is noise
+from unrelated load on a shared machine, not an effect of the 3 agents. A clean
+idle window does not exist here; this method cannot isolate the app. What it
+does bound: Topics (client + server + WebKit) is about 60-73% of ONE core out of
+roughly 3 busy cores, a fifth of the CPU of the machine, and its swing between
+"rest" and "3 agents" is smaller than the swing of the rest of the system. A
+native UI could only cut the WebKit share of that fifth. Per-process energy
+(`powermetrics --samplers tasks`) stays unmeasured; the command is
+`sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, to run once if
+ever needed. The earlier `top` run (client 31.8%, `bun` 13.5%, WebKit 2.6%
+CPU) agrees in order of magnitude.
+
+## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
+
+**Memory is not the problem now.** `footprint` of the live server read 486-546 MB
+three times in ten minutes (the 1.2-1.4 GB of the morning was a reading during
+boot churn, 2.2 GB on 12-04 before the idle-GC work); a quiet copy of the same
+database sits at 143-167 MB. Under the 800 MB bar. **CPU was the real gap:**
+live server about 24% of a core over 60 s (`ps -o time=` delta), against 4% for
+the quiet copy, which has no agents, no dispatcher and no polls.
+
+**Method, repeatable without touching the live server.** Clone the data
+(`cp -c` of `topics.db`, `-wal`, `-shm`, instant on APFS), then:
+`TOPICS_QUIET=1 TOPICS_QUIET_KEEP="merged pull requests,production checkout,machine health,quota sampler,provider hold,project quota" TOPICS_DATA_DIR=<clone> PORT=<free> bun --cpu-prof --cpu-prof-md --cpu-prof-dir=<dir> run server.ts`,
+leave it ~5 minutes, stop it with SIGINT: the `.md` profile is written on exit
+and names JS functions (a native `sample` of Bun only shows anonymous JIT frames).
+
+**Where the CPU went (share of 16 s of CPU in 283 s):** SQLite statements 39%,
+git/gh child processes 14%, session transcript tail and import 17%, lag sampler 5%.
+The biggest single cause in that profile (a copy WITH imported sessions, not the quiet copy used for the before/after below): `findForkContinuation` asked the database "is this
+file already followed?" for EVERY transcript in a project folder (hundreds)
+before checking that the file was newer than the session, and each of the 30
+dormant sessions rescans its folder every 10 s. The ownership query now runs
+only on a file that passed the cheap stat filters (test: no query for 20 older
+files). Tail of the list, each 1-3%, not cured here: `whatIsStillWorking`
+(quiescence), `chatsParkedOnQuestion`, `readDefaults` in the project quota
+sweep, squash-landed git rounds, `readDaemonVersion` in the heartbeat. Re-run
+the method above after landing to read the new split; the 5-minute live bar
+(server under 15% CPU, under 800 MB) needs a restart of the live server and is
+NOT measured by this card.
+
+**Before/after on the quiet copy (same method, 60 s warmup, then 240 s).**
+Before the cure 1.1% of a core, 129 MB; after 1.1%, 86 MB. No difference, and
+that is expected: the copy has no dormant sessions, so `findForkContinuation`
+never runs there (it is absent from both profiles). The cure only shows on the
+live server (about 30 dormant sessions, each rescanning its folder every 10 s),
+so the proof of the gain is `scripts/idle-cost.sh 300 5` after landing and a
+restart, not a copy. The copy's 1.1% is the floor of the method.
+
+**Live server read, 2026-12-19 (release in service, WITHOUT the cure).** 30 s
+`ps -o time=` delta: 4.29 s of CPU = 14% of a core; `footprint` 788 MB; 29
+threads. A native `sample` of 8 s: the main thread is in `kevent` (idle) for
+86% of the samples, so the 14% is almost all main-thread JS; of the busy 14%
+the native top frames are SQLite (`sqlite3VdbeExec`, `BtreeTableMoveto`,
+`pread`) and file-system walks (`openat`, `getdirentries64`, `stat`), which
+matches the per-session folder rescan above. The other threads (GC helpers,
+JIT, pool) are idle. So on this reading the live server sits at the edge of the
+bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
+window. The 5-minute bar after the cure needs the cured release in service and
+is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.

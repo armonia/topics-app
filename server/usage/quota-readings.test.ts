@@ -16,7 +16,8 @@ describe("latestReadings", () => {
     ]);
     const claude = rows.find((r) => r.provider === "claude")!;
     expect(claude.week).toEqual({ pct: 40, t: 300 });
-    expect(claude.fiveH).toEqual({ pct: 5, t: 100 });
+    // No reset recorded: the window's first reading plus five hours, fixed for the window.
+    expect(claude.fiveH).toEqual({ pct: 5, t: 100, resetsAtMs: 100_000 + 5 * 3_600_000 });
     expect(rows.find((r) => r.provider === "codex")!.week?.pct).toBe(7);
     expect(rows).toHaveLength(2);
   });
