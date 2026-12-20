@@ -7404,6 +7404,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50573769529",
       "shard": "6",
       "at": "2026-12-20T03:22:23.508Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a turn with work enough to fold (manytool) does not fold under the eyes of the window that sent it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: sender: 370 frames, row 276.97 px, text 276.97 px, meta 276.97 px, above 276.97 px, scroll 277.00 px\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 276.96875",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "2",
+      "at": "2026-12-20T03:26:37.792Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "tapping a chat uncovers it at least as fast as the old width slide did",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: THE DEFECT: half of the chat is uncovered later than the old slide did it (0ms:375 0ms:375 0ms:375 0ms:375 17ms:260 50ms:46 67ms:24 83ms:12 100ms:6 117ms:2 133ms:0)\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 45\nReceived:    50.02700002565996",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "2",
+      "at": "2026-12-20T03:26:37.792Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"f1ef8a7a-41f4-4016-9350-b8d551866023\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"f1ef8a7a-41f4-4016-9350-b8d551866023\"]')",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "7",
+      "at": "2026-12-20T03:21:42.441Z"
+    },
+    {
+      "file": "open-question.spec.ts",
+      "title": "on a phone a question is one closed row, a tap opens it and the buttons are in view",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "3",
+      "at": "2026-12-20T03:26:35.958Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "3",
+      "at": "2026-12-20T03:26:35.958Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "1",
+      "at": "2026-12-20T03:20:20.172Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "1",
+      "at": "2026-12-20T03:20:20.172Z"
+    },
+    {
+      "file": "model-selector-revision.spec.ts",
+      "title": "the heading's engine choice works from the keyboard: arrows move between the engines, Enter picks (MSEL-08)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  getByTestId('model-selector-panel').getByTestId('model-section-anthropic').getByRole('radio').nth(3)\nExpected: focused\nReceived: inactive\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeFocused\" with timeout 10000ms\n  - waiting for getByTestId('model-selector-panel').getByTestId('model-section-anthropic').getByRole('radio').nth(3)\n    14 × locator resolved to <button role=\"radio\" type=\"button\" aria-checked=\"false\" data-engine-choice=\"direct-openrouter\" class=\"w-full flex items-center gap-2 px-3 py-1.5 coarse:py-3 text-left text-compact coarse…",
+      "sha": "61c8976d658bf14b02f497de9318c8278a2bcffe",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50573771564",
+      "shard": "5",
+      "at": "2026-12-20T03:27:28.625Z"
     }
   ]
 }
