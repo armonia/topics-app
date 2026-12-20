@@ -971,6 +971,51 @@ There is no gate on the profile: it needs a seeded server, a headless Chromium
 and six minutes. The gate is the bun test above; this is the measurement that
 says what the gate is defending.
 
+## Avvio a freddo (2026-12-19, card 23c615c6)
+
+Method: quit the Tauri client (`osascript ... to quit`), wait 6 s, note the clock,
+`open -a Topics`, and stop the clock at the first `POST /api/history/<topic>` in
+the server log (the chat asking for its messages, 20-28 ms to answer). The server
+stays up (it is a separate process), so this is the cost of the CLIENT cold
+start, not of the host. 5 runs, Apple silicon, v2.x release build, the machine
+under normal agent load.
+
+| run | launch to first chat request |
+|---|---|
+| 1-5 | 1.50, 1.45, 2.22, 1.83, 1.56 s (median 1.56 s) |
+
+Milestones: client process alive at 0.04 s, first data request of the bundle
+(`/api/hub-live`) at about 1.1 s, chat history request at about 1.5 s. Painting
+adds a frame or two after that and is not in the number. The shell is already
+native Rust (Tauri); the remaining time is WebKit loading the bundle, which a
+native UI would replace only by dropping the web engine, so a native app could
+win at most about 1 s of 1.5 s, once per launch.
+
+## Energia (card 23c615c6, 2026-12-19)
+
+Method without root: `powermetrics` needs sudo, so the system power is read
+from `ioreg -rw0 -c AppleSmartBattery` (`SystemLoad`, mW, whole machine on AC),
+sampled every 5 s for 10 min (115-118 samples), together with the summed CPU%
+of the Topics processes (client, `bun` server, WebKit helpers) and of all
+processes. Two windows, back to back, Apple silicon laptop.
+
+| window | mean system power | median | Topics CPU (sum) | all-process CPU |
+|---|---|---|---|---|
+| "rest": no agent of mine, but the machine kept its normal card load | 34.7 W | 34.8 W | 73% of a core | 322% |
+| 3 read-only agents working | 28.4 W | 30.8 W | 60% of a core | 297% |
+
+Verdict on the numbers: the second window is LOWER, so the difference is noise
+from unrelated load on a shared machine, not an effect of the 3 agents. A clean
+idle window does not exist here; this method cannot isolate the app. What it
+does bound: Topics (client + server + WebKit) is about 60-73% of ONE core out of
+roughly 3 busy cores, a fifth of the CPU of the machine, and its swing between
+"rest" and "3 agents" is smaller than the swing of the rest of the system. A
+native UI could only cut the WebKit share of that fifth. Per-process energy
+(`powermetrics --samplers tasks`) stays unmeasured; the command is
+`sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, to run once if
+ever needed. The earlier `top` run (client 31.8%, `bun` 13.5%, WebKit 2.6%
+CPU) agrees in order of magnitude.
+
 ## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
 
 **Memory is not the problem now.** `footprint` of the live server read 486-546 MB
