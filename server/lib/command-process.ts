@@ -256,7 +256,8 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
  * only recorded and then discarded by the `exec`, and a single `kill "$!"` can
  * hit the right pid and kill nothing. The handler therefore repeats the TERM
  * until `ps` shows the `sleep` gone or a zombie (a zombie is dead, merely not
- * yet reaped), at most 500 times so a recycled pid cannot hold it forever.
+ * yet reaped). The loop is capped in wall-clock seconds (3), not in turns: a `ps` that hangs is read in the
+ * background and abandoned at the deadline, and a sleep that ignores TERM costs 3 s, never a hung subshell.
  */
 /** Seconds between two reads of the wall clock by the watchdog: the most a sleeping machine can overshoot the deadline once it wakes. */
 export const WATCHDOG_TICK_SEC = 5;
@@ -277,9 +278,9 @@ export const WATCHDOG_TICK_SEC = 5;
 /**
  * Repeats the TERM until `ps` shows the sleep gone or a zombie: a just-forked dash child still runs shell code
  * with the inherited handler and discards a TERM that lands before its `exec`. The TERM goes first, so a host
- * without `ps` (slim images) falls back to a single kill, never to none. Capped at 500 turns against a recycled pid.
+ * without `ps` (slim images) falls back to a single kill, never to none. Capped at 3 wall-clock seconds, even with a hung `ps`.
  */
-export const WATCHDOG_TERM_HANDLER = '_topics_try=0; while :; do kill "$!" 2>/dev/null; command -v ps >/dev/null 2>&1 || break; _topics_try=$((_topics_try+1)); [ "$_topics_try" -ge 500 ] && break; case "$(ps -o stat= -p "$!" 2>/dev/null)" in ""|Z*) break;; esac; done; exit 0';
+export const WATCHDOG_TERM_HANDLER = '_topics_s=$!; _topics_end=$(( $(date +%s) + 3 )); _topics_f="${TMPDIR:-/tmp}/.topics-wd.$$"; while :; do kill "$_topics_s" 2>/dev/null; command -v ps >/dev/null 2>&1 || break; rm -f "$_topics_f" "$_topics_f.done"; ( ps -o stat= -p "$_topics_s" >"$_topics_f" 2>/dev/null; : >"$_topics_f.done" ) & _topics_p=$!; while [ ! -e "$_topics_f.done" ] && [ "$(date +%s)" -lt "$_topics_end" ]; do kill "$_topics_s" 2>/dev/null; sleep 0.05; done; [ -e "$_topics_f.done" ] || { kill "$_topics_p" 2>/dev/null; break; }; case "$(cat "$_topics_f")" in ""|Z*) break;; esac; [ "$(date +%s)" -ge "$_topics_end" ] && break; done; rm -f "$_topics_f" "$_topics_f.done"; exit 0';
 
 /**
  * The wrapper of a scheduled command (CMDRUN-07): argv instead of a shell line,

@@ -55,6 +55,27 @@ describe("watchdog TERM handler", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  real("a hung ps and a sleep that ignores TERM cannot hold the handler past its wall-clock cap", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-hung-"));
+    const seconds = 3000 + Math.floor(Math.random() * 500);
+    try {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      for (const name of ["sleep", "sh", "date", "rm", "cat"]) symlinkSync(execSync(`command -v ${name}`, { encoding: "utf8", shell: "/bin/sh" }).trim(), join(bin, name));
+      // A `ps` that never answers.
+      writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 1000\n", { mode: 0o755 });
+      // The sleep ignores TERM, so only the cap can end the handler.
+      const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sh -c 'trap "" TERM; exec sleep ${seconds}' & _topics_sleep=$!; sleep 0.3; kill -TERM "$(exec sh -c 'echo $PPID')"; wait "$_topics_sleep" )`;
+      const started = Date.now();
+      const done = spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 20_000, env: { ...process.env, PATH: bin, TMPDIR: dir } });
+      // The handler gave up on its own: it was not the 20 s timeout that ended it.
+      expect(done.error).toBeUndefined();
+      expect(Date.now() - started).toBeLessThan(8_000);
+    } finally {
+      for (const needle of [`sleep ${seconds}`, "sleep 1000"]) for (const pid of pidsRunning(needle)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("watchdog deadline on the wall clock", () => {
