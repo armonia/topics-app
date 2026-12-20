@@ -72,18 +72,19 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
       endTimer = setTimeout(() => done(), opts.seconds * 1000);
       send("_rpc_forwardSocketSetup:", { ...route, WIRApplicationIdentifierKey: app, WIRPageIdentifierKey: page, WIRAutomaticallyPause: false });
     };
-    const onTarget = (j: { method?: string; params?: Record<string, any> }) => {
-      if (j.method === "Target.targetCreated" && j.params?.targetInfo?.type === "page") {
-        const id = j.params.targetInfo.targetId as string;
+    const onTarget = (j: { method?: string; params?: Record<string, unknown> }) => {
+      const info = j.params?.targetInfo as { type?: string; targetId?: string } | undefined;
+      if (j.method === "Target.targetCreated" && info?.type === "page" && info.targetId) {
+        const id = info.targetId;
         toPage(id, "Console.enable");
         toPage(id, "Runtime.enable");
         // The reload makes the page log again; later page targets (navigations) only need the enable.
         if (opts.reload && !reloaded) { reloaded = true; toPage(id, "Page.reload"); }
       } else if (j.method === "Target.dispatchMessageFromTarget") {
-        let inner: { method?: string; params?: any };
+        let inner: { method?: string; params?: Record<string, unknown> };
         try { inner = JSON.parse(j.params?.message as string); } catch { return; }
-        if (inner.method === "Console.messageAdded") lines.push(formatMessage(inner.params));
-        else if (inner.method === "Runtime.exceptionThrown") lines.push(`[error] ${inner.params?.exceptionDetails?.text ?? "uncaught exception"}`);
+        if (inner.method === "Console.messageAdded") lines.push(formatMessage(inner.params as Parameters<typeof formatMessage>[0]));
+        else if (inner.method === "Runtime.exceptionThrown") lines.push(`[error] ${(inner.params?.exceptionDetails as { text?: string } | undefined)?.text ?? "uncaught exception"}`);
       }
     };
     let reloaded = false;
