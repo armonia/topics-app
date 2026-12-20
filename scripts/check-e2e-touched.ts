@@ -200,6 +200,7 @@ export interface SpecPick {
 export function selectSpecs(
   changed: string[],
   all: { file: string; text: string }[],
+  read: (file: string) => string = (f) => readFileSync(f, "utf8"),
 ): SpecPick[] {
   const picks = new Map<string, SpecPick>();
   const keep = (file: string, why: string, rank: number) => {
@@ -219,7 +220,7 @@ export function selectSpecs(
     if (!/\.(ts|tsx)$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
     let source = "";
     try {
-      source = readFileSync(file, "utf8");
+      source = read(file);
     } catch {
       continue;
     }
