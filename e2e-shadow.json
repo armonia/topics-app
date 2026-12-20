@@ -7608,6 +7608,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50575278741",
       "shard": "1",
       "at": "2026-12-20T03:40:40.927Z"
+    },
+    {
+      "file": "chat-live-work.spec.ts",
+      "title": "only what works now: the working sub-agent and the commands, the one that wakes the chat says so, and an ended sub-agent leaves within its stay",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 3\nReceived:   3\n\nCall Log:\n- Timeout 3000ms exceeded while waiting on the predicate",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "8",
+      "at": "2026-12-20T03:48:37.726Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "the divider sits between the copied history and the branch's own turns, and opens the original",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "7",
+      "at": "2026-12-20T03:49:54.069Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "3",
+      "at": "2026-12-20T03:48:18.221Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "1",
+      "at": "2026-12-20T03:47:16.287Z"
+    },
+    {
+      "file": "chat-changed-files.spec.ts",
+      "title": "a rewritten picture opens as its Before/After pair",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('chat-changes-diff').locator('[data-testid=\"diff-file\"][data-path=\"docs/shot.png\"]').getByTestId('diff-image-before')\nExpected pattern: /\\/api\\/topics\\/[^/]+\\/changes\\/diff\\?file=docs%2Fshot\\.png&blob=677a9d3175239c0f92e2f1c27587ee73564bf131/\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('chat-changes-diff').locator('[data-testid=\"diff-file\"][data-path=\"docs/shot.png\"]').getByTestId('diff-image-before')",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "5",
+      "at": "2026-12-20T03:48:32.568Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"82bc3017-bd82-482f-9608-d5363ca515f9\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797737997429\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "5",
+      "at": "2026-12-20T03:48:32.568Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "16e7f475ea75b70a39019df5ca9e84415e1c7b18",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50575599830",
+      "shard": "6",
+      "at": "2026-12-20T03:48:41.004Z"
     }
   ]
 }
