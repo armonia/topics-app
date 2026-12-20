@@ -10,11 +10,11 @@
  * @covers GATE-13
  */
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { testTmpDir } from "../integration/helpers";
-import { LEGACY_TEST_TMP_BASE, testTmpBase } from "../helpers/test-tmp-base";
+import { testTmpBase } from "../helpers/test-tmp-base";
 import { orphanGuardDir } from "../helpers/orphan-guard";
 
 const savedTempEnv = process.env.TMPDIR;
@@ -45,6 +45,18 @@ test("the orphan guard registry sits under the same base", () => {
   expect(orphanGuardDir().startsWith(scratch + sep)).toBe(true);
 });
 
-test.skipIf(process.platform === "win32")("a TMPDIR too long for a socket path falls back to the short base", () => {
-  expect(testTmpBase("/var/folders/zz/abcdefghijklmnopqrstuvwxyz0123456789/T/more/levels/here")).toBe(LEGACY_TEST_TMP_BASE);
+test("a TMPDIR of 60+ characters (the runner's per-file TMPDIR on macOS) still gets the base under it", () => {
+  const long = "/var/folders/zz/abcdefghijklmnopqrstuvwxyz0123456789/T/tu-AbC123/0";
+  expect(long.length).toBeGreaterThanOrEqual(60);
+  expect(testTmpBase(long)).toBe(join(long, "tt"));
+  expect(testTmpBase(long)).not.toBe("/tmp/topics-test");
+});
+
+test("testTmpDir under a long TMPDIR is born under it, not under /tmp", () => {
+  const scratch = privateTempRoot();
+  const long = join(scratch, "a".repeat(40), "b".repeat(30));
+  mkdirSync(long, { recursive: true });
+  process.env.TMPDIR = long;
+  const root = testTmpDir("long-tmpdir");
+  expect(root.startsWith(long + sep)).toBe(true);
 });

@@ -59,10 +59,9 @@ const tmpRoots: string[] = [];
  */
 export function testTmpDir(label: string): string {
   // Under the `TMPDIR` of the run, so no other run on the host can see it (see
-  // `tests/helpers/test-tmp-base.ts`). A long `TMPDIR` (macOS `/var/folders/…`)
-  // falls back to a short base there: a unix socket created in a long path
-  // breaks the 104-character limit with an ENAMETOOLONG that says nothing
-  // useful. Example result: `$TMPDIR/topics-test/live-phase-gate-a3Xk9Z`.
+  // `tests/helpers/test-tmp-base.ts`). The base name is short
+  // (`tt`) because a unix socket in a long path breaks the 104-character limit
+  // (macOS `/var/folders/…`). Example result: `$TMPDIR/tt/live-phase-gate-a3Xk9Z`.
   const base = testTmpBase();
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, `${label}-`));
