@@ -17,7 +17,6 @@ import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { resetPaneStore, seedProjectPane } from "./helpers/api-fixtures";
-import { openGlobalBoard } from "./helpers/board-topbar";
 import { canonicalTmpDir, initGitRepo, removeTmpDir } from "./helpers/file-project";
 
 hermetic(test);
@@ -32,8 +31,11 @@ for (const width of [1440, 375]) {
     try {
       await resetPaneStore(request, []);
       await seedProjectPane(request, projectPath);
-      await page.setViewportSize({ width, height: width === 375 ? 800 : 900 });
+      // Opened at desktop width and narrowed afterwards: a phone starts on the home list, not in the project.
+      await page.setViewportSize({ width: 1440, height: 900 });
       await goToApp(page);
+      await expect(page.locator('[data-testid="pane-tab-label"]:visible').first()).toBeVisible({ timeout: 15_000 });
+      await page.setViewportSize({ width, height: width === 375 ? 800 : 900 });
 
       const toggle = page.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first();
       // The title is the first tab of the bar: `role=tab` is the tab itself (its label can be
@@ -70,7 +72,8 @@ test("board at 375 is shot", async ({ page, request }, testInfo) => {
   // The add menu lives in the sidebar column, so the board is opened at desktop width and then narrowed.
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
-  await openGlobalBoard(page);
+  await page.getByTestId("pane-add-menu-trigger").first().click();
+  await page.getByTestId("pane-add-menu-board").click();
   await page.setViewportSize({ width: 375, height: 800 });
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   const shot = await page.screenshot();
