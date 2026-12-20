@@ -560,7 +560,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     overflowMachines: () => overflowMachinesFrom({
       rows: ctx.machineStore.list(),
       isCloud: isCloudBaseUrl,
-      cloudEnabled,
+      cloudEnabled: cloudEnabled(),
       environmentOk: cloudNode.environmentReady()?.ok ?? null,
       cloudSlots: cloudNode.slots.slots(),
       wakeable: defaultLifecycleHooks().declares?.("node-run") ?? false,

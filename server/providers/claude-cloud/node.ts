@@ -15,7 +15,6 @@ import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
 import { decideCloudPermission } from "./permission-policy";
-import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
 import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
@@ -40,22 +39,6 @@ export const CLOUD_NODE_HOST = "claude-cloud";
 export const CLOUD_NODE_NAME = "Cloud Claude";
 /** The lane refuses a node without a token: for the cloud, authentication is the Claude Code login. */
 export const CLOUD_NODE_TOKEN = "claude-cloud";
-
-/**
- * Is the cloud reachable from this machine? Claude Code's own login in the Keychain, the
- * same credential `claude --cloud` uses. `TOPICS_CLAUDE_CLOUD=0` switches it off.
- */
-export function cloudCredentialsPresent(): boolean {
-  if (process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
-  // Dedicated login folders (setting): the Keychain is not involved, so any platform will do.
-  if (cloudConfigDirs().length > 0) return pickDirLogin(cloudConfigDirs()) !== null;
-  if (process.platform !== "darwin" || process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
-  // The test server does not read the login Keychain (test-server.ts): no cloud there.
-  if (process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return false;
-  // Synchronous and once only, at boot (server.ts, providers/index.ts): decides whether the row exists.
-  const probe = Bun.spawnSync(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeout: 5_000 });
-  return probe.exitCode === 0;
-}
 
 export function isCloudBaseUrl(baseUrl: string | null | undefined): boolean {
   return !!baseUrl && baseUrl.startsWith(CLOUD_NODE_BASE_URL);
