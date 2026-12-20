@@ -167,6 +167,11 @@ def merge_runner_units(rs, labels_by_name=None):
         if is_merge_runner(name, (labels_by_name or {}).get(name)):
             out.add(u)
     return out
+def lane_split(rs, labels_by_name=None, exempt=None):
+    """(governed, merge): what the governor may pause and the merge-lane units it must never pause. The one place main(), --status
+    and the selftest take this from, so a test that fails here is the loop failing."""
+    merge = merge_runner_units(rs, labels_by_name)
+    return governed_units(rs, exempt, merge), merge
 LOG = os.environ.get("CI_GOV_LOG", "/var/log/ci-governor.log")
 LOADLOG = os.environ.get("CI_LOAD_LOG", "/var/log/ci-load.log")
 KEEP_COMM = ("Runner.", "run.sh", "run-helper.sh", "runsvc.sh")
@@ -185,6 +190,9 @@ JOB_MAX_DEFAULT = float(os.environ.get("CI_JOB_MAX_DEFAULT", "370"))
 PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in os.environ.get(
     "CI_PRIORITY", "ci-runner:2").split(",") if ":" in x)}
 PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
+# SHED_FIRST (20/12/2026): unit prefixes of the OTHER projects' runners. Over the load cap, when awake idle runners exceed the free
+# places, these are paused before the PR runners (ci-runner), whatever their tier. The merge lane is never paused at all.
+SHED_FIRST = {x.strip() for x in os.environ.get("CI_SHED_FIRST", "quadra-runner,zenocms-runner").split(",") if x.strip()}
 # The runner label of a release's jobs (scripts/light-placement.sh RELEASE_POOL): such a queued job goes first.
 RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
 # The merge lane's runner label (ci-runners.sh MERGE_LABEL, ci.yml vars.MERGE_LIGHT_LABEL): a merge group's light job waiting
@@ -245,7 +253,7 @@ def job_limit_s(unit, table=None, default=None):
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
            starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None, held=None,
-           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN, mem_tight=False):
+           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN, mem_tight=False, shed_first=None):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -327,7 +335,8 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     keep_awake = [u for u in awake if u not in stale and u not in granted]
     stop = list(stale)
     if len(keep_awake) > free:                       # più svegli dei posti: fermo i più recenti (a covered one stays)
-        keep_awake.sort(key=lambda u: (u not in covered, last_awake.get(u, now)))
+        shed = SHED_FIRST if shed_first is None else shed_first      # other projects' runners are the first to go
+        keep_awake.sort(key=lambda u: (u not in covered, u.split("@", 1)[0] in shed, last_awake.get(u, now)))
         stop += keep_awake[free:]
         keep_awake = keep_awake[:free]
     # a queued job waits for a paused runner and no place is free: an awake idle runner nobody waits for gives its place up,
@@ -1169,7 +1178,8 @@ def selftest():
     try:
         for unit, agent in {"ci-runner@7.service": "topics-permanent-node-merge-1", "ci-runner@8.service": "b-light-1",
                             "ci-runner@9.service": "topics-permanent-node-light-1", "quadra-runner@1.service": "quadra1",
-                            "quadra-runner@2.service": "quadra2", "zenocms-runner@1.service": "zenocms1"}.items():
+                            "quadra-runner@2.service": "quadra2", "zenocms-runner@1.service": "zenocms1",
+                            "ci-runner@1.service": "topics-permanent-node-1", "ci-runner@2.service": "topics-permanent-node-2"}.items():
             d = os.path.join(tmp, unit)
             os.mkdir(d)
             json.dump({"agentName": agent, "gitHubUrl": "https://github.com/armonia/x"}, open(os.path.join(d, ".runner"), "w"))
@@ -1180,15 +1190,28 @@ def selftest():
         assert mu == {"ci-runner@7.service", "ci-runner@8.service"}, mu
         assert merge_runner_units(rr) == {"ci-runner@7.service"}, "no token (no labels): the name rule alone still holds"
         # Same state with CI_EXEMPT overridden (no m* in it): the units that wear the merge label stay out of the governor.
-        gv = governed_units(rr, exempt=_exempt_set("ci-runner:0"), merge=mu)
-        assert not (set(gv) & mu) and {"quadra-runner@1.service", "quadra-runner@2.service", "zenocms-runner@1.service"} <= set(gv), sorted(gv)
-        assert set(governed_units(rr, exempt=_exempt_set("ci-runner:0"))) >= mu, "without the identity rule the merge runners are governed"
-        # Load 110 over the cap of 16, every runner idle and awake: the governor pauses quadra and zenocms (one place stays free by design),
-        # and not a single merge runner (each one an idle awake Listener, exactly what it used to pause).
+        ov = _exempt_set("ci-runner:0")
+        gv, mu2 = lane_split(rr, lb, exempt=ov)            # the very function main() and --status use
+        assert mu2 == mu and not (set(gv) & mu), sorted(gv)
+        shed = {"quadra-runner@1.service", "quadra-runner@2.service", "zenocms-runner@1.service"}
+        pr = {"ci-runner@1.service", "ci-runner@2.service", "ci-runner@9.service"}
+        assert set(gv) == shed | pr, sorted(gv)
+        # Load 110 over the cap of 16, every runner idle and awake, one place free by design. The merge runners woke last (the ones
+        # decide() pauses first when it may touch them) and quadra/zenocms have been awake the longest (the ones the old order kept).
         Pg = lambda: {"worker": False, "stopped": False, "pending": False, "hold": False}
-        st, co = decide({u: Pg() for u in gv}, 110, N, {}, served={}, wanted=[], covered=set(), max_jobs=5, load_cap=16, urgent=set())
-        assert {"quadra-runner@1.service", "quadra-runner@2.service", "zenocms-runner@1.service"} <= set(st), st
-        assert not (set(st) & mu) and not (set(st) & set(merge_runner_units(rr, lb))), "merge runners are never paused under load"
+        la = {u: N - 1000 for u in shed}
+        la.update({u: N - 100 for u in pr}); la.update({u: N - 1 for u in mu})
+        def under_load(group, state=Pg):
+            return decide({u: state() for u in group}, 110, N, dict(la), served={}, wanted=[], covered=set(), max_jobs=5, load_cap=16, urgent=set())
+        st, co = under_load(gv)
+        assert shed <= set(st), st                          # quadra and zenocms are paused first...
+        assert len(set(st) & pr) == len(pr) - 1, st         # ...and only then the PR runners: one of them keeps the free place
+        assert not (set(st) & mu), "merge runners are never paused under load"
+        # Sensitivity: the same load with the merge runners handed to decide() (the exclusion removed) pauses them.
+        assert set(under_load(governed_units(rr, exempt=ov))[0]) & mu == mu, "the test must go red without the exclusion"
+        # Without the shed-first order the longest-awake quadra/zenocms would keep their places and a PR runner would be paused.
+        assert not shed <= set(decide({u: Pg() for u in gv}, 110, N, dict(la), served={}, wanted=[], covered=set(), max_jobs=5,
+                                      load_cap=16, urgent=set(), shed_first=set())[0]), "the test must go red without the shed-first order"
         # Left paused by an earlier life (stopped, no worker) the lane is not in what decide() may touch either: main() resumes it.
         assert not (set(decide({u: {**Pg(), "stopped": True} for u in gv}, 110, N, {}, served={}, wanted=[], covered=set(),
                                 max_jobs=5, load_cap=16, urgent=set())[1]) & mu)
@@ -1616,7 +1639,7 @@ def main():
             snap, _ = w.view()
             for repo, labels, private, jid in snap[1]:
                 print(f"in coda: {repo} {sorted(labels)} job {jid}")
-            gov = governed_units(rs, merge=merge_runner_units(rs, w.view()[1]))
+            gov, _ = lane_split(rs, w.view()[1])
             wanted, covered, n = queue_wants(w, rs, gov, time.time(), {})
             if wanted is not None:
                 wanted = sorted(wanted, key=tier_of)
@@ -1669,13 +1692,12 @@ def main():
         mem_tight = mem_gate(avail_gb, swap_gb, mem_state, psi=psi)
         if mem_tight != was_tight:
             log(f"memoria {'stretta: niente job nuovi' if mem_tight else 'tornata libera'} (MemAvailable {avail_gb:.1f} GB, swap usato {swap_gb:.1f} GB, PSI some {psi})")
-        merge = merge_runner_units(rs, watch.view()[1] if watch else None)
+        gov, merge = lane_split(rs, watch.view()[1] if watch else None)
         for u in merge:                             # a merge runner left paused by an earlier life or by hand: wake it, never pause it
             if rs[u]["stopped"] and not dry:
                 log(f"riprendo {u}: runner della coda di merge, il governatore non lo pausa")
                 os.kill(rs[u]["listener"], signal.SIGCONT)
                 rs[u]["stopped"] = False
-        gov = governed_units(rs, merge=merge)
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
                 last_awake.setdefault(u, now)
