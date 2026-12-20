@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { desiredInterval, watchReloadDelayMs, WATCH_RELOAD_GAP_MS, graftChildren, ROOT_DEPTH, shareTree } from './useProjectFiles';
+import { desiredInterval, watchReloadDelayMs, WATCH_RELOAD_GAP_MS, graftChildren, ROOT_DEPTH, shareTree, applyWSMessage, getStore } from './useProjectFiles';
 import type { FileNode } from '../types';
 
 /**
@@ -165,5 +165,29 @@ describe('watchReloadDelayMs', () => {
     expect(watchReloadDelayMs(1_000, 0)).toBe(WATCH_RELOAD_GAP_MS - 1_000);
     expect(watchReloadDelayMs(WATCH_RELOAD_GAP_MS, 0)).toBe(0);
     expect(watchReloadDelayMs(5, 5)).toBe(WATCH_RELOAD_GAP_MS);
+  });
+});
+
+describe('applyWSMessage coalescing', () => {
+  test('N pushes inside the gap schedule a single trailing read', () => {
+    const path = '/tmp/coalesce-probe';
+    const store = getStore(path);
+    store.subscribers = 1;
+    store.lastWatchLoadAt = Date.now();
+    const realSetTimeout = globalThis.setTimeout;
+    let scheduled = 0;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      scheduled++;
+      return realSetTimeout(() => {}, ms ?? 0);
+    }) as unknown as typeof setTimeout;
+    try {
+      for (let i = 0; i < 5; i++) applyWSMessage({ type: 'files:changed', projectPath: path } as never);
+      expect(scheduled).toBe(1);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      if (store.watchTimer) clearTimeout(store.watchTimer);
+      store.watchTimer = null;
+      store.subscribers = 0;
+    }
   });
 });

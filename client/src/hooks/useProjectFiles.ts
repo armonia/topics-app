@@ -114,7 +114,7 @@ const filesCache = {
 
 const stores = new Map<string, Store>();
 
-function getStore(path: string): Store {
+export function getStore(path: string): Store {
   let s = stores.get(path);
   if (!s) {
     const cached = filesCache.get(path);
@@ -299,7 +299,7 @@ function shareNode(old: FileNode, n: FileNode): FileNode {
  * macchina, con gli agenti che scrivono di continuo, parecchio. Chiuso si segna
  * `stale` e si revalida al ritorno.
  */
-function applyWSMessage(msg: WSMessage) {
+export function applyWSMessage(msg: WSMessage) {
   if (msg.type !== 'files:changed' || !msg.projectPath) return;
   const path = msg.projectPath as string;
   const store = stores.get(path);
