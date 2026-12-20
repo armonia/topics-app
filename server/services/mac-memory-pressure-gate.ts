@@ -11,9 +11,11 @@
  *
  *  - swap GROWING: swap used up by more than `swapGrowthMB` over the last
  *    `swapGrowthMin` minutes (`sysctl vm.swapusage`);
- *  - the machine out of free pages AND compressing: `vm_stat` "Pages free"
- *    under `freeMB` together with RAM held by the compressor over
- *    `compressorPct` of total RAM ("Pages occupied by compressor");
+ *  - the machine out of AVAILABLE memory AND compressing: the reclaimable
+ *    total (`parseVmStat().availGB`: free + speculative + purgeable +
+ *    file-backed pages) under `freeMB` together with RAM held by the
+ *    compressor over `compressorPct` of total RAM ("Pages occupied by
+ *    compressor");
  *  - the kernel's pressure level at or above `pressureLevel`
  *    (`sysctl kern.memorystatus_vm_pressure_level`: 1 normal, 2 warn, 4 critical).
  *
@@ -25,10 +27,13 @@
  * with nothing to empty it. Swap that grows is the machine paging out now;
  * swap that sits is old debt.
  *
- * WHY THE COMPRESSOR NEEDS THE FREE PAGES. The same Mac sits at 19-25%
- * compressed in ordinary use (24.5% at 17:05, level 1, 2.4 GB free); the 16:40
- * crisis read 26% with 110 MB free. The share alone cannot tell them apart,
- * the free pages can.
+ * WHY THE COMPRESSOR NEEDS THE AVAILABLE MEMORY, NOT "PAGES FREE". The same
+ * Mac sits at 19-25% compressed in ordinary use (24.5% at 17:05, level 1); the
+ * 16:40 crisis read 26%. The share alone cannot tell them apart. "Pages free"
+ * cannot either: macOS keeps it near zero by design (20/12/2026 18:40: 70 MB
+ * free, kernel level 1, swap 0, 8.6 GB available, and the gate closed 345 times
+ * on 17 cards in one hour on 19/12). The available total is the honest figure;
+ * the crisis itself is caught by swap growth and the kernel level.
  *
  * Pure over one reading plus a swap history: the probe lives in
  * `dispatch-capacity.ts` (`probeVm`), the history in `createSwapHistory`, the
@@ -63,18 +68,19 @@ export interface MacMemoryPressureReading {
   /** `kern.memorystatus_vm_pressure_level`, or `null` when unreadable. */
   pressureLevel: number | null;
   /**
-   * `vm_stat` "Pages free" in MB, or `null` when unreadable (and on samples
-   * parked by an older server). With `null` the compressor check stays quiet.
+   * Available memory in MB (`parseVmStat().availGB`: free + speculative +
+   * purgeable + file-backed pages), or `null` when unreadable. With `null` the
+   * compressor check stays quiet.
    */
-  freeMB: number | null;
+  availMB: number | null;
 }
 
 export interface MacMemoryPressureThresholds {
   /** The gate closes AT OR ABOVE this kernel level. */
   pressureLevel: number;
-  /** Free pages, MB, UNDER which a high compressor closes the gate. 0 = never. */
+  /** Available memory, MB, UNDER which a high compressor closes the gate. 0 = never. */
   freeMB: number;
-  /** Percent of total RAM held by the compressor; with free pages short, the gate closes ABOVE it. */
+  /** Percent of total RAM held by the compressor; with available memory short, the gate closes ABOVE it. */
   compressorPct: number;
   /** Swap growth, MB, ABOVE which the gate closes. */
   swapGrowthMB: number;
@@ -121,7 +127,7 @@ export function macMemoryPressureVerdict(
     };
   }
 
-  if (r.freeMB != null && r.freeMB < t.freeMB
+  if (r.availMB != null && r.availMB < t.freeMB
     && r.compressorPages != null && r.pageSize != null && r.totalRamBytes != null && r.totalRamBytes > 0) {
     const bytes = r.compressorPages * r.pageSize;
     const share = (bytes / r.totalRamBytes) * 100;
@@ -129,7 +135,7 @@ export function macMemoryPressureVerdict(
       return {
         cause: "compressor",
         reason: `Memoria sotto pressione (compressione): ${gb(bytes / 1024 ** 3)} GB compressi su ${gb(r.totalRamBytes / 1024 ** 3)} di RAM, ` +
-          `il ${pct(share)}, sopra la soglia del ${pct(t.compressorPct)}, e solo ${Math.round(r.freeMB)} MB liberi, sotto i ${t.freeMB}. ${TAIL}`,
+          `il ${pct(share)}, sopra la soglia del ${pct(t.compressorPct)}, e solo ${Math.round(r.availMB)} MB disponibili, sotto i ${t.freeMB}. ${TAIL}`,
       };
     }
   }
@@ -257,6 +263,6 @@ export function macMemoryPressureFromSamples(
     pageSize: last.pageSize,
     totalRamBytes,
     pressureLevel: last.pressureLevel ?? null,
-    freeMB: last.freeMB ?? null,
+    availMB: last.availGB != null ? last.availGB * 1000 ** 3 / 1024 ** 2 : null,
   }, thresholds);
 }
