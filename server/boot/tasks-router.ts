@@ -34,7 +34,7 @@ import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { getAppSettings, resolveOutputLanguage, resolveDiscordPresenceEnabled, resolveDiscordDetailLevel } from "../services/app-settings";
 import { startDiscordPresence } from "../services/discord-presence";
 import { computePresenceCounts } from "../services/profile-stats";
-import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
+import { createNodeCheckWorktrees, IDLE_CHECKOUTS_PER_REPO, IDLE_CHECKOUT_TTL_MS, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
@@ -93,7 +93,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The throwaway checkouts node deliveries are measured on. No measure is in
   // flight at boot, so whatever the previous process left (cut mid-measure by a
   // restart, or killed) goes now: nothing else would ever remove it.
-  const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
+  const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), maxIdlePerRepo: IDLE_CHECKOUTS_PER_REPO, idleTtlMs: IDLE_CHECKOUT_TTL_MS, resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
