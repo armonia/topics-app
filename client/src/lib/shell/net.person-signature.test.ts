@@ -37,8 +37,8 @@ async function loadNet() {
   return { installNetShim, __resetNetShimForTests, apiFetch };
 }
 async function loadKey() {
-  const { enrollPersonKey } = await import('./personKey');
-  return { enrollPersonKey };
+  const { enrollPersonKey, subscribeEnrollNeed } = await import('./personKey');
+  return { enrollPersonKey, subscribeEnrollNeed };
 }
 let net: Awaited<ReturnType<typeof loadNet>>;
 let key: Awaited<ReturnType<typeof loadKey>>;
