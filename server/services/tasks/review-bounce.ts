@@ -1,3 +1,5 @@
+import type { Database } from "bun:sqlite";
+import { readWorkflowRules } from "../board-workflow";
 import { resolveOwnerNames } from "../app-settings";
 import { recordedActor } from "../../../shared/comment-author";
 import type { TaskService } from "../tasks";
@@ -20,12 +22,13 @@ const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(ASK_MAR
  * refused: the card stays in review with the question for the owner, and a person decides.
  * The cap binds only non-human moves (Regia, agents, dispatcher): a person's move is the answer to the question, always
  * passes, drops the question line and restarts the count.
+ * A board whose reviewer covers classes is exempt: its bounces never become a question for a person.
  * Returns the patch to apply (unchanged when the cap does not trigger).
  */
 export function capReviewBounce<P extends { status?: unknown; stage?: unknown; description?: string | null }>(
   svc: TaskService,
-  db: { prepare(sql: string): { get(...a: unknown[]): unknown } },
-  row: { parent_task_id?: string | null; description?: string | null },
+  db: Database,
+  row: { parent_task_id?: string | null; description?: string | null; project_id?: string },
   current: string,
   taskId: string,
   patch: P,
@@ -48,6 +51,8 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
     + "AND rowid > COALESCE((SELECT MAX(rowid) FROM task_comments WHERE task_id = ? AND kind = 'service' AND content LIKE ?), 0)",
   ).get(taskId, "review→in_progress%", taskId, RESET_LIKE) as { n: number }).n;
   if (bounces < MAX_REVIEW_BOUNCES) return patch;
+  // A board whose reviewer covers classes never turns a CI outcome into a question for a person: the log goes back to the agent.
+  try { if (row.project_id && (readWorkflowRules(db, row.project_id).reviewerCovers ?? []).length > 0) return patch; } catch { /* rules unreadable: the cap applies */ }
   const owner = resolveOwnerNames()[0] ?? "attilio";
   const line = `aspetta: ${owner}${ASK_MARKER} ${bounces} volte dalla review: come si procede?`; // allow-italian: the question a person reads
   const lines = description.split("\n");
