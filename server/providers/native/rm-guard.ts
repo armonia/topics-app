@@ -563,7 +563,7 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
  * something this floor stopped. So a command this floor refuses passes only
  * when `provenSafe` shows, in the strict sense below, that it is safe.
  */
-const LEGACY_RM_FORCED = /\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)/;
+const LEGACY_RM_FORCED = /\brm\s+(?:(?:-[a-zA-Z]*|--[a-z-]+)\s+)*(?:-[a-zA-Z]*[rRf][a-zA-Z]*|--recursive|--force)(?:\s|$)/;
 const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
 const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
 

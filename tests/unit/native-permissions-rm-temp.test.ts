@@ -80,6 +80,18 @@ describe("rm under the folders the person listed (card 047a51be)", () => {
     expect(decideWith("rm -rf /srv/offload/f02")).toBe(false);
     expect(decideWith("ssh host rm -rf /var/tmp/f02")).toBe(false);
   });
+  test("an empty list refuses every spelling of a recursive or forced rm, over ssh too", () => {
+    for (const rm of ["rm -R", "rm --recursive", "rm -v -rf", "rm --force -r", "rm -fR", "rm --force", "rm -v -R"]) {
+      expect(decideWith(`ssh host ${rm} /etc`)).toBe(false);
+      expect(decideWith(`ssh host ${rm} /srv/offload/f02`)).toBe(false);
+      expect(decideWith(`${rm} /etc`)).toBe(false);
+    }
+  });
+  test("those spellings open only the listed subtree", () => {
+    for (const rm of ["rm -R", "rm --recursive", "rm -v -rf", "rm --force -r"]) {
+      expect(decideWith(`ssh host ${rm} /etc`, folders)).toBe(false);
+    }
+  });
   test("an entry opens only its own subtree", () => {
     expect(decideWith("ssh host rm -rf /srv/offload/f02", folders)).toBe(true);
     expect(decideWith("ssh -q host rm -r -- /srv/offload/a /srv/offload/b/c", folders)).toBe(true);
