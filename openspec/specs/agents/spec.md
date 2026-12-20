@@ -1343,27 +1343,6 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 - **WHEN** the goal nudge after it calls `ask_user_question`
 - **THEN** the question stays pending and its panel is painted
 
-### Requirement: SUBAGENT-37 — A native sub-agent's turns are in the usage ledger under its project
-Each finished turn of a sub-agent on the Topics engine SHALL file one `usage_records` row (purpose `subagent`, the child's session key and topic, its measured tokens and cost, `project_path` = the child's cwd), so the project's live usage counts it.
-
-#### Scenario: A finished child turn files a row
-- **WHEN** a native child's turn is reported
-- **THEN** one row with the cwd as project path exists, and a turn with no measured tokens files none
-
-### Requirement: SUBAGENT-38 — A spawn with no model starts on the cheap model
-A `spawn_agent` that names no model SHALL NOT inherit Opus or its long-window variant from the parent: with no profile, or a parent whose model is unknown, it runs on the plain default; a profile with no model that follows the parent drops the `[1m]` suffix of an Opus parent. Opus runs only when asked for.
-
-#### Scenario: Unknown parent model
-- **WHEN** a spawn names no model and the parent's model is not recorded
-- **THEN** the child runs on the plain default model
-
-### Requirement: SUBAGENT-39 — A sub-agent past its spend ceiling is stopped and the parent is told
-A native child, grandchildren included, that spends more than its ceiling (default 15 USD, `TOPICS_SUBAGENT_CAP_USD`), or a chain of sub-agents more than the chain ceiling (default 40 USD, `TOPICS_SUBAGENT_CHAIN_CAP_USD`), SHALL be stopped while its turn runs and its result SHALL reach the parent as failed, naming the cap. `0` turns a ceiling off.
-
-#### Scenario: Low ceiling
-- **WHEN** the child's spend, with its descendants, passes the ceiling
-- **THEN** the verdict is over and names the amount; a chain of grandchildren counts toward the chain ceiling
-
 #### Scenario: A woken CLI turn asks for a permission
 - **WHEN** a woken turn's `approval_prompt` asks for a tool no rule allows
 - **THEN** the leg answers `{cancelled: true}`, the CLI gets a deny with the reason, no panel is painted and the turn ends
