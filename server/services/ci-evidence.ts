@@ -584,7 +584,7 @@ export interface GithubPort {
   closePullRequest(cwd: string, repo: string, pr: number, comment: string): Promise<Got<"closed">>;
   /**
    * Moves the label that asks for the reference screenshots to be regenerated from the card's
-   * earlier pull requests (any state) to `pr`. Optional so older fakes keep compiling.
+   * earlier pull requests (any state, read from their label history) to `pr`. Optional so older fakes keep compiling.
    */
   carryScreenshotLabel?(cwd: string, repo: string, tag: string, pr: number): Promise<Got<"carried" | "none">>;
   setPullRequestTitle?(cwd: string, repo: string, pr: number, title: string): Promise<Got<"titled">>; // optional: older fakes keep compiling
@@ -858,12 +858,19 @@ export function githubPort(): GithubPort {
       });
     },
     carryScreenshotLabel: async (cwd, repo, tag, pr) => {
-      const found = await call(
-        ["gh", "pr", "list", "--repo", repo, "--state", "all", "--label", SCREENSHOT_LABEL, "--search", `"${tag}" in:title`, "--json", "number", "--limit", "20"], cwd,
-        (o) => (JSON.parse(o) as Array<{ number: number }>).filter((p) => p.number !== pr).length);
-      if (!found.ok) return found;
-      if (found.value === 0) return { ok: true, value: "none" };
-      return call(["gh", "pr", "edit", String(pr), "--repo", repo, "--add-label", SCREENSHOT_LABEL], cwd, () => "carried" as const);
+      // `visual.yml` strips the label after its run, so a label filter finds nothing: read the history of the card's pull requests instead.
+      const prs = await call(
+        ["gh", "pr", "list", "--repo", repo, "--state", "all", "--search", `"${tag}" in:title`, "--json", "number", "--limit", "20"], cwd,
+        (o) => (JSON.parse(o) as Array<{ number: number }>).map((p) => p.number).filter((n) => n !== pr));
+      if (!prs.ok) return prs;
+      for (const n of prs.value) {
+        const had = await call(
+          ["gh", "api", `repos/${repo}/issues/${n}/events?per_page=100`, "--paginate"], cwd,
+          (o) => (JSON.parse(`[${o.replace(/\]\s*\[/g, ",").replace(/^\s*\[|\]\s*$/g, "")}]`) as Array<{ event?: string; label?: { name?: string } }>)
+            .some((e) => e.event === "labeled" && e.label?.name === SCREENSHOT_LABEL));
+        if (had.ok && had.value) return call(["gh", "pr", "edit", String(pr), "--repo", repo, "--add-label", SCREENSHOT_LABEL], cwd, () => "carried" as const);
+      }
+      return { ok: true, value: "none" };
     },
     runs: (repo, sha) => conditionalCall(`repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
