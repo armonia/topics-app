@@ -264,6 +264,13 @@ type Release = { round: symbol; name: string; at: number; running: boolean };
 let lastRelease: Release | null = null;
 /** Rounds waiting right now, with the moment their current wait began: the turn reads it. */
 const waitingSince = new Map<symbol, number>();
+/** The card each waiting round belongs to, for the board's queue weight. */
+const waitingTask = new Map<symbol, string | undefined>();
+
+/** Checks held back by the memory gate right now, before any process exists: the queue the board shows. */
+export function memoryWaiting(): { taskId?: string }[] {
+  return [...waitingSince.keys()].map((r) => ({ taskId: waitingTask.get(r) }));
+}
 
 interface DecisionInput {
   held: HeldMemory;
@@ -429,7 +436,7 @@ function failOpenLine(name: string, heldBy: WaitReason, waitedMs: number, spentM
  * while it elapsed. The promise resolves with the callback to call when the
  * released command exits, which ends its hold on the spacing.
  */
-export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSignal): (name: string) => Promise<() => void> {
+export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSignal, taskId?: string): (name: string) => Promise<() => void> {
   if (!floor) return async () => () => {};
   const maxWaitMs = floor.maxWaitMs ?? MEMORY_WAIT_MAX_MS;
   const pollMs = Math.max(1, floor.pollMs ?? MEMORY_POLL_MS);
@@ -447,6 +454,7 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
     let sinceAt = from;
     let spending: WaitBudget | null = null;
     waitingSince.set(round, from);
+    waitingTask.set(round, taskId);
     try {
       for (;;) {
         const t = now();
@@ -487,6 +495,7 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
       }
     } finally {
       waitingSince.delete(round);
+      waitingTask.delete(round);
     }
   };
 }
@@ -495,6 +504,7 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
 export function _resetReleaseSpacing(): void {
   lastRelease = null;
   waitingSince.clear();
+  waitingTask.clear();
 }
 
 /**
