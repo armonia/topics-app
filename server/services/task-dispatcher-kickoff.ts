@@ -5,7 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, VERSION_BUMP_RULE, WORK_REF_RULE } from "../../shared/board";
+import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, VERSION_BUMP_RULE, WORK_REF_RULE } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
@@ -251,9 +251,10 @@ export function createKickoff(ctx: DispatcherCtx) {
         REVIEW_CARD_KICKOFF_LINE,
         `- ${MAIN_CLAIM_RULE}`,
         `- ${MAIN_SYNC_RULE}`,
-        "- EACH POINT OF THE CARD IS DELIVERED WITH ITS PROOF ON THE REAL THING (command + exit code, or what you observed): incomplete deliveries are 48 a week.",
-        `- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: deliver, say it in the comment and END YOUR TURN. A red comes back by itself (the card leaves \`done\`, with the log): fix FORWARD with a new commit, never a revert.`,
-        `- IF you committed code offer in the delivery comment ONLY: comment_task(..., options=["${LAND_ACTION_LABEL}"]); the SYSTEM does the local merge when the human picks it. You NEVER merge or push by hand. Publishing is the human's separate step: do NOT propose it. No option without committed code.`,
+        `- ${REAL_DATA_RULE}`,
+        "- EACH POINT OF THE CARD IS DELIVERED WITH ITS PROOF ON THE REAL THING (command + exit code, or what you observed).",
+        `- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: deliver, say so and END YOUR TURN. A red comes back by itself (the card leaves \`done\`): fix FORWARD, never revert.`,
+        `- IF you committed code offer in the delivery comment ONLY: comment_task(..., options=["${LAND_ACTION_LABEL}"]); the SYSTEM merges locally when the human picks it. You NEVER merge or push by hand. Publishing is the human's separate step: never propose it. No option without committed code.`,
         `- If you have to WAIT for an external condition: do NOT sleep on a poller holding the slot. wait_for_condition(task_id="${task.id}", reason=<what>, minutes=<retry, default 15>) re-queues the task and the system re-dispatches it. Ask the person only if the condition needs them (a login, a spend, a real person). It is NOT a delivery: never send it to review "empty".`,
         // I cancelli del codice si nominano SEMPRE, board o no. Prima stavano
         // solo dentro il ramo `checks.length` qui sotto, cioè: nessuna board

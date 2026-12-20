@@ -15,7 +15,7 @@ import type { CheckKey, CheckMsg, CheckStatus, MachineHealthEntry, MachineSecuri
 import type { RouteHandler } from "../types";
 
 const STATUSES: ReadonlySet<string> = new Set<SecurityStatus | CheckStatus>(["ok", "warn", "problem", "unknown", "info"]);
-const CHECK_KEYS: ReadonlySet<string> = new Set<CheckKey>(["updates", "disk", "access", "antivirus"]);
+const CHECK_KEYS: ReadonlySet<string> = new Set<CheckKey>(["updates", "disk", "access", "antivirus", "pressure", "services", "backup"]);
 /** Servers reached over ssh are listed by `ssh:<login>@<host>`: not a machine of this list, and not for the browser. */
 const SSH_ID_PREFIX = "ssh:";
 
