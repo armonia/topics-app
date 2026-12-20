@@ -399,6 +399,8 @@ function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefin
  */
 function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: string | null, feeder: boolean): string | null {
   if (name === "rm") return rmVerdict(args, state, cwd, feeder);
+  // ssh runs its trailing words on the remote side: a word that is not a literal there is a command nobody can read.
+  if (name === "ssh" && args.some((w) => literalWord(w, state) === null)) return REASON_UNRESOLVED;
   if (SHELLS.has(name)) return judgeShell(args, { ...state, cwd });
   if (name === "eval") {
     const code = args.map((w) => literalWord(w, state));
@@ -434,7 +436,8 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
   const text = state.source.slice(command.pos, command.end);
-  if (nameValue === null) return /\brm\b/.test(text) ? REASON_UNRESOLVED : null;
+  // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: unknown command, ask.
+  if (nameValue === null) return REASON_UNRESOLVED;
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }

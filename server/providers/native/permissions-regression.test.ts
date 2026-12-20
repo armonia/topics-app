@@ -255,3 +255,21 @@ describe("RT-12: the floor, the proof and the opaque parts each decide their sha
     expect(reason("[[ -n $(rm --recursive ~/Projects) ]]")).toContain("non si risolve");
   });
 });
+
+describe("command word that is not a literal (card 62c7550d finding)", () => {
+  const OPAQUE = [
+    "$(printf cm0=|base64 -d) -rf /etc",
+    "`echo rm` -rf /etc",
+    "$X -rf /etc",
+  ];
+  const REMOTE = ["", "ssh host "];
+  for (const prefix of REMOTE) {
+    for (const cmd of OPAQUE) {
+      const full = prefix + cmd;
+      test(`refused with no deletable folders: ${full}`, () => {
+        expect(decide("bash", { command: full }, "auto-apply").allow).toBe(false);
+        expect(decide("bash", { command: full }, "auto-apply", { tempDir: "/tmp/topics-turn-opaque", cwd: "/home/x/project" }).allow).toBe(false); // allow-shared-tmp: judged as text, never created
+      });
+    }
+  }
+});
