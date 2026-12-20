@@ -122,6 +122,25 @@ describe("rm under the folders the person listed (card 047a51be)", () => {
     expect(underErasableFolder("/srv/a", undefined)).toBe(false);
     expect(underErasableFolder("/srv/a", [])).toBe(false);
   });
+  test("the remote command goes through the same parse as a local one", () => {
+    for (const cmd of [
+      "echo /etc | ssh host xargs rm -rf",
+      `ssh host "echo /etc | xargs rm -rf"`,
+      "ssh host r''m -rf /etc",
+      "ssh host 'r'm -rf /etc",
+      "ssh host 'rm' -rf /etc",
+      `ssh host "cd /etc && rm -rf ."`,
+      "ssh -o StrictHostKeyChecking=no host sudo rm -rf /etc",
+      "ssh host bash -c 'rm -rf /etc'",
+      "ssh host $(echo rm) -rf /etc",
+      "sudo ssh host rm -rf /srv/offload/a",
+    ]) {
+      expect(decideWith(cmd)).toBe(false);
+      expect(decideWith(cmd, folders)).toBe(false);
+    }
+    expect(decideWith("ssh host ls /srv")).toBe(true);
+    expect(decideWith("ssh host rm /srv/offload/a.txt")).toBe(true);
+  });
   test("those spellings open only the listed subtree", () => {
     for (const rm of ["rm -R", "rm --recursive", "rm -v -rf", "rm --force -r"]) {
       expect(decideWith(`ssh host ${rm} /etc`, folders)).toBe(false);

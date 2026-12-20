@@ -73,7 +73,7 @@ export function proveSshRm(values: string[], scope?: TurnScope): boolean {
  * A recursive or forced rm in any spelling GNU rm accepts: a short cluster holding r, R or f, or a long option
  * abbreviated to any unique prefix (`--r`, `--rec`, `--f`), wherever it sits among the arguments (rm permutes them).
  */
-export function hasForcedFlag(args: string[]): boolean {
+function hasForcedFlag(args: string[]): boolean {
   for (const raw of args) {
     const a = raw.replace(/["']/g, "");
     if (a === "--") return false;
@@ -84,7 +84,7 @@ export function hasForcedFlag(args: string[]): boolean {
   return false;
 }
 
-export function legacyRmTargets(args: string[]): string[] {
+function legacyRmTargets(args: string[]): string[] {
   const targets: string[] = [];
   let afterDashes = false;
   for (let i = 0; i < args.length; i++) {
@@ -98,4 +98,53 @@ export function legacyRmTargets(args: string[]): string[] {
     targets.push(a.replace(/^(["']?)\$\{?(?:TMPDIR|TMP)\}?(?=\/|["']?$)/, (m, q: string) => (q === "'" ? m : `${q}/tmp`)));
   }
   return targets;
+}
+
+export const REASON_ROOT = "rm sulla radice o sulla home";
+export const REASON_FORCED = "rm ricorsivo o forzato";
+
+/** True when the absolute path `abs` sits inside (or is) `dir`. */
+export function insideDir(abs: string, dir: string): boolean {
+  const rel = relative(resolve(dir), abs);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/*
+ * THE GUARD THE PARSER REPLACED, KEPT AS A FLOOR. Text patterns on each
+ * `;&|`-segment, as main had them before RT-12. The parser reads the shell far
+ * better, but a reader can always miss a form (a launcher it does not know, code
+ * in `[[ … ]]`, an interpreter's `-e`), and every miss would let through
+ * something this floor stopped. So a command this floor refuses passes only
+ * when `provenSafe` shows, in the strict sense below, that it is safe.
+ */
+const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
+const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
+
+function legacyTargetAllowed(target: string, scope?: TurnScope): boolean {
+  if (target.includes("..")) return false;
+  const abs = isAbsolute(target) ? resolve(target) : scope?.cwd ? resolve(scope.cwd, target) : null;
+  if (abs === null) return false;
+  if (LEGACY_TEMP_ROOT.test(abs)) return true;
+  if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
+  return scope?.createdPaths?.has(abs) ?? false;
+}
+
+function legacySegmentReason(segment: string, scope?: TurnScope): string | null {
+  const root = LEGACY_RM_ROOT.test(segment);
+  const start = segment.search(/\brm\b/);
+  const args = start < 0 ? [] : segment.slice(start).split(/\s+/).slice(1);
+  const targets = legacyRmTargets(args).map((t) => t.replace(/^["']|["']$/g, ""));
+  // A flag with no target removes nothing (`echo rm -rf`), so only a flag beside a target counts.
+  const forced = targets.length > 0 && hasForcedFlag(args);
+  if (!forced && !root) return null;
+  if (targets.length > 0 && targets.every((t) => legacyTargetAllowed(t, scope))) return null;
+  return root ? REASON_ROOT : REASON_FORCED;
+}
+
+export function legacyRmRefusal(command: string, scope?: TurnScope): string | null {
+  for (const segment of command.split(/[;&|\n]+/)) {
+    const reason = legacySegmentReason(segment, scope);
+    if (reason) return reason;
+  }
+  return null;
 }

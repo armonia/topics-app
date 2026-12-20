@@ -14,18 +14,10 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
-import { buildOutputInWorktree, hasForcedFlag, legacyRmTargets, proveSshRm, underErasableFolder } from "./rm-guard-allow";
-
-/** True when the absolute path `abs` sits inside (or is) `dir`. */
-function insideDir(abs: string, dir: string): boolean {
-  const rel = relative(resolve(dir), abs);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
+import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
-const REASON_ROOT = "rm sulla radice o sulla home";
-const REASON_FORCED = "rm ricorsivo o forzato";
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
 const REASON_UNPARSED = "comando che non si riesce ad analizzare";
 
@@ -399,6 +391,7 @@ function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefin
  */
 function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: string | null, feeder: boolean): string | null {
   if (name === "rm") return rmVerdict(args, state, cwd, feeder);
+  if (name === "ssh") return judgeSsh(args, state, false);
   if (SHELLS.has(name)) return judgeShell(args, { ...state, cwd });
   if (name === "eval") {
     const code = args.map((w) => literalWord(w, state));
@@ -418,13 +411,36 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const value = literalWord(w, state);
     if (value === null) return false;
     const inner = basename(value);
-    return inner === "rm" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
+    return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
   });
   if (at < 0) return null;
   // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
   const movedCwd = args.slice(0, at).some((w) => /^(-C|-D|--chdir)/.test(w.value));
   const inner = basename(literalWord(args[at]!, state)!);
   return judgeInvocation(inner, args.slice(at + 1), state, movedCwd ? null : cwd, feeder || TARGET_FEEDERS.has(name));
+}
+
+/**
+ * `ssh [options] host command…`: the remote shell joins the arguments with spaces and parses them again, so
+ * they go through the same parser and floor as a local command. Where the host ends is not read (options
+ * take values), so every suffix of the arguments is judged: the host itself is a harmless command word.
+ * The remote machine owns none of this turn's folders, so no allowance of the local scope applies there;
+ * the one way through is `proveSshRm`, a closed list of plain absolute paths under a listed folder.
+ */
+function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | null {
+  const values = args.map((w) => plainWord(w, state));
+  if (mayProve && values.every((v): v is string => v !== null) && proveSshRm(values, state.scope)) return null;
+  const words = args.map((w) => literalWord(w, state));
+  if (words.some((w) => w === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
+  const remote: ShellState = { ...state, cwd: null, scope: undefined };
+  for (let k = 0; k < words.length; k++) {
+    const source = words.slice(k).join(" ");
+    const script = parse(source);
+    if (script.errors?.length) return REASON_UNPARSED;
+    const verdict = judgeScript(script, { ...remote, source });
+    if (verdict) return verdict;
+  }
+  return null;
 }
 
 function judgeCommand(command: Command, state: ShellState): string | null {
@@ -446,6 +462,7 @@ function judgeCommand(command: Command, state: ShellState): string | null {
       }
     }
   }
+  if (name === "ssh") return judgeSsh(args, state, command.redirects.length === 0);
   return judgeInvocation(name, args, state, state.cwd, false);
 }
 
@@ -553,46 +570,6 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
     scope,
   };
   return judgeScript(script, state);
-}
-
-/*
- * THE GUARD THE PARSER REPLACED, KEPT AS A FLOOR. Text patterns on each
- * `;&|`-segment, as main had them before RT-12. The parser reads the shell far
- * better, but a reader can always miss a form (a launcher it does not know, code
- * in `[[ … ]]`, an interpreter's `-e`), and every miss would let through
- * something this floor stopped. So a command this floor refuses passes only
- * when `provenSafe` shows, in the strict sense below, that it is safe.
- */
-const LEGACY_RM_ROOT = /\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)/;
-const LEGACY_TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$/;
-
-function legacyTargetAllowed(target: string, scope?: TurnScope): boolean {
-  if (target.includes("..")) return false;
-  const abs = isAbsolute(target) ? resolve(target) : scope?.cwd ? resolve(scope.cwd, target) : null;
-  if (abs === null) return false;
-  if (LEGACY_TEMP_ROOT.test(abs)) return true;
-  if (scope?.tempDir && insideDir(abs, scope.tempDir)) return true;
-  return scope?.createdPaths?.has(abs) ?? false;
-}
-
-function legacySegmentReason(segment: string, scope?: TurnScope): string | null {
-  const root = LEGACY_RM_ROOT.test(segment);
-  const start = segment.search(/\brm\b/);
-  const args = start < 0 ? [] : segment.slice(start).split(/\s+/).slice(1);
-  const targets = legacyRmTargets(args).map((t) => t.replace(/^["']|["']$/g, ""));
-  // A flag with no target removes nothing (`echo rm -rf`), so only a flag beside a target counts.
-  const forced = targets.length > 0 && hasForcedFlag(args);
-  if (!forced && !root) return null;
-  if (targets.length > 0 && targets.every((t) => legacyTargetAllowed(t, scope))) return null;
-  return root ? REASON_ROOT : REASON_FORCED;
-}
-
-function legacyRmRefusal(command: string, scope?: TurnScope): string | null {
-  for (const segment of command.split(/[;&|\n]+/)) {
-    const reason = legacySegmentReason(segment, scope);
-    if (reason) return reason;
-  }
-  return null;
 }
 
 /** Words that carry no code: literals, quotes, plain `$x`, plain braces. */
