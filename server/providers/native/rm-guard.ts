@@ -9,7 +9,7 @@
  * floor stopped it (card 41206288).
  */
 
-import { basename, dirname, isAbsolute, join, relative, resolve } from "path";
+import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
