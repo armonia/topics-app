@@ -3151,6 +3151,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           E2E_PR_NUMBER: ${{ github.event.pull_request.number }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
+          # The sidebar island spec writes its 390 and 1440 shots here, so they ride in the e2e-screens artifact.
+          SIDEBAR_ISLAND_SHOTS: test-results/sidebar-island
 
       - name: Warn on a red touched spec
         if: ${{ always() && steps.touched.outcome == 'failure' }}

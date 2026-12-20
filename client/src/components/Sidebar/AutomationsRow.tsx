@@ -16,7 +16,7 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
 import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
-import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL } from '@/lib/selectionStyles';
+import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_BADGE } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
 import { useInboxBadge } from './Inbox';
 
@@ -41,15 +41,15 @@ export function AutomationsRow({ open, focused = false, onClose }: { open: boole
     >
       <span className="relative flex">
         <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
-        {/* How many need fixing, on the glyph's corner with the DS badge (the
-            same placement as the phone bell's): it survives the icon-only tile
-            of a narrow column. The sentence is the title and the a11y name. */}
+        {/* How many need fixing, the DS badge hung beside the glyph's corner
+            (NAV_TILE_BADGE), never over it: it survives the icon-only tile of a
+            narrow column. The sentence is the title and the a11y name. */}
         {n !== null && n > 0 && (
           <NotificationBadge
             count={n}
             title={tr('automations.toFix', { n })}
             ariaLabel={tr('automations.toFix', { n })}
-            className="absolute -top-1 -right-1"
+            className={NAV_TILE_BADGE}
             testId="sidebar-automations-tail"
           />
         )}
