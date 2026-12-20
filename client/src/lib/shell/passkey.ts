@@ -18,7 +18,7 @@ interface RegisteredPasskey {
   rpId: string;
 }
 
-export type RegisterOutcome = 'registered' | 'refused' | 'unsupported' | 'cancelled' | 'failed';
+export type PasskeyRegisterOutcome = 'registered' | 'refused' | 'unsupported' | 'cancelled' | 'failed';
 
 export function toBase64url(bytes: ArrayBuffer | Uint8Array): string {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -62,7 +62,7 @@ export function __resetPasskeyCacheForTests(): void {
  * Registers this device's passkey. The server answers only after the person approved
  * an admin prompt on the Mac (up to 2 minutes), so no short timeout here.
  */
-export async function registerPasskey(send: Send): Promise<RegisterOutcome> {
+export async function registerPasskey(send: Send): Promise<PasskeyRegisterOutcome> {
   if (!hasCredentials()) return 'unsupported';
   try {
     const userId = crypto.getRandomValues(new Uint8Array(16));
