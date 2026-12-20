@@ -249,6 +249,14 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
  * time limit, so the exit code of a command that ended in milliseconds is never
  * written (64 of 300 wrappers on a loaded Linux machine). `$!` is set by the
  * fork itself, so there is no window.
+ *
+ * A second window remains, and it is the one that made this test flaky twice:
+ * a `sleep` that has forked but not yet exec'd still runs the shell's own code
+ * with the subshell's TERM handler inherited (dash), so a TERM sent to it is
+ * only recorded and then discarded by the `exec`, and a single `kill "$!"` can
+ * hit the right pid and kill nothing. The handler therefore repeats the TERM
+ * until `ps` shows the `sleep` gone or a zombie (a zombie is dead, merely not
+ * yet reaped), at most 500 times so a recycled pid cannot hold it forever.
  */
 /** Seconds between two reads of the wall clock by the watchdog: the most a sleeping machine can overshoot the deadline once it wakes. */
 export const WATCHDOG_TICK_SEC = 5;
@@ -266,7 +274,7 @@ export const WATCHDOG_TICK_SEC = 5;
  * before its own trap simply ends it.
  */
 
-export const WATCHDOG_TERM_HANDLER = 'kill "$!" 2>/dev/null; exit 0';
+export const WATCHDOG_TERM_HANDLER = '_topics_try=0; while [ "$_topics_try" -lt 500 ]; do _topics_try=$((_topics_try+1)); case "$(ps -o stat= -p "$!" 2>/dev/null)" in ""|Z*) break;; esac; kill "$!" 2>/dev/null; done; exit 0';
 
 /**
  * The wrapper of a scheduled command (R11, R13): argv instead of a shell line,
