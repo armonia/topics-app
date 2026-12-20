@@ -53,9 +53,16 @@ test.describe("project Board tab: per-status counts", () => {
     expect((await request.patch(`${E2E_BASE}/api/all-boards/settings`, { data: { autoDispatch: false } })).ok()).toBe(true);
     for (const status of STATUSES) {
       for (let i = 1; i <= PER_STATUS[status]; i++) {
-        const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: `Counts ${status} ${i}`, status } });
+        // A card cannot be born closed: create it in backlog, then move it to done.
+        const bornStatus = status === "done" ? "backlog" : status;
+        const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: `Counts ${status} ${i}`, status: bornStatus } });
         expect(res.ok(), await res.text()).toBe(true);
-        created.push(((await res.json()) as { id: string }).id);
+        const id = ((await res.json()) as { id: string }).id;
+        created.push(id);
+        if (status === "done") {
+          const patch = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${id}`, { data: { status: "done" } });
+          expect(patch.ok(), await patch.text()).toBe(true);
+        }
       }
     }
   });
