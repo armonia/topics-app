@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { connectionsApi, type ConnectionRow } from '../../lib/api';
+import { Button } from '../../ui/primitives/Button';
 import { Spinner } from '../Shared/Spinner';
 
 /**
@@ -68,16 +69,14 @@ export function ConnectionsSection() {
           <span className={`flex-none text-mini ${TONE[r.status]}`} data-testid="connection-status">
             {t(`connections.status.${r.status}`, { t: when(r.expiresAt) })}
           </span>
-          <button
-            type="button"
-            className="flex flex-none items-center gap-1 rounded-md px-2 py-1 text-mini hover:bg-app-hover disabled:opacity-50"
-            disabled={busy === r.id}
-            onClick={() => void renew(r.id)}
-            data-testid="connection-renew"
+          <Button
+            size="sm"
+            icon={RefreshCw}
+            onClick={busy === r.id ? false : () => void renew(r.id)}
+            testId="connection-renew"
           >
-            <RefreshCw size={12} />
             {busy === r.id ? t('connections.renewing') : t('connections.renew')}
-          </button>
+          </Button>
         </li>
       ))}
     </ul>
