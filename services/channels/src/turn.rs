@@ -1132,9 +1132,11 @@ pub fn progress_view(l: &crate::engine::Live, stream: bool, channel: &str, outbo
     }
 }
 
-/// Le righe dell'avanzamento: gli ultimi 8 strumenti, come `streaming.progress` di OpenClaw.
+/// The progress lines: the turn's last steps in words (`tool_words::steps`), equal ones fused, at most 4, the most recent
+/// last. Never the tool, its command or a path (20/12: «• bash: cd ~/Projects/… && grep …» reached the chat). The head
+/// stays «⏳ Al lavoro…»: `status_dots::is_progress` recognises the line by it.
 pub fn progress_text(tools: &[String]) -> String {
-    let last: Vec<String> = tools.iter().rev().take(8).rev().map(|t| format!("• {t}")).collect();
+    let last: Vec<String> = crate::tool_words::steps(tools, 4).into_iter().map(|t| format!("• {t}")).collect();
     format!("⏳ Al lavoro…\n{}", last.join("\n"))
 }
 
@@ -2617,10 +2619,14 @@ impl TurnQueue {
                 if !text.is_empty() {
                     if text != shown {
                         let dest = Message { channel: &r.channel, chat: &r.chat, thread: thread.as_deref(), text: "", origin: &format!("turno:{}", r.id), media: None };
+                        // taken BEFORE the send: the message is in the chat while the call is still running, and a message
+                        // joined in that gap (a busy runner, a slow channel) is already below it. Taken after, its `created`
+                        // could precede `since`, the answer became an edit and rang nobody (CI red since 0828f13)
+                        let sending = now_ms();
                         let (h, done) = refresh_progress(&self.db, &self.outbox, &dest, stream, progress.as_deref(), &text).await;
                         // the FIRST message shown counts: a renewed one (WhatsApp after 15 min) is still an edit that rings nobody
                         if h.is_some() && progress_since.is_none() {
-                            progress_since = Some(now_ms());
+                            progress_since = Some(sending);
                         }
                         progress = h;
                         if done {

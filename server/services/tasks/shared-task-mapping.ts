@@ -7,7 +7,7 @@ import type { ServiceOpts } from "../tasks";
 import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight } from "../../../shared/board";
 import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
-import { cloudPaceHoldOf, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
+import { cloudPaceHoldOf, cloudRefusalHoldOf, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
@@ -259,6 +259,7 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
           projectPaused: (inCoda || heldResume) && r.dispatch_state === DISPATCH_CHIP_QUEUED && projectIsPaused(db, r.project_id),
           nodeWaking: inCoda ? nodeWakingOf(r.id) : null,
           cloudPaceHold: inCoda ? cloudPaceHoldOf(r.id) : null,
+          cloudRefusal: inCoda ? cloudRefusalHoldOf(r.id) : null,
           memoryWait: r.dispatch_error === WAITING_MEMORY_REASON ? currentMemoryWait() : null,
           elsewhere: b.elsewhere.get(r.id) ?? null,
           parentStatus: r.parent_task_id ? (b.parentStatus.get(r.parent_task_id) ?? null) : null,
@@ -422,6 +423,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       // Only while it still runs where the overflow sent it.
       ...(r.overflowed_at && r.machine_id ? { overflowedAt: r.overflowed_at } : {}),
       ...(r.base_branch ? { baseBranch: r.base_branch } : {}),
+      ...(r.agent_id ? { agentId: r.agent_id } : {}),
       ...(r.prior_branch ? { priorBranch: r.prior_branch } : {}),
       ...(r.past_delivery_branches ? { pastDeliveryBranches: String(r.past_delivery_branches).split(/\s+/).filter(Boolean) } : {}),
       ...(r.prior_uncommitted_files ? { priorUncommittedFiles: r.prior_uncommitted_files } : {}),

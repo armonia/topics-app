@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.151",
+  "version": "2.5.152",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -61,6 +61,7 @@
     "check:instance-strings": "bun test tests/unit/no-instance-strings.test.ts",
     "ci:latency": "bun run scripts/ci-latency.ts",
     "check:req-ids": "bun run scripts/check-req-ids.ts",
+    "check:spec-append": "bun run scripts/check-spec-append.ts",
     "check:emdash": "bun run scripts/check-emdash.ts",
     "check:backup-residue": "bun run scripts/check-backup-residue.ts",
     "check:repo-pulito": "bun run scripts/check-repo-pulito.ts",

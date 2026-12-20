@@ -3,7 +3,7 @@
  *
  * Only on a board a person confirmed. The same row is rewritten: the id, the schedule, the policy, the
  * delivery (its recipients) and every run stay as they are; the action keeps the prompt and the model. A
- * `command` job, and an agent job that runs as a registry agent, are never converted.
+ * `command` job is never converted; an agent job that runs as a registry agent keeps its agent, its cards run in that agent workspace.
  */
 import type { Database } from "bun:sqlite";
 import { projectIdForPath } from "../../shared/board-base";
@@ -30,11 +30,10 @@ export function convertAgentJobToCard(db: Database, jobId: string, confirmedProj
     throw new ConvertError("A run of this job is in flight: convert it when it ends.");
   }
   const agent = current as AgentJobAction;
-  // A card is dispatched in its board's worktree: it cannot run as a registry agent yet, so that job stays an agent job.
-  if (agent.agentId) throw new ConvertError(`This job runs as the registry agent "${agent.agentId}": a card cannot run a registry agent yet, so it stays an agent job.`);
   const action: CardJobAction = {
     kind: "card", text: row.name, status: "todo", labels: [], prompt: agent.prompt,
     ...(agent.model ? { model: agent.model } : {}),
+    ...(agent.agentId ? { agentId: agent.agentId } : {}),
   };
   db.query("UPDATE scheduled_jobs SET action_json = ?, project_id = ?, updated_at = ? WHERE id = ?")
     .run(JSON.stringify(action), projectId, now.toISOString(), jobId);

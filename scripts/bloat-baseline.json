@@ -387,8 +387,9 @@
     "client/src/lib/buildSidebarItems.ts": 1067,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 3860,
+      "lines": 4055,
       "why": [
+        "2026-12-20, refused cloud as a queue brake (card 987a542f): 3860 -> 4055 measured after merging main. Main alone grew it 3860 -> 4052 since the last record (other cards' strings); this branch +3: the «cloud refused until HH:MM» brake text. --update-baseline refuses on the other files main grew past 800 lines, so the entry is raised by hand, as in the earlier records.",
         "2026-11-29, fuso-del-dispositivo (PR 1903): 3860 measured after merging main (3854 there, 2 lines under the 3856 ceiling). This branch +6: the Appearance «Time zone» row (label, aria, device option, hint) and the scheduled card's «Follows the user» / «Fixed zone» choice.",
         "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
         "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
@@ -455,7 +456,6 @@
 
     "relay/src/ponte.ts": 933,
 
-    "scripts/ci-pr-jobs.test.ts": 810,
 
     "scripts/board-arms.ts": 1136,
 
@@ -618,8 +618,9 @@
     },
 
     "server/routes/tasks-land.ts": {
-      "lines": 1199,
+      "lines": 1335,
       "why": [
+        "2026-12-19, card 0f08a812 (LOOPLAG-01): +18 lines in sweepAutoLand/bounceTechnicalAsk (a yield to the event loop between cards, and a memo of review cards already read in full). The rest of the +118 is main's own growth over the old 1199 entry; --update-baseline refuses on files past 800 lines, so the entry is raised by hand.",
         "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
         "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
       ]

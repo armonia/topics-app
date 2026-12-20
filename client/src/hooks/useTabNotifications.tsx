@@ -17,9 +17,10 @@ import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellGroups, bellTone, bellTotal, type BellGroup, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellGroups, bellTone, bellTotal, type BellGroup, type BellOpenQuestion, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
+import { useAllOpenQuestions } from '../state/openQuestionsAll';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
@@ -132,9 +133,14 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   // lands the ledger is the Topics rows, as while the hub has not answered.
   const hubPart = useBellHubPart();
   const needsYou = useNeedsYou();
+  const openQuestions = useAllOpenQuestions();
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
-    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null);
+    const asked = openQuestions.flatMap((question): BellOpenQuestion[] => {
+      const chat = Object.values(topics).find((t) => t.id === question.topicId && !t.archived);
+      return chat ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
+    });
+    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked);
     return {
       model, groups, total: bellTotal(groups), tone: bellTone(groups),
       decide: groups.find((g) => g.key === 'decide')?.entries.length ?? 0,
@@ -142,7 +148,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou]);
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, openQuestions]);
   const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.

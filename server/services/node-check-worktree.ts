@@ -27,8 +27,8 @@
  * production is measuring on. The daemon lock is per home, so a root has one live
  * server, and its sweep only has to spare the leases of its own process.
  */
-import { readdirSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { ASIDE_MARK, discardWorktree, dropRegistrationsOf, worktreeRepoOf, type DiscardDeps, type DiscardGit } from "../lib/worktree-discard";
 import { installWorktreeDeps } from "../lib/worktree-install-deps";
@@ -194,33 +194,133 @@ export interface NodeCheckWorktrees {
   open(input: { repoPath: string; commit: string; branch?: string | null; taskId: string }): Promise<NodeDeliveryCheckout | null>;
   /** Discard every checkout of the root this process does not hold. Returns the card folders it discarded. */
   sweep(): Promise<string[]>;
+  /** Discard the idle checkouts kept for reuse (tests, shutdown). */
+  drain(): Promise<void>;
 }
 
-/** The checkouts of one server: it opens them and knows which are leased, so its boot sweep spares them. */
-export function createNodeCheckWorktrees(deps: Omit<NodeCheckWorktreeInput, "repoPath" | "commit" | "taskId" | "runId">): NodeCheckWorktrees {
+/** What the server asks for (boot/tasks-router.ts): idle checkouts kept per repo, and for how long. The pool keeps none unless told to. */
+export const IDLE_CHECKOUTS_PER_REPO = 1;
+export const IDLE_CHECKOUT_TTL_MS = 30 * 60_000;
+
+const DEPENDENCY_FILES = ["package.json", "bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+
+/**
+ * What decides whether the installed `node_modules` of a checkout still fits the
+ * commit it was moved to: the manifests and lockfiles of the root and `client/`.
+ */
+export function depsFingerprint(path: string): string {
+  const hash = createHash("sha1");
+  for (const dir of [path, join(path, "client")]) {
+    for (const name of DEPENDENCY_FILES) {
+      try { hash.update(`${dir === path ? "" : "client/"}${name}\n`).update(readFileSync(join(dir, name))); } catch { /* absent */ }
+    }
+  }
+  return hash.digest("hex");
+}
+
+interface IdleCheckout { path: string; repoPath: string; fingerprint: string; timer: ReturnType<typeof setTimeout> }
+
+/**
+ * The checkouts of one server: it opens them and knows which are leased, so its boot sweep spares them.
+ *
+ * WHAT A MEASURE WRITES. A fresh `git worktree add` materialises the whole tracked
+ * tree (140 MB, 11k files on this repo) and the install adds `node_modules` on top:
+ * the 19/12 18:20 born-scan saw 2.45 GiB of new files in one hour of node checks
+ * (card 322eed1b traced the drop to these checkouts, not to native chats or swap).
+ * So a released checkout is NOT thrown away straight: it stays idle (one per repo,
+ * for `idleTtlMs`) and the next measure moves it with `checkout --detach` onto its
+ * commit, which writes only the files that differ, and reinstalls only when a
+ * manifest or lockfile changed. Isolation is the same as a fresh one: the reused
+ * tree is `reset --hard` and `clean -ffdx` (everything untracked or ignored goes,
+ * except `node_modules`) before it is handed out, a checkout is leased to ONE
+ * measure at a time, and the boot sweep still discards whatever a process left.
+ */
+export function createNodeCheckWorktrees(
+  deps: Omit<NodeCheckWorktreeInput, "repoPath" | "commit" | "taskId" | "runId"> & { maxIdlePerRepo?: number; idleTtlMs?: number; install?: (path: string) => Promise<unknown> },
+): NodeCheckWorktrees {
   // A path is unique per call (its own run id), so two opens of the same card
   // never share a key here: one's release can never drop the other's entry.
   const leased = new Set<string>();
+  const idle: IdleCheckout[] = [];
+  const maxIdle = deps.maxIdlePerRepo ?? 0;
+  const idleTtl = deps.idleTtlMs ?? IDLE_CHECKOUT_TTL_MS;
+  const install = deps.install ?? ((path: string) => installWorktreeDeps(path));
   let sweeping: Promise<unknown> = Promise.resolve();
 
+  async function discardIdle(entry: IdleCheckout): Promise<void> {
+    clearTimeout(entry.timer);
+    try { await discardWorktree(deps.git, entry.repoPath, entry.path, deps.discard); } finally { leased.delete(entry.path); }
+  }
+
+  /** Move an idle checkout of the same repo onto `commit`, clean. `null` when it cannot be reused (it is discarded then). */
+  async function reuse(input: { repoPath: string; commit: string; branch?: string | null }): Promise<IdleCheckout | null> {
+    const at = idle.findIndex((e) => e.repoPath === input.repoPath);
+    if (at < 0) return null;
+    const entry = idle.splice(at, 1)[0]!;
+    clearTimeout(entry.timer);
+    const ok = async (args: string[]) => existsSync(join(entry.path, ".git")) && (await deps.git(entry.path, args)).code === 0;
+    let ready = await ok(["reset", "--hard", "-q"]) && await ok(["clean", "-ffdxq", "-e", "node_modules"]);
+    if (ready) ready = await ok(["checkout", "--detach", "-f", "-q", input.commit]) || (!!input.branch && await ok(["checkout", "--detach", "-f", "-q", input.branch]));
+    if (!ready) { await discardIdle(entry); return null; }
+    return entry;
+  }
+
   async function open(input: { repoPath: string; commit: string; branch?: string | null; taskId: string }): Promise<NodeDeliveryCheckout | null> {
-    // Its own run id, drawn fresh on every call: never `deps.runId` (that one is
-    // only for the bare `openNodeCheckWorktree` a test calls directly).
-    const runId = randomBytes(4).toString("hex");
-    const path = checkPath(deps.root, input.taskId, runId);
-    // Marked before the first await: the sweep checks it in the same synchronous step as its rename.
-    leased.add(path);
-    // A sweep's `worktree prune` running beside this `worktree add` can make the
-    // add fail (git drops the empty `.git/worktrees` under it): the add waits.
-    await sweeping.catch(() => undefined);
-    const lease = await openNodeCheckWorktree({ ...deps, ...input, runId }).catch(() => null);
-    if (!lease) { leased.delete(path); return null; }
+    let path: string;
+    let lease: NodeDeliveryCheckout | null = null;
+    let fingerprint = "";
+    let reused: IdleCheckout | null = null;
+    // Taken before the first await, so a sweep or a second open never sees it as free.
+    const candidate = idle.find((e) => e.repoPath === input.repoPath);
+    if (candidate) { path = candidate.path; reused = await reuse(input); }
+    else path = "";
+    if (reused) {
+      path = reused.path;
+      fingerprint = depsFingerprint(path);
+      if (fingerprint !== reused.fingerprint) {
+        await install(path).catch((err) => console.warn(`[node-check-worktree] deps not reinstalled in ${path}:`, err));
+        fingerprint = depsFingerprint(path);
+      }
+      lease = {
+        cwd: path,
+        head: () => deps.resolveHead(path),
+        reattach: async (commit) => (await deps.git(path, ["checkout", "--detach", commit])).code === 0,
+        release: () => discardWorktree(deps.git, input.repoPath, path, deps.discard),
+      };
+    } else {
+      // Its own run id, drawn fresh on every call: never `deps.runId` (that one is
+      // only for the bare `openNodeCheckWorktree` a test calls directly).
+      const runId = randomBytes(4).toString("hex");
+      path = checkPath(deps.root, input.taskId, runId);
+      // Marked before the first await: the sweep checks it in the same synchronous step as its rename.
+      leased.add(path);
+      // A sweep's `worktree prune` running beside this `worktree add` can make the
+      // add fail (git drops the empty `.git/worktrees` under it): the add waits.
+      await sweeping.catch(() => undefined);
+      lease = await openNodeCheckWorktree({ ...deps, ...input, runId }).catch(() => null);
+      if (!lease) { leased.delete(path); return null; }
+      fingerprint = depsFingerprint(path);
+    }
+    const checkoutPath = path;
+    const base = lease;
     return {
-      ...lease,
+      ...base,
       release: async () => {
-        try { await lease.release(); } finally { leased.delete(path); }
+        // Kept for the next measure of this repo when there is room; otherwise (or when it cannot be kept) discarded.
+        const room = maxIdle > 0 && idle.filter((e) => e.repoPath === input.repoPath).length < maxIdle && existsSync(join(checkoutPath, ".git"));
+        if (!room) {
+          try { await base.release(); } finally { leased.delete(checkoutPath); }
+          return;
+        }
+        const entry: IdleCheckout = { path: checkoutPath, repoPath: input.repoPath, fingerprint, timer: setTimeout(() => { const at = idle.indexOf(entry); if (at >= 0) idle.splice(at, 1); void discardIdle(entry).catch(() => undefined); }, idleTtl) };
+        entry.timer.unref?.();
+        idle.push(entry);
       },
     };
+  }
+
+  async function drain(): Promise<void> {
+    for (const entry of idle.splice(0)) await discardIdle(entry).catch(() => undefined);
   }
 
   function sweep(): Promise<string[]> {
@@ -251,5 +351,5 @@ export function createNodeCheckWorktrees(deps: Omit<NodeCheckWorktreeInput, "rep
     return gone;
   }
 
-  return { open, sweep };
+  return { open, sweep, drain };
 }

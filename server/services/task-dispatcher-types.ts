@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { RepoRefusal } from "../providers/claude-cloud/repo-refusals";
 import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
 import { type SessionUsage } from "./transcript-usage";
@@ -43,6 +44,8 @@ export interface DispatcherDeps {
    * tests / hosts without a workspace.
    */
   catchAllProjectPath?: string;
+  /** The workspace folder of a registry agent (null = not in the registry). A card that names an agent runs there, with no worktree. */
+  agentWorkspace?: (agentId: string) => string | null;
   /** Create a detached, project-bound chat topic (no focus steal). */
   createTopic: (opts: { name: string; projectPath: string; worktreeId?: string; systemPrompt: string; effort?: string; model?: string; provider?: string; /** AICTRL-01 routing switch */ topicsRouting?: boolean | null; standalone?: boolean; mcpPolicy?: string; autonomyLevel?: "ask" | "auto-apply" | "yolo" }) => {
     topicId: string;
@@ -100,6 +103,14 @@ export interface DispatcherDeps {
    * il worktree c'e' ed e' davvero pulito.
    */
   uncommittedInWorktree?: (taskId: string) => Promise<string[] | null>;
+  /**
+   * The card's LIVE worktree, read before a held resume leaves for another machine (the move
+   * does not carry the worktree). `null` = there is none, so nothing is lost by leaving.
+   * `dirty` null = git could not tell: the card stays. `branch` = what the worktree has checked
+   * out with commits of its own, which can differ from the recorded `prior_branch`.
+   * Absent (tests, degraded host) = no live worktree.
+   */
+  liveWorktree?: (taskId: string) => Promise<{ dirty: boolean | null; branch: string | null } | null>;
   /**
    * IL PAVIMENTO: perché la MACCHINA non regge un altro agente adesso, o `null`
    * se lo regge. Non è il tetto — il tetto è una preferenza e può valere
@@ -547,8 +558,12 @@ export interface DispatcherDeps {
   cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
-  /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */
-  cloudRefusesProject?: (projectId: string) => boolean;
+  /**
+   * Every cloud account that may launch is known to be refused access to this project's
+   * repository: the refusals, each account with its expiry; null = some account can clone it.
+   * The overflow does not pick the cloud for the project only while this answers non-null.
+   */
+  cloudRefusesProject?: (projectId: string) => CloudRepoRefusal | null;
   /** Live delegated authority. A marked task fails closed when this is absent. */
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** Node-local bindings stay delegated even after expiry makes their live policy disappear. */
@@ -766,3 +781,6 @@ export interface TaskDispatcher {
   /** Cancel only queued or active work bound to one revoked capability. */
   revokeDelegatedCapability(capabilityId: string): Promise<number>;
 }
+
+/** The cloud refuses a repository with every account that may launch: who refused, until when (epoch ms). */
+export type CloudRepoRefusal = RepoRefusal;
