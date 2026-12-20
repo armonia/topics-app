@@ -136,9 +136,9 @@ if (import.meta.main) {
     for (const f of rest) {
       try {
         for (const [spec, row] of outcomes(JSON.parse(readFileSync(f, "utf8")), entries)) {
-          const acc = seen.get(spec) ?? {};
-          for (const [k, v] of Object.entries(row)) acc[k] = (acc[k] ?? 0) + v;
-          seen.set(spec, acc);
+          const totals = seen.get(spec) ?? {};
+          for (const [k, v] of Object.entries(row)) totals[k] = (totals[k] ?? 0) + v;
+          seen.set(spec, totals);
         }
       } catch (err) {
         console.log(`::warning title=e2e quarantine::cannot read ${f}: ${(err as Error).message}`);
