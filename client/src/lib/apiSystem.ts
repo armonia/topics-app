@@ -386,6 +386,18 @@ export interface CalendarProbe {
   error?: string;
 }
 
+export type { ConnectionRow } from '../../../shared/connections';
+import type { ConnectionRow } from '../../../shared/connections';
+
+export const connectionsApi = {
+  async list(): Promise<ConnectionRow[]> {
+    return (await request<{ connections: ConnectionRow[] }>('/connections')).connections;
+  },
+  async renew(id: string): Promise<ConnectionRow> {
+    return (await request<{ connection: ConnectionRow }>(`/connections/${encodeURIComponent(id)}/renew`, { method: 'POST' })).connection;
+  },
+};
+
 export const calendarApi = {
   /** `force` is the refresh gesture: it skips the freshness check, not the
    *  rest of the path. */
