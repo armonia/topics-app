@@ -446,7 +446,7 @@ export function declaredDeliveryFor(deps: {
     try { repoPath = deps.resolveRepoPath(task.projectId); } catch (err) { deps.log?.(`[land] checkout non risolto per ${taskId}`, err); }
     // Earlier deliveries are the card's own history too: a node that re-delivers the
     // same commits under a new branch name leaves the old one behind (20/12, 4a486099,
-    // 157b364b, bc2000d5: refused as «raggiungibili anche da altri rami»).
+    // 157b364b, bc2000d5: refused as reachable from other branches).
     const ownRefs = [...new Set([task.deliveryBranch, task.priorBranch, ...(task.pastDeliveryBranches ?? [])]
       .map((b) => b?.trim() || "")
       .filter((b) => b !== "" && isPlainBranchName(b)))];

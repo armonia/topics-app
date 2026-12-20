@@ -96,8 +96,8 @@ describe("a card branch held in part by its own earlier round", () => {
 });
 
 /**
- * 20/12: three cards refused with «porta N commit raggiungibili anche da altri
- * rami». The other branches were the card's own earlier deliveries: the node
+ * 20/12: three cards were refused as carrying commits reachable from other
+ * branches. Those branches were the card's own earlier deliveries: the node
  * re-delivered the same commits under a new branch name and the old one stayed.
  */
 describe("a card re-delivered on a new branch while the old one is still around", () => {
