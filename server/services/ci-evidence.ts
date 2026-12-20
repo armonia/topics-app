@@ -859,11 +859,11 @@ export function githubPort(): GithubPort {
     },
     carryScreenshotLabel: async (cwd, repo, tag, pr) => {
       // `visual.yml` strips the label after its run, so a label filter finds nothing: read the history of the card's pull requests instead.
-      const prs = await call(
+      const earlier = await call(
         ["gh", "pr", "list", "--repo", repo, "--state", "all", "--search", `"${tag}" in:title`, "--json", "number", "--limit", "20"], cwd,
         (o) => (JSON.parse(o) as Array<{ number: number }>).map((p) => p.number).filter((n) => n !== pr));
-      if (!prs.ok) return prs;
-      for (const n of prs.value) {
+      if (!earlier.ok) return earlier;
+      for (const n of earlier.value) {
         const had = await call(
           ["gh", "api", `repos/${repo}/issues/${n}/events?per_page=100`, "--paginate"], cwd,
           (o) => (JSON.parse(`[${o.replace(/\]\s*\[/g, ",").replace(/^\s*\[|\]\s*$/g, "")}]`) as Array<{ event?: string; label?: { name?: string } }>)
