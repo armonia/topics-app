@@ -103,6 +103,23 @@ export function createTasksReap(core: TasksCore) {
    * must never turn a land into a failure: the problems go to the log, and the
    * card gets a receipt only for what actually happened.
    */
+  /** Branch → ids of the OTHER open cards (todo, in progress, review) that carry it as delivery, prior, past or base branch. */
+  function openCardsUsing(taskId: string, branches: string[]): Map<string, string[]> {
+    const used = new Map<string, string[]>();
+    try {
+      const rows = core.db.prepare(
+        "SELECT id, delivery_branch, prior_branch, base_branch, past_delivery_branches FROM tasks " +
+        "WHERE id != ? AND COALESCE(archived, 0) = 0 AND status IN ('todo', 'in_progress', 'review')",
+      ).all(taskId) as Array<Record<string, string | null>>;
+      for (const r of rows) {
+        const own = new Set([r.delivery_branch, r.prior_branch, r.base_branch, ...String(r.past_delivery_branches ?? "").split(/\s+/)]
+          .map((b) => (b ?? "").trim()).filter(Boolean));
+        for (const b of branches) if (own.has(b)) used.set(b, [...(used.get(b) ?? []), String(r.id)]);
+      }
+    } catch (err) { console.warn(`[land] open-card branch check failed for ${taskId}; keeping every branch:`, err); branches.length = 0; }
+    return used;
+  }
+
   async function sweepRemoteDelivery(
     projectId: string, taskId: string, reason: string,
     over?: { cwd?: string | null; landed?: string | null; extra?: Array<string | null | undefined> },
@@ -116,6 +133,16 @@ export function createTasksReap(core: TasksCore) {
       const b = (raw ?? "").trim();
       if (b && !branches.includes(b)) branches.push(b);
     }
+    if (!branches.length) return;
+    // A BRANCH AN OPEN CARD STILL STARTS FROM IS NOT THE ARCHIVED CARD'S TO DELETE.
+    // Archiving card A closed PR #4732 and deleted `topics/static-obsidian` on
+    // origin while card B, queued after a review, carried it as `prior_branch`:
+    // the node B was dispatched to could not find its base. Deleting a branch
+    // closes its pull request too, so a branch in use is kept whole.
+    const inUse = openCardsUsing(taskId, branches);
+    const keep = branches.filter((b) => !inUse.has(b));
+    for (const [b, ids] of inUse) console.warn(`[land] remote cleanup for ${taskId} keeps ${b}: ${ids.join(", ")} still use it`);
+    branches.splice(0, branches.length, ...keep);
     if (!branches.length) return;
     let cwd = over?.cwd ?? null;
     if (!cwd) {
