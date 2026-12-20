@@ -7,7 +7,7 @@
  * @covers GATE-13
  */
 import { describe, expect, test } from "bun:test";
-import { isSystemTempEntry } from "../../scripts/test-unit-shards.ts";
+import { isOtherRunRoot, isSystemTempEntry } from "../../scripts/test-unit-shards.ts";
 
 describe("isSystemTempEntry", () => {
   test("a systemd PrivateTmp entry is a known system entry, not a leak", () => {
@@ -25,5 +25,16 @@ describe("isSystemTempEntry", () => {
 
   test("an entry a test leaves still counts", () => {
     expect(isSystemTempEntry("topics-test-leak")).toBe(false);
+  });
+});
+
+describe("isOtherRunRoot", () => {
+  test("the run root of a concurrent runner is not this run's leak", () => {
+    expect(isOtherRunRoot("tu-K7psyY")).toBe(true);
+  });
+
+  test("anything else under tu- still counts", () => {
+    expect(isOtherRunRoot("tu-leak")).toBe(false);
+    expect(isOtherRunRoot("topics-test-leak")).toBe(false);
   });
 });
