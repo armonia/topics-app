@@ -8844,6 +8844,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50586410896",
       "shard": "5",
       "at": "2026-12-20T06:04:15.224Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "2",
+      "at": "2026-12-20T06:19:19.715Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "8",
+      "at": "2026-12-20T06:13:29.256Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "4",
+      "at": "2026-12-20T06:14:20.261Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"46f02839-ff3c-4011-be33-a4e9b40d8ab0\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"46f02839-ff3c-4011-be33-a4e9b40d8ab0\"]')",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "7",
+      "at": "2026-12-20T06:20:12.264Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "3",
+      "at": "2026-12-20T06:13:34.606Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"b806255b-3d42-42c8-aa8f-de18d1361ee0\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797746883223\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "5",
+      "at": "2026-12-20T06:16:13.729Z"
+    },
+    {
+      "file": "board-columns-scroll-edges.spec.ts",
+      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "5",
+      "at": "2026-12-20T06:16:13.729Z"
+    },
+    {
+      "file": "model-selector-revision.spec.ts",
+      "title": "holding the chat's name opens the chat settings, whose model trigger opens a sheet from the bottom, and Escape goes back to them (AC-39)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('model-selector-panel')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('model-selector-panel')\n    14 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "e0b0244d6d9673164ee60a2c917da44b40fb16e7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50588380048",
+      "shard": "5",
+      "at": "2026-12-20T06:16:13.729Z"
     }
   ]
 }
