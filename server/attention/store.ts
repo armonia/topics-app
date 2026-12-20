@@ -1268,7 +1268,24 @@ export interface AttentionBootReader {
  * recomposes everything with `live: false`. By section 4.1 no epoch is born
  * of the same facts; with an empty table only what is true now lights up.
  */
+/** @internal The synchronous form, kept for tests; the boot uses the yielding one. */
 export function recomposeAttentionOnBoot(reader: AttentionBootReader = {}): void {
+  for (const _ of recomposeSteps(reader)) { /* run to the end, no pause */ }
+}
+
+/**
+ * The same recomposition with the loop handed back every few subjects: the
+ * reader asks the DB and the registries per subject, and one pass over every
+ * subject held the loop for seconds right after a restart (card 85900bf0).
+ */
+export async function recomposeAttentionOnBootYielding(reader: AttentionBootReader = {}, every = 20): Promise<void> {
+  let n = 0;
+  for (const _ of recomposeSteps(reader)) {
+    if (++n % every === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
+function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, void> {
   // What THIS process already said before the recomposition (a reattached
   // turn's `stream:start`, a bridge's wait) is current: it survives the reread.
   const prior = new Map<string, LiveInputs>();
@@ -1321,7 +1338,11 @@ export function recomposeAttentionOnBoot(reader: AttentionBootReader = {}): void
     delete e.carriedHolds!.plan;
   }
   for (const [subject, e] of [...entries]) {
-    const alive = reader.liveProcess ? reader.liveProcess(subject) : true;
+    yield;
+    // A turn opened while the loop was handed back is live by definition: the
+    // reader may not know it yet, and asking would end it as a restart casualty.
+    const openedMeanwhile = e.live.turnOpen === true && prior.get(subject)?.turnOpen !== true;
+    const alive = openedMeanwhile || (reader.liveProcess ? reader.liveProcess(subject) : true);
     if (!alive) {
       const end = { cause: "restart" as const, commandsOwed: reader.commandOwed?.(subject) === true, subagentsOwed: reader.subagentOwed?.(subject) === true };
       const survivors = survivorsOfProcessEnd(e.row.background, end);
