@@ -68,6 +68,10 @@ describe("readAvailableMemoryMbOffLoop", () => {
   it("on a platform without vm_stat it answers like the synchronous reading", async () => {
     const { readAvailableMemoryMbOffLoop, readAvailableMemoryMb } = await import("./available-memory");
     if (process.platform === "darwin") return;
-    expect(await readAvailableMemoryMbOffLoop()).toBe(readAvailableMemoryMb());
+    // Memory moves between the two readings: compare within a small tolerance, not exactly.
+    const off = await readAvailableMemoryMbOffLoop();
+    const sync = readAvailableMemoryMb();
+    expect(off === null).toBe(sync === null);
+    if (off !== null && sync !== null) expect(Math.abs(off - sync)).toBeLessThanOrEqual(64);
   });
 });
