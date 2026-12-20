@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "crypto";
 import { connect } from "net";
-import { bplistDecode, bplistEncode } from "./bplist";
+import { decodeBinaryPlist, encodeBinaryPlist } from "./bplist";
 
 export interface ConsoleCapture {
   /** The page the lines come from (its URL as the inspector reports it). */
@@ -51,7 +51,7 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
       if (err) reject(err); else resolve({ page: pageUrl, lines });
     };
     const send = (selector: string, argument: Record<string, unknown>) => {
-      const body = bplistEncode({ __selector: selector, __argument: argument });
+      const body = encodeBinaryPlist({ __selector: selector, __argument: argument });
       const head = Buffer.alloc(4);
       head.writeUInt32BE(body.length);
       sock.write(Buffer.concat([head, body]));
@@ -100,7 +100,7 @@ export function captureConsole(socketPath: string, opts: { url?: string; seconds
         const n = buf.readUInt32BE(0);
         if (buf.length < 4 + n) break;
         let m: Msg;
-        try { m = bplistDecode(buf.subarray(4, 4 + n)) as Msg; } catch { buf = buf.subarray(4 + n); continue; }
+        try { m = decodeBinaryPlist(buf.subarray(4, 4 + n)) as Msg; } catch { buf = buf.subarray(4 + n); continue; }
         buf = buf.subarray(4 + n);
         const a = m.__argument ?? {};
         if (m.__selector === "_rpc_applicationSentListing:" && !page) {

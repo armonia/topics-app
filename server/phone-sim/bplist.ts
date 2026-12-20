@@ -1,15 +1,15 @@
 /** Minimal binary plist codec: only the types the WebKit Remote Inspector protocol uses. */
 
-export function bplistEncode(root: unknown): Buffer {
+export function encodeBinaryPlist(root: unknown): Buffer {
   let next = 0;
   const chunks: Buffer[] = [];
   const offsets: number[] = [];
   let pos = 8;
-  const objRefs: { v: unknown; refs: number[] }[] = [];
+  const entries: { v: unknown; refs: number[] }[] = [];
   const walk = (v: unknown): number => {
     const id = next++;
     const entry: { v: unknown; refs: number[] } = { v, refs: [] };
-    objRefs[id] = entry;
+    entries[id] = entry;
     if (Array.isArray(v)) entry.refs = v.map(walk);
     else if (v && typeof v === "object" && !Buffer.isBuffer(v)) {
       const keys: number[] = [];
@@ -20,14 +20,14 @@ export function bplistEncode(root: unknown): Buffer {
     return id;
   };
   walk(root);
-  const refSize = objRefs.length > 255 ? 2 : 1;
+  const refSize = entries.length > 255 ? 2 : 1;
   const ref = (n: number) => { const b = Buffer.alloc(refSize); if (refSize === 1) b.writeUInt8(n); else b.writeUInt16BE(n); return b; };
   const head = (tag: number, len: number): Buffer => {
     if (len < 15) return Buffer.from([(tag << 4) | len]);
-    const lenBuf = len < 256 ? Buffer.from([0x10, len]) : (() => { const b = Buffer.alloc(3); b[0] = 0x11; b.writeUInt16BE(len, 1); return b; })();
-    return Buffer.concat([Buffer.from([(tag << 4) | 0xf]), lenBuf]);
+    const lengthBytes = len < 256 ? Buffer.from([0x10, len]) : (() => { const b = Buffer.alloc(3); b[0] = 0x11; b.writeUInt16BE(len, 1); return b; })();
+    return Buffer.concat([Buffer.from([(tag << 4) | 0xf]), lengthBytes]);
   };
-  for (const { v, refs } of objRefs) {
+  for (const { v, refs } of entries) {
     let b: Buffer;
     if (typeof v === "string") {
       const ascii = /^[\x00-\x7f]*$/.test(v);
@@ -53,13 +53,13 @@ export function bplistEncode(root: unknown): Buffer {
   const trailer = Buffer.alloc(32);
   trailer[6] = offSize;
   trailer[7] = refSize;
-  trailer.writeBigUInt64BE(BigInt(objRefs.length), 8);
+  trailer.writeBigUInt64BE(BigInt(entries.length), 8);
   trailer.writeBigUInt64BE(0n, 16);
   trailer.writeBigUInt64BE(BigInt(pos), 24);
   return Buffer.concat([Buffer.from("bplist00"), ...chunks, table, trailer]);
 }
 
-export function bplistDecode(buf: Buffer): unknown {
+export function decodeBinaryPlist(buf: Buffer): unknown {
   if (buf.subarray(0, 8).toString() !== "bplist00") throw new Error("not a binary plist");
   const t = buf.subarray(buf.length - 32);
   const offSize = t[6];
