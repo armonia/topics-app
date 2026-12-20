@@ -71,6 +71,14 @@ export function rememberRequestBody(req: Request): Promise<string | null> {
   return digest;
 }
 
+/** Records a nonce as used, with no await before the write; false when it was already seen. */
+function consumeNonce(nonce: string, now: number): boolean {
+  if (usedNonces.has(nonce)) return false;
+  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
+  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
+  return true;
+}
+
 async function signatureIsValid(req: Request, key: KeyObject, now: number): Promise<boolean> {
   const header = req.headers.get(PERSON_SIGNATURE_HEADER)?.trim();
   if (!header) return false;
@@ -85,10 +93,7 @@ async function signatureIsValid(req: Request, key: KeyObject, now: number): Prom
   const url = new URL(req.url);
   if (!checkSignature(key, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), signature)) return false;
   // Consumed only by a VALID signature, and with no await between the check and the write.
-  if (usedNonces.has(nonce)) return false;
-  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
-  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
-  return true;
+  return consumeNonce(nonce, now);
 }
 
 /** A request from a device the owner paired: its cookie names a live device that is not a screen, a node or a guest. */
@@ -110,10 +115,7 @@ async function passkeyIsValid(req: Request, now: number): Promise<boolean> {
   if (digest === null) return false;
   const url = new URL(req.url);
   const verdict = passkeyAssertionIsValid(header, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), Number(tsText), now);
-  if (!verdict || usedNonces.has(nonce)) return false;
-  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
-  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
-  return true;
+  return verdict && consumeNonce(nonce, now);
 }
 
 async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {

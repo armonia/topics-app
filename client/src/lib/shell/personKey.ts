@@ -126,7 +126,7 @@ export async function keyFingerprint(publicKeyBase64: string): Promise<string> {
 }
 
 /** 16 random bytes as 32 lower-case hex characters. */
-function newNonce(): string {
+export function newNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');

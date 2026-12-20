@@ -7,7 +7,7 @@
 // assertion challenge is base64url(sha256(payload)), payload = `v2\nMETHOD\npath\nbodyHash\nts\nnonce`.
 
 import { isTauri } from './index';
-import { requestBodyBytes, sha256Hex } from './personKey';
+import { newNonce, requestBodyBytes, sha256Hex } from './personKey';
 
 export const PASSKEY_HEADER = 'X-Topics-Passkey';
 
@@ -31,12 +31,6 @@ export function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
   const pad = '='.repeat((4 - (text.length % 4)) % 4);
   const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/') + pad);
   return Uint8Array.from(bin, (c) => c.charCodeAt(0)) as Uint8Array<ArrayBuffer>;
-}
-
-function newNonce(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function hasCredentials(): boolean {
