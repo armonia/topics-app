@@ -1,7 +1,7 @@
 /**
  * The task service: create/list, the human delivery gate, the atomic claim and
  * board settings the dispatcher reads, and the nested-subtask rules.
- * @covers KANBAN-01, KANBAN-05, KANBAN-07, KANBAN-08, KANBAN-09
+ * @covers KANBAN-01, KANBAN-05, KANBAN-07, KANBAN-08, KANBAN-09, KANBAN-AGENT-WAIT-01
  */
 import { pickFeedback } from "./delivery-feedback";
 import { test, expect, describe, beforeEach } from "bun:test";
@@ -1810,17 +1810,16 @@ describe("attesa dichiarata: rimborso del tentativo e contatore separato", () =>
     expect(prima.dispatchState).toBe("waiting");
     const windows: number[] = [];
     let cur = prima;
-    for (let i = 2; i <= 6; i++) {
+    for (let i = 2; i <= 5; i++) {
       windows.push(Math.round((Date.parse(cur.dispatchDeferredUntil!) - clock.t) / 60_000));
       passa(AGENT_WAIT_WINDOW_MINUTES[Math.min(i - 2, 3)]! + 1);
       cur = attende(t.id, "la CI sta girando", 15, "agent");
-      expect(cur.status).toBe("todo");
-      expect(cur.dispatchState).toBe("waiting");
+      expect(cur).toMatchObject({ status: "todo", dispatchState: "waiting", dispatchAttempts: 0, waitStreak: i });
       expect(cur.dispatchDeferredUntil).not.toBeNull();
-      expect(cur.dispatchAttempts).toBe(0);
-      expect(cur.waitStreak).toBe(i);
     }
-    expect(windows).toEqual([15, 60, 360, 1440, 1440]);
+    expect(windows).toEqual([15, 60, 360, 1440]);
+    passa(1441); // ladder spent and its top rung repeated: the next one parks
+    expect(attende(t.id, "la CI sta girando", 15, "agent")).toMatchObject({ status: "backlog", dispatchState: PARKED_WAITED_OUT, waitStreak: 6 });
   });
 
   test("il tetto dell'agente è per ragione: una condizione NUOVA è un primo rimando", () => {

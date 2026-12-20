@@ -7,14 +7,14 @@ import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
 import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
-import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
+import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
 import { liveAgentCount } from "../agent-census";
-import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
+import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-capacity";
@@ -1323,14 +1323,14 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       // itself (`sweepMachineWaitedOut`). Written before the caps so the park
       // right below reads it too.
       db.prepare("UPDATE tasks SET wait_source = ? WHERE id = ?").run(source === "machine" ? "machine" : "agent", taskId);
-      // A machine wait still parks at its caps (it comes back by itself). An
-      // agent wait never parks: it stays in todo and the window GROWS with
-      // each repeat instead of landing in backlog.
       const isMachine = source === "machine";
-      if (isMachine && (streak > WAIT_STREAK_CAP || serieMs >= WAIT_SERIES_MAX_MS)) {
+      if (streak > (isMachine ? WAIT_STREAK_CAP : AGENT_WAIT_STREAK_CAP) || (isMachine && serieMs >= WAIT_SERIES_MAX_MS)) {
         return parkWaitedOut(this, { row, streak, serieMs, chiave, since, detto, ts, refundAttempt: true });
       }
-      const mins = isMachine ? askedMins : Math.max(askedMins, agentWaitWindowMinutes(streak));
+      // A wait naming its own date sleeps once until then.
+      const untilMs = parseWaitUntil(detto, Date.parse(ts));
+      const dated = untilMs && Math.min(Math.ceil((untilMs - Date.parse(ts)) / 60_000), WAIT_UNTIL_MAX_MINUTES);
+      const mins = dated ?? (isMachine ? askedMins : Math.max(askedMins, agentWaitWindowMinutes(streak)));
 
       const note = waitNote(detto, mins, streak);
       // Note first (author = the agent by default) so the "perché è fermo" trail
