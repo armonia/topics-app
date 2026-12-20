@@ -54,6 +54,7 @@ import type { Block, AgentMessage } from "./agent-loop";
 import { contextWindowFor } from "../../../shared/context-window";
 import { imageShapeFromBuffer } from "../../services/image-shape";
 import { pathFromImageCaption } from "./image-normalize";
+import { headUnits, tailUnits } from "../../lib/code-points";
 
 /**
  * How much of the window may be used before compacting.
@@ -366,7 +367,7 @@ const TAIL_RESULT_TAIL = 2_000;
 export function clipToolResult(text: string, head: number, tail: number): string {
   if (text.length <= head + tail) return text;
   const cut = text.length - head - tail;
-  return `${text.slice(0, head)}\n\n[... ${cut} chars omitted: read a slice with offset/limit or max_chars ...]\n\n${text.slice(-tail)}`;
+  return `${headUnits(text, head)}\n\n[... ${cut} chars omitted: read a slice with offset/limit or max_chars ...]\n\n${tailUnits(text, tail)}`;
 }
 
 /**
@@ -617,7 +618,7 @@ function lightenInput(input: Record<string, unknown>): Record<string, unknown> |
   for (const [k, v] of Object.entries(input)) {
     if (typeof v === "string" && v.length > ARG_KEEP_CHARS && !LIGHTENED_ARG.test(v)) {
       touched = true;
-      out[k] = `${v.slice(0, ARG_KEEP_CHARS)}… [${v.length - ARG_KEEP_CHARS} chars dropped to fit the context window]`;
+      out[k] = `${headUnits(v, ARG_KEEP_CHARS)}… [${v.length - ARG_KEEP_CHARS} chars dropped to fit the context window]`;
       continue;
     }
     // A big object or array (a todo list, a nested payload) weighs as much as
