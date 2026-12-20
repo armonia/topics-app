@@ -308,9 +308,11 @@ red is that gate's business.
 
 ## What this suite does not measure, and why
 
-- **Agent quality.** Topics drives Claude Code and Codex. A task-completion
-  benchmark run through this app would measure THEM, and would move when a model
-  ships, not when this repo changes. There is no honest way to put it in a table
+- **Agent quality, not yet.** For the native engine the success rate depends on
+  this repo too, so a Terminal-Bench pilot against Claude Code (same model and
+  effort) is prepared in `bench/terminal-bench/`; until it has run there is no
+  number here. Through the Claude Code and Codex CLIs a task benchmark would
+  measure THEM, and would move when a model ships, not when this repo changes. There is no honest way to put it in a table
   whose other rows are milliseconds of our own paint path.
 - **Anything needing another vendor's binary.** The only control arm is `claude`,
   because that is the CLI this machine has. Rows for CLIs this repo cannot launch
