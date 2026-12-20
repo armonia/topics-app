@@ -247,6 +247,17 @@ describe("tick against the API", () => {
     expect(st.reason).toContain("resource_limit_exceeded");
     await rm(dir, { recursive: true });
   });
+  test("the state goes back to ok after a successful creation", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ci-dyn-"));
+    const stateFile = join(dir, "state.json");
+    await tick({ ...cfg, stateFile }, "gh", NOW, false, fakeApi({ queue: longWait(NOW), createLimit: true }).f);
+    expect(JSON.parse(await readFile(stateFile, "utf8")).state).toBe("limit_reached");
+    const api = fakeApi({ queue: longWait(NOW) });
+    const a = await tick({ ...cfg, stateFile }, "gh", NOW + M, false, api.f);
+    expect(a.kind).toBe("create");
+    expect(JSON.parse(await readFile(stateFile, "utf8")).state).toBe("ok");
+    await rm(dir, { recursive: true });
+  });
   test("dry run never writes to Hetzner and never asks for a runner token", async () => {
     const api = fakeApi({ queue: longWait(NOW) });
     const a = await tick(cfg, "gh", NOW, true, api.f);
