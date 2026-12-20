@@ -24,7 +24,10 @@ beforeAll(async () => {
     get connected() { return true; },
     registerStreamHandler: (_sk: string, _rid: string | undefined, _h: StreamHandler) => {},
     unregisterStreamHandler: () => {},
-    sendChat: () => new Promise<{ runId?: string }>(() => {}),
+    sendChat: async (_sk: string, _message: string, handler: StreamHandler) => {
+      queueMicrotask(() => handler.onDone({ result: "ok", turnEnd: { end: "end_turn" } } as never));
+      return { runId: "run" };
+    },
     defaultModel: () => "fake-model", abort: async () => {}, start: () => {}, stop: () => {},
     complete: async () => ({ content: "" }),
   } as unknown as AIProvider;
@@ -40,7 +43,7 @@ beforeAll(async () => {
     id: ID, name: "full", slug: "full", parentId: null, links: [], sessionKey: `topic:${ID.slice(0, 8)}`, color: "#5865f2",
     icon: "MessageSquare", createdAt: now, updatedAt: now, archived: false, provider: "topics",
   } as Topic);
-});
+}, 60_000);
 afterAll(() => cleanupTestDataDir(ROOT));
 
 async function post(sessionKey: string, content: string): Promise<Response> {
