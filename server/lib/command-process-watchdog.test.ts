@@ -4,11 +4,11 @@
  * keeps the leader's drain waiting until the time limit, and the exit code of
  * a command that ended in milliseconds is never written. Needs a POSIX shell.
  *
- * @covers SCHED-04
+ * @covers CMDRUN-07
  */
 import { describe, expect, test } from "bun:test";
 import { execSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandArgv, hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
@@ -34,6 +34,25 @@ describe("watchdog TERM handler", () => {
       expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
     } finally {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+    }
+  });
+
+  real("a host without ps still gets the TERM sent to the sleep", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-nops-"));
+    const seconds = 3000 + Math.floor(Math.random() * 500);
+    try {
+      // A PATH holding only what the script needs: no `ps`, as in a slim container image.
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      for (const name of ["sleep", "sh"]) symlinkSync(execSync(`command -v ${name}`, { encoding: "utf8", shell: "/bin/sh" }).trim(), join(bin, name));
+      const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep ${seconds} & _topics_sleep=$!; sleep 0.3; kill -TERM "$(exec sh -c 'echo $PPID')"; wait "$_topics_sleep" )`;
+      spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 10_000, env: { ...process.env, PATH: bin } });
+      const until = Date.now() + 3_000;
+      while (pidsRunning(`sleep ${seconds}`).length > 0 && Date.now() < until) await Bun.sleep(25);
+      expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
+    } finally {
+      for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
