@@ -472,6 +472,10 @@ pub fn titles_from_tasks(tasks: &[Value]) -> Value {
 
 /// The cards of every board, from the local Topics server (the certificate is the one of the owner's install).
 async fn fetch_topic_tasks(ca: &Path) -> Vec<Value> {
+    // A locked keychain would answer `security` with a dialog on every census tick.
+    if crate::sb::cred::keychain_locked() {
+        return vec![];
+    }
     let token = out("/usr/bin/security", &["find-generic-password", "-s", "topics", "-a", "agent-token", "-w"], 5).await.trim().to_string();
     let Ok(pem) = std::fs::read(ca) else { return vec![] };
     if token.is_empty() {

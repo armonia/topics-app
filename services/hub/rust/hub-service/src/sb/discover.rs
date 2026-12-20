@@ -38,7 +38,10 @@ impl Sb {
         if crate::handover::frozen() {
             return;
         }
-        let Some(creds) = self.read_active() else {
+        // The proxy calls this on every request: there the cached credentials are enough (a /login made outside
+        // shows up within KC_CACHE_TTL), a fresh Keychain read each time was ~30 `security` processes a minute.
+        let creds = if email.is_some() { self.read_active() } else { self.active_creds() };
+        let Some(creds) = creds else {
             self.trace_discovery("bail: no token in keychain", "", "");
             return;
         };

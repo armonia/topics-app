@@ -148,7 +148,7 @@ pub struct Inner {
     pub last_rotation: f64,
     pub refresh_failures: HashMap<String, Value>,
     pub accounts_cache: Option<(f64, Vec<Account>)>,
-    pub active_cache: Option<(f64, Option<String>)>,
+    pub active_cache: Option<(f64, Option<Value>)>,
     pub probe_log: Vec<f64>,
     pub inflight: i64,
     pub rate_headers: HashMap<String, (Headers, f64)>,
@@ -221,7 +221,10 @@ pub const CIRCUIT_COOLDOWN_MS: f64 = 2.0 * 60_000.0;
 pub const CIRCUIT_OPEN_THRESHOLD: u32 = 3;
 pub const CIRCUIT_400_THRESHOLD: u32 = 10;
 const ACCOUNTS_CACHE_TTL: f64 = 5000.0;
-const KC_CACHE_TTL: f64 = 2000.0;
+// Ogni lettura è un processo `security` e un giro in securityd: a 2 s l'hub ne lanciava quasi 3 al secondo (20/12,
+// 1660 in 10 minuti). Chi cambia il login passa da write_active o discover, che svuotano la cache; un token vecchio
+// lo ripesca il ramo «400 vuoto» del proxy.
+const KC_CACHE_TTL: f64 = 15_000.0;
 const ACTIVITY_MAX_ENTRIES: usize = 500;
 const ACTIVITY_MAX_AGE: f64 = 7.0 * 86_400_000.0;
 const MAX_EVENT_LOG: usize = 50;
@@ -532,17 +535,23 @@ impl Sb {
         self.cfg.active.read()
     }
 
-    /// getActiveToken, cached for 2 s.
-    pub fn active_token(&self) -> Option<String> {
+    /// The active credentials, cached for KC_CACHE_TTL: the hot paths (every proxied request, every /api/profiles)
+    /// read here, read_active stays for whoever needs the Keychain as it is now.
+    pub fn active_creds(&self) -> Option<Value> {
         let now = now_ms();
-        if let Some((at, t)) = self.lock().active_cache.clone() {
+        if let Some((at, c)) = self.lock().active_cache.clone() {
             if now - at < KC_CACHE_TTL {
-                return t;
+                return c;
             }
         }
-        let t = self.read_active().and_then(|c| c.pointer("/claudeAiOauth/accessToken").and_then(|x| x.as_str()).map(String::from));
-        self.lock().active_cache = Some((now, t.clone()));
-        t
+        let c = self.read_active();
+        self.lock().active_cache = Some((now, c.clone()));
+        c
+    }
+
+    /// getActiveToken, from the cached credentials.
+    pub fn active_token(&self) -> Option<String> {
+        self.active_creds().and_then(|c| c.pointer("/claudeAiOauth/accessToken").and_then(|x| x.as_str()).map(String::from))
     }
 
     pub fn write_active(&self, creds: &Value) -> Result<(), String> {

@@ -440,7 +440,7 @@ impl Sb {
     }
 
     pub(super) async fn load_profiles(self: &Arc<Sb>) -> Vec<Value> {
-        let active = self.read_active();
+        let active = self.active_creds();
         let active_fp = active.as_ref().and_then(|c| c.pointer("/claudeAiOauth/accessToken")).and_then(|t| t.as_str()).map(acct::fingerprint).unwrap_or_default();
         let mut names: Vec<String> = std::fs::read_dir(self.cfg.state.join("accounts"))
             .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect())

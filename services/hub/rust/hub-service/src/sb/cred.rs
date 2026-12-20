@@ -27,9 +27,59 @@ pub const fn keychain_available() -> bool {
     cfg!(target_os = "macos")
 }
 
-/// Runs `security` with a timeout: a Keychain prompt left open must not hang the proxy.
+/// Stato del portachiavi predefinito (login) letto da Security.framework: non apre finestre e non lancia processi.
+#[cfg(target_os = "macos")]
+fn default_keychain_locked() -> bool {
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecKeychainGetStatus(keychain: *const std::ffi::c_void, status: *mut u32) -> i32;
+    }
+    const UNLOCKED: u32 = 1; // kSecUnlockStateStatus
+    let mut status: u32 = 0;
+    // SAFETY: NULL sceglie il portachiavi predefinito; la funzione scrive solo in `status`.
+    let err = unsafe { SecKeychainGetStatus(std::ptr::null(), &mut status) };
+    // Se lo stato non si legge si fa come prima (si prova `security`): meglio una lettura in più che un hub cieco.
+    err == 0 && status & UNLOCKED == 0
+}
+
+/// Lock state for readers outside this module: true only when the default keychain is known to be locked.
+pub fn keychain_locked() -> bool {
+    #[cfg(target_os = "macos")]
+    return default_keychain_locked();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+static LOCKED_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A portachiavi bloccato ogni `security` apre la finestra «security vuole utilizzare il portachiavi login», e
+/// l'hub ne lancia uno ogni pochi secondi: il 20/12 dopo un crash di securityd le finestre sono tornate a raffica
+/// finché il Mac non è stato riavviato. Bloccato = non si chiama `security`, l'hub lavora con ciò che ha in cache e
+/// riprova da solo appena il portachiavi si riapre. Il log segna solo i cambi di stato.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn security_gated(args: &[&str], locked: impl Fn() -> bool, run: impl Fn(&[&str]) -> Result<String, (Option<i32>, String)>) -> Result<String, (Option<i32>, String)> {
+    use std::sync::atomic::Ordering;
+    if locked() {
+        if !LOCKED_SEEN.swap(true, Ordering::Relaxed) {
+            eprintln!("[keychain] portachiavi bloccato: letture sospese finché non si riapre (niente finestre)");
+        }
+        return Err((None, "keychain locked".into()));
+    }
+    if LOCKED_SEEN.swap(false, Ordering::Relaxed) {
+        eprintln!("[keychain] portachiavi riaperto: letture riprese");
+    }
+    run(args)
+}
+
 #[cfg(target_os = "macos")]
 fn security(args: &[&str]) -> Result<String, (Option<i32>, String)> {
+    security_gated(args, default_keychain_locked, security_unchecked)
+}
+
+/// Runs `security` with a timeout: a Keychain prompt left open must not hang the proxy.
+#[cfg(target_os = "macos")]
+fn security_unchecked(args: &[&str]) -> Result<String, (Option<i32>, String)> {
     let mut child = Command::new("/usr/bin/security")
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -135,6 +185,21 @@ mod tests {
     fn read_names_the_account() {
         assert_eq!(read_args("S", Some("me")), vec!["find-generic-password", "-s", "S", "-a", "me", "-w"]);
         assert_eq!(read_args("S", None), vec!["find-generic-password", "-s", "S", "-w"]);
+    }
+
+    #[test]
+    fn locked_keychain_never_spawns_security() {
+        let spawned = std::cell::Cell::new(0);
+        let run = |_: &[&str]| {
+            spawned.set(spawned.get() + 1);
+            Ok("x".to_string())
+        };
+        for _ in 0..5 {
+            assert!(security_gated(&["find-generic-password"], || true, run).is_err());
+        }
+        assert_eq!(spawned.get(), 0, "bloccato: nessun processo security, quindi nessuna finestra");
+        assert_eq!(security_gated(&["find-generic-password"], || false, run).unwrap(), "x");
+        assert_eq!(spawned.get(), 1, "riaperto: la lettura riparte da sola");
     }
 
     #[test]
