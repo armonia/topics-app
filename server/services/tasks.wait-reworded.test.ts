@@ -80,6 +80,13 @@ describe("attesa con data e ragione con numeri", () => {
     expect(s.get(t.id)!.task.dispatchDeferredUntil).toBe("2026-12-22T00:00:00.000Z");
   });
 
+  test("a far date is capped: the card does not sleep a year", () => {
+    const t = s.create({ projectId: PID, text: "data lontana", status: "todo" });
+    s.claim({ taskId: t.id, cap: 5, maxAttempts: 2 });
+    s.deferForWait({ taskId: t.id, reason: "ricontrollo dal 7/01", minutes: 15, by: "claude" });
+    expect(s.get(t.id)!.task.dispatchDeferredUntil).toBe("2027-01-03T10:00:00.000Z");
+  });
+
   test("date e numeri non cambiano la chiave: la serie continua e parcheggia", () => {
     const t = s.create({ projectId: PID, text: "picomatch", status: "todo" });
     for (let i = 0; i < 8; i++) {
@@ -97,6 +104,10 @@ describe("parseWaitUntil", () => {
   const now = Date.UTC(2026, 11, 20, 12);
   test("a year-less date already past means the next year", () => {
     expect(parseWaitUntil("ricontrollo dal 7/01", now)).toBe(Date.UTC(2027, 0, 7));
+  });
+  test("a year-less date that just passed is ignored, not read as next year", () => {
+    expect(parseWaitUntil("ricontrollo dal 22/12", Date.UTC(2026, 11, 22, 9))).toBeNull();
+    expect(parseWaitUntil("fino al 19/12", now)).toBeNull();
   });
   test("a future year-less date stays in the current year", () => {
     expect(parseWaitUntil("ricontrollo dal 22/12", now)).toBe(Date.UTC(2026, 11, 22));

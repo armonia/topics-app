@@ -158,6 +158,10 @@ export function waitReasonKey(reason: string): string {
     .trim();
 }
 
+const WAIT_UNTIL_STALE_MS = 60 * 24 * 60 * 60 * 1000;
+/** A dated wait never sleeps longer than this: a mis-read date must not park a card for a year. */
+export const WAIT_UNTIL_MAX_MINUTES = 14 * 24 * 60;
+
 // A date is d/m, d/m/y or d.m.yyyy. A bare "4.8" with a dot is a version ("passa al 4.8"), not a date.
 const WAIT_UNTIL_RE = /\b(?:fino\s+al|fino\s+a|dal|dopo\s+il|entro\s+il|al)\s+(?:(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?![\d./])/i;
 
@@ -177,8 +181,11 @@ export function parseWaitUntil(reason: string, nowMs: number): number | null {
   if (year < 100) year += 2000;
   let at = Date.UTC(year, month - 1, day);
   if (new Date(at).getUTCDate() !== day) return null;
-  // No year given and the date already went by: it means the next occurrence.
+  // No year given and the date already went by. Just passed (a restated or stale
+  // "recheck from 22/12" on 22/12) means "no date": the ladder applies. Only a
+  // date long gone reads as the next occurrence.
   if (!yearText && at <= nowMs) {
+    if (nowMs - at < WAIT_UNTIL_STALE_MS) return null;
     at = Date.UTC(thisYear + 1, month - 1, day);
     if (new Date(at).getUTCDate() !== day) return null;
   }
