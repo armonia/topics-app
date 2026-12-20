@@ -9276,6 +9276,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50591328840",
       "shard": "5",
       "at": "2026-12-20T06:45:35.545Z"
+    },
+    {
+      "file": "chat-native-tool-phases.spec.ts",
+      "title": "a question queued behind a shell keeps its form in the window it was sent from",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "81b3ae1faa55b23c023ec3c11dc5a3e76cbbd6b3",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591326986",
+      "shard": "8",
+      "at": "2026-12-20T06:45:19.043Z"
+    },
+    {
+      "file": "ask-user-question.spec.ts",
+      "title": "tre domande insieme si rispondono A STEP, una alla volta",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator:  locator('[data-testid=\"tool-input-form-toolu_ask_steps\"]').getByTestId('ask-step-progress')\nExpected: \"3 di 3\"\nReceived: \"2 di 3\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"tool-input-form-toolu_ask_steps\"]').getByTestId('ask-step-progress')\n    14 × locator resolved to <span data-testid=\"ask-step-progress\" class=\"ml-auto normal-case tracking-normal text-app-text-muted\">2 di 3</span>\n       - unexpected value \"2 di 3\"",
+      "sha": "81b3ae1faa55b23c023ec3c11dc5a3e76cbbd6b3",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591326986",
+      "shard": "8",
+      "at": "2026-12-20T06:45:19.043Z"
+    },
+    {
+      "file": "browser-heavy-pane-pause.spec.ts",
+      "title": "the topic's browser window pauses while the chat is used, and the window or a click in its page keeps it live",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 90000ms exceeded.",
+      "sha": "81b3ae1faa55b23c023ec3c11dc5a3e76cbbd6b3",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591326986",
+      "shard": "3",
+      "at": "2026-12-20T06:51:15.508Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-01: il ⚙ apre un pannello ancorato al ⚙, e le colonne non si muovono",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 90000ms exceeded.",
+      "sha": "81b3ae1faa55b23c023ec3c11dc5a3e76cbbd6b3",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591326986",
+      "shard": "3",
+      "at": "2026-12-20T06:51:15.508Z"
+    },
+    {
+      "file": "dictation-realtime.spec.ts",
+      "title": "a partial appears while speaking, the committed segment lands in the composer",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: an audio chunk arrived with no samples\n\nexpect(received).toBeTruthy()\n\nReceived: \"\"",
+      "sha": "81b3ae1faa55b23c023ec3c11dc5a3e76cbbd6b3",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591326986",
+      "shard": "5",
+      "at": "2026-12-20T06:45:51.587Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"c6d047af-ebf9-4860-adfe-57b92dda5428\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797748729816\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "81b3ae1faa55b23c023ec3c11dc5a3e76cbbd6b3",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50591326986",
+      "shard": "5",
+      "at": "2026-12-20T06:45:51.587Z"
     }
   ]
 }
