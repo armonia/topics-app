@@ -293,6 +293,17 @@ describe("the lock rule and the archives on real git (WORKTREE-STD-09)", () => {
     expect((await listRepoWorktrees(defaultRunGit, repo))!.find((w) => w.path.endsWith("/codex-one"))!.locked).toBe(true);
   });
 
+  test("a yes for a sha is remembered: the second ask spawns no git", async () => {
+    git(repo, "commit", "-q", "--allow-empty", "-m", "cached");
+    const d = git(repo, "rev-parse", "HEAD").out;
+    git(repo, "update-ref", "refs/topics/archive/task-cache", d);
+    let calls = 0;
+    const counting = (cwd: string, args: string[]) => { calls++; return defaultRunGit(cwd, args); };
+    expect(await alreadyArchived(repo, d, counting)).toBe(true);
+    expect(await alreadyArchived(repo, d, counting)).toBe(true);
+    expect(calls).toBe(1);
+  });
+
   test("both archive namespaces count as archived: the GC's refs and the hook's tags", async () => {
     git(repo, "checkout", "-q", "-b", "side");
     git(repo, "commit", "-q", "--allow-empty", "-m", "one");
