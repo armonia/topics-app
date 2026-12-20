@@ -26,7 +26,7 @@ describe("classifyEjection", () => {
 
   test("a failed test in a leaf job stays the card's", () => {
     const withTest = jobs.map((j) => j.name === "unit (2)"
-      ? { ...j, steps: [{ name: "Run unit tests", status: "completed", conclusion: "failure", number: 5 }] } as GithubJob
+      ? { ...j, steps: [{ name: "Run unit tests", status: "completed", conclusion: "failure" }] } as GithubJob
       : j);
     const v = classifyEjection(withTest);
     expect(v.kind).toBe("own");
