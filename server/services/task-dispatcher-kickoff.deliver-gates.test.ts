@@ -10,6 +10,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTaskService } from "./tasks";
 import { freshDb, PID } from "./tasks-test-db";
+import { REAL_DATA_RULE } from "../../shared/board";
+import { buildSensePrompt } from "./scheduled-review-sense";
+import { createResume } from "./task-dispatcher-resume";
 import { createKickoff } from "./task-dispatcher-kickoff";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
@@ -53,5 +56,26 @@ describe("kickoff names the pre-delivery gate", () => {
     // `&&` chain: any red check makes the whole script exit non-zero.
     expect(cmd).not.toContain(";");
     expect(cmd).not.toContain("||");
+  });
+});
+
+describe("kickoff and resume demand tests on real producer data", () => {
+  test("buildKickoff carries the real-data rule", () => {
+    const text = kickoff();
+    expect(text).toContain(REAL_DATA_RULE);
+  });
+  test("buildResume carries the real-data rule", () => {
+    const db = freshDb();
+    db.run(
+      "INSERT INTO tasks (id, project_id, text, description, status, created_at, updated_at) VALUES ('t1', ?, 'Card title', 'Card description', 'todo', 'x', 'x')",
+      [PID],
+    );
+    const svc = createTaskService(db);
+    const k = createResume({ core: { deps: { svc } } } as unknown as DispatcherCtx);
+    expect(k.buildResume(svc.get("t1")!.task, "feedback")).toContain(REAL_DATA_RULE);
+  });
+  test("the reviewer prompt carries the real-data rule", () => {
+    const prompt = buildSensePrompt({ nonce: "n", title: "t", description: "d", thread: "", diff: "" } as unknown as Parameters<typeof buildSensePrompt>[0]);
+    expect(prompt).toContain(REAL_DATA_RULE);
   });
 });
