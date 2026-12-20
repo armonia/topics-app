@@ -3,14 +3,14 @@ import { KeyRound } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { isTauri } from '../../lib/shell';
-import { registerPasskey, type RegisterOutcome } from '../../lib/shell/passkey';
+import { registerPasskey, type PasskeyRegisterOutcome } from '../../lib/shell/passkey';
 import { Button } from '../../ui/primitives/Button';
 
 /** One button to register this phone's passkey; the Mac shows an admin prompt the person confirms. */
 export function PasskeyRegister() {
   const tr = useT();
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<RegisterOutcome | null>(null);
+  const [outcome, setOutcome] = useState<PasskeyRegisterOutcome | null>(null);
   // The desktop shell signs with its own key.
   if (isTauri) return null;
 
