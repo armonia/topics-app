@@ -44,6 +44,8 @@ import { budgetShare, capMode } from '../../lib/board';
 import { useCardLiveWeights } from '../../state/cardLiveWeights';
 import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import type { DispatchCapacity, GlobalDispatchCap } from '../../lib/board';
+/** Heavy checks waiting for a place: the board draws it as a row below the column header, not inside it. */
+export { CheckQueueChip } from './CheckQueueChip';
 
 /** Ring geometry. `r` small enough to sit on a badge line, stroke thin enough
  *  that the FILL is what the eye catches and not the ring itself. */
