@@ -23,7 +23,7 @@ import { resolveDataDir, resolveStateDir } from "../lib/data-dir";
 import type { ConnectionAnswer, ConnectionRequest, ConnectionRequestStatus, ConnectionRow } from "../../shared/connections";
 import { loadConnections, processConnection, saveConnections, type CommandRunner } from "./connections-registry";
 
-export type { ConnectionAnswer, ConnectionRequest, ConnectionRequestStatus };
+export type { ConnectionAnswer, ConnectionRequest };
 
 export interface RequestPush { title: string; body: string; tag: string; url: string }
 
