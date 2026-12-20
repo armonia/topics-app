@@ -423,19 +423,19 @@ describe("pooled hosts", () => {
     const prevMax = process.env.TOPICS_NATIVE_HOST_POOL_MAX;
     process.env.TOPICS_NATIVE_HOST_POOL_MAX = "5";
     try {
-      const recs = keys.map(() => recorder());
-      const runs = keys.map((k, i) => runDetachedTurn(spec(k, "long"), recs[i].handler, {}));
+      const recorders = keys.map(() => recorder());
+      const runs = keys.map((k, i) => runDetachedTurn(spec(k, "long"), recorders[i].handler, {}));
       await until(async () => (await hostPids(keys)).every((p) => p !== undefined));
       const pids = await hostPids(keys);
       // Five share a host, the sixth gets the next.
       expect(new Set(pids).size).toBe(2);
       expect(new Set(pids.slice(0, 5)).size).toBe(1);
-      await until(() => recs[1].text().length > 0);
+      await until(() => recorders[1].text().length > 0);
       await abortDetachedTurn(keys[0], "user");
       const [first, ...others] = await Promise.all(runs);
       expect(first.terminal?.e).toBe("aborted");
       for (const r of others) expect(r.terminal?.e).toBe("done");
-      for (const rec of recs.slice(1)) expect(rec.text()).toBe(pieceTexts(PIECES).join(""));
+      for (const one of recorders.slice(1)) expect(one.text()).toBe(pieceTexts(PIECES).join(""));
     } finally {
       if (prevMax === undefined) delete process.env.TOPICS_NATIVE_HOST_POOL_MAX; else process.env.TOPICS_NATIVE_HOST_POOL_MAX = prevMax;
     }
@@ -455,6 +455,6 @@ describe("pooled hosts", () => {
     for (const r of re) expect(["live", "completed"]).toContain(r.outcome);
     const results = await Promise.all(re.map((r) => r.done));
     for (const r of results) expect(r.terminal?.e).toBe("done");
-    for (const rec of second) expect([...rec.text().matchAll(/«(\d+)»/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: PIECES }, (_, i) => i + 1));
+    for (const one of second) expect([...one.text().matchAll(/«(\d+)»/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: PIECES }, (_, i) => i + 1));
   }, 40_000);
 });
