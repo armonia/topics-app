@@ -34,3 +34,17 @@ export function claimNativeChat(id: string, at = Date.now()): void {
 export function lastNativeChatClaim(id: string): number {
   return claims.get(id) ?? -Infinity;
 }
+
+let liveSource: (() => Iterable<string>) | null = null;
+
+/** The server tells which checkout ids have a turn in flight (set once at boot). */
+export function setLiveNativeChatSource(fn: (() => Iterable<string>) | null): void {
+  liveSource = fn;
+}
+
+/** True when a turn is in flight for checkout `id`. */
+export function isNativeChatLive(id: string): boolean {
+  if (!liveSource) return false;
+  for (const k of liveSource()) if (k === id) return true;
+  return false;
+}

@@ -24,6 +24,8 @@ import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterReattach } from "./scope";
 import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
+import { setLiveNativeChatSource } from "../services/native-chat-lock";
+import { scratchId } from "../services/worktree-scratch";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
   const { HOLD_RECHECK_MS, activeStreams, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, turnLedger, worktreeGc } = scope;
@@ -73,6 +75,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const nativeChatSweep = createNativeChatSweeper({
     liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
   });
+  // A new chat may take over an idle, clean checkout instead of writing a new one (production-isolation.ts).
+  setLiveNativeChatSource(() => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)].map((k) => scratchId(k)));
   const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
