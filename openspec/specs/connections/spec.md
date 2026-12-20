@@ -36,3 +36,46 @@ Settings SHALL offer an «Accessi» section listing each connection with its sta
 - **GIVEN** two registered connections
 - **WHEN** the section opens
 - **THEN** each row SHALL show its state and its last check time
+
+### Requirement: CONN-04 — A proven browser login is shared per site across topics
+
+A browser context SHALL start from its own topic state with the shared per-site sessions laid over it, the cookie expiring later winning on a clash. A site SHALL be published to the shared store only when the registry holds a «browser-session» connection for that site whose last check passed (valid or expiring). Loopback, private, IP and bare hosts SHALL never be shared.
+
+#### Scenario: Login in one topic reaches another
+- **GIVEN** a valid «browser-session» connection for a site and topic A saving a state with that site's cookies
+- **WHEN** topic B, which never visited the site, creates its browser context
+- **THEN** topic B SHALL start with that site's cookies and localStorage
+
+#### Scenario: Site not proven stays private
+- **GIVEN** a state holding cookies of a site with no connection, or whose check failed, or of localhost or an IP
+- **WHEN** the state is saved
+- **THEN** nothing for that site SHALL be published to the shared store
+
+#### Scenario: A newer cookie is not rolled back
+- **GIVEN** a shared cookie and the same cookie in a topic expiring later
+- **WHEN** the two are merged or the older copy is published again
+- **THEN** the later-expiring cookie SHALL be the one kept
+
+### Requirement: CONN-05 — A connection that needs the person asks them on the phone, and only they answer
+
+When a connection goes to «needs-person», the system SHALL open one request for it and SHALL push it to the person's devices naming the service and, when the row has one, the account. A connection SHALL have at most one pending request. The person SHALL answer with one of three choices: approve (run the renewal once more and check again), choose another account, refuse. The three answers SHALL be reserved to the person: a request without the person's signature or channel SHALL get 403 with code `person_only`, so the agent that depends on the access cannot approve it. A connection that recovers by itself SHALL close its pending request.
+
+#### Scenario: One request, one push
+- **GIVEN** a connection with an account whose check keeps failing
+- **WHEN** rounds move it to «needs-person» and further rounds keep it there
+- **THEN** exactly one request SHALL be pending and exactly one push SHALL have been sent, naming the service and the account
+
+#### Scenario: An agent cannot approve
+- **GIVEN** a pending request
+- **WHEN** a POST to approve, other or refuse carries only the interface mark, or an agent credential
+- **THEN** it SHALL get 403 `person_only`, no renewal SHALL run and the request SHALL stay pending
+
+#### Scenario: The person approves
+- **GIVEN** a pending request and a renewal that restores the check
+- **WHEN** the person's signed POST approves it
+- **THEN** the renewal SHALL run once and the request SHALL be «approved»
+
+#### Scenario: Recovery closes the request
+- **GIVEN** a pending request
+- **WHEN** a round finds the connection valid again
+- **THEN** the request SHALL be closed as «resolved-by-recovery» and no longer listed as pending

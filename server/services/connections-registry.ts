@@ -75,6 +75,8 @@ export function newConnection(body: unknown): ConnectionRow | null {
     lastCheckAt: null,
     lastRenewAt: null,
     failedRounds: 0,
+    ...(kind === "browser-session" && typeof b.site === "string" && b.site.trim() ? { site: b.site.trim().toLowerCase() } : {}),
+    ...(typeof b.account === "string" && b.account.trim() ? { account: b.account.trim() } : {}),
   };
 }
 

@@ -1,7 +1,7 @@
-import type { ConnectionRow } from '../../../shared/connections';
+import type { ConnectionAnswer, ConnectionRequest, ConnectionRow } from '../../../shared/connections';
 import { request } from './apiBase';
 
-export type { ConnectionRow };
+export type { ConnectionAnswer, ConnectionRequest, ConnectionRow };
 
 export const connectionsApi = {
   async list(): Promise<ConnectionRow[]> {
@@ -9,5 +9,16 @@ export const connectionsApi = {
   },
   async renew(id: string): Promise<ConnectionRow> {
     return (await request<{ connection: ConnectionRow }>(`/connections/${encodeURIComponent(id)}/renew`, { method: 'POST' })).connection;
+  },
+  /** The requests waiting for the person (CONN-05). */
+  async requests(): Promise<ConnectionRequest[]> {
+    return (await request<{ requests: ConnectionRequest[] }>('/connection-requests')).requests;
+  },
+  /**
+   * The person's answer. Reserved route: the app signs every write on its own
+   * (net shim), a paired phone passes with its cookie, an agent gets 403.
+   */
+  async answer(id: string, answer: ConnectionAnswer): Promise<{ request: ConnectionRequest; connection: ConnectionRow | null }> {
+    return request(`/connection-requests/${encodeURIComponent(id)}/${answer}`, { method: 'POST', body: '{}' });
   },
 };

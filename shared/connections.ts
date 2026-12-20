@@ -36,6 +36,16 @@ export interface ConnectionRow {
   lastRenewAt: string | null;
   /** Consecutive rounds that ended with the check still failing. */
   failedRounds: number;
+  /**
+   * Optional label of the account the access belongs to, shown to the person
+   * when only they can renew it (CONN-05). A label, never a secret.
+   */
+  account?: string;
+  /**
+   * browser-session only: the site (registrable domain, e.g. "example.com")
+   * whose cookies may be shared across every topic while this check passes.
+   */
+  site?: string;
 }
 
 /** Renew ahead of time when the expiry is closer than this. */
@@ -44,3 +54,22 @@ export const CONNECTION_EARLY_RENEW_MS = 24 * 60 * 60 * 1000;
 export const CONNECTION_MAX_RENEW_AGE_MS = 24 * 60 * 60 * 1000;
 /** How often the round runs. */
 export const CONNECTION_ROUND_MS = 15 * 60 * 1000;
+
+/** Where a request to the person stands (CONN-05). */
+export type ConnectionRequestStatus = "pending" | "approved" | "other" | "refused" | "resolved-by-recovery";
+
+/** A connection only the person can fix, waiting for their answer (CONN-05). */
+export interface ConnectionRequest {
+  id: string;
+  connectionId: string;
+  /** The connection's name, as the person reads it. */
+  service: string;
+  /** The account label of the row, when it has one. */
+  account: string | null;
+  status: ConnectionRequestStatus;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** The person's three answers. */
+export type ConnectionAnswer = "approve" | "other" | "refuse";
