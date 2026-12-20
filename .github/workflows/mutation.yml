@@ -85,4 +85,4 @@ jobs:
         with:
           name: mutation-report
           path: reports/mutation/
-          retention-days: 14
+          retention-days: 3
