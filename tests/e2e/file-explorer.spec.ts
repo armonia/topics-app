@@ -257,7 +257,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     expect(editorText?.length).toBeGreaterThan(0);
   });
 
-  test("EXPLORER-12: single-click opens preview tab (italic)", async ({
+  test("EXPLORER-12: single-click opens a real tab (not italic), a second file adds another", async ({
     fileExplorerPage,
     page,
   }) => {
@@ -269,7 +269,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
       .last();
     await expect(panelTabBar).toBeVisible();
 
-    // Single-click package.json to open as preview (italic) tab
+    // Single-click package.json: opening a file is a real tab (card 6bf531bb), no longer an italic preview
     const packageItem = fileExplorerPage.fileTree.getByRole("treeitem", {
       name: /package\.json/,
     });
@@ -281,10 +281,9 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     });
     await expect(packageTabSpan.first()).toBeVisible();
 
-    // Preview tabs have italic styling
-    await expect(packageTabSpan.first()).toHaveClass(/italic/);
+    await expect(packageTabSpan.first()).not.toHaveClass(/italic/);
 
-    // Single-click a different file - preview tab should be replaced
+    // Single-click a different file: it opens next to the first, nothing is replaced
     const newfileItem = fileExplorerPage.fileTree.getByRole("treeitem", {
       name: /newfile\.txt/,
     });
@@ -296,8 +295,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     });
     await expect(newfileTabSpan.first()).toBeVisible();
 
-    // package.json preview tab should have been replaced (only one preview tab at a time)
-    await expect(packageTabSpan.first()).not.toBeVisible();
+    await expect(packageTabSpan.first()).toBeVisible();
   });
 
   test("FIX-08: rapid file opens show correct final content", async ({
@@ -333,7 +331,8 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     await indexItem.click();
 
     // Wait for the last file to finish loading
-    const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]');
+    // Every opened file keeps its pane mounted (display:none when inactive), so scope to the visible one
+    const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
     await expect(breadcrumb).toContainText("index.ts", { timeout: 5000 });
 
     // Verify the active tab shows the LAST file's name
@@ -348,7 +347,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
 
     // Check that CodeEditor content shows the correct file content
     // CodeMirror renders text in .cm-content
-    const cmContent = page.locator('.cm-content');
+    const cmContent = page.locator('.cm-content:visible');
     await expect(cmContent).toContainText('hello', { timeout: 5000 });
   });
 

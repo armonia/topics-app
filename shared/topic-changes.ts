@@ -42,6 +42,8 @@ export interface TopicChangesGit {
   root: string;
   /** Branch name, or the short hash on a detached HEAD. */
   branch: string;
+  /** The branch this one is measured against (the repository's default branch); absent when none is found. */
+  base?: string;
   /** How many of the topic's OWN files git still reports as dirty. Not measured on a task's range. */
   dirty?: number;
 }
