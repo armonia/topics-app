@@ -48,7 +48,7 @@ describe("cloud gate: credentials re-read while the cloud is off", () => {
 
 describe("cloud probe: locked Keychain", () => {
   it("never spawns `security` while the Keychain is locked", async () => {
-    const { cloudCredentialsProbe } = await import("./keychain-status");
+    const { cloudCredentialsProbe } = await import("./keychain-boot-probe");
     const spawn = Bun.spawnSync;
     let spawned = 0;
     (Bun as { spawnSync: unknown }).spawnSync = (...a: unknown[]) => { spawned++; return (spawn as (...x: unknown[]) => unknown)(...a); };
