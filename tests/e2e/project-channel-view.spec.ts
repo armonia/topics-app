@@ -79,11 +79,19 @@ async function openBoard(page: Page) {
 
 const gear = (page: Page) => page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch");
 
+/** The per-board settings sit in a fold that starts closed. */
+async function openThisBoardFold(page: Page) {
+  const fold = page.getByTestId("settings-this-board");
+  await expect(fold).toBeVisible({ timeout: 15000 });
+  if ((await fold.getAttribute("open")) === null) await fold.locator("summary").first().click();
+}
+
 async function openChannel(page: Page) {
   await stubBridge(page);
   await page.goto("/");
   await openBoard(page);
   await gear(page).click();
+  await openThisBoardFold(page);
 }
 
 test.describe("Project channel view", () => {
@@ -127,6 +135,7 @@ test.describe("Project channel view", () => {
     await page.reload();
     await openBoard(page);
     await gear(page).click();
+    await openThisBoardFold(page);
     await expect(page.getByTestId("project-channel-select")).toContainText("#team-alpha");
     await expect(page.getByTestId("project-channel-messages")).toContainText("Bob");
   });
