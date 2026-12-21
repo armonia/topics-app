@@ -281,9 +281,10 @@ export function selectSpecs(
   return [...picks.values()].sort((a, b) => a.rank - b.rank || a.file.localeCompare(b.file));
 }
 
-/** Spec paths named in a failed-job log. */
+/** Spec paths of the FAILED tests in a job log: only the lines marked red, passed specs are not named. */
 export function specsInLog(log: string): string[] {
-  return [...new Set(log.match(/tests\/e2e\/[\w./-]+\.spec\.ts/g) ?? [])];
+  const red = log.split("\n").filter((l) => /✘|\u2718|^\S*\s+\d+\) \[/.test(l));
+  return [...new Set(red.join("\n").match(/tests\/e2e\/[\w./-]+\.spec\.ts/g) ?? [])];
 }
 
 /**
@@ -291,12 +292,15 @@ export function specsInLog(log: string): string[] {
  * Best effort: without `gh`, a PR or a merge-group run it is empty.
  */
 function failedInLastMergeGroup(): string[] {
-  const pr = sh(["gh", "pr", "view", "--json", "number", "-q", ".number"]).trim();
+  // CI has a detached checkout: the workflow hands the PR number over, `gh pr view` is the local fallback.
+  // In a merge group the number comes from the queue branch name (`.../pr-<n>-<sha>`).
+  const given = process.env.E2E_PR_NUMBER ?? "";
+  const pr = (/pr-(\d+)-/.exec(given)?.[1] ?? (given || sh(["gh", "pr", "view", "--json", "number", "-q", ".number"]))).trim();
   if (!/^\d+$/.test(pr)) return [];
   const runs = sh([
     "gh", "run", "list", "--event", "merge_group", "--limit", "30",
     "--json", "databaseId,headBranch,conclusion", "-q",
-    `[.[] | select(.headBranch | contains("/pr-${pr}-")) | select(.conclusion == "failure")][0].databaseId`,
+    `[.[] | select(.headBranch | contains("/pr-${pr}-")) | select(.conclusion == "failure") | select((.databaseId | tostring) != "${process.env.GITHUB_RUN_ID ?? ""}")][0].databaseId`,
   ]).trim();
   if (!/^\d+$/.test(runs)) return [];
   return specsInLog(sh(["gh", "run", "view", runs, "--log-failed"]));
