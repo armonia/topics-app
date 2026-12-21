@@ -358,48 +358,6 @@ CLAUDE.md e AGENTS.md sono istruzioni e SHALL arrivare interi.
 - **THEN** nessun blocco `template:README.md` è presente
 - **AND** il blocco di AGENTS.md arriva intero
 
-### Requirement: CTX-FIRST-01 — I tool rari di Topics viaggiano differiti
-
-Il motore nativo SHALL mandare con lo schema completo solo i tool di Topics essenziali
-(delega, domande, processi, lettura della board); ogni altro tool di Topics SHALL viaggiare
-con `defer_loading` e nominato in `tool_search`, come i tool MCP. Un tool differito già
-chiamato nella storia e non più referenziato SHALL tornare caricato.
-
-#### Scenario: Una chat nuova
-
-- **GIVEN** la flotta ordinaria di tool (coding più 68 tool di Topics)
-- **WHEN** si compone la prima richiesta
-- **THEN** `spawn_agent` è caricato e `browser_observe` ha `defer_loading`
-- **AND** `tool_search` elenca `browser_observe` fra i tool differiti
-
-### Requirement: CTX-FIRST-02 — La prima richiesta ha una riga nel bench
-
-Il bench SHALL pubblicare i token della prima richiesta di una chat nuova del motore nativo,
-misurati dallo script `scripts/bench/first-request.ts` con le stesse funzioni del provider,
-accanto alle misure registrate di Claude Code, jcode e Codex. Senza chiave API il numero SHALL
-essere dichiarato stimato, mai presentato come misurato.
-
-#### Scenario: Il bench raccoglie l'artefatto
-
-- **GIVEN** `bench/results/first-request.json` scritto dallo script
-- **WHEN** gira `bun run bench`
-- **THEN** la sezione «first request» mostra la riga nativa e le righe di confronto
-- **AND** una stima porta l'etichetta `est`
-
-### Requirement: CTX-STABLE-01 — Il prompt di sistema non cambia fra due turni
-
-Il prompt di sistema del motore nativo SHALL essere identico byte per byte fra due turni della
-stessa sessione. Un valore che varia col tempo (come l'età del grafo del codice) SHALL NOT
-entrare nel testo finché non cambia ciò che l'agente deve fare: l'età compare solo in giorni
-interi e solo da grafo vecchio.
-
-#### Scenario: Due turni dello stesso topic
-
-- **GIVEN** un progetto con un grafo del codice
-- **WHEN** il contesto si compone due volte a distanza di minuti
-- **THEN** il blocco project-awareness è identico
-- **AND** il prompt di sistema nativo è identico
-
 ### Requirement: CTX-DEDUP-03 — Uno slot ritirato viene dichiarato
 
 Quando uno slot precedentemente inviato non è più presente tra quelli composti, il sistema
