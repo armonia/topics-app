@@ -84,7 +84,7 @@ export interface ProjectWindowPaneProps {
   pendingNearPaneId?: string;
   onPendingPaneConsumed?: () => void;
   // groupId = the tab bar whose "+ new chat" was clicked, so the chat lands there
-  onNewChat?: (groupId?: string, opts?: { companion?: boolean }) => void;
+  onNewChat?: (groupId?: string) => void;
   // Navigate to a specific topic inside the project (from external focus)
   pendingFocusTopicId?: string | null;
   // Group the pending-focus chat should land in (mixed-group placement)
