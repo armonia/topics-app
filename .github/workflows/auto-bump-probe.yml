@@ -1,0 +1,23 @@
+name: Auto-bump token probe
+
+# By hand: proves that the token auto-bump.yml uses to open the bump PR starts the CI of
+# that PR (scripts/bump-token-probe.sh). Opens and closes a throwaway PR, queues nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
+      - name: Does a PR opened with the bump token start the CI?
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
+        run: bash scripts/bump-token-probe.sh
