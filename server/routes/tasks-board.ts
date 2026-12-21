@@ -52,6 +52,7 @@ import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
 import { parseRequires } from "../services/machine-capabilities";
+import { recordPathEvent } from "../services/landing-path";
 
 /**
  * The board's `deployCommand` setting is empty, but the project ALREADY HAS a
@@ -992,6 +993,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
+        // The clock of a real approval: a queue removal older than it is re-armed (`lastApprovalAt`).
+        recordPathEvent(ctx.db, bReview.taskId, "approved");
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
         // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
         // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
