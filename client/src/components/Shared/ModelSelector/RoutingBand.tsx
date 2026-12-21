@@ -5,18 +5,10 @@
  * eager composer chunk, while `ModelList` loads on demand.
  */
 import { Route } from 'lucide-react';
-import type { ProvidersSnapshot } from '../../../types';
-import { topicsRoute, type TopicsRoute, type TopicsRouteScope } from '../../../../../shared/task-coding-models';
+import type { TopicsRoute } from '../../../../../shared/task-coding-models';
 import { useT } from '../../../hooks/useT';
 import { SEGNALE_ATTESA } from '../../Sidebar/chromeSignals';
-import type { AiExecutionSelection } from './useModelCatalog';
-
-/** The active ink: 4.5:1 on the popover in both themes (revision §4.4). */
-export const ACTIVE_INK = 'text-blue-800 dark:text-blue-300';
-
-export function routeOf(enabled: boolean, selection: AiExecutionSelection, snapshot: ProvidersSnapshot | null, scope: TopicsRouteScope): TopicsRoute {
-  return topicsRoute(enabled, { provider: selection.provider ?? snapshot?.defaultProvider ?? null, model: selection.model }, snapshot, scope);
-}
+import { ACTIVE_INK } from './routing';
 
 /** The Run-in-Topics band: a real switch, the whole band clicks, never disabled
  *  (neither position blocks anything), and the hint says what happens to the

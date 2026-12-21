@@ -22,7 +22,8 @@ import { Check, ChevronDown, ChevronRight, KeyRound, Search, Sparkles } from 'lu
 import type { ProvidersSnapshot } from '../../../types';
 import type { ProvidersTarget } from '../../Settings/AIProvidersSection';
 import type { TopicsRouteScope } from '../../../../../shared/task-coding-models';
-import { ACTIVE_INK, RoutingBand, routeOf } from './RoutingBand';
+import { RoutingBand } from './RoutingBand';
+import { ACTIVE_INK, routeOf } from './routing';
 import { contextWindowFor, formatContextWindow } from '../../../../../shared/context-window';
 import { POPOVER_ITEM } from '../../../lib/popoverStyles';
 import { usePlanUsage } from '../../../state/planUsage';

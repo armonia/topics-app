@@ -161,8 +161,8 @@ test.describe("session profile pill", () => {
       // rgb(r, g, b) | rgba(r, g, b, a) | rgb(r g b / a) | color(srgb r g b / a)
       const slash = /\/\s*([\d.]+%?)\s*\)$/.exec(bg);
       if (slash) return slash[1].endsWith("%") ? parseFloat(slash[1]) / 100 : parseFloat(slash[1]);
-      const rgba = /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/.exec(bg);
-      if (rgba) return parseFloat(rgba[1]);
+      const alphaMatch = /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/.exec(bg);
+      if (alphaMatch) return parseFloat(alphaMatch[1]);
       if (/^(rgb|color)\(/.test(bg)) return 1;
       return bg === "transparent" ? 0 : NaN;
     });
@@ -213,10 +213,10 @@ for (const width of [360, 768, 1440] as const) {
     test(`(e) every control sits inside the row at ${width}px`, async ({ page, request }, testInfo) => {
       await patchTopic(request, topicId, { provider: "claude-code", model: "claude-opus-5-5", effort: "max", fastMode: true });
       await openChat(page, request);
-      const rowLoc = page.getByTestId("composer-controls");
-      await expect(rowLoc).toBeVisible();
+      const controlsRow = page.getByTestId("composer-controls");
+      await expect(controlsRow).toBeVisible();
       await shotRow(page, testInfo, width);
-      const m = await rowLoc.evaluate((el) => {
+      const m = await controlsRow.evaluate((el) => {
         const box = el.getBoundingClientRect();
         const out = [...el.children].map((c) => {
           const r = c.getBoundingClientRect();

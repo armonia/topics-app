@@ -15,16 +15,17 @@ function projectIds(): Promise<Map<string, string>> {
 /** The id of the project registered at `path`, or null (no project, or the
  *  list has not answered yet). */
 export function useProjectIdForPath(path: string | null | undefined): string | null {
-  const [id, setId] = useState<string | null>(null);
+  // Keyed by path: a stale answer for another path reads as null, no reset needed.
+  const [found, setFound] = useState<{ path: string; id: string | null } | null>(null);
   useEffect(() => {
-    if (!path) { setId(null); return; }
+    if (!path) return;
     let alive = true;
     void projectIds().then((map) => {
       // A project registered after the list was read: the next mount asks again.
       if (!map.has(path)) rows = null;
-      if (alive) setId(map.get(path) ?? null);
+      if (alive) setFound({ path, id: map.get(path) ?? null });
     });
     return () => { alive = false; };
   }, [path]);
-  return id;
+  return path && found?.path === path ? found.id : null;
 }
