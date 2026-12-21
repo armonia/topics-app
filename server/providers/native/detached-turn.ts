@@ -16,8 +16,7 @@
  * would be a second copy of all that to keep honest.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
@@ -26,8 +25,6 @@ import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
 import { applyTurnEffects, type HostControl } from "./turn-effects";
 import type { TurnSpec } from "./turn-host";
-import type { AgentMessage } from "./agent-loop";
-import { topicsHome } from "../../services/daemon-state";
 import { steerLeftByHost, steerTaken, type SteerItem } from "../../lib/turn-steer";
 
 const PREFIX = "native:";
@@ -65,83 +62,28 @@ export function hostPool(env: Record<string, string | undefined> = process.env, 
  * The tools the Rust host runs (`native/turn-host/src/tools.rs`). A turn that
  * carries any other goes to Bun: the host cannot hand a turn over mid-way.
  */
-export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file"]);
-
-/** Does the user declare lifecycle hooks? The Rust host does not run them. */
-function hooksDeclared(env: Record<string, string | undefined>): boolean {
-  return existsSync(join(topicsHome(env as NodeJS.ProcessEnv), "hooks.json"));
-}
+export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file", "bash"]);
 
 /**
- * Does the conversation carry an image? The Rust host does not port the image
- * budget, the per-image token count or the strip after a 413, so such a turn
- * stays on Bun. One walk over the history, no decoding.
- */
-export function historyHasImage(history: readonly AgentMessage[] | undefined): boolean {
-  for (const m of history ?? []) {
-    if (typeof m.content === "string") continue;
-    for (const b of m.content) {
-      if (b.type === "image") return true;
-      if (Array.isArray(b.content) && (b.content as Array<{ type?: string }>).some((c) => c?.type === "image")) return true;
-    }
-  }
-  return false;
-}
-
-/** `REFRESH_MARGIN_MS` of `auth.ts`: a token this close to its expiry is renewed before the turn. */
-const RENEW_MARGIN_MS = 5 * 60_000;
-
-/**
- * Would the Rust host have to renew a token the Keychain may own? On macOS the
- * CLI keeps the live pair in the Keychain, which the Rust host does not read
- * (and therefore does not renew there: rotating a mirrored file copy would log
- * the CLI out). A turn whose file credential is missing or near its expiry goes
- * to Bun, which reads the Keychain first. Off the Mac, or with
- * `TOPICS_CREDENTIALS_KEYCHAIN=0`, the file is the store and Rust renews it.
- */
-export function keychainTurnNeedsBun(
-  env: Record<string, string | undefined>,
-  platform: string = process.platform,
-  readFile: (path: string) => string = (p) => readFileSync(p, "utf8"),
-  now: number = Date.now(),
-): boolean {
-  if (platform !== "darwin" || env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return false;
-  try {
-    const doc = JSON.parse(readFile(join(env.HOME || homedir(), ".claude", ".credentials.json"))) as { claudeAiOauth?: { expiresAt?: unknown } };
-    return !(Number(doc.claudeAiOauth?.expiresAt) - now > RENEW_MARGIN_MS);
-  } catch {
-    return true;
-  }
-}
-
-/**
- * WHICH HOST RUNS A TURN (card 735db2e7). `TOPICS_NATIVE_HOST=rust` opts in to
- * the Rust host (`native/turn-host`), whose binary is `TOPICS_NATIVE_HOST_BIN`
- * or the release build next to the sources. It runs a turn whose every tool is
- * in `RUST_TOOLS` (none at all is fine), with no MCP fleet, no sub-agent
- * policy, no Topics tools, no delegation counter, no lifecycle hooks and no
- * image in the history. Compaction, the full-context recovery and the OAuth
- * renewal are ported (card 4c25b5b8), so a long conversation or an expiring
- * token no longer keeps a turn on Bun. Still on Bun: the prompt-cache marks,
- * `bash` and the other tools, images, a Mac turn whose file credential would
- * need renewing (`keychainTurnNeedsBun`), and no binary on disk. The Rust hosts pool under their own key, so the two kinds
- * never share a process.
+ * WHICH HOST RUNS A TURN (cards 735db2e7, 7e654d95). The Rust host is the
+ * default (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
+ * release build next to the sources. `TOPICS_NATIVE_HOST=bun` selects the Bun
+ * host again, kept as the way back. Rust runs text turns, the file tools and
+ * `bash`, images, MCP calls through the server, the sub-agent tool profile,
+ * lifecycle hooks, compaction and the OAuth renewal (Keychain included).
+ * Still on Bun: a turn that carries a tool outside `RUST_TOOLS`, the Topics
+ * tools or a delegation counter, and no binary on disk. The Rust hosts pool
+ * under their own key, so the two kinds never share a process.
  */
 export function hostChoice(
   spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "delegation" | "history">>,
   env: Record<string, string | undefined> = process.env,
   exists: (path: string) => boolean = existsSync,
-  hooks: (env: Record<string, string | undefined>) => boolean = hooksDeclared,
-  keychain: (env: Record<string, string | undefined>) => boolean = keychainTurnNeedsBun,
 ): { cliPath: string; args: string[]; poolKey: string } {
   const bun = { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
-  if (env.TOPICS_NATIVE_HOST !== "rust") return bun;
-  if ((spec.mcpTools?.length ?? 0) > 0) return bun;
+  if (env.TOPICS_NATIVE_HOST === "bun") return bun;
   if ((spec.tools ?? []).some((t) => !RUST_TOOLS.has(t.name))) return bun;
-  if (spec.policy || spec.topics || spec.delegation) return bun;
-  if (historyHasImage(spec.history)) return bun;
-  if (hooks(env)) return bun;
-  if (keychain(env)) return bun;
+  if (spec.topics || spec.delegation) return bun;
   const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
   return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;
 }

@@ -32,12 +32,6 @@
     }
   },
   "excluded": {
-    "pane-drag": {
-      "reason": "A drag has no single painted answer to wait for: the pane follows the pointer frame by frame and the drop settles over an animation. Its cost is judged by the frame-count specs (board-drag-frames, split-reorg-budget), not by a click to ink interval."
-    },
-    "project-switch": {
-      "reason": "Not measured yet: the bench has no seeded project with its own folder and tabs, and a project window needs a real repository on disk. Open as a follow-up of card 37b02528."
-    },
     "menu-close": {
       "reason": "Closing removes content, and the probe only recognises a PAINTED target (a missing element is not ink). The close shares the render path of menu-open, which is measured."
     },

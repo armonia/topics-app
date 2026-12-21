@@ -14,6 +14,7 @@ import { liveWorkApi } from '../lib/api';
 import { subscribeFrames, subscribeLifecycle } from '../lib/wsFrameBus';
 import { agentsAtWorkBreakdown, agentsAtWorkUnder, type AgentsAtWork, type ChildAgentRow, type LiveAgentState } from '../../../shared/live-work';
 import { useTopicInProgress } from './signals';
+import type { LoaderState } from '../components/Layout/loaderState';
 
 /** Context frames arrive on every model call: reading each one would be a read per call. */
 const REFETCH_MS = 2000;
@@ -139,19 +140,15 @@ export function useTopicAtWork(topicId: string | null | undefined): { atWork: bo
 }
 
 /**
- * A live child's row as every surface draws it. `awaiting` (its turn closed,
- * it waits on its own work) is drawn at work while that work visibly runs:
- * agents of its own at work, or a command or job of its own among its tasks.
- * Its sub-agents are judged by the tree, not by its `subagent` task, which
- * stays in the map while a child only owes a result. With nothing running it
- * stays `awaiting`, a clock (18/11).
+ * A live child's row as every surface draws it, as a loader state
+ * (`loaderState.ts`): `working` produces, `awaiting` (its turn closed, it waits
+ * on its own work: agents of its own, a command, a job, an owed result) is
+ * `pending`, the slow indigo orbit, `waiting` is the person's turn. Until
+ * 18/12 an awaiting child whose work visibly ran was drawn at work and one
+ * with nothing running a grey clock; now the work of ITS children is
+ * `working` on their own rows, and the child that waits for them is `pending`.
  */
-export function shownChildState(
-  state: LiveAgentState,
-  agentsBeneath: number,
-  ownTasks: readonly { kind: string; recurring?: boolean }[],
-): LiveAgentState {
-  if (state !== 'awaiting') return state;
-  if (agentsBeneath > 0) return 'working';
-  return ownTasks.some((t) => !t.recurring && t.kind !== 'subagent' && t.kind !== 'wake') ? 'working' : 'awaiting';
+export function childLoaderState(state: LiveAgentState): LoaderState | 'ended' {
+  if (state === 'awaiting') return 'pending';
+  return state;
 }

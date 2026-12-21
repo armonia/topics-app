@@ -79,7 +79,7 @@ export interface FakeAnthropic {
    * it carried (so a test can read the `tool_result` a round was given) and the
    * ids of the `tool_use` blocks it answered with.
    */
-  requests: Array<{ at: number; scen: string; round: number; messages: FakeMessage[]; toolUseIds: string[]; authorization: string }>;
+  requests: Array<{ at: number; scen: string; round: number; messages: FakeMessage[]; toolUseIds: string[]; authorization: string; toolNames: string[] }>;
   /** Every call to the OAuth token endpoint, with its parsed JSON body. */
   tokenRequests: Array<{ at: number; body: Record<string, unknown>; headers: Record<string, string | string[] | undefined> }>;
   /** What the OAuth token endpoint answers next. */
@@ -142,11 +142,11 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         res.end("{}");
         return;
       }
-      let body: { model?: string; messages?: Array<{ role: string; content: unknown }> } = {};
+      let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string }> } = {};
       try { body = JSON.parse(raw); } catch { /* an empty body answers like an unknown scenario */ }
       const { scen, round } = scenarioOf(body.messages ?? []);
       const authorization = String(req.headers.authorization ?? "");
-      const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[], authorization };
+      const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[], authorization, toolNames: (body.tools ?? []).map((t) => t.name) };
       requests.push(record);
       const spec: FakeRound = scripts[scen]?.[round] ?? { text: scen ? `FINE-${scen}` : "ok" };
       if (spec.requireToken != null && authorization !== `Bearer ${spec.requireToken}`) {

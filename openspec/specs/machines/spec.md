@@ -261,6 +261,11 @@ MISURA: `bun test tests/unit/maintainer-offload.test.ts` green.
 - **GIVEN** a finding that persists two rounds
 - **THEN** one card SHALL open on the second round, be refreshed after 6 hours and be resolved when the finding disappears
 
+#### Scenario: an orphan runner worker is cured by restarting that runner
+- **GIVEN** a runner that holds a worker on a job GitHub already closed and shows no open job there
+- **WHEN** the finding `ci-orfano-<runner>` lasts two rounds
+- **THEN** the loop SHALL emit a cure restarting only `ci-runner@<runner>` with a log line, and SHALL emit nothing while GitHub still lists an open job for it
+
 ### Requirement: MACHINE-32 - A node removes orphaned offload rounds, as its machines row declares
 
 Each node SHALL, every 30 minutes, remove the job folders (`<repo>_<hash>`) directly under the `offload_root` of its own machines row that no live process names in its command line and that nothing changed in for `offload_orphan_after_min` minutes. With no root or no minutes declared the cleanup SHALL be off; folders that are not rounds are never touched. `PATCH /api/machines/:id` with `offloadRoot` and `offloadOrphanAfterMin` (at least 10) declares it, `offloadRoot: null` turns it off.

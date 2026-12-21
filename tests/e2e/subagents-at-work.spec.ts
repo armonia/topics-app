@@ -107,12 +107,14 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await expect(childRow).toHaveAttribute("data-state", "working", { timeout: 30_000 });
     await expect(tab.getByTestId("pane-tab-agents"), "the tab does not say two agents work").toHaveAttribute("data-agents", "2", { timeout: 30_000 });
 
-    // 2. The child closes its turn and waits on its grandchild: still at work, with 1 under it.
+    // 2. The child closes its turn and waits on its grandchild: it waits (the
+    // pending loader), with 1 at work under it; the grandchild works on its own row.
     const staged = await request.post(`${E2E_BASE}/api/test/subagent-phase`, { data: { id: childId, phase: "waiting-results" } });
     expect(staged.ok(), await staged.text()).toBe(true);
-    await expect(childRow, "a child whose grandchild works reads as waiting").toHaveAttribute("data-state", "working", { timeout: 15_000 });
+    await expect(childRow, "a child whose grandchild works does not read as waiting on it").toHaveAttribute("data-state", "awaiting", { timeout: 15_000 });
+    await expect(childRow).toHaveAttribute("data-loader-state", "pending");
     await expect(childRow).toHaveAttribute("data-agents", "1");
-    await expect(childRow.locator("canvas"), "no loader on a child at work through its grandchild").toHaveCount(1);
+    await expect(childRow.locator("canvas"), "no loader on a child waiting on its grandchild").toHaveCount(1);
     await expect(childRow.locator("svg.lucide-clock")).toHaveCount(0);
     await expect(childRow.getByTestId("live-work-preview")).toHaveText(/1 (sottoagente al lavoro|sub-agent at work)/);
     await expect(tab.getByTestId("pane-tab-agents")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
@@ -133,11 +135,11 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await page.getByRole("treeitem", { name: new RegExp(CHILD_NAME) }).first().screenshot({ path: test.info().outputPath("row-child.png") });
     await page.screenshot({ path: test.info().outputPath("at-work-1440.png") });
 
-    // 3. The grandchild stops: nothing runs under the child any more, the clock is back, the number leaves.
+    // 3. The grandchild stops: nothing runs under the child any more, it still waits (pending), the number leaves.
     await request.post(`${E2E_BASE}/api/sessions/${encode(childKey)}/agents/${grandchildId}/stop`, { headers: daemonAuthHeaders() });
-    await expect(childRow, "a child with nothing running under it still draws a loader").toHaveAttribute("data-state", "awaiting", { timeout: 30_000 });
-    await expect(childRow.locator("canvas")).toHaveCount(0);
-    await expect(childRow.locator("svg.lucide-clock")).toHaveCount(1);
+    await expect(childRow, "a child with nothing running under it is no longer awaiting").toHaveAttribute("data-state", "awaiting", { timeout: 30_000 });
+    await expect(childRow).toHaveAttribute("data-loader-state", "pending");
+    await expect(childRow.locator("svg.lucide-clock")).toHaveCount(0);
     await expect(tab.getByTestId("pane-tab-agents")).toHaveCount(0, { timeout: 15_000 });
     await page.screenshot({ path: test.info().outputPath("nothing-under-1440.png") });
   } finally {
