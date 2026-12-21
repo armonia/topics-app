@@ -678,7 +678,8 @@ export interface TaskService {
    * in backlog con chip `waited_out`: fermo, non fallito.
    *
    * THE COUNT DEPENDS ON WHO WAITS. An agent's wait costs a whole turn when
-   * it restarts, and stops at the second one (`AGENT_WAIT_STREAK_CAP`); a
+   * it restarts, so its window grows and the card parks only once that ladder
+   * is spent and repeated (`AGENT_WAIT_STREAK_CAP`); a
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */

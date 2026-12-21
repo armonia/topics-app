@@ -585,7 +585,7 @@ export function createTopicsRouter(
     if (method === "GET" && pathname === "/api/topics/previews") {
       const wantArchived = url.searchParams.get("archived");
       const archived = wantArchived === "1" || wantArchived === "true";
-      return json({ previews: topicPreviewsPayload(archived) });
+      return json({ previews: await topicPreviewsPayload(archived) });
     }
 
     // Custom slash commands + skills the user has, for composer autocomplete.

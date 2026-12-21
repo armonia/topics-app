@@ -19,6 +19,7 @@ import {
   markAttentionSeen,
   processEnded,
   recomposeAttentionOnBoot,
+  recomposeAttentionOnBootYielding,
   resetAttentionStore,
   turnEnded,
   turnStarted,
@@ -130,5 +131,17 @@ describe("the end of a process", () => {
     expect(pushes).toHaveLength(0);
     expect(rows).toHaveLength(0);
     expect(frames.filter((f) => f.type === "attention:updated" && f.live === true)).toHaveLength(0);
+  });
+
+  it("a turn opened while the boot recomposition hands the loop back is not ended as a restart casualty (card 85900bf0)", async () => {
+    configureAttentionStore({ broadcast: () => {} });
+    turnStarted("topic:resumed");
+    turnEnded("topic:resumed", { turnId: "m1", outcome: "done", background: { b1: { kind: "bash", label: "sleep 600", startedAt: new Date().toISOString() } } });
+    resetAttentionStore({ keepRows: true });
+    configureAttentionStore({ db: () => null, sendPush: (p) => { pushes.push(p); }, recordRow: (i) => { rows.push(i.kind); return null; }, broadcast: () => {} });
+    const done = recomposeAttentionOnBootYielding({ liveProcess: () => false }, 1);
+    turnStarted("topic:resumed");
+    await done;
+    expect(getAttention("topic:resumed")).toMatchObject({ state: "working" });
   });
 });

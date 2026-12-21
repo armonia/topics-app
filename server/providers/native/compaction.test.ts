@@ -669,3 +669,23 @@ describe("windowFor reads the shared table", () => {
     expect(windowFor("some-model-nobody-knows")).toBe(200_000);
   });
 });
+
+describe("estimateChars tool input memo (card 85900bf0)", () => {
+  test("a tool input is serialized once however many times the history is re-estimated", () => {
+    const input = { path: "/a/b", content: "x".repeat(50) };
+    const msgs = [
+      { role: "user", content: "hi" },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "write", input }] },
+    ] as unknown as Parameters<typeof estimateChars>[0];
+    const real = JSON.stringify;
+    let calls = 0;
+    JSON.stringify = ((...a: Parameters<typeof JSON.stringify>) => { if (a[0] === input) calls++; return real(...a); }) as typeof JSON.stringify;
+    try {
+      const first = estimateChars(msgs);
+      for (let i = 0; i < 20; i++) expect(estimateChars(msgs)).toBe(first);
+    } finally {
+      JSON.stringify = real;
+    }
+    expect(calls).toBe(1);
+  });
+});
