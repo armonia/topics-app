@@ -298,7 +298,7 @@ function failedInLastMergeGroup(): string[] {
   const pr = (/pr-(\d+)-/.exec(given)?.[1] ?? (given || sh(["gh", "pr", "view", "--json", "number", "-q", ".number"]))).trim();
   if (!/^\d+$/.test(pr)) return [];
   const runs = sh([
-    "gh", "run", "list", "--event", "merge_group", "--limit", "30",
+    "gh", "run", "list", "--workflow", "ci.yml", "--event", "merge_group", "--limit", "200",
     "--json", "databaseId,headBranch,conclusion", "-q",
     `[.[] | select(.headBranch | contains("/pr-${pr}-")) | select(.conclusion == "failure") | select((.databaseId | tostring) != "${process.env.GITHUB_RUN_ID ?? ""}")][0].databaseId`,
   ]).trim();
