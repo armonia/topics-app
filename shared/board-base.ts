@@ -257,7 +257,7 @@ export const MAIN_CLAIM_RULE =
  * commits behind). The agent does it first, in its own run: the server realign stays as a net.
  */
 export const MAIN_SYNC_RULE =
-  "BEFORE status=\"review\", REBASE YOUR BRANCH ON MAIN: `git fetch origin main && git rebase origin/main` (always `origin/main`: on a node the local `main` is old; never merge main into the branch), resolve during the rebase, republish with `git push --force-with-lease` if the branch was already pushed, then run the project's pre-delivery gates (the ones the project names; read them in its docs or `package.json`) and fix what they reject: a branch green on its own base can be red once merged. PASTE the command and its exit code in the thread. A rebase on main is allowed, anything pushed towards main never.";
+  "BEFORE status=\"review\", REBASE ON MAIN: `git fetch origin main && git rebase origin/main` (never merge main into the branch), then `git push --force-with-lease` if already pushed, and run the project's pre-delivery gates (the ones the project names). PASTE the command and its exit code in the thread.";
 
 /**
  * A fix that reads data owned by another module is proven on what that module really
