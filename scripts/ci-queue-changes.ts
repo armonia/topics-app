@@ -3,7 +3,7 @@
  * line, in QUEUE_CHANGES_FILE (GATE-37): the declaration sits in the diff, so the review sees that the gate changes on
  * purpose. Without it, a PR that only meant to speed up pull requests could quietly weaken the queue. Only the lines
  * the change adds against its base count: a line left by an older PR covers a whole step, so it declares nothing.
- * Read by scripts/ci-pr-jobs.test.ts, which computes the drift.
+ * Read by scripts/ci-pr-jobs.test.ts, which computes the drift. A step whose env changes (e.g. a new cap) counts as changed.
  *
  * THE BASE IS WHERE THE CHANGE LEFT origin/main, NOT origin/main ITSELF. Against the tip, a branch that never touched
  * ci.yml went red as soon as main changed the queue after it was cut: the "drift" was main's own change, read
