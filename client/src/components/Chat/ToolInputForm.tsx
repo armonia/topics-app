@@ -304,7 +304,7 @@ function QuestionsForm({
       // A column with a cap: header and buttons stay put, the questions scroll
       // in the middle. The cap is the pane's room (`usePaneRoom`); outside a
       // pane, the fallback one.
-      className={inDeck ? 'flex flex-col gap-3 min-w-0 max-w-full' : 'flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
+      className={inDeck ? 'flex flex-col gap-3 max-h-[min(24rem,35dvh)] min-w-0 max-w-full' : 'flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
       data-testid={`tool-input-form-${toolCallId}`}
     >
       {/* In the deck the card header already says the agent waits: one title, so only the step counter stays. */}
