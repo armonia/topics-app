@@ -41,7 +41,13 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO_ROOT = join(import.meta.dir, "..");
-const BASELINE_PATH = join(REPO_ROOT, "scripts/scroll-fluidity-baseline.json");
+// The constrained bench (fixed CPU quota) judges against its own budgets: the same
+// work under a quota is slower, so a full-speed budget there would be red for the machine.
+const BASELINE_PATH = join(
+  REPO_ROOT,
+  process.env.TOPICS_BUDGET_PROFILE === "limited" ? "scripts/limited" : "scripts",
+  "scroll-fluidity-baseline.json",
+);
 const SPEC_PATH = "tests/e2e/scroll-fluidity.spec.ts";
 
 /**

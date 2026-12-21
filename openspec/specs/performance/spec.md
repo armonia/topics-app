@@ -1757,6 +1757,17 @@ ogni percentile della misura (visto il 04/12/2026: p90 della webview falso).
 - **THEN** conta 500 MB; la RSS vale solo dove `footprint` manca
 - **AND** un riscaldamento (`WARMUP_S`) esclude il picco d'avvio solo se dichiarato nell'output
 
+### Requirement: IDLE-05 - A riposo il main thread non consuma CPU
+
+Con una chat aperta e ferma il main thread del renderer SHALL restare sotto il
+5% di un core su 10 secondi (10% nel banco a risorse limitate), letto dal tempo
+di task del browser e non dai fotogrammi chiesti.
+
+#### Scenario: chat ferma per dieci secondi
+- **GIVEN** una chat aperta, assestata, senza input né stream
+- **WHEN** si legge `TaskDuration` all'inizio e alla fine della finestra
+- **THEN** la differenza SHALL stare sotto il budget, altrimenti il passo CI esce 1
+
 ### Requirement: MEMGROW-01 - Un tool del turno ripreso non riscrive la riga intera
 Quando un turno in corso viene riletto (ripresa dopo un riavvio o flusso dal
 vivo), l'inizio dell'esecuzione di un tool e i suoi argomenti completi SHALL
