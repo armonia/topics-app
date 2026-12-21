@@ -6,14 +6,12 @@
 //! taking it, then written back atomically (temp beside the file, 0600,
 //! rename) in the format it was read from.
 //!
-//! NOT ported: the macOS Keychain, where the CLI keeps the live pair on a Mac.
-//! So on macOS this host renews only when `TOPICS_CREDENTIALS_KEYCHAIN=0` says
-//! the file is the store: rotating a file copy that mirrors the Keychain would
-//! log the CLI out. Otherwise a 401 only re-reads the file, and the server
-//! sends a Mac turn whose file token needs renewing to the Bun host
-//! (`keychainTurnNeedsBun` in `detached-turn.ts`). The account switch on a
-//! spent plan is not ported either (`retry.rs`).
+//! On a Mac the CLI keeps the live pair in the Keychain (`keychain.rs`): it is
+//! the first candidate, and a renewal is written back where the pair was read,
+//! so the CLI is never logged out by a stale file copy. The account switch on
+//! a spent plan is not ported (`retry.rs`).
 
+use crate::keychain;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -82,7 +80,21 @@ fn credential_paths(home: &Path) -> [PathBuf; 2] {
 }
 
 fn read_source(path: &Path) -> Option<Creds> {
+    if keychain::is_source(path) {
+        return keychain::read_documents().iter().find_map(|d| parse_any_format(d, path));
+    }
     parse_any_format(&read_json(path)?, path)
+}
+
+/// Every credential found, the Keychain's first (`readCredentials`).
+fn all_sources(home: &Path) -> Vec<Creds> {
+    let keychain = keychain::enabled().then(|| read_source(&keychain::source_path())).flatten();
+    keychain.into_iter().chain(credential_paths(home).iter().filter_map(|p| read_source(p))).collect()
+}
+
+/// Did the source disappear? A file that is gone, or a Keychain item the CLI removed.
+fn source_gone(path: &Path) -> bool {
+    if keychain::is_source(path) { keychain::item_missing() } else { !path.exists() }
 }
 
 /// `pickCredentials`: a live token first, else the least stale one.
@@ -110,7 +122,7 @@ fn current_credentials(home: &Path) -> Option<Creds> {
             let on_source = read_source(&p.creds.path);
             let changed_elsewhere = match &on_source {
                 Some(s) => s.refresh != p.replaced_refresh && s.refresh != p.creds.refresh,
-                None => !p.creds.path.exists(),
+                None => source_gone(&p.creds.path),
             };
             if changed_elsewhere || on_source.as_ref().is_some_and(|s| s.refresh == p.creds.refresh) {
                 *unsaved = None;
@@ -124,7 +136,7 @@ fn current_credentials(home: &Path) -> Option<Creds> {
             }
         }
     }
-    pick(credential_paths(home).iter().filter_map(|p| read_source(p)).collect(), now_ms())
+    pick(all_sources(home), now_ms())
 }
 
 fn log(msg: &str) {
@@ -133,6 +145,10 @@ fn log(msg: &str) {
 
 /// `writeCredentials`: only the renewed fields change, the rest of the file stays.
 fn write_credentials(path: &Path, next: &Creds) -> std::io::Result<()> {
+    if keychain::is_source(path) {
+        let usable = |d: &Value| parse_any_format(d, path).is_some();
+        return keychain::write(&next.access, &next.refresh, next.expires_at, &usable).map_err(std::io::Error::other);
+    }
     let mut doc = read_json(path).filter(Value::is_object).unwrap_or_else(|| json!({}));
     if doc["claudeAiOauth"].is_object() {
         let o = &mut doc["claudeAiOauth"];
@@ -170,6 +186,9 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 fn lock_path(cred: &Path) -> PathBuf {
+    if keychain::is_source(cred) {
+        return home().join(".claude").join(".credentials.keychain.lock");
+    }
     let mut s = cred.as_os_str().to_owned();
     s.push(".lock");
     PathBuf::from(s)
@@ -292,22 +311,11 @@ async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: 
     outcome
 }
 
-/// May this host rotate the pair in the credential file? Not on a Mac whose Keychain may own it.
-fn renewal_allowed() -> bool {
-    !cfg!(target_os = "macos") || std::env::var("TOPICS_CREDENTIALS_KEYCHAIN").is_ok_and(|v| v == "0")
-}
-
 /// `getAccessToken`: a usable token, renewed when past its margin. `Ok(None)` = no credential at all.
 pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, String> {
     let Some(creds) = current_credentials(&home()) else { return Ok(None) };
     if creds.expires_at.saturating_sub(now_ms()) > REFRESH_MARGIN_MS || creds.refresh.is_empty() {
         return Ok(Some(creds.access));
-    }
-    if !renewal_allowed() {
-        if creds.expires_at > now_ms() {
-            return Ok(Some(creds.access));
-        }
-        return Err("the token in the credential file is expired and on macOS the Keychain may own the live pair, which this host does not read: the Bun host renews it".into());
     }
     let next = renew_serialized(client, &creds, |c| c.expires_at.saturating_sub(now_ms()) <= REFRESH_MARGIN_MS).await?;
     Ok(Some(next.access))
@@ -318,9 +326,6 @@ pub async fn recover_after_401(client: &reqwest::Client, stale: &str) -> Option<
     let on_disk = current_credentials(&home())?;
     if on_disk.access != stale {
         return Some(on_disk.access);
-    }
-    if !renewal_allowed() {
-        return None;
     }
     match renew_serialized(client, &on_disk, |c| c.access == stale).await {
         Ok(next) => Some(next.access),
