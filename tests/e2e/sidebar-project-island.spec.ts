@@ -295,9 +295,9 @@ test.describe("sidebar: an open project is one card", () => {
         };
         const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
         const files = document.querySelector<HTMLElement>('[data-testid="project-sidebar-files"]');
-        const isl = toggle?.closest<HTMLElement>("[data-project-island]");
-        const ics = isl ? getComputedStyle(isl) : null;
-        const outer = ics ? [ics.marginTop, ics.marginRight, ics.marginBottom, ics.marginLeft].map((v) => parseFloat(v)) : null;
+        const projectIsland = toggle?.closest<HTMLElement>("[data-project-island]");
+        const islandStyle = projectIsland ? getComputedStyle(projectIsland) : null;
+        const outer = islandStyle ? [islandStyle.marginTop, islandStyle.marginRight, islandStyle.marginBottom, islandStyle.marginLeft].map((v) => parseFloat(v)) : null;
         return {
           outer,
           parent: read(toggle?.closest<HTMLElement>("[data-tab-state]"), toggle?.closest<HTMLElement>("[data-project-island]")),
