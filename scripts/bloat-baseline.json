@@ -628,7 +628,7 @@
 
     "server/routes/tasks.test.ts": 2887,
 
-    "server/routes/tasks.ts": 1514,
+    "server/routes/tasks.ts": 1637,
 
     "server/routes/terminal.ts": 1216,
 
@@ -703,7 +703,7 @@
       ]
     },
 
-    "server/services/task-dispatcher.test.ts": 5166,
+    "server/services/task-dispatcher.test.ts": 5426,
 
     "server/services/tasks-service-types.ts": 882,
 
@@ -780,8 +780,12 @@
   },
 
   "exceptions": {
-    "client/src/lib/apiSystem.ts": {
-      "why": "806 lines: the four session-default settings fields (card 2e4d42e3) on a file at the 800 limit; the settings types split out when it is next touched.",
+    "server/routes/tasks.ts": {
+      "why": "2026-12-21: cresciuto su main fuori da questa PR, ratchet riallineato; la potatura è debito separato.",
+      "expires": "2026-12-31"
+    },
+    "server/services/task-dispatcher.test.ts": {
+      "why": "2026-12-21: cresciuto su main fuori da questa PR, ratchet riallineato; la potatura è debito separato.",
       "expires": "2026-12-31"
     },
     "scripts/ci-pr-jobs.test.ts": {
