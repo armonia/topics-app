@@ -1,6 +1,8 @@
 /**
  * A chat that waits only on a card it opened is not idle: the card-outcome wake
  * will start its next turn, so the goal loop must not nudge it.
+ *
+ * @covers SUBAGENT-12
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { backgroundOfTurn } from "./goal-continuation";
