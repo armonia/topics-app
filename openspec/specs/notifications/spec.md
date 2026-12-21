@@ -1027,7 +1027,9 @@ Un turno che finisce lasciando compiti in volo (Bash o Agent con `run_in_backgro
 Workflow, Monitor, CronCreate non ricorrente, `run_command` di Topics) SHALL portare il
 soggetto in `working`, come un turno aperto: niente fill, niente numero, niente banner,
 niente spinta, niente riga di cronologia, e nessun conto in campanella, Dock, tray o vista
-«Ti aspetta». L'anello di lavoro in corso SHALL essere il suo segno, lo stesso di un turno.
+«Ti aspetta». Il suo segno SHALL essere il loader **aspetta** (`pending`: indaco, orbita
+lenta `sync`), non quello di un turno che scrive: il soggetto aspetta qualcosa che non è la
+persona (BGVIS-10). Fino al 20/12 era lo stesso anello blu di un turno.
 
 `stream:end` SHALL portare `background: { count, kinds }`, calcolato prima del frame da
 una funzione dell'attenzione (`attentionBackground`) che conta i compiti vivi, la CLI che

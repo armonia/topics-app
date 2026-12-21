@@ -6017,15 +6017,31 @@ per tutta la vita del server.
 La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
-sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il lavoro che
-gira è lavoro (ATTN-02): il glifo è il loader del lavoro, col movimento di ciò
-che gira (`delegate` per i sottoagenti e gli Agent, `run` per un comando), MAI il
-movimento lento di `wait`, che resta a ciò che aspetta la persona (23/11: una
-chat con quattro agenti al lavoro sotto si leggeva come ferma). Il tooltip dice
-cosa gira, quanti agenti, e che la chat è libera. Con un turno aperto il glifo è
-quello di chi scrive (`data-waiting-on` assente); a lavoro finito non resta
-niente, né sulla tab né sulla riga.
+sveglierà), `card` (una card della board, compito `card-wait`), `mail` (una
+risposta per mail, compito `mail`), `scheduled` (una sveglia programmata,
+compito `scheduled`), `job` (un compito della CLI: un Agent, un Bash, un
+Monitor) o `resuming` (un report la sta già svegliando), in quest'ordine.
+
+Tre stati di lavoro, uno per significato, su OGNI superficie
+(`client/src/components/Layout/loaderState.ts`, `lib/statusVisual.ts`):
+
+- **lavora** (`data-loader-state="working"`, blu): qualcosa produce adesso, col
+  movimento dell'azione;
+- **aspetta** (`data-loader-state="pending"`, indaco, movimento lento `sync`,
+  icona statica `Hourglass`): aspetta qualcosa che NON è la persona, il tempo
+  passa da solo;
+- **serve te** (`data-loader-state="waiting"`, ambra ferma): tocca alla persona.
+
+La chat col turno chiuso che aspetta il suo lavoro SHALL avere il loader
+**aspetta**; il lavoro dei FIGLI SHALL essere **lavora** sulle loro righe (dal
+20/12 sostituisce la regola del 23/11 «il lavoro che gira è lavoro», per cui una
+chat che aspettava un sottoagente si leggeva identica a una che scrive). Un
+turno APERTO il cui strumento in corso è un'attesa (`classifyToolAction` →
+`wait`: `wait_for_process`, `wait_for_agent`…) SHALL avere anche lui
+**aspetta**. Precedenza, su una riga e nei roll-up: serve te > lavora > aspetta
+(se un figlio lavora, il progetto lavora). Il tooltip dice cosa aspetta, quanti
+agenti, e che la chat è libera. A lavoro finito non resta niente, né sulla tab
+né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -6056,12 +6072,24 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 #### Scenario: la tab dice cosa aspetta e si ferma quando tutto è finito
 - **GIVEN** una chat il cui turno ha lasciato un Bash in background, e un figlio
   di `spawn_agent` vivo
-- **THEN** tab e riga hanno `data-waiting-on="job"`, poi `"subagent"` col figlio
+- **THEN** tab e riga hanno `data-waiting-on="job"`, poi `"subagent"` col figlio,
+  con `data-loader-state="pending"`
 - **WHEN** un messaggio apre un turno
-- **THEN** il glifo è quello di chi scrive, senza `data-waiting-on`
+- **THEN** il glifo è quello di chi scrive (`working`), senza `data-waiting-on`
 - **WHEN** il turno chiude, il lavoro riporta e il figlio è fermato
 - **THEN** né la tab né la riga hanno `data-waiting-on` né `data-loader-state`
   (`tests/e2e/tab-waiting-on-work.spec.ts`)
+
+#### Scenario: tre stati fianco a fianco, e la board coi suoi tre numeri
+- **GIVEN** una chat che scrive, una col turno chiuso che aspetta un sottoagente,
+  una ferma su una domanda, e una board con card in review, al lavoro e in attesa
+  dei controlli
+- **THEN** le tre righe hanno `data-loader-state` `working`, `pending`, `waiting`
+- **AND** la tab Board mostra tre numeri senza zeri: serve te (`CircleAlert`
+  ambra), lavora (loader `working`), aspetta (loader `pending`), e nessun loader
+  generico unico; la striscia dei sottoagenti disegna un figlio che aspetta il
+  proprio lavoro col loader `pending`, non con un orologio grigio
+  (`tests/e2e/loader-states.spec.ts`)
 
 ### Requirement: CHAT-NTOOL-04 — Il `bash` nativo manda la coda del suo output mentre gira
 

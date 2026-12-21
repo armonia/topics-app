@@ -92,6 +92,23 @@ const WAIT = new Set([
 
 const THINK = new Set(['think', 'sequentialthinking', 'reasoning']);
 
+/**
+ * The tools that wait on something that is NOT the person: a process, another
+ * agent, a condition. Their ACTION stays what `classifyToolAction` says
+ * (`wait_for_process` is `run`, `wait_for_agent` falls to `tool`): the `wait`
+ * action is the person's turn (a question, a plan to approve, a permission).
+ * Folded names, matched on the bare tool name (an MCP prefix is dropped).
+ */
+const TOOL_WAITS = new Set(['waitforprocess', 'waitforagent', 'waitforcondition']);
+
+/** Does this tool call wait on work that is not the person's (`TOOL_WAITS`)? By NAME only. */
+export function isToolWaitName(name: string | null | undefined): boolean {
+  const raw = (name ?? '').trim().replace(/^tool[.:]/i, '');
+  if (!raw) return false;
+  const parts = raw.split('__').filter(Boolean);
+  return TOOL_WAITS.has(fold(parts[parts.length - 1] ?? raw));
+}
+
 /** MCP servers whose every tool is a web lookup, matched on the folded server name. */
 const WEB_SERVER = /exa|wigolo|context7|fetch|tavily|brave|perplexity|firecrawl|websearch/;
 /** MCP servers whose every tool drives a browser. */

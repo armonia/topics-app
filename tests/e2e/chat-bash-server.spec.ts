@@ -88,7 +88,7 @@ test.describe("a dev server started with a background Bash", () => {
 
       // The job that listens on nothing: work in progress, and no sign.
       await expectAttention(frames, topicSubject(build.id), { state: "working", lit: false }, "the chat waiting on its job is not «working»");
-      await expect(buildRow.locator('[data-loader-state="working"]'), "the job's chat does not say «in progress»").toBeVisible({ timeout: 10_000 });
+      await expect(buildRow.locator('[data-loader-state="pending"]'), "the job's chat does not say it waits (pending)").toBeVisible({ timeout: 10_000 });
       await expect(buildRow.getByTestId("row-server-sign")).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath("bash-server-sign.png") });
 
