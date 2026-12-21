@@ -77,12 +77,14 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           style={{ left: (i + 1) * EDGE_PX, right: (i + 1) * EDGE_PX, bottom: (edges - 1 - i) * EDGE_PX, zIndex: -1 - i }}
         />
       ))}
+      {/* Opaque base: the edges behind must not show through the tinted card. */}
+      <div className="relative rounded-lg bg-app-bg">
       <div
         key={isBlockingFront ? blockingId : q?.id}
         data-testid={isBlockingFront ? 'deck-blocking-ask' : 'open-question'}
         role="group"
         aria-label={tr('openQuestion.title')}
-        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex max-h-[45vh] flex-col gap-2 overflow-y-auto bg-app-surface px-2.5 py-2 motion-safe:animate-[deckIn_160ms_ease-out]`}
+        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex max-h-[45vh] flex-col gap-2 overflow-y-auto px-2.5 py-2 motion-safe:animate-[deckIn_160ms_ease-out]`}
       >
         <div className="flex min-w-0 items-center gap-2 text-mini text-app-text-muted">
           {isBlockingFront
@@ -91,7 +93,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
           </span>
-          {behind > DECK_VISIBLE_EDGES && <span data-testid="questions-deck-more">+{behind - DECK_VISIBLE_EDGES}</span>}
+          {behind > DECK_VISIBLE_EDGES && <span data-testid="questions-deck-more" title={tr('questionsDeck.counter', { n: current + 1, total })}>+{behind - DECK_VISIBLE_EDGES}</span>}
           {total > 1 && (
             <>
               <span data-testid="questions-deck-counter" className="tabular-nums">{tr('questionsDeck.counter', { n: current + 1, total })}</span>
@@ -108,6 +110,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
             <OpenQuestionAnswer question={q} className="flex" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}
+      </div>
       </div>
     </div>
   );
