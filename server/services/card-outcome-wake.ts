@@ -27,7 +27,7 @@ import type { TaskStatus } from "../../shared/board";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
-import { CALM_WAKE_MAX_MS, CALM_WAKE_QUIET_MS, wakeDeadline } from "../lib/wake-window";
+import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
@@ -131,8 +131,8 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
   const now = deps.now ?? Date.now;
   const pollMs = deps.pollMs ?? 500;
   const debounceMs = deps.debounceMs ?? 1_500;
-  const quietMs = deps.quietMs ?? (deps.debounceMs !== undefined ? deps.debounceMs : CALM_WAKE_QUIET_MS);
-  const maxWaitMs = Math.max(deps.maxWaitMs ?? CALM_WAKE_MAX_MS, quietMs);
+  const quietMs = deps.quietMs ?? (deps.debounceMs !== undefined ? deps.debounceMs : calmWakeQuietMs());
+  const maxWaitMs = Math.max(deps.maxWaitMs ?? calmWakeMaxMs(), quietMs);
   const freshMs = deps.freshMs ?? 60_000;
   /** The outcome each card was last seen with; `null` = seen without one. */
   const seen = new Map<string, CardOutcome | null>();

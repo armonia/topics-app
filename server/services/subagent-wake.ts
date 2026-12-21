@@ -32,7 +32,7 @@ import { resultKey, type SubAgentResult } from "../lib/subagent-result";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
-import { CALM_WAKE_MAX_MS, CALM_WAKE_QUIET_MS, wakeDeadline } from "../lib/wake-window";
+import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { textNamesNotedCard } from "../lib/card-outcome-registry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
@@ -177,8 +177,8 @@ export function subagentResultCard(r: SubAgentResult) {
 
 export function createSubagentWake(deps: SubagentWakeDeps) {
   const debounceMs = deps.debounceMs ?? SUBAGENT_WAKE_DEBOUNCE_MS;
-  const quietMs = deps.quietMs ?? (deps.debounceMs !== undefined ? deps.debounceMs : CALM_WAKE_QUIET_MS);
-  const maxWaitMs = Math.max(deps.maxWaitMs ?? CALM_WAKE_MAX_MS, quietMs);
+  const quietMs = deps.quietMs ?? (deps.debounceMs !== undefined ? deps.debounceMs : calmWakeQuietMs());
+  const maxWaitMs = Math.max(deps.maxWaitMs ?? calmWakeMaxMs(), quietMs);
   /** When each result was queued: the windows count from here. */
   const queuedAt = new WeakMap<SubagentWakeRequest, number>();
   const pollMs = deps.pollMs ?? 500;
@@ -272,7 +272,7 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
       const queued = pending.get(sessionKey) ?? [];
       // A calm result that reports a card the chat gets a card outcome for adds no turn.
       const rowsOnly = queued.filter((r) => !resultWakesParent(r.result)
-        || (!isUrgentResult(r.result) && textNamesNotedCard(sessionKey, r.result.text ?? "", { maxPendingMs: CALM_WAKE_MAX_MS, deliveredGraceMs: quietMs }, Date.now())));
+        || (!isUrgentResult(r.result) && textNamesNotedCard(sessionKey, r.result.text ?? "", { maxPendingMs: calmWakeMaxMs(), deliveredGraceMs: quietMs }, Date.now())));
       if (rowsOnly.length) {
         pending.set(sessionKey, queued.filter((r) => !rowsOnly.includes(r)));
         asRows(rowsOnly);

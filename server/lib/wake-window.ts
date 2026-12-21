@@ -28,6 +28,21 @@ export interface WakeWindows {
 export const CALM_WAKE_QUIET_MS = 3 * 60_000;
 export const CALM_WAKE_MAX_MS = 15 * 60_000;
 
+/**
+ * The e2e bench's calm windows, in place of the 3 and 15 minutes: a spec waits
+ * seconds for the parent's turn, not minutes. Only a server started with
+ * `TOPICS_E2E=1` takes them; production never reads the variable.
+ */
+const BENCH_QUIET_MS = 1_500;
+const BENCH_MAX_MS = 6_000;
+const benchOn = (): boolean => process.env.TOPICS_E2E === "1";
+export function calmWakeQuietMs(): number {
+  return benchOn() ? BENCH_QUIET_MS : CALM_WAKE_QUIET_MS;
+}
+export function calmWakeMaxMs(): number {
+  return benchOn() ? BENCH_MAX_MS : CALM_WAKE_MAX_MS;
+}
+
 /** The moment (ms) the queued entries should go out; `null` for none. */
 export function wakeDeadline(entries: readonly WakeEntry[], w: WakeWindows): number | null {
   let deadline: number | null = null;
