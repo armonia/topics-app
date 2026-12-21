@@ -218,6 +218,8 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape: .github/workflows/pr-overlap.yml runs `bun run scripts/pr-overlap.ts`;
   // the logic and its tests live in scripts/pr-overlap-lib.ts, which knip still sees.
   { file: "scripts/pr-overlap.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // Same shape: e2e-nightly.yml runs `bun run scripts/e2e-failed-titles.ts` to name the red tests.
+  { file: "scripts/e2e-failed-titles.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // Same shape: ci.yml runs `bun run scripts/ci-quarantine.ts update|gate`; the rules it
   // applies live in scripts/ci-quarantine-rules.ts and shared/ci-quarantine.ts, which knip still sees.
   { file: "scripts/ci-quarantine.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
