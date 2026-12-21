@@ -1,5 +1,9 @@
 import { basename, dirname } from "path";
 import { runBounded } from "./bounded-spawn";
+import { mapLimit } from "./map-limit";
+
+/** Most `git rev-parse` spawns in flight at once: one per topic path, all cold after a restart. */
+const ROOTS_CONCURRENCY = 4;
 
 // path -> main checkout of its repo, or null when it is not a linked worktree.
 // A path's git layout rarely changes, so one lookup per process is enough.
@@ -33,7 +37,7 @@ async function mainCheckoutOf(path: string): Promise<string | null> {
 export async function worktreeRootsFor(paths: Iterable<string>, knownProjects: ReadonlySet<string>): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const unique = [...new Set(paths)];
-  const mains = await Promise.all(unique.map(mainCheckoutOf));
+  const mains = await mapLimit(unique, ROOTS_CONCURRENCY, mainCheckoutOf);
   unique.forEach((p, i) => {
     const main = mains[i];
     if (main && knownProjects.has(main)) out[p] = main;
