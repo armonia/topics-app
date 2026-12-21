@@ -394,6 +394,15 @@ describe("the performance voices", () => {
     expect(cards().length).toBe(1);
   });
 
+  test("[LOAD-TOP] lines in the log open the load:overload card with the groups inside", async () => {
+    const seen: { key: string; body: string }[] = [];
+    const top = `${iso(NOW - 60_000)} [LOAD-TOP] load1=300.00 git x40:900%:server bun x5:300%:session:abc`;
+    const h = harness("GREEN: ok", { perfInput: withLog(top), openCure: (_i, f) => { seen.push(f); return { outcome: "opened", cardId: "x" }; } });
+    await runDaily(d, h.deps);
+    expect(seen.map((f) => f.key)).toEqual(["load:overload"]);
+    expect(seen[0]!.body).toContain("git x40:900%:server");
+  });
+
   test("a log without stalls opens nothing", async () => {
     const opened: string[] = [];
     const h = harness("GREEN: ok", { perfInput: withLog(""), openCure: (_i, f) => { opened.push(f.key); return { outcome: "opened", cardId: "x" }; } });
