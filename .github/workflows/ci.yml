@@ -2026,6 +2026,8 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           TOPICS_BUDGET_PROFILE: limited
+          # One pinned core runs server, browser and test together: waits get 4x.
+          TOPICS_TEST_TIME_SLACK: "4"
           # Under the quota (run 50702959147): cost 2.53x and 1.73x, busy 2.13x; limit = measure x1.4.
           TOPICS_STREAM_COST_RATIO_MAX: "3.6"
           TOPICS_STREAM_BUSY_RATIO_MAX: "3"
