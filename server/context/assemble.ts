@@ -856,20 +856,27 @@ function pushClaudeMemoryIndexBlock(blocks: SystemBlock[], cwd: string, isEnable
 }
 
 /**
- * How much of the memory index the first message carries. A mature project's
- * index is a line per card and ran to ~9k tokens in the first request of every
- * chat; its head holds the lines that matter most and the rest is one Read or
+ * How much of the memory index the first message carries: the first 200 lines
+ * or 25 KB, whichever comes first. That is Claude Code's own limit for the same
+ * file, the parity reference for the native runtime. The rest is one Read or
  * grep away, as the note says.
  */
-export const MEMORY_INDEX_MAX_CHARS = 8_000;
+export const MEMORY_INDEX_MAX_LINES = 200;
+export const MEMORY_INDEX_MAX_BYTES = 25_000;
 
-/** The index up to {@link MEMORY_INDEX_MAX_CHARS}, cut at a line end, with a note that names the file. */
+/** The index up to the limit, cut at a line end, with a note that names the file. */
 export function capMemoryIndex(content: string, path: string): string {
-  if (content.length <= MEMORY_INDEX_MAX_CHARS) return content;
-  const head = content.slice(0, MEMORY_INDEX_MAX_CHARS);
-  const lineEnd = head.lastIndexOf("\n");
-  const kept = lineEnd > MEMORY_INDEX_MAX_CHARS / 2 ? head.slice(0, lineEnd) : head;
-  return `${kept}\n\n[Memory index cut here: the first ${kept.length} of ${content.length} characters. ` +
+  const lines = content.split("\n");
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const line of lines) {
+    const next = bytes + Buffer.byteLength(line) + 1;
+    if (kept.length >= MEMORY_INDEX_MAX_LINES || next > MEMORY_INDEX_MAX_BYTES) break;
+    kept.push(line);
+    bytes = next;
+  }
+  if (kept.length === lines.length) return content;
+  return `${kept.join("\n")}\n\n[Memory index cut here: the first ${kept.length} of ${lines.length} lines. ` +
     `The whole file is ${path}; read or grep it when the task touches something earlier sessions may have learned.]`;
 }
 

@@ -86,19 +86,36 @@ describe("the README in the context block", () => {
 });
 
 describe("the memory index in the context block (CTX-FIRST-03)", () => {
+  const line = (i: number) => `- **entry ${i}** → [card](card_${i}.md): what it says`;
+
   /** @covers CTX-FIRST-03 */
-  it("a long index arrives cut at a line end with a note that names the file; a short one whole", async () => {
-    const { capMemoryIndex, MEMORY_INDEX_MAX_CHARS } = await import("./assemble");
-    const line = (i: number) => `- **entry ${i}** → [card](card_${i}.md): what it says\n`;
-    const long = Array.from({ length: 600 }, (_, i) => line(i)).join("");
-    expect(long.length).toBeGreaterThan(MEMORY_INDEX_MAX_CHARS);
-    const cut = capMemoryIndex(long, "/memory/MEMORY.md");
-    expect(cut.length).toBeLessThan(MEMORY_INDEX_MAX_CHARS + 400);
-    expect(cut).toContain("entry 0");
-    expect(cut).not.toContain("entry 599");
+  it("over 200 lines: the first 200 arrive, the rest does not, and the note names the file", async () => {
+    const { capMemoryIndex, MEMORY_INDEX_MAX_LINES } = await import("./assemble");
+    const index = Array.from({ length: 450 }, (_, i) => line(i)).join("\n");
+    const cut = capMemoryIndex(index, "/memory/MEMORY.md");
+    expect(cut).toContain(`entry ${MEMORY_INDEX_MAX_LINES - 1}**`);
+    expect(cut).not.toContain(`entry ${MEMORY_INDEX_MAX_LINES}**`);
+    expect(cut).toContain("first 200 of 450 lines");
     expect(cut).toContain("/memory/MEMORY.md");
-    expect(cut.split("\n").filter((l) => l.startsWith("- **")).every((l) => l.endsWith("says"))).toBe(true);
-    const short = line(1);
+  });
+
+  /** @covers CTX-FIRST-03 */
+  it("over 25 KB before 200 lines: the byte limit cuts first, at a line end", async () => {
+    const { capMemoryIndex, MEMORY_INDEX_MAX_BYTES } = await import("./assemble");
+    const wide = (i: number) => `- entry ${i} ${"x".repeat(990)}`;
+    const index = Array.from({ length: 100 }, (_, i) => wide(i)).join("\n");
+    expect(index.length).toBeGreaterThan(MEMORY_INDEX_MAX_BYTES);
+    const cut = capMemoryIndex(index, "/memory/MEMORY.md");
+    const body = cut.slice(0, cut.indexOf("\n\n[Memory index cut here"));
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(MEMORY_INDEX_MAX_BYTES);
+    expect(body.split("\n").every((l) => l.startsWith("- entry") && l.endsWith("x"))).toBe(true);
+    expect(cut).toContain("lines.");
+  });
+
+  /** @covers CTX-FIRST-03 */
+  it("a short index arrives whole, byte for byte", async () => {
+    const { capMemoryIndex } = await import("./assemble");
+    const short = [line(1), line(2)].join("\n");
     expect(capMemoryIndex(short, "/memory/MEMORY.md")).toBe(short);
   });
 });

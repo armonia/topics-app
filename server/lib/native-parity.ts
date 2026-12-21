@@ -319,15 +319,10 @@ export function listSkills(home = homedir(), cwd: string = home): SkillEntry[] {
 }
 
 /** The system block that presents the listing. Empty = no skill installed. */
-const SKILL_LINE_MAX = 100;
-
 export function skillsBlock(home = homedir()): string {
   const skills = listSkills(home);
   if (skills.length === 0) return "";
-  // A listing line is a pointer: the `skill` tool loads the whole text. The first
-  // 100 characters carry what a skill is for; some descriptions run past 300.
-  const short = (d: string) => (d.length > SKILL_LINE_MAX ? `${d.slice(0, SKILL_LINE_MAX - 1).trimEnd()}…` : d);
-  const lines = skills.map((s) => `- ${s.name}${s.description ? `: ${short(s.description)}` : ""}`);
+  const lines = skills.map((s) => `- ${s.name}${s.description ? `: ${s.description}` : ""}`);
   return [
     "## Skill disponibili",
     "",

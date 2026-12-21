@@ -130,7 +130,7 @@ What every agent pays before the person has said anything. Topics native is buil
 
 | what | value | machine | measured | source |
 | --- | --- | --- | --- | --- |
-| Topics native<br>tools 15904, system 481, context 20110; 47 tools deferred behind tool_search. counted by the API. | `36495 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
+| Topics native<br>tools 15904, system 481, context 26315; 47 tools deferred behind tool_search. counted by the API. | `42700 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
 | Topics native, no user config<br>the same chat on an empty home (no global rules, memory index or skills): what Topics itself adds. | `20768 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
 | Topics native before this change<br>recorded 2026-12-21 from session logs, not re-run by this command. | `60600 tokens` | session logs | 2026-12-21 | `first-request` |
 | Claude Code, empty folder<br>recorded 2026-12-21 from session logs, not re-run by this command. | `44800 tokens` | session logs | 2026-12-21 | `first-request` |

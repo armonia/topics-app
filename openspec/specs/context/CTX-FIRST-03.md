@@ -1,13 +1,19 @@
-### Requirement: CTX-FIRST-03 — L'indice di memoria arriva con un tetto
+### Requirement: CTX-FIRST-03 — L'indice di memoria arriva col limite di Claude Code
 
-Il blocco `user:MEMORY.md` SHALL portare al massimo i primi 8.000 caratteri dell'indice,
-tagliati a fine riga, seguiti da una nota con i caratteri rimasti fuori e il percorso del file
-intero. Un indice più corto SHALL arrivare intero. La lista delle skill SHALL portare per ognuna
-al massimo 100 caratteri di descrizione: il testo intero lo carica il tool `skill`.
+Il blocco `user:MEMORY.md` SHALL portare le prime 200 righe o i primi 25 KB dell'indice, quello
+che arriva prima, tagliati a fine riga, seguiti da una nota con le righe rimaste fuori e il
+percorso del file intero. È il limite che Claude Code applica allo stesso file. Un indice più
+corto SHALL arrivare intero e identico.
 
-#### Scenario: Un indice da 600 voci
+#### Scenario: Un indice da 450 righe
 
-- **GIVEN** un indice di memoria molto più lungo del tetto
+- **GIVEN** un indice di memoria di 450 righe
 - **WHEN** si compone il contesto di una chat nuova
-- **THEN** il blocco porta la testa dell'indice e non la coda
+- **THEN** il blocco porta le prime 200 righe e non le altre
 - **AND** la nota nomina il percorso del file intero
+
+#### Scenario: Righe larghe
+
+- **GIVEN** un indice sotto le 200 righe ma sopra i 25 KB
+- **WHEN** si compone il contesto
+- **THEN** il taglio cade a fine riga entro i 25 KB
