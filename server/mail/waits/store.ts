@@ -141,7 +141,7 @@ export function completeWait(db: Database, id: string, messageRowId: number, at:
 interface Stored extends Candidate { rowId: number; mailbox: string; id: string; own: boolean }
 
 /** Completes, for ONE message, the oldest open wait of each owner that it satisfies. Runs inside the caller's transaction. */
-function matchMessage(db: Database, box: Mailbox, message: Stored, now: Date): number {
+function matchMessage(db: Database, box: Mailbox, message: Stored, now: Date, onMatched?: (waitId: string) => void): number {
   if (message.own) return 0;
   const at = now.toISOString();
   const open = db.query("SELECT * FROM mail_waits WHERE status = 'open' AND mailbox = ? AND expires_at > ? ORDER BY created_at, id").all(box.name, at) as WaitRow[];
@@ -162,15 +162,15 @@ function matchMessage(db: Database, box: Mailbox, message: Stored, now: Date): n
       continue;
     }
     const text = wakeText({ kind: "match", waitId: wait.id, mailbox: box.name, from: message.from, subject: message.subject, receivedAt: message.receivedAt, messageId: message.id });
-    if (completeWait(db, wait.id, message.rowId, at, text)) { completed++; served.add(owner); }
+    if (completeWait(db, wait.id, message.rowId, at, text)) { completed++; served.add(owner); onMatched?.(wait.id); }
   }
   return completed;
 }
 
-/** The hook of the receiving round: the new rows of one round meet the open waits, in the round's transaction. */
-export function matchWaits(db: Database, box: Mailbox, fresh: StoredMessage[], now: Date): number {
+/** The hook of the receiving round: the new rows of one round meet the open waits, in the round's transaction. `onMatched` hears each wait completed. */
+export function matchWaits(db: Database, box: Mailbox, fresh: StoredMessage[], now: Date, onMatched?: (waitId: string) => void): number {
   let completed = 0;
-  for (const message of [...fresh].sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt))) completed += matchMessage(db, box, message, now);
+  for (const message of [...fresh].sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt))) completed += matchMessage(db, box, message, now, onMatched);
   return completed;
 }
 
