@@ -152,7 +152,7 @@ impl TurnQueue {
                 // stessa chiave, chat, thread e Meta del lavoro. Del Meta si tiene ciò che è della conversazione (chi, il muro,
                 // l'invio esplicito, le regole); allegati, messaggio a cui rispondere e tentativi erano di quel messaggio.
                 // Il testo porta l'etichetta: l'agente sa quale lavoro è
-                let meta = Meta { media: vec![], msg_id: None, retry: 0, internal: true, ..j.meta.clone() };
+                let meta = Meta { media: vec![], msg_id: None, retry: 0, internal: true, person: false, ..j.meta.clone() };
                 let text = format!("(lavoro finito: {}. Leggi log e codice e scrivi l'esito.)", j.label);
                 self.submit(Submit { key: j.key.clone(), channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), chat_type: &j.chat_type, text: &text, meta });
             }
