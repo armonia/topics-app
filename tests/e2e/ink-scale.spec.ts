@@ -101,11 +101,18 @@ test.describe("INK: click to ink on a seeded workspace", () => {
           }),
         );
         await expect(palette).toBeVisible();
+        // The query is typed UNTIMED with a trailing "#" that matches nothing, and the
+        // measured gesture is the single Backspace that makes the row appear. Timing
+        // the whole typing measured Playwright's per-key round trips (about 30 keys),
+        // not the palette: the filter cost of ONE keystroke is what a person feels.
+        const query = `Bulk topic ${600 + i} ${stamp}`;
+        await page.keyboard.type(`${query}#`);
+        await expect(palette.getByRole("option")).toHaveCount(0);
         paletteFilter.push(
           await measureInk(page, {
             gesture: "keydown",
-            target: { selector: '[data-testid="command-palette"] [role="option"]', text: `Bulk topic ${600 + i} ${stamp}` },
-            act: () => page.keyboard.type(`Bulk topic ${600 + i} ${stamp}`),
+            target: { selector: '[data-testid="command-palette"] [role="option"]', text: query },
+            act: () => page.keyboard.press("Backspace"),
           }),
         );
         await page.keyboard.press("Escape");
