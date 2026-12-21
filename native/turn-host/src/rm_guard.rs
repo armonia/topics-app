@@ -78,7 +78,7 @@ fn env_value(name: &str, st: &St) -> Option<String> {
 }
 
 pub fn home() -> String {
-    std::env::var("HOME").unwrap_or_else(|_| crate::auth::home().to_string_lossy().into_owned())
+    crate::platform::home_var().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|| crate::auth::home().to_string_lossy().into_owned())
 }
 
 pub fn parts_of(w: &Word) -> Cow<'_, [Part]> {

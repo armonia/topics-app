@@ -244,13 +244,22 @@ mod tests {
     #[test]
     fn rm_outside_temp_is_refused_and_inside_it_is_not() {
         assert!(refuse("rm -rf /home/x/project").unwrap().contains("Comando bloccato (rm ricorsivo o forzato)"));
+        // The real path of a target is read from the file system. On Windows the
+        // host sees no `/tmp` (that name exists only inside Git Bash), so a POSIX
+        // temp path cannot be proved a temp folder and is refused: the safe side.
+        #[cfg(unix)]
         assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_none());
+        #[cfg(windows)]
+        assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_some());
         assert!(refuse("rm -rf /tmp/../etc").is_some());
         assert!(refuse("rm -rf /").unwrap().contains("rm sulla radice o sulla home"));
         assert!(refuse("echo rm -rf").is_none());
         assert!(refuse("rm file.txt").is_none());
         assert!(refuse("cd /opt && rm -rf x").is_some());
+        #[cfg(unix)]
         assert!(refuse("cd /tmp && rm -rf x").is_none());
+        #[cfg(windows)]
+        assert!(refuse("cd /tmp && rm -rf x").is_some());
         assert!(refuse("sudo rm -rf /opt/x").is_some());
         assert!(refuse("bash -c 'rm -rf /opt/x'").is_some());
         assert!(refuse("echo 'unterminated").unwrap().contains("comando che non si riesce ad analizzare"));

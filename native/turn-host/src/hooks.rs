@@ -124,14 +124,6 @@ fn capped(bytes: Vec<u8>) -> String {
     s.chars().take(MAX_CAPTURE).collect()
 }
 
-fn kill_group(pid: u32) {
-    // SAFETY: a plain signal to the process group the hook leads.
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-}
-
 async fn read_all<R: AsyncReadExt + Unpin>(pipe: Option<R>) -> Vec<u8> {
     let mut buf = Vec::new();
     if let Some(mut p) = pipe {
@@ -143,8 +135,9 @@ async fn read_all<R: AsyncReadExt + Unpin>(pipe: Option<R>) -> Vec<u8> {
 /// Runs ONE command under its ceiling.
 async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
     let label = format!("{} hook `{}`", entry.event.name(), entry.cmd);
-    let mut cmd = tokio::process::Command::new("/bin/sh");
-    cmd.arg("-lc").arg(&entry.cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
+    let mut cmd = tokio::process::Command::new(crate::platform::sh_program());
+    cmd.arg("-lc").arg(&entry.cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::platform::isolate(&mut cmd);
     if let Some(cwd) = payload["cwd"].as_str().filter(|c| !c.is_empty()) {
         cmd.current_dir(cwd);
     }
@@ -152,7 +145,7 @@ async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
         cmd.env("TOPICS_HOOK_REWRITE", "1");
     }
     let Ok(mut child) = cmd.spawn() else { return Outcome::default() };
-    let pid = child.id().unwrap_or(0);
+    let tree = crate::platform::Tree::of(&child);
     let mut stdin = child.stdin.take();
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
@@ -172,7 +165,7 @@ async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
         Ok(r) => r,
         Err(_) => {
             // The ceiling answers by itself: kill the whole tree, then let the action go.
-            kill_group(pid);
+            tree.kill();
             tokio::time::sleep(Duration::from_millis(GRACE_AFTER_KILL_MS.min(entry.timeout_ms).min(100))).await;
             return Outcome::default();
         }

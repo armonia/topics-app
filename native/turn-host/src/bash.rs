@@ -23,6 +23,8 @@ use tokio::time::Instant;
 const DEFAULT_TIMEOUT_MS: u64 = 120_000;
 const MAX_TIMEOUT_MS: u64 = 600_000;
 const TIMEOUT_HINT: &str = "Pass a larger \"timeout\" (milliseconds, up to 600000), or start a longer command with run_command and follow it with wait_for_process. A background command is capped too (10 minutes by default): if that is not enough, shorten the work or schedule it.";
+/// Windows with no Git Bash: said plainly instead of a spawn error naming a missing file.
+const NO_BASH: &str = "bash is not available on this machine: install Git for Windows (it ships Git Bash), then run the command again.";
 const CANCELLED: &str = "[comando interrotto: il turno è stato annullato mentre girava]";
 const HEAD_CHARS: usize = 4_000;
 const TAIL_CHARS: usize = 10_000;
@@ -30,8 +32,11 @@ const MAX_OUTPUT_CHARS: usize = 30_000;
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
 const GRACE_AFTER_KILL: Duration = Duration::from_millis(2_000);
 /// Same limit as `MAX_BY_CWD` in `signal-guard.ts`.
+#[cfg(unix)]
 const GUARD_MAX_BY_CWD: &str = "20";
+#[cfg(unix)]
 const GUARD: &str = include_str!("shell/guard.sh");
+#[cfg(unix)]
 const PREAMBLE: &str = include_str!("shell/preamble.sh");
 
 /// The variables an agent's command inherits (`agent-env.ts`, `ENV_ALLOWLIST`).
@@ -39,6 +44,16 @@ const ENV_ALLOWLIST: &[&str] = &[
     "PATH", "HOME", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "NODE_ENV", "TZ", "USER", "SHELL", "TMPDIR",
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "ANTHROPIC_API_KEY",
 ];
+/// Windows only, as in `agent-env.ts`: where a CLI keeps its login and finds the
+/// system (without APPDATA `gh` reads no hosts.yml). Paths and machine facts, no secrets.
+#[cfg(windows)]
+const ENV_ALLOWLIST_WINDOWS: &[&str] = &[
+    "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SystemRoot", "SystemDrive", "windir", "ComSpec",
+    "PATHEXT", "TEMP", "TMP", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles",
+    "USERNAME", "USERDOMAIN", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+];
+#[cfg(not(windows))]
+const ENV_ALLOWLIST_WINDOWS: &[&str] = &[];
 const ENV_DENY: &[&str] = &["API_KEY", "TOKEN", "SECRET", "PASSWORD", "PRIVATE_KEY", "CREDENTIAL", "AUTH"];
 
 /// What reaches a running command from the pipe, besides a Stop.
@@ -56,7 +71,7 @@ pub struct Outcome {
 /// The agent's environment: the allowlist that passes the blocklist, the browser preload, and the session key when there is one.
 pub(crate) fn agent_env(session: Option<&str>, home: &Path) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = Vec::new();
-    for key in ENV_ALLOWLIST {
+    for key in ENV_ALLOWLIST.iter().chain(ENV_ALLOWLIST_WINDOWS) {
         let Ok(value) = std::env::var(key) else { continue };
         if value.is_empty() {
             continue;
@@ -84,6 +99,7 @@ fn single_quote(s: &str) -> String {
 }
 
 /// FNV-1a, enough to name a directory by the content of the scripts.
+#[cfg(unix)]
 fn fnv(parts: &[&str]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for p in parts {
@@ -96,6 +112,7 @@ fn fnv(parts: &[&str]) -> u64 {
 }
 
 /// Writes the guard scripts once per content version and returns their directory.
+#[cfg(unix)]
 fn signal_guard_dir() -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let guard = GUARD.replace("__MAX__", GUARD_MAX_BY_CWD);
@@ -112,6 +129,14 @@ fn signal_guard_dir() -> Option<PathBuf> {
     }
     std::fs::write(dir.join("preamble.sh"), PREAMBLE).ok()?;
     Some(dir)
+}
+
+/// No guard on Windows: it reads the process table with `ps -axo` and `lsof`, which
+/// Git Bash does not have, and a Windows process outside Git Bash is ended with
+/// `taskkill`, which the guard never covered on any platform.
+#[cfg(windows)]
+fn signal_guard_dir() -> Option<PathBuf> {
+    None
 }
 
 /// The agent's command with the guard sourced in front, on the same line.
@@ -236,17 +261,12 @@ impl Utf8Stream {
     }
 }
 
-fn kill_group(pid: u32) {
-    // SAFETY: a plain signal to the process group the command leads.
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-}
-
-/// The argv of the command at agent priority (`lowPriorityArgv`).
+/// The argv of the command at agent priority (`lowPriorityArgv`). Unchanged on Windows, as there.
 pub(crate) fn priority_argv(argv: Vec<String>) -> Vec<String> {
     let mut out = argv;
+    if cfg!(windows) {
+        return out;
+    }
     if Path::new("/usr/bin/nice").exists() {
         out = [vec!["/usr/bin/nice".into(), "-n".into(), "15".into()], out].concat();
     }
@@ -299,12 +319,14 @@ pub(crate) async fn run_command(
     }
     let mut cmd = tokio::process::Command::new(&argv[0]);
     cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env);
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::platform::isolate(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return Ran { out: e.to_string(), code: None, cancelled: false },
     };
-    let pid = child.id().unwrap_or(0);
+    let tree = crate::platform::Tree::of(&child);
+    let pid = tree.pid();
     if let Some(command) = announce {
         emit(json!({"e":"cmd_start","pid":pid,"command":command,"at":crate::turn::now_ms()}));
     }
@@ -377,11 +399,8 @@ pub(crate) async fn run_command(
             },
             status = child.wait(), if !exited => {
                 exited = true;
-                use std::os::unix::process::ExitStatusExt;
-                code = status.ok().and_then(|s| s.code().or_else(|| s.signal().map(|_| i32::MIN)));
-                if code == Some(i32::MIN) {
-                    code = None;
-                }
+                // Killed by a signal: no exit code, which the caller reports as `[exit null]`.
+                code = status.ok().and_then(|s| s.code());
                 if !streams_open {
                     break;
                 }
@@ -390,7 +409,7 @@ pub(crate) async fn run_command(
             }
             _ = wait_deadline, if deadline.is_some() => {
                 deadline = None;
-                kill_group(pid);
+                tree.kill();
                 collected.append(&format!("\n[comando ucciso dopo {timeout}ms]{}", kill_note.map(|n| format!("\n{n}")).unwrap_or_default()));
                 finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
             }
@@ -400,7 +419,7 @@ pub(crate) async fn run_command(
                 } else if abort.borrow().is_some() && !cancelled {
                     cancelled = true;
                     deadline = None;
-                    kill_group(pid);
+                    tree.kill();
                     collected.append(&format!("\n{CANCELLED}"));
                     finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
                     abort_open = false;
@@ -428,7 +447,7 @@ pub(crate) async fn run_command(
     }
     if !exited {
         // A grace that ran out: reap what can be reaped, so nothing stays a zombie.
-        kill_group(pid);
+        tree.kill();
         let _ = tokio::time::timeout(Duration::from_millis(500), child.wait()).await;
     }
     if announce.is_some() {
@@ -456,8 +475,11 @@ pub async fn run(
         None => crate::tools::normalized(workspace),
     };
     let command = input["command"].as_str().unwrap_or("");
+    let Some(shell) = crate::platform::bash_program() else {
+        return Outcome { content: NO_BASH.into(), is_error: true };
+    };
     let job = Job {
-        argv: priority_argv(vec!["/bin/bash".into(), "-lc".into(), guarded_command(command, &cwd)]),
+        argv: priority_argv(vec![shell.to_string_lossy().into_owned(), "-lc".into(), guarded_command(command, &cwd)]),
         cwd: &cwd,
         timeout: timeout_ms(&input["timeout"]),
         env: agent_env(Some(session), home),
@@ -507,6 +529,41 @@ mod tests {
         assert_eq!(timeout_ms(&json!(-1)), 120_000);
         assert_eq!(timeout_ms(&json!(null)), 120_000);
         assert_eq!(timeout_ms(&json!(600)), 600);
+    }
+
+    /// One `bash` call on this machine's real shell (Git Bash on Windows).
+    fn run_here(input: Value) -> (Outcome, Duration) {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let dir = std::env::temp_dir();
+        let (_abort_tx, abort) = watch::channel(None);
+        let (_ctl_tx, ctl) = mpsc::unbounded_channel();
+        let started = std::time::Instant::now();
+        let out = rt.block_on(run(&input, &dir, &dir, "s", abort, ctl, &mut |_: Value| {}));
+        // The drop counts: on Windows it waits for the blocking pipe readers, so a
+        // survivor still holding the output shows up as time here.
+        drop(rt);
+        (out, started.elapsed())
+    }
+
+    #[test]
+    fn a_command_runs_in_bash_and_its_exit_code_is_reported() {
+        let (out, _) = run_here(json!({"command": "echo \"$((40 + 2))\"; exit 3"}));
+        assert!(out.is_error);
+        assert_eq!(out.content, "[exit 3]\n42");
+    }
+
+    #[test]
+    fn a_command_past_its_deadline_is_killed_with_its_children() {
+        // A background child that would write a file after the deadline: only a
+        // kill of the whole tree stops it, killing the shell alone does not.
+        let marker = std::env::temp_dir().join(format!("turn-host-tree-kill-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let late = marker.to_string_lossy().replace('\\', "/");
+        let (out, took) = run_here(json!({"command": format!("(sleep 2; echo late > '{late}') & sleep 30"), "timeout": 500}));
+        assert!(out.content.contains("[comando ucciso dopo 500ms]"), "{}", out.content);
+        assert!(took < Duration::from_secs(10), "the call or its pipes outlived the kill: {took:?}");
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!marker.exists(), "a child outlived the kill");
     }
 
     #[test]

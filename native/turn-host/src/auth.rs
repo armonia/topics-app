@@ -31,7 +31,20 @@ const LOCK_RETRY_MS: u64 = 50;
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    crate::platform::home_var().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// A new file only its owner can read: mode 0600 on Unix. Windows has no mode
+/// bits; a file under the user's profile is already private to that user.
+fn private_new_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -169,14 +182,17 @@ fn write_credentials(path: &Path, next: &Creds) -> std::io::Result<()> {
 
 /// `writeFileAtomic` with mode 0600: a temp beside the target, then a rename.
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("credentials");
     let tmp = path.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), now_ms()));
     let result = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        let mut f = private_new_file(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        }
         std::fs::rename(&tmp, path)
     })();
     if result.is_err() {
@@ -196,11 +212,10 @@ fn lock_path(cred: &Path) -> PathBuf {
 
 /// `acquireLock`: true when taken, false when the wait ran out.
 async fn acquire_lock(cred: &Path) -> std::io::Result<bool> {
-    use std::os::unix::fs::OpenOptionsExt;
     let lp = lock_path(cred);
     let deadline = now_ms() + LOCK_TIMEOUT_MS;
     while now_ms() < deadline {
-        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&lp) {
+        match private_new_file(&lp) {
             Ok(mut f) => {
                 f.write_all(json!({"pid":std::process::id(),"at":now_ms()}).to_string().as_bytes())?;
                 return Ok(true);
@@ -434,8 +449,11 @@ mod tests {
         assert_eq!(doc["claudeAiOauth"]["accessToken"], "a2");
         assert_eq!(doc["claudeAiOauth"]["subscriptionType"], "max");
         assert_eq!(doc["other"], 1);
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
