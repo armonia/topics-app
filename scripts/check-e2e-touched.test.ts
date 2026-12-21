@@ -248,7 +248,12 @@ describe("specs red in the merge group", () => {
     expect(picked[0]?.file).toBe("tests/e2e/question-panel-fit.spec.ts");
   });
 
+  test("a log names only the red specs, not the passed ones", () => {
+    const log = "  ✓  1 [chromium] › tests/e2e/ok.spec.ts:3:1 › a\n  ✘  2 [chromium] › tests/e2e/bad.spec.ts:9:1 › b";
+    expect(specsInLog(log)).toEqual(["tests/e2e/bad.spec.ts"]);
+  });
+
   test("names the specs found in a failed log", () => {
-    expect(specsInLog("x tests/e2e/a.spec.ts:3 y tests/e2e/a.spec.ts")).toEqual(["tests/e2e/a.spec.ts"]);
+    expect(specsInLog("✘ x tests/e2e/a.spec.ts:3 y tests/e2e/a.spec.ts")).toEqual(["tests/e2e/a.spec.ts"]);
   });
 });

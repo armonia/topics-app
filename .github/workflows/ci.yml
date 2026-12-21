@@ -2799,6 +2799,8 @@ jobs:
           bun run check:e2e-touched --base="$GROUP_BASE"
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          E2E_PR_NUMBER: ${{ github.event.merge_group.head_ref }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_STOP_TOKEN: ${{ github.token }}
 
