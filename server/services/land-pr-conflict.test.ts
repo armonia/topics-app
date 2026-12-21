@@ -37,7 +37,7 @@ beforeEach(() => {
   writeFileSync(join(repo, "a.txt"), "card\n");
   git(repo, "add", "."); git(repo, "commit", "-qm", "card work");
   git(repo, "checkout", "-q", "main");
-  git(dir, "init", "-q", "--bare", "origin.git");
+  git(dir, "init", "-q", "-b", "main", "--bare", "origin.git");
   git(repo, "remote", "add", "origin", join(dir, "origin.git"));
   git(repo, "push", "-q", "origin", "main");
   git(repo, "fetch", "-q", "origin");
@@ -79,10 +79,10 @@ describe("PR in conflitto con main", () => {
       // Main moves on GitHub while the land runs: only then GitHub calls the pull request CONFLICTING.
       landViaPullRequest: async (): Promise<LandViaPrResult> => {
         const other = join(dir, "other");
-        git(dir, "clone", "-q", join(dir, "origin.git"), other);
+        git(dir, "clone", "-q", "-b", "main", join(dir, "origin.git"), other);
         git(other, "config", "user.name", "Other"); git(other, "config", "commit.gpgsign", "false"); git(other, "config", "user.email", "o@example.invalid");
         writeFileSync(join(other, "a.txt"), "main moved\n");
-        git(other, "add", "."); git(other, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "main moved"); git(other, "push", "-q", "origin", "main");
+        git(other, "add", "."); git(other, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "main moved"); git(other, "push", "-q", "origin", "HEAD:main");
         return { status: "failed", reason: "conflitto", noLocalMerge: true, conflict: true };
       },
     });
