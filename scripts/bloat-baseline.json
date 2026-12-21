@@ -629,12 +629,7 @@
 
     "server/routes/tasks.test.ts": 2887,
 
-    "server/routes/tasks.ts": {
-      "lines": 1637,
-      "why": [
-        "2026-12-21: cresciuti su main fuori da questa PR, ratchet riallineato; la potatura è debito separato."
-      ]
-    },
+    "server/routes/tasks.ts": 1637,
 
     "server/routes/terminal.ts": 1216,
 
@@ -709,12 +704,7 @@
       ]
     },
 
-    "server/services/task-dispatcher.test.ts": {
-      "lines": 5426,
-      "why": [
-        "2026-12-21: cresciuti su main fuori da questa PR, ratchet riallineato; la potatura è debito separato."
-      ]
-    },
+    "server/services/task-dispatcher.test.ts": 5426,
 
     "server/services/tasks-service-types.ts": 882,
 
@@ -791,6 +781,14 @@
   },
 
   "exceptions": {
+    "server/routes/tasks.ts": {
+      "why": "2026-12-21: cresciuto su main fuori da questa PR, ratchet riallineato; la potatura è debito separato.",
+      "expires": "2026-12-31"
+    },
+    "server/services/task-dispatcher.test.ts": {
+      "why": "2026-12-21: cresciuto su main fuori da questa PR, ratchet riallineato; la potatura è debito separato.",
+      "expires": "2026-12-31"
+    },
     "scripts/ci-pr-jobs.test.ts": {
       "why": "810 lines: the PR-light workflow assertions (card 978bcf9b) live next to the existing job-shape tests; they split out with the workflow checks.",
       "expires": "2026-12-31"
