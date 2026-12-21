@@ -19,7 +19,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { hubProse } from '../../lib/accountQuotas';
 import { tokenParts } from '../../lib/hubUsage';
 import {
-  attributionVerdict, dollars, loginBroken, subscriptionEnded, type AttributionBand, type AttributionWindow, type BoardAccount, type ProxyHealth, type TrendPoint,
+  attributionVerdict, dollars, loginBroken, paymentFailed, subscriptionEnded, type AttributionBand, type AttributionWindow, type BoardAccount, type ProxyHealth, type TrendPoint,
 } from '../../lib/accountInsights';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Bar, CHIP, CHIP_TONE, CardHead, CardShell, ROW_CHIP } from './accountCardParts';
@@ -271,7 +271,7 @@ export function AccessAndSpend({ board: b }: { board: BoardAccount }) {
           )}
           {b.access?.link && (
             <a href={b.access.link} target="_blank" rel="noopener noreferrer" data-testid="account-access-link" className="inline-flex w-fit items-center gap-1 text-primary underline-offset-2 hover:underline">
-              <ExternalLink size={11} aria-hidden="true" />{tr('accounts.access.link')}
+              <ExternalLink size={11} aria-hidden="true" />{tr(paymentFailed(b) ? 'accounts.access.payLink' : 'accounts.access.link')}
             </a>
           )}
           <p className="m-0 mt-0.5 flex items-center gap-1 font-semibold"><Rows3 size={11} aria-hidden="true" />{tr('accounts.top.title')}</p>
