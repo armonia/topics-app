@@ -46,7 +46,7 @@ import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
 import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
 import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
@@ -1409,7 +1409,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
         if (commentAuthor === PERSON_SIGNER && body?.quiet !== true && isSightOkYes(body?.content)) {
           const got = svc.get(bComments.taskId, { projectId: bComments.projectId });
-          if (got?.task.status === "review" && !got.task.parentTaskId && !isLandedWork(got.task) && !got.task.archived && !pendingRoutedAsk((dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId) && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("the sight-ok"), 403);
+          if (got?.task.status === "review" && !got.task.parentTaskId && !isLandedWork(got.task) && !got.task.archived && !pendingRoutedAsk((dispatcher ? svc.boundRootOf(bComments.taskId) : null)?.id ?? bComments.taskId) && !isPersonByInterface(req, ctx.db)) return json(personOnlyBody("the sight-ok"), 403);
           sightOkWanted = await sightOkHoldOf(got, bComments.taskId, opts?.deliveryFiles);
           // A plain yes on a card in review is never feedback, whether or not the card waited for a sight-ok or a
           // person already decided its land: it lands the card instead of rejecting it and resuming the agent.

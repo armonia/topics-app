@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { ShieldCheck, Trash2 } from 'lucide-react';
 import { toolGrantsApi, type ToolGrant } from '../../lib/api';
+import { PasskeyRegister } from './PasskeyRegister';
 import { Spinner } from '../Shared/Spinner';
 
 /**
@@ -98,6 +99,8 @@ export function PermissionsSection() {
           ))}
         </ul>
       )}
+
+      <PasskeyRegister />
     </div>
   );
 }
