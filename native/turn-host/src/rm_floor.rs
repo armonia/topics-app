@@ -5,6 +5,7 @@
 
 use crate::guards::Scope;
 use crate::js_path::{inside, relative, resolve, resolve_abs};
+use crate::js_text::{is_js_space, words};
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -35,7 +36,7 @@ pub fn under_erasable_folder(abs: &str, folders: &[String]) -> bool {
 
 /// What the remote shell reads as syntax or expands.
 fn remote_syntax(s: &str) -> bool {
-    s.chars().any(|c| c.is_whitespace() || c.is_control() || ";<>|&`$\"'\\*?[]{}()!#~".contains(c))
+    s.chars().any(|c| is_js_space(c) || c.is_control() || ";<>|&`$\"'\\*?[]{}()!#~".contains(c))
 }
 
 /// `proveSshRm`: `ssh [flags] host rm [-rRfvd] /abs/path...`, every path strictly under a listed folder.
@@ -77,7 +78,7 @@ pub fn prove_ssh_rm(values: &[String], scope: Option<&Scope>) -> bool {
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(pattern).unwrap())
+    cell.get_or_init(|| crate::js_text::regex(pattern))
 }
 
 /// `hasForcedFlag`: a recursive or forced rm in any spelling GNU rm accepts.
@@ -143,8 +144,10 @@ fn legacy_targets(args: &[&str]) -> Vec<String> {
     out
 }
 
+/// `LEGACY_TEMP_ROOT`.
 fn legacy_temp_root(p: &str) -> bool {
-    crate::rm_guard::temp_root(p) && !p.contains(char::is_whitespace)
+    static RE: OnceLock<Regex> = OnceLock::new();
+    re(&RE, r"^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/[^\s]+$").is_match(p)
 }
 
 fn legacy_target_allowed(t: &str, scope: Option<&Scope>) -> bool {
@@ -169,9 +172,9 @@ fn legacy_target_allowed(t: &str, scope: Option<&Scope>) -> bool {
 
 fn segment_reason(segment: &str, scope: Option<&Scope>) -> Option<&'static str> {
     static ROOT: OnceLock<Regex> = OnceLock::new();
-    let root = re(&ROOT, r"(?-u:\b)rm\s+.*(\s|^)(/|~|\$HOME)(\s|$)").is_match(segment);
+    let root = re(&ROOT, r"\brm\s+.*(\s|^)(\/|~|\$HOME)(\s|$)").is_match(segment);
     let args: Vec<&str> = match find_rm(segment) {
-        Some(at) => segment[at..].split_whitespace().skip(1).collect(),
+        Some(at) => words(&segment[at..]).skip(1).collect(),
         None => Vec::new(),
     };
     let targets: Vec<String> = legacy_targets(&args).into_iter().map(|t| strip_one_quote(&t)).collect();

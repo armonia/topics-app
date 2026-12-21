@@ -16,7 +16,7 @@ import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpe
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { CODING_TOOLS, executeTool } from "./tools";
 import { decide, recordTurnCreatedPaths } from "./permissions";
 import type { AutonomyLevel } from "../../../shared/types";
@@ -36,6 +36,8 @@ const outsideTemp = (prefix: string) => {
 afterAll(() => rmSync(OUTSIDE_TEMP, { recursive: true, force: true }));
 /** A run that the guard wrongly let through ends in seconds instead of hanging the suite. */
 const bash = (command: string) => ({ name: "bash", input: { command, timeout: 10_000 } });
+/** A call whose cwd does not exist: the host answers the gate's verdict and runs nothing. */
+const ghost = (command: string) => ({ name: "bash", input: { command, cwd: "ghost-not-there", timeout: 10_000 } });
 
 type Call = { name: string; input: Record<string, unknown> };
 type Ev = Record<string, unknown>;
@@ -77,7 +79,8 @@ function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
 function serverVerdicts(calls: Call[], level: AutonomyLevel, workspace: string, guards: Record<string, unknown>, home: string) {
   const created = new Set<string>();
   return withEnv({ HOME: home }, () => calls.map((c) => {
-    const verdict = decide(c.name, c.input, level, { createdPaths: created, cwd: workspace, ...guards });
+    const cwd = c.input.cwd ? resolve(workspace, String(c.input.cwd)) : workspace;
+    const verdict = decide(c.name, c.input, level, { createdPaths: created, cwd, ...guards });
     const refused = verdict.allow ? null : verdict.reason;
     if (!refused) recordTurnCreatedPaths(created, c.name, c.input, workspace);
     return refused;
@@ -292,5 +295,90 @@ describe("turn host gate, native-write-roots.json", () => {
     }
     expect(expected.map((e) => !!e.err)).toEqual([false, false, true, true, false, false, true]);
     expect(results.map((x) => (x.err ? { r: x.r, err: true } : { r: x.r }))).toEqual(expected);
+  }, 90_000);
+});
+
+/** Forms a differential run found the port reading unlike the server: nesting depth and cost, JavaScript's `\s`, `\w` and `.`. */
+const substitutions = (levels: number, payload: string) => `echo ${"$(echo ".repeat(levels - 1)}$(${payload}${")".repeat(levels)}`;
+const nest = (open: string, close: string, levels: number, payload: string) => open.repeat(levels) + payload + close.repeat(levels);
+const PARITY_FORMS = [
+  substitutions(49, `R=r; M=m; $R$M -rf ${nowhere}`),
+  substitutions(256, `R=r; M=m; $R$M -rf ${nowhere}`),
+  substitutions(256, "echo hi"),
+  substitutions(257, "echo hi"),
+  nest("{ ", "; }", 256, "echo hi"),
+  nest("{ ", "; }", 257, "echo hi"),
+  nest("( ", " )", 257, "echo hi"),
+  nest(": ${x:-", "}", 256, "$(echo hi)"),
+  nest(": ${x:-", "}", 257, "$(echo hi)"),
+  nest("x=$(", ")", 40, `rm -rf ${nowhere}`),
+  nest("x=$(", ")", 256, "echo hi"),
+  nest("x=$(", ")", 257, "echo hi"),
+  "git\uFEFFreset --hard",
+  "dd\uFEFFif=/dev/zero",
+  `rm -rf /tmp/${tag}\r`,
+  "pkill\uFEFFfoo -P 1",
+  "pkill -\u{1F600}P 1 -f",
+];
+
+/**
+ * @covers CCLI-04
+ */
+describe("turn host gate, forms the port once read unlike the server", () => {
+  let fake: FakeAnthropic;
+  let live: string;
+  let precious: string;
+  let createdWs: string;
+  const liveForms = () => [
+    `cd ${live} && echo "<<\u00c9"\ngit checkout -b topics/x\n\u00c9`,
+    `cd ${live} && echo "<<\u00e9t\u00e9"\ngit read-tree --empty\n\u00e9t\u00e9`,
+    `cd ${live} && echo '<<\u0661'\ngit checkout -b x\n\u0661`,
+    `cd ${live} && echo "<<\u0085X"\ngit checkout -b x\nX`,
+    `cd ${live} &&\ufeffgit checkout -b x`,
+    `cd ${live} && "GIT_INDEX_FILE=\r" git read-tree --empty`,
+    `export "GIT_INDEX_FILE=\r"; cd ${live} && git update-index --add x`,
+    `cd ${live} && cat <<EOF\ngit checkout -b x\nEOF`,
+  ].map(ghost);
+  const created = (ws: string): Call[] => [
+    bash(`mkdir -p \u0085${precious}`),
+    ghost(`rm -rf ${precious}`),
+    bash("mkdir -p a\ufeffb"),
+    ghost(`rm -rf ${ws}/a`),
+  ];
+  beforeAll(async () => {
+    live = newRepo("turn-host-guards-parity-live-");
+    precious = outsideTemp("precious-");
+    createdWs = outsideTemp("ws-");
+    fake = await startFakeAnthropic({
+      "parity-forms": [{ tools: PARITY_FORMS.map(ghost) }, { text: "ran" }],
+      "parity-live": [{ tools: liveForms() }, { text: "ran" }],
+      "parity-created": [...created(createdWs).map((c) => ({ tools: [c] })), { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("deep nesting, nested assignments and JavaScript spaces get the server's verdict, in time", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "parity-forms", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(PARITY_FORMS.map(ghost), "auto-apply", ws, {}, home);
+    expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(12);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("a heredoc opener, a quoted index file or a byte order mark do not hide a branch move in the live checkout", async () => {
+    const guards = { productionRoot: live };
+    const { results, home } = await runTurn(fake, "parity-live", live, { autonomy: "auto-apply", guards });
+    const expected = serverVerdicts(liveForms(), "auto-apply", live, guards, home);
+    expect(expected.map((v) => (v ? v.slice(0, 9) : null))).toEqual([...Array(7).fill("Refused: "), null]);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("U+0085 does not split a created path, U+FEFF does", async () => {
+    const calls = created(createdWs);
+    const { results, home } = await runTurn(fake, "parity-created", createdWs, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(calls, "auto-apply", createdWs, {}, home);
+    expect(expected.map((v) => !!v)).toEqual([false, true, false, false]);
+    expectSameVerdicts(results, expected);
+    expect(existsSync(precious)).toBe(true);
   }, 90_000);
 });

@@ -42,7 +42,7 @@ pub struct St<'a> {
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(pattern).unwrap())
+    cell.get_or_init(|| crate::js_text::regex(pattern))
 }
 
 /// `/\brm\b/` with JavaScript's ASCII word boundaries.
@@ -154,7 +154,7 @@ fn literal_part(part: &Part, leading: bool, st: &St) -> Option<String> {
             }
             Some(out)
         }
-        _ => parameter_value(part, leading, st).filter(|v| !v.contains(|c: char| c.is_whitespace() || matches!(c, '*' | '?' | '['))),
+        _ => parameter_value(part, leading, st).filter(|v| !v.contains(|c: char| crate::js_text::is_js_space(c) || matches!(c, '*' | '?' | '['))),
     }
 }
 
@@ -199,8 +199,11 @@ fn absolute_target(t: &str, cwd: Option<&str>) -> Option<String> {
     }
 }
 
+/// `TEMP_ROOT`: its `.+$` takes no line terminator, so `/tmp/x\r` is not a temp path there.
 pub fn temp_root(p: &str) -> bool {
-    ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"].iter().any(|r| p.len() > r.len() && p.starts_with(r))
+    ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
+        .iter()
+        .any(|r| p.strip_prefix(r).is_some_and(|rest| !rest.is_empty() && !rest.contains(crate::js_text::is_js_line_terminator)))
 }
 
 fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
@@ -414,7 +417,8 @@ pub fn shell_operand(args: &[Word], st: &St) -> (usize, bool) {
             break;
         }
         let b = v.as_bytes();
-        if !(b.len() >= 2 && (b[0] == b'-' || b[0] == b'+')) {
+        // `/^[-+]./`: the second character is no line terminator.
+        if !((b.first() == Some(&b'-') || b.first() == Some(&b'+')) && v[1..].chars().next().is_some_and(|c| !crate::js_text::is_js_line_terminator(c))) {
             break;
         }
         if v.starts_with("--") {
@@ -639,8 +643,8 @@ pub fn judge_script(s: &Script, st: &mut St) -> Reason {
 pub fn assigns_guard_variable(command: &str) -> bool {
     static READS: OnceLock<Regex> = OnceLock::new();
     static NAMED: OnceLock<Regex> = OnceLock::new();
-    let rest = re(&READS, r"\$\{?(HOME|TMPDIR|TMP)(?-u:\b)").replace_all(command, "");
-    re(&NAMED, r"(?-u:\b)(HOME|TMPDIR|TMP)(?-u:\b)").is_match(&rest)
+    let rest = re(&READS, r"\$\{?(HOME|TMPDIR|TMP)\b").replace_all(command, "");
+    re(&NAMED, r"\b(HOME|TMPDIR|TMP)\b").is_match(&rest)
 }
 
 pub fn initial_state<'a>(command: &'a str, scope: Option<&'a Scope<'a>>) -> St<'a> {

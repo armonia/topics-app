@@ -6,6 +6,9 @@
 //! ASCII metacharacter, so slicing at them is always on a char boundary.
 
 use crate::shell_parser::{parse_region, Script};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub struct Word {
@@ -37,8 +40,8 @@ pub enum Part {
     Simple { text: String },
     Param(Box<Param>),
     /// `$(...)`, `${ ...; }` or a backtick.
-    Command { text: String, script: Option<Box<Script>> },
-    Process { text: String, script: Option<Box<Script>> },
+    Command { text: String, script: Option<Rc<Script>> },
+    Process { text: String, script: Option<Rc<Script>> },
     Arith { text: String },
     ExtGlob { text: String, parts: Vec<Part> },
     Brace { text: String, parts: Vec<Part> },
@@ -56,8 +59,106 @@ impl Part {
     }
 }
 
-/// Deeper than this, a substitution is left unparsed (unbash stops at 256; the stack here is smaller).
-pub(crate) const MAX_DEPTH: usize = 48;
+/// unbash's `MAX_SYNTAX_NESTING`: 256 levels of one kind are read, the 257th is a
+/// syntax error, and a command that does not parse is refused.
+pub(crate) const MAX_DEPTH: usize = 256;
+
+/// Levels of every kind open at once (substitutions, compound commands), past
+/// which the command is refused: the stack of the gate's thread holds this many.
+const MAX_OPEN: usize = 1100;
+
+/// One top-level parse: how much nested code it has read, and whether it gave up.
+struct Budget {
+    /// Bytes of nested regions parsed so far, against `limit`.
+    work: usize,
+    limit: usize,
+    open: usize,
+    exceeded: bool,
+    /// A region of the top-level source is parsed once: the parser reads an
+    /// assignment's value twice, and without this `x=$(x=$(...))` cost 2^depth.
+    parsed: HashMap<(usize, usize), Rc<Script>>,
+    top: (usize, usize),
+}
+
+thread_local! {
+    static BUDGET: RefCell<Option<Budget>> = const { RefCell::new(None) };
+}
+
+fn with_budget<T>(f: impl FnOnce(&mut Budget) -> T) -> Option<T> {
+    BUDGET.with(|b| b.borrow_mut().as_mut().map(f))
+}
+
+/// Parses `src` within a budget: past the depth, the open levels or the work
+/// allowed (linear in the length), the script is flagged as not parsed.
+pub(crate) fn budgeted(src: &str, parse: impl FnOnce() -> Script) -> Script {
+    let budget = Budget { work: 0, limit: src.len().saturating_mul(2 * (MAX_DEPTH + 1)) + (1 << 20), open: 0, exceeded: false, parsed: HashMap::new(), top: (src.as_ptr() as usize, src.len()) };
+    let outer = BUDGET.with(|b| b.replace(Some(budget)));
+    let mut script = parse();
+    let budget = BUDGET.with(|b| b.replace(outer));
+    script.errors |= budget.is_some_and(|b| b.exceeded);
+    script
+}
+
+/// The parse gave up: every scanner stops reading, and the command is refused.
+pub(crate) fn exceeded() -> bool {
+    with_budget(|b| b.exceeded).unwrap_or(false)
+}
+
+pub(crate) fn exceed() {
+    with_budget(|b| b.exceeded = true);
+}
+
+/// Opens one level of nesting; false (and the parse given up) past `MAX_OPEN`.
+pub(crate) fn open_level() -> bool {
+    with_budget(|b| {
+        b.open += 1;
+        if b.open > MAX_OPEN {
+            b.exceeded = true;
+        }
+        !b.exceeded
+    })
+    .unwrap_or(true)
+}
+
+pub(crate) fn close_level() {
+    with_budget(|b| b.open = b.open.saturating_sub(1));
+}
+
+/// The script of a substitution at `depth`, parsed once per region of the top-level source.
+pub(crate) fn nested_script(src: &str, start: usize, end: usize, depth: usize) -> Option<Rc<Script>> {
+    if depth > MAX_DEPTH {
+        exceed();
+    }
+    if exceeded() {
+        return None;
+    }
+    let top = with_budget(|b| b.top == (src.as_ptr() as usize, src.len())).unwrap_or(false);
+    if top {
+        if let Some(Some(hit)) = with_budget(|b| b.parsed.get(&(start, end)).cloned()) {
+            return Some(hit);
+        }
+    }
+    let over = with_budget(|b| {
+        b.work = b.work.saturating_add(end.saturating_sub(start));
+        if b.work > b.limit {
+            b.exceeded = true;
+        }
+        b.exceeded
+    });
+    if over == Some(true) {
+        return None;
+    }
+    if !open_level() {
+        close_level();
+        return None;
+    }
+    let script = Rc::new(parse_region(src, start, end, depth));
+    close_level();
+    if top {
+        with_budget(|b| b.parsed.insert((start, end), script.clone()));
+    }
+    Some(script)
+}
 
 pub fn is_meta(c: u8) -> bool {
     matches!(c, b'|' | b'&' | b';' | b'(' | b')' | b'<' | b'>' | b' ' | b'\t' | b'\n')
@@ -237,8 +338,8 @@ impl<'a> Scanner<'a> {
         self.src[p..].chars().next().map_or(1, char::len_utf8)
     }
 
-    pub(crate) fn nested(&self, start: usize, end: usize) -> Option<Box<Script>> {
-        (self.depth < MAX_DEPTH).then(|| Box::new(parse_region(self.src, start, end, self.depth + 1)))
+    pub(crate) fn nested(&self, start: usize, end: usize) -> Option<Rc<Script>> {
+        nested_script(self.src, start, end, self.depth + 1)
     }
 
 }

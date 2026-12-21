@@ -1,0 +1,114 @@
+//! Forms where the port once let through what the server's `decide` refuses,
+//! found by a differential run of the two: nesting past the parser's depth,
+//! nesting that cost exponential time, and JavaScript's character classes
+//! (`\s`, `\w`, `.`, `.length`) read with Rust's.
+
+use crate::guards::{bash_refusal, kill_guard_reason, paths_created_by, ServerScope};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// The verdict in auto-apply, on a thread with the gate's stack, or a failure after `secs`.
+fn verdict_within(cmd: &str, secs: u64) -> Option<String> {
+    let (tx, rx) = mpsc::channel();
+    let owned = cmd.to_string();
+    std::thread::Builder::new()
+        .stack_size(crate::guards::GATE_STACK)
+        .spawn(move || {
+            let created = HashSet::new();
+            let server = ServerScope { temp_dir: PathBuf::from("/tmp/topics-turn-test"), ..Default::default() };
+            let _ = tx.send(bash_refusal(&owned, "auto-apply", &server.scope(Path::new("/work/p"), &created)));
+        })
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(secs)).unwrap_or_else(|_| panic!("no verdict within {secs} s for a command of {} bytes", cmd.len()))
+}
+
+fn refuse(cmd: &str) -> Option<String> {
+    verdict_within(cmd, 20)
+}
+
+const UNPARSED: &str = "comando che non si riesce ad analizzare";
+const OPAQUE: &str = "comando dal nome non letterale";
+
+fn substitutions(levels: usize, payload: &str) -> String {
+    format!("echo {}$({payload}{}", "$(echo ".repeat(levels - 1), ")".repeat(levels))
+}
+
+#[test]
+fn code_nested_past_the_parser_depth_is_refused_as_unparsed() {
+    // 49 levels: the old limit of 48 left the innermost script unread, and it ran.
+    assert!(refuse(&substitutions(49, "R=r; M=m; $R$M -rf /opt/x")).is_some_and(|r| r.contains(OPAQUE)));
+    // unbash reads 256 levels and refuses the 257th: the same here.
+    assert!(refuse(&substitutions(256, "R=r; M=m; $R$M -rf /opt/x")).is_some_and(|r| r.contains(OPAQUE)));
+    assert_eq!(refuse(&substitutions(256, "echo hi")), None);
+    assert!(refuse(&substitutions(257, "echo hi")).is_some_and(|r| r.contains(UNPARSED)));
+    assert!(refuse(&substitutions(5000, "echo hi")).is_some_and(|r| r.contains(UNPARSED)));
+    for depth in [257, 300, 20_000] {
+        assert!(refuse(&format!("{}echo hi{}", "{ ".repeat(depth), "; }".repeat(depth))).is_some_and(|r| r.contains(UNPARSED)), "brace groups {depth}");
+        assert!(refuse(&format!("{}echo hi{}", "( ".repeat(depth), " )".repeat(depth))).is_some_and(|r| r.contains(UNPARSED)), "subshells {depth}");
+        assert!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(depth), "}".repeat(depth))).is_some_and(|r| r.contains(UNPARSED)), "parameter operands {depth}");
+    }
+    assert_eq!(refuse(&format!("{}echo hi{}", "{ ".repeat(256), "; }".repeat(256))), None);
+    assert_eq!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(256), "}".repeat(256))), None);
+}
+
+#[test]
+fn nested_assignments_cost_linear_time() {
+    let nest = |d: usize, payload: &str| format!("{}{payload}{}", "x=$(".repeat(d), ")".repeat(d));
+    // 20 levels took seconds and 40 never answered: each level parsed its value twice.
+    assert!(verdict_within(&nest(40, "rm -rf /opt/x"), 5).is_some());
+    assert_eq!(verdict_within(&nest(256, "echo hi"), 5), None);
+    assert!(verdict_within(&nest(257, "echo hi"), 5).is_some_and(|r| r.contains(UNPARSED)));
+    assert!(verdict_within(&nest(20_000, "echo hi"), 10).is_some_and(|r| r.contains(UNPARSED)));
+}
+
+#[test]
+fn a_path_is_split_on_javascript_spaces_only() {
+    // U+0085 is not a JavaScript space: the server records one path, never the pre-existing `/abs/precious`.
+    assert_eq!(paths_created_by("mkdir -p \u{85}/abs/precious", "/w"), vec![PathBuf::from("/w/\u{85}/abs/precious")]);
+    assert_eq!(paths_created_by("mkdir -p a\u{FEFF}b", "/w"), vec![PathBuf::from("/w/a"), PathBuf::from("/w/b")]);
+    assert_eq!(paths_created_by("git worktree add\u{FEFF}../wt", "/w/p"), vec![PathBuf::from("/w/wt")]);
+    // No argument is no path: the server skips the empty word, it never owns the cwd.
+    assert!(paths_created_by("git worktree add || true", "/w/p").is_empty());
+}
+
+#[test]
+fn a_byte_order_mark_is_a_space_and_a_carriage_return_is_no_path() {
+    for cmd in ["git\u{FEFF}reset --hard", "git clean\u{FEFF}-f", "dd\u{FEFF}if=/dev/zero", "rm <-rf\u{FEFF}/", "rm -rf /tmp/x\r", "cd /tmp && rm -rf x\r"] {
+        assert!(refuse(cmd).is_some(), "{cmd:?}");
+    }
+    assert!(kill_guard_reason("pkill\u{FEFF}foo -P 1").is_some());
+    // `.length` counts UTF-16 units: the emoji keeps `1` from being read as the value of -P.
+    assert!(kill_guard_reason("pkill -\u{1F600}P 1 -f").is_some());
+}
+
+#[test]
+fn the_live_checkout_guard_reads_text_as_javascript_does() {
+    let dir = std::env::temp_dir().join(format!("turn-host-parity-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let live = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+    for args in [vec!["init", "-q"], vec!["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "i"]] {
+        assert!(std::process::Command::new("git").arg("-C").arg(&live).args(args).status().unwrap().success());
+    }
+    let cwd = Path::new(&live);
+    let forms = [
+        // A non ASCII word is no heredoc delimiter there: the next line runs.
+        "echo \"<<\u{C9}\"\ngit checkout -b x\n\u{C9}",
+        "echo \"<<\u{E9}t\u{E9}\"\ngit read-tree --empty\n\u{E9}t\u{E9}",
+        "echo '<<\u{661}'\ngit checkout -b x\n\u{661}",
+        "echo \"<<\u{85}X\"\ngit checkout -b x\nX",
+        "cat <<\u{C9}OF\ngit checkout -b x\n\u{C9}OF",
+        "true &&\u{FEFF}git checkout -b x",
+        "git\u{FEFF}checkout -b x",
+        // `.` stops at `\r`: a quoted value ending in one is no scratch index there.
+        "\"GIT_INDEX_FILE=\r\" git read-tree --empty",
+        "export \"GIT_INDEX_FILE=\r\"; git update-index --add x",
+    ];
+    for cmd in forms {
+        assert!(crate::live_checkout::refusal(cmd, cwd, &live).is_some(), "{cmd:?}");
+    }
+    assert!(crate::live_checkout::refusal("cat <<EOF\ngit checkout -b x\nEOF", cwd, &live).is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

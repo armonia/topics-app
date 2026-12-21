@@ -2,7 +2,7 @@
 //! `$` expansions, backticks, braces, extended globs), as `readWordText` builds them.
 
 use crate::shell_lexer::{decode_ansi_c, is_extglob_prefix, is_id, is_id_start, is_meta, is_special, structured, word_value, Dollar, Dq, Param, Part, Scan, Scanner, Word, MAX_DEPTH};
-use crate::shell_parser::parse_region;
+use crate::shell_lexer::{close_level, exceed, exceeded, nested_script, open_level};
 
 impl<'a> Scanner<'a> {
     pub(crate) fn read_dollar(&mut self) -> Dollar {
@@ -111,8 +111,9 @@ impl<'a> Scanner<'a> {
         }
         self.pos = self.pos.min(self.end);
         let raw_inner = &self.src[start..self.pos.saturating_sub(1).max(start)];
-        let inner_start = start + (raw_inner.len() - raw_inner.trim_start().len());
-        let inner_len = raw_inner.trim().len();
+        // unbash trims with JavaScript's `trim`.
+        let inner_start = start + (raw_inner.len() - raw_inner.trim_start_matches(crate::js_text::is_js_space).len());
+        let inner_len = crate::js_text::trim(raw_inner).len();
         let text = self.src[dollar..self.pos].to_string();
         let script = self.nested(inner_start, inner_start + inner_len);
         Dollar { text: text.clone(), raw: true, has_expansion: true, part: Some(Part::Command { text, script }) }
@@ -150,7 +151,7 @@ impl<'a> Scanner<'a> {
         }
         let text = self.src[start - 1..self.pos].to_string();
         let script = if escapes {
-            (self.depth < MAX_DEPTH).then(|| Box::new(parse_region(&inner, 0, inner.len(), self.depth + 1)))
+            nested_script(&inner, 0, inner.len(), self.depth + 1)
         } else {
             self.nested(start, inner_end)
         };
@@ -166,6 +167,10 @@ impl<'a> Scanner<'a> {
             match c {
                 b'$' if self.at(self.pos + 1) == b'{' => {
                     depth += 1;
+                    // unbash's own count of nested `${`: past 256 the command does not parse.
+                    if self.depth + depth > MAX_DEPTH {
+                        exceed();
+                    }
                     self.pos += 2;
                     continue;
                 }
@@ -303,12 +308,8 @@ impl<'a> Scanner<'a> {
         let embedded = self.b[start..end].iter().enumerate().any(|(k, &c)| {
             matches!(c, b'\\' | b'\'' | b'"' | b'$' | b'`') || (matches!(c, b'<' | b'>') && self.b.get(start + k + 1) == Some(&b'(') && start + k + 1 < end)
         });
-        let parts = if embedded {
-            let mut sc = Scanner::new(self.src, start, end, self.depth);
-            structured(sc.scan_word(true).parts)
-        } else {
-            None
-        };
+        // Operands nest without a substitution between them (`${x:-${y:-...}}`): the open levels bound them.
+        let parts = if embedded { self.within_level(|| structured(Scanner::new(self.src, start, end, self.depth).scan_word(true).parts)).flatten() } else { None };
         let value = word_value(&text, &parts);
         Word { text, value, parts }
     }
@@ -461,7 +462,7 @@ impl<'a> Scanner<'a> {
                         lit.pop();
                         flush!(inner - 2);
                         let pattern_end = close.unwrap_or(self.end);
-                        let parts = structured(Scanner::new(self.src, inner, pattern_end, self.depth).scan_word(true).parts).unwrap_or_default();
+                        let parts = self.within_level(|| structured(Scanner::new(self.src, inner, pattern_end, self.depth).scan_word(true).parts)).flatten().unwrap_or_default();
                         s.parts.push(Part::ExtGlob { text: self.src[inner - 2..self.pos].to_string(), parts });
                         lit_start = self.pos;
                     }
@@ -595,6 +596,16 @@ impl<'a> Scanner<'a> {
         }
         let script = self.nested(start + 2, start + 2 + inner.len());
         Part::Process { text: self.src[start..self.pos].to_string(), script }
+    }
+
+    /// Runs a recursive read one open level deeper; none once the parse gave up.
+    fn within_level<T>(&self, read: impl FnOnce() -> T) -> Option<T> {
+        if exceeded() {
+            return None;
+        }
+        let out = open_level().then(read);
+        close_level();
+        out
     }
 
     pub fn word_from_scan(&self, start: usize, scan: Scan) -> Word {

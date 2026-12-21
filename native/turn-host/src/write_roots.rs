@@ -12,7 +12,7 @@ use std::path::Path;
 
 /// `expandHome`: trims, expands a leading `~` or `~/`.
 fn expand_home(input: &str, home: &Path) -> String {
-    let t = input.trim();
+    let t = crate::js_text::trim(input);
     let h = home.to_string_lossy();
     if t == "~" {
         return h.into_owned();
@@ -45,10 +45,10 @@ pub fn load(file: Option<&str>, workspace: &str, home: &Path) -> Vec<String> {
             continue;
         }
         for r in list.iter().filter_map(Value::as_str) {
-            if r.trim().is_empty() {
+            if crate::js_text::trim(r).is_empty() {
                 continue;
             }
-            let expanded = expand_home(r.trim(), home);
+            let expanded = expand_home(crate::js_text::trim(r), home);
             // The server resolves a relative root against its own cwd, which this host does not know: none is taken.
             if !expanded.starts_with('/') {
                 continue;

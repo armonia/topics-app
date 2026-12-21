@@ -46,8 +46,9 @@ pub fn ssh_remote_words<'w>(args: &'w [Word], literal: impl Fn(&Word) -> Option<
         let Some(v) = value.filter(|v| v.starts_with('-') && v != "-") else {
             return args.iter().skip(i + 1).collect();
         };
-        let cluster: Vec<char> = v[1..].chars().collect();
-        if cluster.iter().position(|c| VALUE_OPTIONS.contains(*c)).is_some_and(|at| at + 1 == cluster.len()) {
+        // A code point index against a UTF-16 length, as on the server.
+        let cluster = &v[1..];
+        if cluster.chars().position(|c| VALUE_OPTIONS.contains(c)).is_some_and(|at| at + 1 == crate::js_text::js_len(cluster)) {
             i += 1;
         }
         i += 1;

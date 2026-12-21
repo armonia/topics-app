@@ -464,6 +464,10 @@ impl<'a> Scanner<'a> {
                             parens.push(paren);
                         }
                         depth += 1;
+                        // unbash refuses 256 nested arithmetic expansions; counting the outer one too errs toward refusing.
+                        if self.depth + depth >= crate::shell_lexer::MAX_DEPTH {
+                            crate::shell_lexer::exceed();
+                        }
                         paren = 0;
                         self.pos += 2;
                     } else {
