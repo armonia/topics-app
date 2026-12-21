@@ -42,6 +42,9 @@ pub fn now_ms() -> u64 {
 pub enum Control {
     Abort(String),
     Steer(Value),
+    /// The swap freezer stopped the command with this pid: hold its deadline.
+    Freeze(u64),
+    Thaw(u64, u64),
 }
 
 /// The journal sink of one turn: gets each event whole.
@@ -190,6 +193,8 @@ struct Ctl {
     abort_cause: Option<String>,
     /// Steered messages waiting for a round boundary.
     steer: Vec<Value>,
+    /// Where freeze and thaw lines go while a command runs.
+    cmd_tx: Option<mpsc::UnboundedSender<crate::bash::CmdControl>>,
 }
 
 impl Ctl {
@@ -200,6 +205,16 @@ impl Ctl {
                 let _ = self.abort_tx.send(Some(cause));
             }
             Control::Steer(item) => self.steer.push(item),
+            Control::Freeze(pid) => {
+                if let Some(tx) = &self.cmd_tx {
+                    let _ = tx.send(crate::bash::CmdControl::Freeze(pid));
+                }
+            }
+            Control::Thaw(pid, ms) => {
+                if let Some(tx) = &self.cmd_tx {
+                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms));
+                }
+            }
         }
     }
 
@@ -508,6 +523,14 @@ async fn agent_loop(
                 emit(json!({"e":"tool_exec","id":id}));
                 let out = match tools::denied_by_autonomy(name, &autonomy) {
                     Some(reason) => tools::ToolOut { content: reason.to_string(), is_error: true },
+                    None if name == "bash" => {
+                        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+                        ctl.cmd_tx = Some(cmd_tx);
+                        let work = crate::bash::run(&t["input"], Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
+                        let out = ctl.pumped(work).await;
+                        ctl.cmd_tx = None;
+                        tools::ToolOut { content: out.content, is_error: out.is_error }
+                    }
                     None => tools::execute(name, &t["input"], Path::new(&workspace), &home),
                 };
                 emit(if out.is_error {
@@ -568,7 +591,7 @@ pub async fn run(
     emit(json!({"e":"start","v":1,"pid":std::process::id(),"at":now_ms(),"model":model}));
 
     let (abort_tx, _) = watch::channel::<Option<String>>(None);
-    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new() };
+    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None };
 
     let token = match ctl.pumped(auth::access_token(client)).await {
         Ok(Some(t)) => Some(t),

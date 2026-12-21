@@ -75,6 +75,15 @@ fn outside_error(p: &str) -> String {
     format!("percorso fuori dalla workspace: {p}")
 }
 
+/// `safePath` for the other tools of the host (bash's `cwd`).
+pub fn resolve_in_workspace(workspace: &Path, p: &str) -> Result<PathBuf, String> {
+    safe_path(workspace, p)
+}
+
+pub fn normalized(p: &Path) -> PathBuf {
+    normalize(p)
+}
+
 fn safe_path(workspace: &Path, p: &str) -> Result<PathBuf, String> {
     let abs = absolute(p, workspace);
     if abs.starts_with(normalize(workspace)) {
