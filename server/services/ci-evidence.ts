@@ -472,7 +472,12 @@ export function readVisualEvidence(sha: string, runs: GithubRun[], jobsOfRun: Ma
   if (!screens) return run.status === "completed" ? null : { kind: "pending", run };
   if (screens.status !== "completed" || (regenerate && regenerate.status !== "completed")) return { kind: "pending", run };
   if (regenerate?.conclusion === "failure") return { kind: "fail", run, jobs: [screens, regenerate], failed: [regenerate] };
-  if (screens.conclusion === "failure" && regenerate?.conclusion !== "success") return { kind: "fail", run, jobs: [screens], failed: [screens] };
+  if (screens.conclusion === "failure") {
+    // `regenerate` exits 0 even when it redid nothing: only a committed baseline cures a red screens.
+    const commit = jobs.find((j) => j.name === "commit-baselines");
+    if (commit && commit.status !== "completed") return { kind: "pending", run };
+    if (commit?.conclusion !== "success") return { kind: "fail", run, jobs: [screens], failed: [screens] };
+  }
   return null;
 }
 

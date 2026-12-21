@@ -20,8 +20,11 @@ describe("the e2e row reads visual.yml", () => {
   test("screens red with regenerate skipped: fail", () => {
     expect(read([job("screens", "failure"), job("regenerate", "skipped")]).kind).toBe("fail");
   });
-  test("screens red but regenerate redid the baselines: not a red", () => {
-    expect(read([job("screens", "failure"), job("regenerate", "success")]).kind).toBe("pass");
+  test("screens red, regenerate success but nothing committed: fail", () => {
+    expect(read([job("screens", "failure"), job("regenerate", "success"), job("commit-baselines", "skipped")]).kind).toBe("fail");
+  });
+  test("screens red and the baselines committed: not a red", () => {
+    expect(read([job("screens", "failure"), job("regenerate", "success"), job("commit-baselines", "success")]).kind).toBe("pass");
   });
   test("screens green: pass; no visual run: pass", () => {
     expect(read([job("screens", "success"), job("regenerate", "skipped")]).kind).toBe("pass");
