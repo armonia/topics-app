@@ -29,7 +29,7 @@ export type Action =
   | { kind: "card"; key: string; title: string; description: string; update?: boolean }
   | { kind: "resolved"; key: string; note: string }
   | { kind: "ask"; key: string; title: string; why: string }
-  | { kind: "cure"; cure: string; target: string };
+  | { kind: "cure"; cure: string; target: string; command?: string[]; log?: string };
 
 export const CARD_PREFIX = "fault-maint-";
 export const REFRESH_HOURS = 6;
@@ -94,4 +94,32 @@ export function deadManSwitch(beatAgeMinutes: number, maxMinutes: number, label 
     { kind: "card", key: `${CARD_PREFIX}stopped`, title: `The ${label} loop is stopped`, description: why, update: true },
     { kind: "ask", key: "maint-stopped", title: `The ${label} loop is stopped`, why },
   ];
+}
+
+/** Cure kind for a runner whose worker outlives a job GitHub already closed. */
+export const RESTART_RUNNER = "restart-runner";
+export const ORPHAN_PREFIX = "ci-orfano-";
+
+/**
+ * Finding for a node runner that keeps a worker on a job already closed on GitHub (stuck listener).
+ * The cure is a restart of that one runner after two rounds, and only when GitHub shows it no open
+ * job: a restart would kill real work. `openJobs` is read by the caller; null means "unknown" and
+ * counts as busy.
+ */
+export function orphanRunnerFinding(runner: string, openJobs: number | null): Finding | null {
+  if (openJobs !== 0) return null;
+  return {
+    key: ORPHAN_PREFIX + runner,
+    title: `Runner ${runner} holds a worker on a closed job`,
+    facts: `Runner.Worker alive on ${runner} while GitHub lists no open job for it.`,
+    persist: 2,
+    cure: { kind: RESTART_RUNNER, target: runner },
+  };
+}
+
+/** Command and log line that apply a cure; only `restart-runner` on a plain unit instance is known. */
+export function cureCommand(cure: string, target: string): { command: string[]; log: string } | null {
+  if (cure !== RESTART_RUNNER || !/^[A-Za-z0-9._-]+$/.test(target)) return null;
+  const unit = `ci-runner@${target}`;
+  return { command: ["systemctl", "restart", unit], log: `restarted ${unit}: orphan worker on a job closed on GitHub` };
 }
