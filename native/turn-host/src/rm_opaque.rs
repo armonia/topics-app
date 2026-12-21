@@ -8,12 +8,30 @@ use crate::shell_lexer::{Part, Word};
 
 const OPAQUE_VARIABLE: &str = "$__opaque__";
 
-/// `opaqueParts`: parts holding code the walk does not reach (arithmetic, indexes, slices, replacements).
+/// `opaqueParts`: text bash reads again as arithmetic or as a pattern (arithmetic,
+/// indexes, slices, replacements). The code in it is judged; with rm in the word it is refused all the same.
 pub fn opaque_parts(parts: &[Part]) -> bool {
     parts.iter().any(|p| match p {
         Part::Arith { .. } => true,
         Part::Param(x) => x.opaque || x.operand.as_ref().and_then(|o| o.parts.as_ref()).is_some_and(|o| opaque_parts(o)),
         Part::Double { parts, .. } | Part::Locale { parts, .. } | Part::Brace { parts, .. } | Part::ExtGlob { parts, .. } => opaque_parts(parts),
+        _ => false,
+    })
+}
+
+/// `hiddenCode`: a single-quoted `$(...)` or backtick where single quotes do not
+/// quote (inside double quotes, arithmetic, an index, a slice or a replacement).
+/// bash runs it; the parser reads it as text, so it cannot be judged.
+pub fn hidden_code(parts: &[Part], quoted: bool) -> bool {
+    parts.iter().any(|p| match p {
+        Part::Single { text, .. } | Part::AnsiC { text, .. } => quoted && (text.contains("$(") || text.contains('`')),
+        Part::Double { parts, .. } | Part::Locale { parts, .. } => hidden_code(parts, true),
+        Part::Brace { parts, .. } | Part::ExtGlob { parts, .. } => hidden_code(parts, quoted),
+        Part::Param(x) => {
+            x.operand.as_ref().and_then(|o| o.parts.as_ref()).is_some_and(|o| hidden_code(o, quoted))
+                || x.inner.iter().any(|w| w.parts.as_ref().is_some_and(|o| hidden_code(o, true)))
+        }
+        Part::Arith { parts, .. } => hidden_code(parts, true),
         _ => false,
     })
 }

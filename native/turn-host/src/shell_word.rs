@@ -19,7 +19,8 @@ impl<'a> Scanner<'a> {
                     let (saved, errs) = (self.pos, self.errors);
                     if self.scan_arith() {
                         let text = self.src[dollar..self.pos].to_string();
-                        return Dollar { text: text.clone(), raw: true, has_expansion: false, part: Some(Part::Arith { text }) };
+                        let parts = self.arith_parts(dollar + 3, arith_body_end(self.src, dollar + 3, self.pos));
+                        return Dollar { text: text.clone(), raw: true, has_expansion: false, part: Some(Part::Arith { text, parts }) };
                     }
                     self.errors = errs;
                     self.pos = saved;
@@ -72,12 +73,19 @@ impl<'a> Scanner<'a> {
                 Some(close) => {
                     self.pos = close + 1;
                     let text = self.src[dollar..self.pos].to_string();
-                    Dollar { text: text.clone(), raw: true, has_expansion: false, part: Some(Part::Arith { text }) }
+                    let parts = self.arith_parts(dollar + 2, close);
+                    Dollar { text: text.clone(), raw: true, has_expansion: false, part: Some(Part::Arith { text, parts }) }
                 }
                 None => lit("$"),
             },
             _ => lit("$"),
         }
+    }
+
+    /// The body of an arithmetic expansion read as one word: bash expands its
+    /// `$(...)`, backticks and `${...}` before it computes anything.
+    pub(crate) fn arith_parts(&mut self, start: usize, end: usize) -> Vec<Part> {
+        self.sub_field_word(start, end.max(start)).parts.unwrap_or_default()
     }
 
     pub(crate) fn brace_substitution(&mut self, dollar: usize, skip: usize) -> Dollar {
@@ -236,7 +244,7 @@ impl<'a> Scanner<'a> {
     pub(crate) fn param_inner(&mut self, text: String, s: usize, e: usize) -> Param {
         let inner = &self.src[s..e];
         let ib = inner.as_bytes();
-        let mut p = Param { text, parameter: String::new(), modified: false, opaque: false, operand: None };
+        let mut p = Param { text, parameter: String::new(), modified: false, opaque: false, operand: None, inner: Vec::new() };
         if inner.is_empty() {
             return p;
         }
@@ -252,14 +260,21 @@ impl<'a> Scanner<'a> {
             let name_end = scan_param_name(ib, 1);
             if ib[1] != b'#' && name_end > 1 {
                 let mut end_i = name_end;
+                let mut index = None;
                 if end_i < ib.len() && ib[end_i] == b'[' {
                     if let Some(c) = self.closing_delimiter(s + end_i + 1, e, b']', false) {
+                        index = Some((s + end_i + 1, c));
                         end_i = c - s + 1;
                     }
                 }
                 if end_i >= ib.len() {
                     p.modified = true;
                     p.parameter = inner[1..name_end].to_string();
+                    // `${#a[...]}`: the index is arithmetic, as in `${a[...]}`.
+                    if let Some((from, to)) = index {
+                        p.opaque = true;
+                        p.inner.push(self.sub_field_word(from, to));
+                    }
                     return p;
                 }
             }
@@ -275,6 +290,7 @@ impl<'a> Scanner<'a> {
             if let Some(c) = self.closing_delimiter(s + i + 1, e, b']', false) {
                 p.modified = true;
                 p.opaque = true;
+                p.inner.push(self.sub_field_word(s + i + 1, c));
                 i = c - s + 1;
             }
         }
@@ -288,6 +304,8 @@ impl<'a> Scanner<'a> {
             b':' if i + 1 < ib.len() && matches!(ib[i + 1], b'-' | b'=' | b'+' | b'?') => Some(i + 2),
             b':' | b'/' => {
                 p.opaque = true;
+                // A slice or a replacement, read whole: the code in it is what the guard judges.
+                p.inner.push(self.sub_field_word(s + i + 1, e));
                 None
             }
             b'-' | b'=' | b'+' | b'?' | b'@' => Some(i + 1),
@@ -433,6 +451,16 @@ impl<'a> Scanner<'a> {
         }
         while self.pos < self.end {
             let ch = self.b[self.pos];
+            // `readInnerWordText` reads a `<(...)` / `>(...)` as a process substitution, metacharacters or not.
+            if embedded && matches!(ch, b'<' | b'>') && self.at(self.pos + 1) == b'(' {
+                flush!(self.pos);
+                let part = self.process_word();
+                s.text.push_str(part.text());
+                s.parts.push(part);
+                last = b')';
+                lit_start = self.pos;
+                continue;
+            }
             if ch >= 128 || !is_special(ch) || (embedded && is_meta(ch) && !(ch == b'(' && is_extglob_prefix(last))) {
                 let l = self.char_len(self.pos);
                 let piece = &self.src[self.pos..self.pos + l];
@@ -618,6 +646,21 @@ impl<'a> Scanner<'a> {
 
 
 
+
+/// Where an arithmetic body read up to `end` stops: unbash drops the last two
+/// UTF-16 units, the `))`, even when the input ended before them.
+pub(crate) fn arith_body_end(src: &str, start: usize, end: usize) -> usize {
+    let mut at = end;
+    let mut units = 0;
+    for c in src[start..end].chars().rev() {
+        if units >= 2 {
+            break;
+        }
+        units += c.len_utf16();
+        at -= c.len_utf8();
+    }
+    at
+}
 
 /// `scanParamName`.
 fn scan_param_name(s: &[u8], start: usize) -> usize {

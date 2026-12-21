@@ -25,9 +25,11 @@ pub struct Param {
     pub parameter: String,
     /// An operator, an index, `!`, `#`, a slice or a replacement: not a plain read.
     pub modified: bool,
-    /// Index, slice or replacement: code the walk cannot reach.
+    /// Index, slice or replacement: text bash reads again as arithmetic or as a pattern.
     pub opaque: bool,
     pub operand: Option<Word>,
+    /// The index, slice or replacement as words, for the code in them.
+    pub inner: Vec<Word>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,7 +44,8 @@ pub enum Part {
     /// `$(...)`, `${ ...; }` or a backtick.
     Command { text: String, script: Option<Rc<Script>> },
     Process { text: String, script: Option<Rc<Script>> },
-    Arith { text: String },
+    /// `$((...))` or `$[...]`, with the parts of its body read as one word.
+    Arith { text: String, parts: Vec<Part> },
     ExtGlob { text: String, parts: Vec<Part> },
     Brace { text: String, parts: Vec<Part> },
 }
@@ -52,7 +55,7 @@ impl Part {
         match self {
             Part::Literal { text, .. } | Part::Single { text, .. } | Part::AnsiC { text, .. } => text,
             Part::Double { text, .. } | Part::Locale { text, .. } | Part::Simple { text } => text,
-            Part::Command { text, .. } | Part::Process { text, .. } | Part::Arith { text } => text,
+            Part::Command { text, .. } | Part::Process { text, .. } | Part::Arith { text, .. } => text,
             Part::ExtGlob { text, .. } | Part::Brace { text, .. } => text,
             Part::Param(p) => &p.text,
         }

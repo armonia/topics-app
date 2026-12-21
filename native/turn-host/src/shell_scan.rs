@@ -1,7 +1,7 @@
 //! The skipping half of the shell scanner: quotes, balanced parentheses,
 //! heredoc bodies and arithmetic, found the way `unbash`'s lexer finds them.
 
-use crate::shell_lexer::{is_meta, Scanner};
+use crate::shell_lexer::{is_meta, Scanner, MAX_DEPTH};
 
 impl<'a> Scanner<'a> {
     pub fn skip_spaces(&mut self) {
@@ -180,12 +180,21 @@ impl<'a> Scanner<'a> {
         let mut pending: Vec<(String, bool, bool)> = Vec::new();
         let mut arith_base: Option<usize> = None;
         let arith_extent = start >= 2 && self.b[start..].first() == Some(&b'(') && self.b[start - 1] == b'(' && self.b[start - 2] == b'$';
+        let mut substitutions = 0usize;
         while self.pos < self.end && depth > 0 {
             let ch = self.b[self.pos];
             match ch {
                 b'(' => {
                     if arith_base.is_none() && self.at(self.pos + 1) == b'(' {
                         arith_base = Some(depth);
+                    }
+                    // unbash counts every nested `$(` here, `$((` included, against the
+                    // shared depth: a chain of the two kinds stops parsing past 256.
+                    if self.pos > 0 && self.b[self.pos - 1] == b'$' {
+                        substitutions += 1;
+                        if substitutions + self.depth >= MAX_DEPTH {
+                            crate::shell_lexer::exceed();
+                        }
                     }
                     depth += 1;
                     if case_depth > 0 {
@@ -464,8 +473,8 @@ impl<'a> Scanner<'a> {
                             parens.push(paren);
                         }
                         depth += 1;
-                        // unbash refuses 256 nested arithmetic expansions; counting the outer one too errs toward refusing.
-                        if self.depth + depth >= crate::shell_lexer::MAX_DEPTH {
+                        // unbash refuses 256 nested arithmetic expansions past the outer one.
+                        if self.depth + depth > crate::shell_lexer::MAX_DEPTH {
                             crate::shell_lexer::exceed();
                         }
                         paren = 0;

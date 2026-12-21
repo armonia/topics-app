@@ -11,11 +11,11 @@
 
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { existsSync, realpathSync, statSync } from "fs";
-import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
+import { parse, type ArithmeticExpression, type Command, type Node, type Script, type TestExpression, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
-import { looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
+import { hiddenCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
@@ -286,17 +286,46 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   return allowed ? null : REASON_FORCED;
 }
 
-/** Every `$(…)`, backtick and `<(…)` inside these words runs too: each is judged in a subshell. */
+/**
+ * Every `$(…)`, backtick and `<(…)` inside these words runs too, arithmetic and
+ * `[[ ]]` included: each is judged in a subshell, as it would be on its own.
+ */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
-  // Code the walk cannot reach is unverifiable when it mentions rm.
-  if (words.some((w) => w && opaqueParts(w.parts) && /\brm\b/.test(w.text))) return REASON_UNRESOLVED;
   for (const word of words) if (word) nestedScripts(word.parts, scripts);
   for (const script of scripts) {
     const verdict = judgeScript(script, { ...state });
     if (verdict) return verdict;
   }
+  if (words.some((w) => w && hiddenCode(w.parts))) return REASON_UNPARSED;
+  // Text bash reads again as arithmetic or as a pattern is not cleared when it names rm.
+  if (words.some((w) => w && opaqueParts(w.parts) && /\brm\b/.test(w.text))) return REASON_UNRESOLVED;
   return null;
+}
+
+/** An arithmetic expression outside a word (`(( … ))`, `for (( … ))`) as the word `$(( … ))` it reads like. */
+function arithmeticWord(expression: ArithmeticExpression | undefined, text: string): Word {
+  return { text, value: text, pos: 0, end: 0, parts: [{ type: "ArithmeticExpansion", text, expression }] };
+}
+
+/** The words of a `[[ … ]]` test, in source order. Iterative: `a && b && …` nests as deep as it is long. */
+function testWords(expression: TestExpression): Word[] {
+  const out: Word[] = [];
+  const stack: TestExpression[] = [expression];
+  while (stack.length) {
+    const e = stack.pop()!;
+    if (e.type === "TestUnary") out.push(e.operand);
+    else if (e.type === "TestBinary") out.push(e.left, e.right);
+    else if (e.type === "TestLogical") stack.push(e.right, e.left);
+    else if (e.type === "TestNot") stack.push(e.operand);
+    else stack.push(e.expression);
+  }
+  return out;
+}
+
+/** What is left of a node once its code was judged harmless: with rm in its text it is not cleared. */
+function mentionsRmIn(node: { pos: number; end: number }, state: ShellState): string | null {
+  return /\brm\b/.test(state.source.slice(node.pos, node.end)) ? REASON_UNRESOLVED : null;
 }
 
 /** A command nobody can name, run with arguments that look destructive. */
@@ -440,7 +469,9 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
 }
 
 function judgeCommand(command: Command, state: ShellState): string | null {
-  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...command.redirects.map((r) => r.target)];
+  // `a[$(…)]=1`: bash expands the index of an assignment too.
+  const indexes = command.prefix.map((a): Word | undefined => (a.indexParts ? { text: a.index ?? "", value: a.index ?? "", pos: a.pos, end: a.end, parts: a.indexParts } : undefined));
+  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...command.redirects.map((r) => r.target)];
   const nested = judgeNested(words, state);
   if (nested) return nested;
   if (!command.name) return null;
@@ -518,14 +549,20 @@ function judgeNode(node: Node, state: ShellState): string | null {
       return judgeNested(node.wordlist, state) ?? judgeBranches([node.body], state);
     case "Case":
       return judgeNested([node.word], state) ?? judgeBranches(node.items.map((item) => item.body), state);
-    case "ArithmeticFor":
-      return judgeBranches([node.body], state);
+    case "ArithmeticFor": {
+      const header = [node.initialize, node.test, node.update].map((e) => e && arithmeticWord(e, state.source.slice(e.pos, e.end)));
+      return judgeNested(header, state) ?? judgeBranches([node.body], state);
+    }
+    case "TestCommand":
+      return judgeNested(testWords(node.expression), state) ?? mentionsRmIn(node, state);
+    case "ArithmeticCommand":
+      return judgeNested([arithmeticWord(node.expression, node.body)], state) ?? mentionsRmIn(node, state);
     case "Function":
     case "Coproc":
       return judgeBranches([node.body], state);
     default:
-      // `[[ … ]]`, `(( … ))` and the rest are not walked: with rm in the command they cannot be cleared.
-      return /\brm\b/.test(state.source.slice(node.pos, node.end)) ? REASON_UNRESOLVED : null;
+      // A node this walk does not know: with rm in the command it cannot be cleared.
+      return mentionsRmIn(node, state);
   }
 }
 
