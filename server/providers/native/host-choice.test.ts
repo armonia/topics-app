@@ -1,41 +1,28 @@
 /**
- * Which host a native turn goes to: Rust whenever its binary exists, whatever
- * tools the turn carries; Bun only without a binary.
+ * Which host runs a native turn: always the Rust binary, whatever tools the
+ * turn carries, and how its processes are shared.
  *
  * @covers CCLI-04
  * @covers RT-03
  */
 import { describe, test, expect } from "bun:test";
-import { hostChoice, hostPool } from "./detached-turn";
-
-const present = () => true;
+import { hostPool, turnHostBinary } from "./detached-turn";
 
 describe("which turn host runs a turn", () => {
-  test("Rust when the binary exists, from TOPICS_NATIVE_HOST_BIN", () => {
-    const h = hostChoice({ TOPICS_NATIVE_HOST_BIN: "/x/turn-host" }, present);
-    expect(h).toEqual({ cliPath: "/x/turn-host", args: [], poolKey: "native-turn-rust" });
+  test("TOPICS_TURN_HOST_BIN names the binary", () => {
+    expect(turnHostBinary({ TOPICS_TURN_HOST_BIN: "/x/turn-host" })).toBe("/x/turn-host");
   });
 
-  test("TOPICS_NATIVE_HOST=bun no longer sends a turn back to Bun", () => {
-    expect(hostChoice({ TOPICS_NATIVE_HOST: "bun" }, present).poolKey).toBe("native-turn-rust");
+  test("without TOPICS_TURN_HOST_BIN the release build next to the sources is the binary", () => {
+    expect(turnHostBinary({}).endsWith("native/turn-host/target/release/turn-host")).toBe(true);
   });
 
-  test("without TOPICS_NATIVE_HOST_BIN the release build next to the sources is the binary", () => {
-    const seen: string[] = [];
-    const h = hostChoice({}, (p) => { seen.push(p); return true; });
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.endsWith("native/turn-host/target/release/turn-host")).toBe(true);
-    expect(h.cliPath).toBe(seen[0]!);
+  test("the hosts share processes under one pool key, five turns each by default", () => {
+    expect(hostPool({})).toEqual({ key: "native-turn-rust", max: 5, lifetime: 40 });
+    expect(hostPool({ TOPICS_TURN_HOST_POOL_MAX: "3", TOPICS_TURN_HOST_POOL_LIFETIME: "7" })).toEqual({ key: "native-turn-rust", max: 3, lifetime: 7 });
   });
 
-  test("no binary on disk falls back to Bun", () => {
-    const h = hostChoice({}, () => false);
-    expect(h.poolKey).toBe("native-turn");
-    expect(h.cliPath).toBe(process.execPath);
-    expect(h.args[0]!.endsWith("turn-host.ts")).toBe(true);
-  });
-
-  test("the pool key reaches the broker's pool options", () => {
-    expect(hostPool({}, "native-turn-rust")?.key).toBe("native-turn-rust");
+  test("TOPICS_TURN_HOST_POOL=0 is a process per turn, still on the pool protocol the host speaks", () => {
+    expect(hostPool({ TOPICS_TURN_HOST_POOL: "0" })).toEqual({ key: "native-turn-rust", max: 1, lifetime: 1 });
   });
 });

@@ -1,6 +1,7 @@
 /**
  * The journal of a detached native turn: one JSON line per `StreamHandler`
- * event, written by the turn's own process (`turn-host.ts`) and read back by
+ * event, written by the turn's own process (the Rust turn host,
+ * `native/turn-host`) and read back by
  * the server (`detached-turn.ts`).
  *
  * WHY A JOURNAL. A native turn used to run inside the server process, so a
@@ -23,8 +24,6 @@ import type { DelegationState } from "../../lib/delegation-policy";
 import { StringDecoder } from "node:string_decoder";
 import type { StreamHandler } from "../types";
 import type { ToolSpec } from "./tools";
-
-export const JOURNAL_VERSION = 1;
 
 /** One line of the journal. `e` is the event; the rest is its payload. */
 export type JournalEvent =

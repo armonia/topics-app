@@ -83,10 +83,11 @@ import {
   detachedTurnEnd,
   openRowSince,
   awaitStrayTurn,
+  TurnHostStartError,
   type DetachedTurnResult,
   type ReattachOutcome,
 } from "./detached-turn";
-import type { TurnSpec } from "./turn-host";
+import type { TurnSpec } from "./turn-spec";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -1142,7 +1143,7 @@ export class NativeProvider implements AIProvider {
           recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
           return {};
         }
-        // null = the broker could not start it: the turn runs here, as before.
+        // null = the broker is out of reach: the turn runs here, as before.
       }
       const out = await runAgentTurn(turnOpts, handler);
       // Only what a request body is made of: the turn's handler and signal
@@ -1208,8 +1209,10 @@ export class NativeProvider implements AIProvider {
    * lasciarle raccontare una bugia plausibile.
    */
   /**
-   * The turn in its own process. Null when the broker could not start it, so
-   * the caller runs it in-process instead of failing a turn for the broker.
+   * The turn in its own process. Null when the broker is out of reach, so the
+   * caller runs it in-process instead of failing a turn for the broker. A
+   * broker that answered but could not start the host (`TurnHostStartError`)
+   * is not that case: it throws, and the turn fails in the chat.
    */
   private async runDetached(
     sessionKey: string,
@@ -1231,7 +1234,11 @@ export class NativeProvider implements AIProvider {
         onStarted,
       });
     } catch (err) {
-      console.warn(`[native] ${sessionKey}: could not start the turn in its own process, running it in the server:`, err instanceof Error ? err.message : err);
+      if (err instanceof TurnHostStartError) {
+        console.warn(`[native] ${sessionKey}: ${err.message}`);
+        throw err;
+      }
+      console.warn(`[native] ${sessionKey}: the broker is out of reach, running the turn in the server:`, err instanceof Error ? err.message : err);
       return null;
     } finally {
       session.detached = false;

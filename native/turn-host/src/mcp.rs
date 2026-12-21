@@ -1,9 +1,9 @@
 //! MCP calls of the native runtime. The machine's MCP servers stay in the
 //! Topics server: a tool named `mcp__<server>__<tool>` is called with
 //! `POST <server.baseUrl>/api/mcp/call`, body `{ name, input, sessionKey }`,
-//! answer `{ result: { content, isError? }, specs? }`. Port of `callServerMcp`
-//! (`turn-host.ts`) and of the filter a sub-agent's profile puts on the tool
-//! list (`toolAllowedByPolicy`, `subagent-tool-policy.ts`).
+//! answer `{ result: { content, isError? }, specs? }`. Also the filter a
+//! sub-agent's profile puts on the tool list (`toolAllowedByPolicy`,
+//! `subagent-tool-policy.ts`).
 //!
 //! Only a request that never left (connection refused) or a 502/503 from a
 //! server not yet ready is sent again: a restart can land while the server
@@ -11,10 +11,9 @@
 //! other failure answers "outcome unknown" and the model decides. A Stop ends
 //! the wait.
 //!
-//! The Topics tools (`TOOL_HANDLERS`) take the same road: the Bun host runs
-//! them in-process with `executeTopicsTool`, this one sends a name listed in
-//! `spec.topicsTools` (and only with `spec.topics` set, as `opts.topics &&
-//! isTopicsTool`) to `POST <server.baseUrl>/api/topics-tools/call`, body
+//! The Topics tools (`TOOL_HANDLERS`) take the same road: the host sends a
+//! name listed in `spec.topicsTools` (and only with `spec.topics` set, as
+//! `opts.topics && isTopicsTool`) to `POST <server.baseUrl>/api/topics-tools/call`, body
 //! `{ name, input, sessionKey, profile }` from `spec.topics`. The server runs
 //! `executeTopicsTool` there and answers in the same shape; images in a result
 //! (`browser_screenshot` with `inline`, or an MCP tool's) come back as
@@ -24,8 +23,7 @@
 //! `skill` reads the user's skill folders through the server too, at `POST
 //! <server.baseUrl>/api/skills/load`, body `{ name, cwd }` (the model's `name`
 //! as it came, `cwd` the workspace): the name gate of `slash-command-source.ts`
-//! stays in one place, and the server answers with the Bun host's own
-//! `loadSkill`.
+//! stays in one place, and the server answers with its own `loadSkill`.
 //!
 //! The deferral of MCP schemas behind `tool_search` lives in `deferral.rs`.
 
@@ -106,7 +104,7 @@ fn client() -> Option<reqwest::Client> {
 }
 
 fn max_wait() -> Duration {
-    let ms = std::env::var("TOPICS_NATIVE_HOST_MCP_WAIT_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0).unwrap_or(DEFAULT_WAIT_MS);
+    let ms = std::env::var("TOPICS_TURN_HOST_MCP_WAIT_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0).unwrap_or(DEFAULT_WAIT_MS);
     Duration::from_millis(ms)
 }
 

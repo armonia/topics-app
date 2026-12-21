@@ -127,7 +127,7 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
     }
     /**
      * One call on the machine's MCP fleet, for a native turn running in its own
-     * process (`providers/native/turn-host.ts`). The fleet stays mounted here;
+     * process (the Rust turn host, `native/turn-host/src/mcp.rs`). The fleet stays mounted here;
      * the answer carries the fleet's current specs, so a child the call just
      * mounted is offered to the turn's next round.
      */
@@ -171,16 +171,15 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
      * The `skill` tool's body, for the Rust turn host (`native/turn-host/src/mcp.rs`).
      * Its own route rather than `/api/topics-tools/call`: a skill is a coding
      * tool, not a `TOOL_HANDLERS` entry, and needs no session or profile. The
-     * Bun host runs the same `loadSkill` in-process, so the name gate of
-     * `slash-command-source.ts` and the answer's bytes are shared. `cwd` is the
-     * turn's workspace, the Bun host's own cwd. Same token and answer shape as
-     * `/api/mcp/call`.
+     * name gate of `slash-command-source.ts` and the answer's bytes stay in
+     * `loadSkill`, one place. `cwd` is the turn's workspace. Same token and
+     * answer shape as `/api/mcp/call`.
      */
     if (pathname === "/api/skills/load" && method === "POST") {
       if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
       const body = await readJSON(req) as { name?: unknown; cwd?: unknown } | null;
       if (!body || typeof body !== "object") return errorResponse(400, "a JSON object is required");
-      // The model's `name` as it came, any type: the Bun host words a wrong one the same way.
+      // The model's `name` as it came, any type: `loadSkill` words a wrong one.
       const cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : undefined;
       return json({ result: loadSkill(body.name, { home: opts.home, cwd }) });
     }

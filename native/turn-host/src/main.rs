@@ -1,5 +1,5 @@
-//! Rust turn host (card 735db2e7). Speaks the pool protocol of
-//! `server/providers/native/turn-host.ts`: tagged stdin/stdout lines,
+//! Rust turn host (card 735db2e7). Speaks the broker's pool protocol
+//! (`server/ai-bridge-pool.mjs`, `detached-turn.ts`): tagged stdin/stdout lines,
 //! `\x01kill`, `\x01exit <code>`, the journal. Runs turns for real (credential
 //! and its OAuth renewal, streamed answer, tool rounds over the file tools,
 //! compaction, retry, abort, kill, steer); what the loop does not port is

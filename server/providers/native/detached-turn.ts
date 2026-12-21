@@ -1,11 +1,12 @@
 /**
  * The server's side of a detached native turn.
  *
- * The turn runs in `turn-host.ts`, a process the AI broker hosts under the id
- * `native:<sessionKey>`. This module starts it, feeds its journal to the route's
- * `StreamHandler`, forwards a Stop, and after a restart finds it again:
- * `reattachDetachedTurn` replays the journal from offset 0 (the store holds this
- * turn only: a new spawn truncates it) and keeps following it live. The turn's
+ * The turn runs in the turn host (`native/turn-host`, a Rust binary), a process
+ * the AI broker hosts under the id `native:<sessionKey>`. This module starts
+ * it, feeds its journal to the route's `StreamHandler`, forwards a Stop, and
+ * after a restart finds it again: `reattachDetachedTurn` replays the journal
+ * from offset 0 (the store holds this turn only: a new spawn truncates it) and
+ * keeps following it live. The turn's
  * effects on server-wide state (provider holds, plan usage, running commands)
  * travel in the journal too and are applied here (`turn-effects.ts`).
  *
@@ -20,11 +21,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
+import { BridgeSpawnRefused } from "../../lib/ai-bridge-errors";
 import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
 import { applyTurnEffects, type HostControl } from "./turn-effects";
-import type { TurnSpec } from "./turn-host";
+import type { TurnSpec } from "./turn-spec";
 import { steerLeftByHost, steerTaken, type SteerItem } from "../../lib/turn-steer";
 
 const PREFIX = "native:";
@@ -44,36 +46,53 @@ export function sessionKeyOfBrokerId(id: string): string | null {
   return id.startsWith(PREFIX) ? id.slice(PREFIX.length) : null;
 }
 
-const HOST_PATH = join(import.meta.dir, "turn-host.ts");
+/** The share key of the turn hosts in the broker's pool. */
+const POOL_KEY = "native-turn-rust";
 
 /**
  * How the hosts are shared. Turns of one machine run in a few processes, up to
- * `max` at a time each, instead of one process per turn (~33 MB each, which
- * twenty live agents paid twenty times). `TOPICS_NATIVE_HOST_POOL=0` goes back
- * to a process per turn; `TOPICS_NATIVE_HOST_POOL_MAX` sets the share.
+ * `max` at a time each, instead of one process per turn. The host speaks only
+ * the pool protocol, so `TOPICS_TURN_HOST_POOL=0` (a process per turn) is a
+ * share of one turn per process; `TOPICS_TURN_HOST_POOL_MAX` sets the share.
  */
-export function hostPool(env: Record<string, string | undefined> = process.env, key = "native-turn"): SpawnOpts["pool"] | undefined {
-  if (env.TOPICS_NATIVE_HOST_POOL === "0") return undefined;
-  const max = Number(env.TOPICS_NATIVE_HOST_POOL_MAX) || 5;
-  return { key, max, lifetime: Number(env.TOPICS_NATIVE_HOST_POOL_LIFETIME) || 40 };
+export function hostPool(env: Record<string, string | undefined> = process.env): NonNullable<SpawnOpts["pool"]> {
+  if (env.TOPICS_TURN_HOST_POOL === "0") return { key: POOL_KEY, max: 1, lifetime: 1 };
+  const max = Number(env.TOPICS_TURN_HOST_POOL_MAX) || 5;
+  return { key: POOL_KEY, max, lifetime: Number(env.TOPICS_TURN_HOST_POOL_LIFETIME) || 40 };
 }
 
 /**
- * WHICH HOST RUNS A TURN (cards 735db2e7, 7e654d95). Every turn goes to the
- * Rust host (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
- * release build next to the sources. It runs every tool the provider offers:
- * the coding tools (`todo_write` included), and through the server the MCP
- * calls (`/api/mcp/call`), the Topics tools (`/api/topics-tools/call`) and
- * `skill` (`/api/skills/load`). The one case left on Bun is no binary on disk.
- * The Rust hosts pool under their own key, so the two kinds never share a
- * process.
+ * The turn host's binary (cards 735db2e7, 7e654d95): `TOPICS_TURN_HOST_BIN`, or
+ * the release build next to the sources. It runs every tool the provider
+ * offers: the coding tools, and through the server the MCP calls
+ * (`/api/mcp/call`), the Topics tools (`/api/topics-tools/call`) and `skill`
+ * (`/api/skills/load`).
  */
-export function hostChoice(
-  env: Record<string, string | undefined> = process.env,
-  exists: (path: string) => boolean = existsSync,
-): { cliPath: string; args: string[]; poolKey: string } {
-  const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
-  return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
+export function turnHostBinary(env: Record<string, string | undefined> = process.env): string {
+  return env.TOPICS_TURN_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
+}
+
+/**
+ * The broker answered but the turn host did not start: no binary on disk, a
+ * binary that does not run, a spawn the broker refused. The turn fails in the
+ * chat with this message. Running it in the server instead would hide a broken
+ * install behind turns that only look fine until the next restart kills them.
+ */
+export class TurnHostStartError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TurnHostStartError";
+  }
+}
+
+const BUILD_HINT = "build it with `cargo build --release` in native/turn-host, or point TOPICS_TURN_HOST_BIN at it";
+
+function missingHostMessage(bin: string): string {
+  return `The turn could not start: the turn host binary is missing at ${bin}. To fix it, ${BUILD_HINT}.`;
+}
+
+function hostSpawnFailedMessage(bin: string, detail: string): string {
+  return `The turn could not start: the turn host at ${bin} did not run (${detail}). To fix it, ${BUILD_HINT}.`;
 }
 
 export interface DetachedTurnResult {
@@ -241,6 +260,8 @@ async function sendControl(id: string, msg: HostControl, fallback?: () => void):
 /**
  * Start a turn in its own process and follow it to the end.
  * Resolves when the turn is over; the handler has had every event by then.
+ * Rejects with `TurnHostStartError` when the broker is up and the host does
+ * not start; any other rejection is the broker itself out of reach.
  */
 export async function runDetachedTurn(
   spec: TurnSpec,
@@ -260,12 +281,22 @@ export async function runDetachedTurn(
   // adopts it first (`awaitStrayTurn`). One still here is a race lost to it,
   // and the broker's spawn is idempotent per id and would hand us ITS stream.
   await endStrayTurn(id);
-  const f = follow(id, handler, extra);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(extra.env ?? process.env)) if (typeof v === "string") env[k] = v;
+  const bin = turnHostBinary(env);
+  if (!existsSync(bin)) throw new TurnHostStartError(missingHostMessage(bin));
+  const f = follow(id, handler, extra);
   try {
-    const host = hostChoice(env);
-    await client.spawn(id, { cliPath: host.cliPath, args: host.args, cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env, host.poolKey) });
+    let started: { pid: number };
+    try {
+      started = await client.spawn(id, { cliPath: bin, args: [], cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env) });
+    } catch (err) {
+      if (err instanceof BridgeSpawnRefused) throw new TurnHostStartError(hostSpawnFailedMessage(bin, err.message));
+      throw err;
+    }
+    // A binary that exists but cannot be executed: the broker acks the spawn
+    // with no pid, and the child's error and exit follow.
+    if (typeof started.pid !== "number") throw new TurnHostStartError(hostSpawnFailedMessage(bin, "no process was created"));
     client.write(id, JSON.stringify(spec) + "\n");
     f.armReconnect();
     extra.onStarted?.();
