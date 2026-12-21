@@ -761,3 +761,39 @@ fn a_discord_recovery_that_left_something_out_goes_to_the_diary() {
     assert!(health::problems(&h.dir, now + 25 * 60 * MIN).unwrap().is_empty());
     h.done();
 }
+
+/// A finished turn with no outbox row and no chosen silence is lost; a chosen silence or a reply keeps it out; a first reply
+/// past the threshold raises the slow warning (card 260bfab0).
+#[test]
+fn a_turn_ended_without_reply_or_chosen_silence_is_lost_and_a_slow_one_warns() {
+    let h = Home::new("lost-turns");
+    let now = day();
+    let c = h.db.lock().unwrap();
+    let t = now - 10 * MIN;
+    for (id, silence) in [(1, None), (2, Some("voluto")), (3, None), (4, None)] {
+        c.execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, silence) VALUES (?1, 'k', 'discord', 'g', 'group', '', 'done', ?2, ?3)", rusqlite::params![id, t, silence]).unwrap();
+    }
+    // 3 answered at once, 4 answered after the slow threshold
+    c.execute("INSERT INTO outbox (channel, chat, text, origin, status, next_at, created) VALUES ('discord', 'g', 'x', 'turno:3', 'sent', 0, ?1)", [t + 1000]).unwrap();
+    c.execute("INSERT INTO outbox (channel, chat, text, origin, status, next_at, created) VALUES ('discord', 'g', 'x', 'turno:4', 'sent', 0, ?1)", [t + health::SLOW_REPLY_MS + 1000]).unwrap();
+    drop(c);
+    let p = health::problems(&h.dir, now).unwrap();
+    assert!(p.iter().any(|l| l.starts_with("1 turni chiusi senza risposta e senza silenzio voluto")), "{p:?}");
+    assert!(p.iter().any(|l| l.starts_with("1 turni con la prima risposta oltre la soglia")), "{p:?}");
+}
+
+/// Cron and Jarvis work turns are slow by nature: the slow warning leaves them out (card 260bfab0).
+#[test]
+fn the_slow_warning_skips_cron_and_jarvis_work_turns() {
+    let h = Home::new("slow-skip");
+    let now = day();
+    let c = h.db.lock().unwrap();
+    let t = now - 10 * MIN;
+    for (id, key) in [(1, "cron:daily"), (2, "jarvis:discord:g")] {
+        c.execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created, silence) VALUES (?1, ?2, 'discord', 'g', 'group', '', 'done', ?3, 'voluto')", rusqlite::params![id, key, t]).unwrap();
+        c.execute("INSERT INTO outbox (channel, chat, text, origin, status, next_at, created) VALUES ('discord', 'g', 'x', ?1, 'sent', 0, ?2)", rusqlite::params![format!("turno:{id}"), t + health::SLOW_REPLY_MS + 1000]).unwrap();
+    }
+    drop(c);
+    let p = health::problems(&h.dir, now).unwrap();
+    assert!(!p.iter().any(|l| l.contains("soglia di lentezza")), "{p:?}");
+}
