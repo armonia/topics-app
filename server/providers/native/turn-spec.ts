@@ -45,4 +45,17 @@ export interface TurnSpec {
   server: { baseUrl: string; topicsHome?: string };
   /** The server's provider hold at spawn: the host lifts it on a round that goes through. */
   hold?: ProviderHold | null;
+  /** What the host's permission gate reads from the server (`host-guards.ts`); absent = none of these allowances or refusals. */
+  guards?: HostGuards;
+}
+
+export interface HostGuards {
+  /** The checkout the server runs from: a `bash` that would move its HEAD or rewrite its index is refused. */
+  productionRoot?: string;
+  /** Folder every Topics worktree lives in: its regenerable build folders may be removed. */
+  worktreeRoot?: string;
+  /** The `agentDeletableFolders` setting, split: folders whose contents an agent may `rm -r`. */
+  deletableFolders?: string[];
+  /** `native-write-roots.json`, read again at every `write_file` and `edit_file`. */
+  writeRootsFile?: string;
 }

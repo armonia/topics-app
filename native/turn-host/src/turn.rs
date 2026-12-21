@@ -487,8 +487,9 @@ async fn agent_loop(
     let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
     let session = spec["sessionKey"].as_str().unwrap_or("unknown").to_string();
     let limit = max_iterations();
-    // Paths this turn wrote itself: a later `rm` of them is cleaning its own work.
+    // Paths this turn created itself: a later `rm` of them is cleaning its own work.
     let mut created: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
+    let gate = crate::guards::ServerScope::from_spec(spec);
     let mut total = Total::default();
     let mut final_text = String::new();
     let cap = spec["compactAtTokens"].as_f64();
@@ -561,13 +562,10 @@ async fn agent_loop(
                 // The verdict comes first: a hook speaks after the permission, never instead of it.
                 // `tool_search` loads schemas and runs nothing: the profile already filtered what it searches.
                 let search = name == crate::deferral::TOOL_SEARCH_NAME;
-                let denied: Option<String> = (!search && !crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string)).or_else(|| {
-                    if name != "bash" {
-                        return None;
-                    }
-                    let cwd = bash_cwd(&t["input"], Path::new(&workspace));
-                    crate::guards::bash_refusal(t["input"]["command"].as_str().unwrap_or(""), &autonomy, &crate::guards::Scope { cwd: &cwd, created: &created })
-                });
+                let mut denied: Option<String> = (!search && !crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string));
+                if denied.is_none() && name == "bash" {
+                    denied = ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await.unwrap_or_else(|e| Some(e.to_string()));
+                }
                 let hooked = denied.is_none() && !hooks::is_route_hooked(name);
                 let pre = if hooked {
                     ctl.pumped(hooks::run(hooks::Event::PreTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await
@@ -624,7 +622,7 @@ async fn agent_loop(
                         let out = ctl.pumped(work).await;
                         tools::ToolOut::new(out.content, out.is_error)
                     }
-                    (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
+                    (None, None) => tools::execute(name, &input, Path::new(&workspace), &home, gate.write_roots_file.as_deref()),
                 };
                 // A `post-tool` hook can add a note to the result the model reads.
                 if hooked && pre.veto.is_none() {
@@ -633,10 +631,8 @@ async fn agent_loop(
                         out.content = format!("{}\n\n{c}", out.content);
                     }
                 }
-                if !out.is_error && (name == "write_file" || name == "edit_file") {
-                    if let Some(p) = t["input"]["path"].as_str() {
-                        created.insert(tools::absolute_in(Path::new(&workspace), p));
-                    }
+                if !out.is_error {
+                    crate::guards::record_created(&mut created, name, &t["input"], Path::new(&workspace), &bash_cwd(&t["input"], Path::new(&workspace)));
                 }
                 emit(if out.is_error {
                     json!({"e":"tool_result","id":id,"r":out.content,"err":true})

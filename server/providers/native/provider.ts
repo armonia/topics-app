@@ -88,6 +88,7 @@ import {
   type ReattachOutcome,
 } from "./detached-turn";
 import type { TurnSpec } from "./turn-spec";
+import { hostGuards } from "./host-guards";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -1120,6 +1121,7 @@ export class NativeProvider implements AIProvider {
           ...(topics ? { topicsTools: topicsToolNames() } : {}),
           server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() },
           hold: providerHold(),
+          guards: hostGuards(),
         };
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));
