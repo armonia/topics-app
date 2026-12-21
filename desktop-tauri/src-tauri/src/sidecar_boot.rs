@@ -2936,6 +2936,7 @@ mod contaminated_marker_cold_boot_tests {
     /// 222s (2026-09-14). Closing it immediately, the same stranger is recognised
     /// in milliseconds and the daemon behind it on IPv6 is found.
     #[test]
+    #[ignore = "quarantena fino al 2026-12-28: cadono sui runner condivisi (::1 non assegnabile, AddrNotAvailable), vedi run 50716529332"]
     fn a_stranger_that_serves_one_connection_at_a_time_is_still_recognised() {
         rt().block_on(async {
             let squatted = bind_loopback(Loopback::V4, 0);
@@ -2983,6 +2984,7 @@ mod contaminated_marker_cold_boot_tests {
     /// stranger, the IPv6 probe must find Topics, and the shell must end up
     /// talking to IPv6 instead of starting an empty sidecar.
     #[test]
+    #[ignore = "quarantena fino al 2026-12-28: cadono sui runner condivisi (::1 non assegnabile, AddrNotAvailable), vedi run 50716529332"]
     fn an_ipv4_squatter_does_not_hide_the_daemon_on_ipv6() {
         rt().block_on(async {
             let squatted = bind_loopback(Loopback::V4, 0);
