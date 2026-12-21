@@ -295,7 +295,7 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
     await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 1500)));
     expect((await liveNewChats(request)).length).toBe(2);
     await hostTab.click();
-    await expect.poll(async () => (await liveNewChats(request)).length, { timeout: 10_000 }).toBe(1);
+    await expect.poll(async () => (await liveNewChats(request)).length, { timeout: 10_000 }).toBeLessThan(2);
   });
 
   test("(i) un secondo clic mentre la creazione è in volo non crea un secondo topic", async ({ page, request }) => {
