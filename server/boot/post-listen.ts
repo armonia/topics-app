@@ -217,7 +217,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (process.env.TOPICS_E2E !== "1") {
     // Both spend tokens and write: never on a quiet copy, and with the lease configured only on the server
     // holding it, as the resume of cut turns (MACHINE-27); a secondary that acquires it starts them then.
-    whenResumeAllowed("daily self-check model reading", () => startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body)));
+    whenResumeAllowed("daily self-check model reading", () => startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body), (inv, f) => cures.openPerf(inv, f)));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
     whenResumeAllowed("backlog triage (model call)", () => startBacklogTriage(ctx.db, dispatcherSvc));
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.

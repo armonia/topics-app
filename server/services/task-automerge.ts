@@ -49,7 +49,7 @@ import { runGit } from "../lib/run-git";
 import { githubPort, type GithubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
 import { fetchMergedPullRequests, mergedPullRequestCarries } from "./merged-pr-proof";
 import { contentProof, type OnMainProof } from "./task-landing-content-proof";
-import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts } from "./card-pull-request";
+import { mergeQueueHold, readCardPullRequest, type CardPullRequestReader, type EjectionPorts, type Rearm } from "./card-pull-request";
 import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "./land-via-pull-request";
 import { discardWorktree } from "../lib/worktree-discard";
 import { advanceLiveCheckout, photographWork, precheckLiveCheckout, type AdvanceResult } from "./land-carry";
@@ -570,6 +570,8 @@ export interface AutoMergeDeps {
   cardPullRequest?: CardPullRequestReader;
   /** Injected for tests. Default: the merge group's jobs through `gh` (`merge-queue-ejection.ts`). */
   ejection?: EjectionPorts;
+  /** When the card was last approved (review entry), ISO. An ejection older than it is re-armed once. */
+  approvedAt?: (taskId: string) => string | null;
 }
 
 /** What `buildClient` answers: the exit code, plus what is ON DISK afterwards. */
@@ -662,10 +664,22 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
   const log = deps.log ?? (() => {});
   const gh = deps.githubPort ?? githubPort;
   /** A waiting land while GitHub's merge queue holds the branch's pull request (`card-pull-request.ts`). */
-  const heldByMergeQueue = async (repoPath: string, branch: string): Promise<AutoMergeResult | null> => {
+  const heldByMergeQueue = async (repoPath: string, branch: string, taskId: string | null = null): Promise<AutoMergeResult | null> => {
     const tip = (await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).catch(() => null))?.stdout.trim() || null;
-    const held = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch, tip, deps.ejection);
-    return held && { status: "skipped", code: held.code, reason: held.reason };
+    const rearm: Rearm = {
+      approvedAt: taskId ? deps.approvedAt?.(taskId) ?? null : null,
+      enqueue: async (pr, head) => {
+        const port = gh();
+        if (!port.requeueState || !port.enqueuePullRequest) return { ok: false, error: "the port cannot re-enqueue" };
+        const state = await port.requeueState(repoPath, (await port.repo(repoPath).then((r) => (r.ok ? r.value : ""))), pr);
+        if (!state.ok) return state;
+        if (state.value.headRefOid !== head) return { ok: false, error: "the head moved" };
+        if (state.value.mergeable !== "MERGEABLE" || state.value.requiredRed.length) return { ok: false, error: `non unibile o controlli rossi (${state.value.mergeable})` };
+        return port.enqueuePullRequest(repoPath, state.value.id, head);
+      },
+    };
+    const held = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch, tip, deps.ejection, rearm);
+    return held && { status: "skipped", code: held.code, reason: held.reason, ...("note" in held && held.note ? { note: held.note } : {}) };
   };
 
   // Serialize per repo path so two approvals on the same project never run
@@ -1361,7 +1375,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * creo uno» non è un'ottimizzazione, è l'unico modo di non fallire.
      */
     let queueAnswer: Promise<AutoMergeResult | null> | undefined; // GitHub asked once per land
-    const queueHold = () => (queueAnswer ??= heldByMergeQueue(repoPath, branch));
+    const queueHold = () => (queueAnswer ??= heldByMergeQueue(repoPath, branch, taskId));
     const realignOnMain = () => realignmentFor(
       { repoPath, defaultBranch: base, get branch() { return branch; } },
       (note) => { realigned = note; },
@@ -2002,6 +2016,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true, note: viaPr.requeued && requeueNote(viaPr.pr, viaPr.requeued) };
             }
             // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
+            if (viaPr.status === "queue-unknown") log(`[automerge] land-via-pull-request queue-unknown for ${taskId}: ${viaPr.reason}`);
             if (viaPr.status === "queue-unknown") return { ok: false, reason: viaPr.reason, waiting: true };
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
