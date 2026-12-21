@@ -46,6 +46,7 @@ interface Props {
 const DECISION_ICON = {
   allow: Check,
   allow_always: ShieldCheck,
+  allow_always_project: ShieldCheck,
   deny: Ban,
   allow_free: ShieldOff,
 } as const;

@@ -51,6 +51,7 @@ import { projectIdOfFolder } from "../usage/project-folders";
 import { setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -586,7 +587,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
             patch.publishMode = body.publishMode;
           }
           // The reviewer's rules and the default belong to the person: an agent must not rewrite its own judge.
-          if ((body.permissionPolicy !== undefined || body.permissionRules !== undefined) && !(await isVerifiedPerson(req, ctx.db as never))) {
+          if ((body.permissionPolicy !== undefined || body.permissionRules !== undefined) && !(await isVerifiedPerson(req, ctx.db))) {
             return json(personOnlyBody("changing the permission policy of a project"), 403);
           }
           if (body.permissionPolicy !== undefined) {
