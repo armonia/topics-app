@@ -144,7 +144,7 @@ test.describe.serial("Permission policy", () => {
     // The permalink makes its own pane id, so the tab is found by its title.
     // `[data-pane-id]` sits only on the tab element itself; the `pane-tab-` prefix
     // also matches its inner slots (slot, label, agents, stop), not the tab.
-    const tab = page.locator('[data-pane-id]').filter({ hasText: topicName }).first();
+    const tab = page.locator("[data-pane-id]").filter({ hasText: new RegExp(`^\\s*${topicName}`) }).first(); // the project tab name also contains the topic name
     await expect(tab).toBeVisible({ timeout: 10_000 });
     await tab.click({ button: "right" });
     await page.getByTestId("tab-sheet-chat-settings").click();
