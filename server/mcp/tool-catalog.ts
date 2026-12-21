@@ -741,6 +741,7 @@ export const TOOLS = [
       properties: {
         agent_id: { type: "string", description: "agentId returned by spawn_agent." },
         input: { type: "string", description: "Text to send to the sub-agent." },
+        raise_cap: { type: "boolean", description: "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)." },
       },
       required: ["agent_id", "input"],
     },

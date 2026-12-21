@@ -304,7 +304,7 @@ export interface AppBehaviorSettings {
   /** Folder of the checkout served in production; the release after a land works there. `null` = no release. */
   productionCheckout: string | null;
   quotaDefaultLimit: number | null;
-  quotaDefaultUnit: string | null;
+  quotaDefaultUnit: string | null; subagentCapUnit: string | null; subagentChildCap: number | null; subagentChainCap: number | null; subagentParentCap: number | null; // sub-agent ceilings (card af683036)
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;

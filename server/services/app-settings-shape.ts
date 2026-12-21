@@ -118,6 +118,11 @@ export interface AppSettings {
   quotaDefaultLimit: number | null;
   /** `pct` | `points` | `currency`. NULL = pct (a share of one account's week). */
   quotaDefaultUnit: string | null;
+  /** Sub-agent spend ceilings (card af683036): unit (`pct` | `points` | `currency`, NULL = pct) and the three numbers, 0 = off, NULL = the unit's default. */
+  subagentCapUnit: string | null;
+  subagentChildCap: number | null;
+  subagentChainCap: number | null;
+  subagentParentCap: number | null;
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice (migration `app-settings-task-model`).
    *  NULL = never touched = the profile decides, unchanged. One of
