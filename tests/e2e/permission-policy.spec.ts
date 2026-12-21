@@ -141,7 +141,8 @@ test.describe.serial("Permission policy", () => {
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
 
     // Override from the topic's settings (context menu on its tab).
-    await page.getByTestId(`pane-tab-${topicId}`).click({ button: "right" });
+    // The permalink makes its own pane id, so the tab is found by its title.
+    await page.locator('[data-testid^="pane-tab-"]').filter({ hasText: topicName }).first().click({ button: "right" });
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: /^(Impostazioni della chat|Chat settings)$/ }).click();
     const radios = page.getByRole("radiogroup", { name: IT["permissionPolicy.topic.title"] });
     await expect(radios).toBeVisible({ timeout: 10_000 });
