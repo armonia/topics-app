@@ -4,6 +4,7 @@
  * only text or an attachment does.
  *
  * @covers LAYOUT-02
+ * @covers CHAT-NEWEMPTY-01
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import {

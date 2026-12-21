@@ -115,6 +115,7 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
+import { useProjectNewChatLifecycle } from './useProjectNewChatLifecycle';
 import { dismissSubAgent } from '../state/endedSubAgents';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
 import { shouldFillFromBroadcast } from './liveTurn';
@@ -2428,66 +2429,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   }, []);
 
 
-  // ── The same for a project's new chat (a real topic, see draftPane.ts) ───
-  // "Looked at" = its tab is the focused pane, or it is the active chat of the
-  // focused project window. Same two guards as the draft above.
-  const projectActiveTopicsRef = useRefMirror(projectActiveTopics);
-  const viewedProjectNewChat = (focused: string | null, active: Record<string, string | null>): string | null => {
-    for (const id of projectNewChatIds()) {
-      const pp = projectNewChatPath(id)!;
-      if (focused === id || (focused === createPaneId('project', pp) && active[pp] === id)) return id;
-    }
-    return null;
-  };
-  const prevViewedNewChatRef = useRef<string | null>(null);
-  const newChatLookedAtRef = useRef<Map<string, number>>(new Map());
-  const pendingNewChatCloseRef = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
-  useEffect(() => {
-    const viewed = viewedProjectNewChat(focusedPanelId, projectActiveTopics);
-    const prev = prevViewedNewChatRef.current;
-    prevViewedNewChatRef.current = viewed;
-    if (viewed && !newChatLookedAtRef.current.has(viewed)) newChatLookedAtRef.current.set(viewed, Date.now());
-    const pending = pendingNewChatCloseRef.current;
-    if (pending && pending.id === viewed) {
-      clearTimeout(pending.timer);
-      pendingNewChatCloseRef.current = null;
-    }
-    if (!prev || prev === viewed) return;
-    if (pendingNewChatCloseRef.current?.id === prev) return;
-    const since = newChatLookedAtRef.current.get(prev);
-    if (since === undefined || Date.now() - since < DRAFT_MIN_LOOKED_AT_MS) return;
-    const timer = setTimeout(() => {
-      pendingNewChatCloseRef.current = null;
-      if (viewedProjectNewChat(focusedPanelIdRef.current, projectActiveTopicsRef.current) === prev) return;
-      if (!isProjectNewChatEmpty(prev)) return;
-      newChatLookedAtRef.current.delete(prev);
-      forgetProjectNewChat(prev);
-      void archiveTopic(prev, true);
-    }, DRAFT_CLOSE_DELAY_MS);
-    pendingNewChatCloseRef.current = { id: prev, timer };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- viewedProjectNewChat is a pure local helper that closes over nothing stateful
-  }, [focusedPanelId, projectActiveTopics, archiveTopic, focusedPanelIdRef, projectActiveTopicsRef]);
-  useEffect(() => () => {
-    if (pendingNewChatCloseRef.current) clearTimeout(pendingNewChatCloseRef.current.timer);
-  }, []);
-  // At start an empty new chat that is not in front does not come back.
-  const startupSweptRef = useRef(false);
-  useEffect(() => {
-    if (topicsLoading || startupSweptRef.current) return;
-    startupSweptRef.current = true;
-    const timer = setTimeout(() => {
-      const viewed = viewedProjectNewChat(focusedPanelIdRef.current, projectActiveTopicsRef.current);
-      for (const id of projectNewChatIds()) {
-        const t = topicsRef.current[id];
-        if (!t || t.archived) { forgetProjectNewChat(id); continue; }
-        if (id === viewed || !isProjectNewChatEmpty(id)) continue;
-        forgetProjectNewChat(id);
-        void archiveTopic(id, true);
-      }
-    }, 3000);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot sweep at load: reads refs and the registry, not render state
-  }, [topicsLoading]);
+  useProjectNewChatLifecycle({
+    focusedPanelId, focusedPanelIdRef, projectActiveTopics, topicsLoading, topicsRef, archiveTopic,
+    closeDelayMs: DRAFT_CLOSE_DELAY_MS, minLookedAtMs: DRAFT_MIN_LOOKED_AT_MS,
+  });
 
   const promoteDraft = useCallback(async (draftId: string, firstMessage: string, options?: SendMessageOptions) => {
     const meta = draftMeta[draftId] || {};

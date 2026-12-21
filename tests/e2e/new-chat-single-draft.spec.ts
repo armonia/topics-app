@@ -29,6 +29,7 @@
  *   (i) project: a double click during the creation round trip → ONE topic.
  *
  * @covers LAYOUT-02
+ * @covers CHAT-NEWEMPTY-01
  */
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
