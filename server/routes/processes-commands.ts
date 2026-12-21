@@ -211,16 +211,16 @@ export function stopCommand(sp: ScriptProcess): void {
   else void killProcessTree(sp.pid, 5000, { group: true });
 }
 
-/** Closes the command rows whose stop failed and whose process is gone since. True when any closed. */
+/** Closes the command rows whose stop failed and whose process is gone since. True when a row closed. */
 export function settleDeadStopFailedCommands(): boolean {
-  let any = false;
+  let closedAny = false;
   for (const sp of [...runningScripts.values()]) {
     if (sp.status !== "running" || !sp.cmd?.stopFailed || sp.cmd.closing) continue;
     if (sp.pid && isPidAlive(sp.pid)) continue;
     finishCommand(sp);
-    if (sp.status !== "running") any = true;
+    if (sp.status !== "running") closedAny = true;
   }
-  return any;
+  return closedAny;
 }
 
 function processForGroup(processId: string): ScriptProcess | undefined {
