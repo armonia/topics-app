@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { decodeCol } from "../../shared/message-blob";
-import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
+import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { restrictMachineLikeDevices } from "../lib/node-scope";
 
 /**
