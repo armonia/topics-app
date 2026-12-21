@@ -1,25 +1,5 @@
 [
   {
-    "component": "client/src/components/Chat/ChatPane.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Chat/QuestionAnswer.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "review-1440.jpg"
-  },
-  {
     "component": "client/src/components/Chat/QuestionsDeck.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -27,7 +7,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/ToolInputForm.tsx",
@@ -37,7 +17,27 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/QuestionAnswer.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/MessageContent.tsx",
@@ -47,7 +47,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/BellRows.tsx",
@@ -57,7 +57,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/ToolCallRow.tsx",
@@ -67,7 +67,7 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   },
   {
     "component": "client/src/components/Chat/OpenQuestionsBar.tsx",
@@ -77,6 +77,6 @@
       "1440": "review-1440.jpg",
       "3440": "review-3440.jpg"
     },
-    "reference": "review-1440.jpg"
+    "reference": "before-1440.jpg"
   }
 ]
