@@ -1,0 +1,60 @@
+import { test } from "./fixtures/layout.fixture";
+import { expect } from "@playwright/test";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTopic, seedPaneStore } from "./helpers/api-fixtures";
+import { hermetic } from "./fixtures/hermetic";
+import { E2E_BASE } from "./helpers/test-server";
+import { mkdirSync } from "fs";
+import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { createPaneId } from "../../client/src/state/pane/adapters/paneConfig";
+
+hermetic(test);
+
+const PROJECT_PATH = canonicalTmpDir("e2e-project-tab-closed");
+
+async function projectPaneIds(request: import("@playwright/test").APIRequestContext): Promise<string[]> {
+  const res = await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`, { ignoreHTTPSErrors: true });
+  const body = (await res.json()) as { value?: { panes?: Record<string, unknown> }; panes?: Record<string, unknown> };
+  const panes = body?.value?.panes ?? body?.panes ?? {};
+  return Object.keys(panes).filter((id) => id.startsWith("project:"));
+}
+
+test.describe("@project-tab-closed project tab closed by the user", () => {
+  let topicId: string | null = null;
+
+  test.afterAll(async ({ request }) => {
+    if (topicId) await deleteTopic(request, topicId).catch(() => {});
+    removeTmpDir(PROJECT_PATH);
+  });
+
+  /** @covers PROJECT-TABS-CLOSED-01 */
+  test("PROJECT-TABS-CLOSED-01: an agent chat does not reopen a closed project tab", async ({ page, request }) => {
+    mkdirSync(PROJECT_PATH, { recursive: true });
+    const paneId = createPaneId("project", PROJECT_PATH);
+
+    // The user closed this project's tab: a durable tombstone, no pane.
+    await seedPaneStore(request, () => ({
+      panes: {},
+      groups: { "group:default": { id: "group:default", paneIds: [], splitRatio: 1, splitAxis: "horizontal" } },
+      projects: {},
+      groupOrder: ["group:default"],
+      closedStack: [],
+      tombstones: { [paneId]: Date.now() },
+    }));
+    await goToApp(page);
+
+    // An agent creates a chat in that project.
+    const topic = await createTopic(request, `Agent-chat-${Date.now()}`, { projectPath: PROJECT_PATH });
+    topicId = topic.id;
+
+    // DELIBERATE FIXED WAIT: the assertion below is that no project pane appeared.
+    await page.waitForTimeout(5000);
+    expect(await projectPaneIds(request)).toEqual([]);
+
+    // A click on the chat in the sidebar reopens the project tab.
+    const row = page.locator('[aria-label="Topics sidebar"]').getByText(topic.name).first();
+    await expect(row).toBeVisible({ timeout: 10_000 });
+    await row.click();
+    await expect.poll(() => projectPaneIds(request), { timeout: 10_000 }).toHaveLength(1);
+  });
+});
