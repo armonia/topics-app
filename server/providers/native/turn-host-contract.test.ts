@@ -11,7 +11,8 @@
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { CODING_TOOLS } from "./tools";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -215,5 +216,250 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
     expect(events(h.of("b")).at(-1)!.e).toBe("end");
     h.close();
     await h.child.exited;
+  }, 40_000);
+});
+
+/**
+ * TOOL TURNS. The loop (round, tool call, result, next round), the file tools,
+ * the permission gate, steer at a round boundary and the retry of a failed
+ * round: the same cases run against the Bun host and the Rust one. The turn
+ * carries only the tools the Rust host runs (`RUST_TOOLS` in `detached-turn.ts`).
+ */
+const FILE_TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file"].includes(t.name));
+
+function toolSpec(key: string, scen: string, workspace: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    v: 1, sessionKey: key, model: "claude-sonnet-5-5",
+    history: [{ role: "user", content: `SCEN:${scen}` }], tools: FILE_TOOLS, mcpTools: [],
+    workspace, server: { baseUrl: "http://127.0.0.1:1" }, ...extra,
+  });
+}
+
+type Ev = Record<string, unknown>;
+const textOf2 = (ev: Ev[]) => ev.filter((e) => e.e === "text").map((e) => e.d as string).join("");
+const resultsOf = (ev: Ev[]) => ev.filter((e) => e.e === "tool_result");
+
+describe("turn host pool protocol, tool turns against a scripted API", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "tool-write": [
+        { text: "writing", tools: [{ name: "write_file", input: { path: "sub/out.txt", content: "hello\nworld\n" } }] },
+        { text: "all written" },
+      ],
+      "tool-read": [
+        { tools: [{ name: "read_file", input: { path: "in.txt", offset: 2, limit: 1 } }] },
+        { text: "read it" },
+      ],
+      "tool-edit": [
+        { tools: [{ name: "edit_file", input: { path: "e.txt", old: "beta", new: "BETA" } }] },
+        { tools: [{ name: "edit_file", input: { path: "e.txt", old: "missing", new: "x" } }] },
+        { text: "edited" },
+      ],
+      "tool-unknown": [
+        { tools: [{ name: "no_such_tool", input: {} }] },
+        { text: "gave up on it" },
+      ],
+      "tool-escape": [
+        { tools: [{ name: "read_file", input: { path: "../../etc/hostname" } }, { name: "write_file", input: { path: "/etc/topics-contract-nope", content: "x" } }] },
+        { text: "refused" },
+      ],
+      "tool-ask": [
+        { tools: [{ name: "write_file", input: { path: "no.txt", content: "x" } }, { name: "read_file", input: { path: "yes.txt" } }] },
+        { text: "described" },
+      ],
+      "tool-steer": [
+        { tools: [{ name: "write_file", input: { path: "s.txt", content: "s" } }], holdMs: 500 },
+        { text: "steered ok" },
+      ],
+      "tool-two": [
+        { tools: [{ name: "write_file", input: { path: "a.txt", content: "A" } }, { name: "write_file", input: { path: "b.txt", content: "B" } }] },
+        { text: "both" },
+      ],
+      slow: [{ textPieces: 80, pieceMs: 100 }],
+      "retry-ok": [{ text: "after the retry", failFirst: { status: 529, times: 2 } }],
+      "retry-400": [{ text: "never", failFirst: { status: 400, times: 5, body: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "bad request" } }) } }],
+      "retry-abort": [{ text: "never", failFirst: { status: 529, times: 50 } }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const workspace = () => realpathSync(mkdtempSync(join(tmpdir(), "turn-host-ws-")));
+  const finish = async (h: ReturnType<typeof startHost>, id = "t1") => {
+    await h.until(() => h.of(id).includes("\x01exit 0"));
+    const ev = events(h.of(id));
+    h.close();
+    await h.child.exited;
+    return ev;
+  };
+
+  test("a tool round: announce, args, exec, result, then the next round answers; the file is written", async () => {
+    const ws = workspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool01", "tool-write", ws)}`);
+    const ev = await finish(h);
+    const names = ev.map((e) => e.e as string);
+    const order = ["tool_start", "tool_args", "tool_exec", "tool_result"].map((n) => names.indexOf(n));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(ev.find((e) => e.e === "tool_start")!.name).toBe("write_file");
+    expect(ev.find((e) => e.e === "tool_args" && !e.partial)!.args).toEqual({ path: "sub/out.txt", content: "hello\nworld\n" });
+    expect(resultsOf(ev).length).toBe(1);
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+    expect(readFileSync(join(ws, "sub/out.txt"), "utf8")).toBe("hello\nworld\n");
+    expect(names.filter((n) => n === "usage").length).toBe(2);
+    expect(names.filter((n) => n === "done" || n === "error" || n === "aborted")).toEqual(["done"]);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("all written");
+    expect(names.at(-1)).toBe("end");
+  }, 40_000);
+
+  test("the history comes back with the tool_use, its tool_result and the final answer, in the API's shape", async () => {
+    const ws = workspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool02", "tool-write", ws)}`);
+    const end = (await finish(h)).at(-1)!;
+    const hist = end.history as Array<{ role: string; content: Array<Record<string, unknown>> | string }>;
+    expect(hist.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    const asst = hist[1]!.content as Array<Record<string, unknown>>;
+    expect(asst.map((b) => b.type)).toEqual(["text", "tool_use"]);
+    expect(asst[1]).toEqual({ type: "tool_use", id: expect.any(String), name: "write_file", input: { path: "sub/out.txt", content: "hello\nworld\n" } });
+    const res = hist[2]!.content as Array<Record<string, unknown>>;
+    expect(res[0]!.type).toBe("tool_result");
+    expect(res[0]!.tool_use_id).toBe(asst[1]!.id);
+    expect(typeof res[0]!.content).toBe("string");
+    expect(res[0]!.is_error).toBeUndefined();
+    expect(hist[3]!.content).toEqual([{ type: "text", text: "all written" }]);
+    // The request of round 2 carried the result, and the tools went with every request.
+    const req = fake.requests.filter((r) => r.scen === "tool-write").at(-1)!;
+    expect(req.round).toBe(1);
+  }, 40_000);
+
+  test("read_file numbers the lines and honours offset and limit", async () => {
+    const ws = workspace();
+    writeFileSync(join(ws, "in.txt"), "one\ntwo\nthree\n");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool03", "tool-read", ws)}`);
+    const ev = await finish(h);
+    expect(resultsOf(ev)[0]!.r).toBe("     2\ttwo");
+  }, 40_000);
+
+  test("edit_file replaces once; a miss is an error result the model reads, and the turn goes on", async () => {
+    const ws = workspace();
+    writeFileSync(join(ws, "e.txt"), "alpha beta gamma");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool04", "tool-edit", ws)}`);
+    const ev = await finish(h);
+    expect(readFileSync(join(ws, "e.txt"), "utf8")).toBe("alpha BETA gamma");
+    const r = resultsOf(ev);
+    expect(r.length).toBe(2);
+    expect(r[0]!.r).toBe("modificato e.txt");
+    expect(r[1]!.err).toBe(true);
+    expect(String(r[1]!.r)).toContain("non trovato");
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("an unknown tool is an error result, not a dead turn", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool05", "tool-unknown", workspace())}`);
+    const ev = await finish(h);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "tool sconosciuto: no_such_tool", err: true });
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("gave up on it");
+  }, 40_000);
+
+  test("paths outside the workspace are refused as results", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool06", "tool-escape", workspace())}`);
+    const ev = await finish(h);
+    const r = resultsOf(ev);
+    expect(r.length).toBe(2);
+    for (const x of r) { expect(x.err).toBe(true); expect(String(x.r)).toContain("percorso fuori dalla workspace"); }
+    expect(existsSync("/etc/topics-contract-nope")).toBe(false);
+  }, 40_000);
+
+  test("in ask mode a write is denied with the reason and a read still runs", async () => {
+    const ws = workspace();
+    writeFileSync(join(ws, "yes.txt"), "y");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool07", "tool-ask", ws, { autonomy: "ask" })}`);
+    const ev = await finish(h);
+    const r = resultsOf(ev);
+    expect(r[0]!.err).toBe(true);
+    expect(String(r[0]!.r)).toContain("chiedi prima");
+    expect(existsSync(join(ws, "no.txt"))).toBe(false);
+    expect(r[1]!.r).toBe("     1\ty");
+  }, 40_000);
+
+  test("two calls in one round both run, in order, and both results go back in one user message", async () => {
+    const ws = workspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool08", "tool-two", ws)}`);
+    const ev = await finish(h);
+    expect(readFileSync(join(ws, "a.txt"), "utf8")).toBe("A");
+    expect(readFileSync(join(ws, "b.txt"), "utf8")).toBe("B");
+    const hist = ev.at(-1)!.history as Array<{ role: string; content: Array<{ type: string }> }>;
+    expect(hist[2]!.content.map((b) => b.type)).toEqual(["tool_result", "tool_result"]);
+  }, 40_000);
+
+  test("a steer that arrives during a tool round is taken at the boundary: journaled, and in the next request", async () => {
+    const ws = workspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${toolSpec("topic:tool09", "tool-steer", ws)}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"tool_start"')));
+    h.send(`t1\t${JSON.stringify({ t: "steer", item: { id: "s1", text: "also do the dishes" } })}`);
+    const ev = await finish(h);
+    const steered = ev.find((e) => e.e === "steered");
+    expect(steered).toBeDefined();
+    expect((steered!.items as Array<{ id: string }>)[0]!.id).toBe("s1");
+    expect(ev.at(-1)!.steerLeft).toBeUndefined();
+    const req = fake.requests.filter((r) => r.scen === "tool-steer").at(-1)!;
+    expect(JSON.stringify(req.messages.at(-1))).toContain("also do the dishes");
+  }, 40_000);
+
+  test("a steer that arrives after the last round is handed back in end.steerLeft", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:tool10", "slow")}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"text"')));
+    h.send(`t1\t${JSON.stringify({ t: "steer", item: { id: "s2", text: "late" } })}`);
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finish(h);
+    expect((ev.at(-1)!.steerLeft as Array<{ id: string }>)[0]!.id).toBe("s2");
+  }, 40_000);
+
+  test("a 529 is retried with backoff, announced as retry events, and the round then succeeds", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:retry01", "retry-ok")}`);
+    const ev = await finish(h);
+    const retries = ev.filter((e) => e.e === "retry").map((e) => e.info as { attempt: number; maxAttempts: number; delayMs: number; reason: string });
+    expect(retries.length).toBe(2);
+    expect(retries.map((r) => r.attempt)).toEqual([1, 2]);
+    expect(retries[0]!.reason).toBe("API 529");
+    expect(retries[0]!.maxAttempts).toBe(28);
+    expect(retries[0]!.delayMs).toBeGreaterThanOrEqual(375);
+    expect(retries[0]!.delayMs).toBeLessThanOrEqual(500);
+    expect(retries[1]!.delayMs).toBeGreaterThanOrEqual(750);
+    expect(textOf2(ev)).toBe("after the retry");
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a 400 is not retried: the turn ends with an error naming the status", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:retry02", "retry-400")}`);
+    const ev = await finish(h);
+    expect(ev.filter((e) => e.e === "retry")).toEqual([]);
+    const err = ev.find((e) => e.e === "error")!;
+    expect(String(err.msg)).toContain("400");
+    expect(String(err.msg)).toContain("bad request");
+  }, 40_000);
+
+  test("a Stop during the backoff wait ends the turn aborted at once, not after the wait", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:retry03", "retry-abort")}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"retry"')));
+    const t0 = Date.now();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finish(h);
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(ev.map((e) => e.e)).toContain("aborted");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
   }, 40_000);
 });
