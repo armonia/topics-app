@@ -135,7 +135,7 @@ test.describe("Board question deck", () => {
       const sessionKey = `topic:${projectTopicId!.slice(0, 8)}`;
       const res = await page.request.post(
         `${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${task.id}/comments`,
-        { data: { content: "Come procedo con il rilancio?", options: ["Rilancialo da solo", "Lo faccio io"] } },
+        { data: { content: "Quale opzione preferisci?", options: ["Opzione alfa", "Opzione beta"] } },
       );
       expect(res.status()).toBe(201);
 
@@ -144,14 +144,14 @@ test.describe("Board question deck", () => {
       await page.getByTestId("kanban-column-in_progress").getByText(text).click();
       const drawer = page.getByTestId("task-detail-drawer");
       const options = drawer.getByTestId("task-question-options");
-      await expect(options.getByRole("button", { name: "Rilancialo da solo", exact: true })).toBeVisible({ timeout: 10000 });
+      await expect(options.getByRole("button", { name: "Opzione alfa", exact: true })).toBeVisible({ timeout: 10000 });
       await page.screenshot({ path: test.info().outputPath(`before-${width}.png`) });
 
-      await options.getByRole("button", { name: "Rilancialo da solo", exact: true }).click();
+      await options.getByRole("button", { name: "Opzione alfa", exact: true }).click();
       const recap = drawer.getByTestId("task-answer-recap");
       await expect(recap).toBeVisible({ timeout: 10000 });
-      await expect(recap.getByTestId("question-answer-question")).toHaveText("Come procedo con il rilancio?");
-      await expect(recap.getByTestId("question-answer-value")).toHaveText("Rilancialo da solo");
+      await expect(recap.getByTestId("question-answer-question")).toHaveText("Quale opzione preferisci?");
+      await expect(recap.getByTestId("question-answer-value")).toHaveText("Opzione alfa");
       await page.screenshot({ path: test.info().outputPath(`after-${width}.png`) });
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
