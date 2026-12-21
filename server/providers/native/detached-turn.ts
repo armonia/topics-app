@@ -70,8 +70,8 @@ export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file
  * release build next to the sources. `TOPICS_NATIVE_HOST=bun` selects the Bun
  * host again, kept as the way back. Rust runs text turns, the file tools,
  * `bash`, `grep`, `glob` and `web_fetch`, images, MCP calls and the Topics
- * tools through the server (`/api/mcp/call`, `/api/topics-tools/call`), the
- * sub-agent tool profile, lifecycle hooks, compaction, the OAuth renewal
+ * tools through the server (`/api/mcp/call`, `/api/topics-tools/call`), MCP
+ * schemas deferred behind `tool_search`, the sub-agent tool profile, lifecycle hooks, compaction, the OAuth renewal
  * (Keychain included) and the delegation counter with its nudge. A Topics tool
  * counts as runnable only in a turn that carries `topics` and lists it in
  * `topicsTools`, the same test the Rust host applies. Still on Bun: a turn

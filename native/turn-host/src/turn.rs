@@ -9,10 +9,10 @@
 //! lifecycle hooks (`hooks.rs`), MCP calls and the Topics tools through the
 //! server and the sub-agent tool profile (`mcp.rs`), images (`images.rs`: read_file, the
 //! history budget, the strip after a 413), and the delegation counter with
-//! its nudge (`delegation.rs`) and the prompt-cache marks (`cache.rs`).
+//! its nudge (`delegation.rs`), the prompt-cache marks (`cache.rs`) and the
+//! deferral of MCP schemas behind `tool_search` (`deferral.rs`).
 //! NOT ported: history repair, the image share of the token
-//! estimate, `tool_search` and the deferral of MCP schemas, the rm guard's
-//! shell parser (only its floor), the live-checkout branch guard,
+//! estimate, the rm guard's shell parser (only its floor), the live-checkout branch guard,
 //! resuming a round cut by `max_tokens`, and the throttled partial
 //! `tool_args`. The server routes here only a turn none of that can touch
 //! (`hostChoice` in `detached-turn.ts`).
@@ -57,8 +57,8 @@ pub enum Control {
 pub type Emit<'a> = &'a mut (dyn FnMut(Value) + Send);
 
 /// The request body of one round (`buildRoundRequest`): the keys in its order,
-/// the system mark set here, the tool and message marks already in place
-/// (`cache::mark_tools`, `cache::mark_history`).
+/// the system and tool marks set here, the message mark already in place
+/// (`cache::mark_history`). The tools are this history's deferred list.
 pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
     let model = spec["model"].as_str().unwrap_or("");
     let (bare, long_window) = match model.strip_suffix(LONG_WINDOW_SUFFIX) {
@@ -85,7 +85,8 @@ pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
     if let Some(o) = cfg.output_config {
         body["output_config"] = o;
     }
-    let tools = crate::mcp::offered_tools(spec);
+    let mut tools = crate::deferral::offer(spec, history);
+    crate::cache::mark_list(&mut tools);
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
@@ -506,15 +507,16 @@ async fn agent_loop(
             if let Some(cause) = ctl.aborted() {
                 break 'turn Ending::Aborted { text: final_text, cause };
             }
-            // Per round, as `overheadCharsFor`: a refreshed MCP list, and the tool
-            // mark the previous round left, count from the round after.
-            let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &crate::mcp::offered_tools(spec));
+            // Per round, as `overheadCharsFor`: a refreshed MCP list, a schema the
+            // history loaded, and the tool mark the previous round left, count
+            // from the round after; a deferred schema never does.
+            let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &crate::deferral::offer(spec, &history));
             // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
             crate::images::enforce_budget(&mut history);
             window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
             let sent = compaction::estimate_chars(&history, overhead);
             // After the estimate, as `buildRoundRequest` runs after it.
-            crate::cache::mark_tools(spec);
+            crate::cache::mark_tools(spec, &history);
             crate::cache::mark_history(&mut history);
             let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
                 Ok(r) => r,
@@ -558,7 +560,9 @@ async fn agent_loop(
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
                 // The verdict comes first: a hook speaks after the permission, never instead of it.
-                let denied: Option<String> = (!crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string)).or_else(|| {
+                // `tool_search` loads schemas and runs nothing: the profile already filtered what it searches.
+                let search = name == crate::deferral::TOOL_SEARCH_NAME;
+                let denied: Option<String> = (!search && !crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string)).or_else(|| {
                     if name != "bash" {
                         return None;
                     }
@@ -575,6 +579,8 @@ async fn agent_loop(
                 let mut out = match (&denied, &pre.veto) {
                     (Some(reason), _) => tools::ToolOut::new(reason.clone(), true),
                     (None, Some(reason)) => tools::ToolOut::new(reason.clone(), true),
+                    // The model's own input, as the Bun host passes it: a hook's rewrite reaches only the machine tools.
+                    (None, None) if search => crate::deferral::search(spec, &t["input"]),
                     (None, None) if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
                         ctl.cmd_tx = Some(cmd_tx);
@@ -589,12 +595,12 @@ async fn agent_loop(
                         if let Some(specs) = out.specs {
                             spec["mcpTools"] = specs;
                         }
-                        tools::ToolOut { content: out.content, is_error: out.is_error, images: out.images }
+                        tools::ToolOut { images: out.images, ..tools::ToolOut::new(out.content, out.is_error) }
                     }
                     (None, None) if crate::mcp::is_topics_tool(spec, name) => {
                         let work = crate::mcp::call_topics(spec, name, &input, ctl.abort_tx.subscribe());
                         let out = ctl.pumped(work).await;
-                        tools::ToolOut { content: out.content, is_error: out.is_error, images: out.images }
+                        tools::ToolOut { images: out.images, ..tools::ToolOut::new(out.content, out.is_error) }
                     }
                     (None, None) if name == "grep" => {
                         let work = crate::search::grep(&input, Path::new(&workspace), &home, ctl.abort_tx.subscribe());
@@ -634,7 +640,13 @@ async fn agent_loop(
                 } else {
                     json!({"e":"tool_result","id":id,"r":out.content})
                 });
-                let content = if out.images.is_empty() { Value::String(tools::clip_result(&out.content)) } else { crate::images::tool_result_content(&out.content, &out.images).await };
+                let content = if !out.references.is_empty() {
+                    crate::deferral::reference_blocks(&out.references)
+                } else if out.images.is_empty() {
+                    Value::String(tools::clip_result(&out.content))
+                } else {
+                    crate::images::tool_result_content(&out.content, &out.images).await
+                };
                 let mut block = json!({"type":"tool_result","tool_use_id":id,"content":content});
                 if out.is_error {
                     block["is_error"] = json!(true);

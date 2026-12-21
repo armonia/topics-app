@@ -21,8 +21,7 @@
 //! `images: [{ mediaType, data, label }]` and reach the model as image blocks.
 //! Closing the request stops the tool on the server.
 //!
-//! Not ported: `tool_search` and the deferral of MCP schemas (`tool-deferral.ts`):
-//! every MCP tool of the spec is offered with its full schema.
+//! The deferral of MCP schemas behind `tool_search` lives in `deferral.rs`.
 
 use base64::Engine;
 use serde_json::{json, Value};

@@ -24,11 +24,13 @@ pub struct ToolOut {
     pub is_error: bool,
     /// Images the tool surfaced; they are made safe and attached when the result goes to the model.
     pub images: Vec<crate::images::RawImage>,
+    /// Tools this result loads (`tool_search`): sent as `tool_reference` blocks instead of the text.
+    pub references: Vec<String>,
 }
 
 impl ToolOut {
     pub fn new(content: String, is_error: bool) -> Self {
-        Self { content, is_error, images: Vec::new() }
+        Self { content, is_error, images: Vec::new(), references: Vec::new() }
     }
 }
 
@@ -41,7 +43,7 @@ fn err(content: impl Into<String>) -> ToolOut {
 }
 
 /// The tools `ask` mode lets through (`READ_ONLY` of `permissions.ts`, those this host runs).
-const READ_ONLY: &[&str] = &["read_file", "grep", "glob", "web_fetch"];
+const READ_ONLY: &[&str] = &["read_file", "grep", "glob", "web_fetch", "tool_search"];
 
 /// The verdict of `decide` for the tools this host runs: `ask` mode lets a read through and refuses the rest.
 pub fn denied_by_autonomy(tool: &str, autonomy: &str) -> Option<&'static str> {

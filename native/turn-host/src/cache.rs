@@ -5,14 +5,12 @@
 //! the last loaded tool, the last system block, the last message.
 //!
 //! The marks are set IN PLACE, as the Bun host does: on the spec's tool
-//! entries and on the turn's history. So `end` (history, `warm.tools`) carries
+//! entries (the tools the deferral of MCP schemas makes for a round carry
+//! theirs only in the body, `deferral.rs`) and on the turn's history. So `end` (history, `warm.tools`) carries
 //! them as the Bun host's does, and the next round's overhead estimate counts
 //! the tool mark the previous round left, as `overheadCharsFor` does there.
 
 use serde_json::{json, Value};
-
-/// The tool lists of a spec, in the order the request sends them.
-const TOOL_LISTS: [&str; 2] = ["tools", "mcpTools"];
 
 pub fn mark() -> Value {
     json!({"type":"ephemeral","ttl":"1h"})
@@ -25,27 +23,35 @@ fn strip(block: &mut Value) {
     }
 }
 
-/// `markLastTool`: takes every older mark off the spec's tools, then marks the
-/// last one the request offers that is not deferred (the API refuses a mark on a
-/// deferred tool with a 400).
-pub fn mark_tools(spec: &mut Value) {
-    let mut last = None;
-    for (k, key) in TOOL_LISTS.iter().enumerate() {
-        for (i, t) in spec[key].as_array().into_iter().flatten().enumerate() {
-            // The filter of `mcp::offered_tools`: a tool the profile hides is not sent.
-            let offered = t["name"].as_str().is_none_or(|n| crate::mcp::tool_allowed(spec, n));
-            if offered && t.is_object() && t["defer_loading"] != true {
-                last = Some((k, i));
+/// `markLastTool` reads a tool as loaded when it is an object not deferred
+/// (the API refuses a mark on a deferred tool with a 400).
+fn loaded(t: &Value) -> bool {
+    t.is_object() && t["defer_loading"] != true
+}
+
+/// `markLastTool` on the request's own list: every older mark off, then the
+/// last loaded tool marked.
+pub fn mark_list(tools: &mut [Value]) {
+    tools.iter_mut().for_each(strip);
+    if let Some(t) = tools.iter_mut().filter(|t| loaded(t)).last() {
+        t["cache_control"] = mark();
+    }
+}
+
+/// The same marks kept on the spec's tools, as the Bun host leaves them on its
+/// shared tool objects: the spec tools this round offers lose their mark, and
+/// the last loaded one gets it back when it is a spec tool and not one the
+/// deferral made for the round (`tool_search`, a deferred copy, a stub).
+pub fn mark_tools(spec: &mut Value, history: &[Value]) {
+    let slots = crate::deferral::slots(spec, history);
+    let last = slots.iter().rposition(|s| loaded(crate::deferral::value(spec, s)));
+    for (n, s) in slots.iter().enumerate() {
+        if let Some(t) = crate::deferral::spec_tool_mut(spec, s) {
+            strip(t);
+            if Some(n) == last {
+                t["cache_control"] = mark();
             }
         }
-    }
-    for key in TOOL_LISTS {
-        if let Some(list) = spec.get_mut(key).and_then(Value::as_array_mut) {
-            list.iter_mut().for_each(strip);
-        }
-    }
-    if let Some((k, i)) = last {
-        spec[TOOL_LISTS[k]][i]["cache_control"] = mark();
     }
 }
 
@@ -83,7 +89,9 @@ mod tests {
             "tools":[{"name":"a","cache_control":mark()},{"name":"b"}],
             "mcpTools":[{"name":"mcp__x__c"},{"name":"mcp__x__d","defer_loading":true}],
         });
-        mark_tools(&mut spec);
+        // Both MCP tools called and never referenced: sent loaded, nothing deferred.
+        let history = [json!({"role":"assistant","content":[{"type":"tool_use","name":"mcp__x__c"},{"type":"tool_use","name":"mcp__x__d"}]})];
+        mark_tools(&mut spec, &history);
         assert!(spec["tools"][0].get("cache_control").is_none());
         assert_eq!(spec["mcpTools"][0]["cache_control"], mark());
         assert!(spec["mcpTools"][1].get("cache_control").is_none());
@@ -94,8 +102,19 @@ mod tests {
     #[test]
     fn no_tools_no_mark_and_no_list_invented() {
         let mut spec = json!({"tools":[]});
-        mark_tools(&mut spec);
+        mark_tools(&mut spec, &[]);
         assert_eq!(spec, json!({"tools":[]}));
+    }
+
+    #[test]
+    fn with_deferred_schemas_tool_search_carries_the_mark_and_the_spec_keeps_none() {
+        let mut spec = json!({"tools":[{"name":"a","cache_control":mark()}],"mcpTools":[{"name":"mcp__x__c"}]});
+        mark_tools(&mut spec, &[]);
+        assert!(spec["tools"][0].get("cache_control").is_none());
+        let mut tools = crate::deferral::offer(&spec, &[]);
+        mark_list(&mut tools);
+        let marked: Vec<&str> = tools.iter().filter(|t| t.get("cache_control").is_some()).map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(marked, ["tool_search"]);
     }
 
     #[test]

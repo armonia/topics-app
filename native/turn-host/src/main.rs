@@ -13,6 +13,7 @@ mod guards;
 mod hooks;
 mod images;
 mod compaction;
+mod deferral;
 mod delegation;
 mod keychain;
 mod mcp;
