@@ -43,6 +43,12 @@ export interface FakeRound {
    */
   textPieces?: number;
   pieceMs?: number;
+  /**
+   * Answer the first `times` requests that reach this round with a bare HTTP
+   * `status` (and `retry-after` seconds when given), then play the round as
+   * scripted: the API's overload, to see a client try again.
+   */
+  failFirst?: { status: number; times: number; retryAfterSec?: number; body?: string };
 }
 
 /** The text a round with `textPieces` streams, piece by piece. */
@@ -91,6 +97,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): Promise<FakeAnthropic> {
   const requests: FakeAnthropic["requests"] = [];
   const inputDoneAt = new Map<string, number>();
+  const failed = new Map<string, number>();
   let n = 0;
   const server: Server = createServer((req, res) => {
     let raw = "";
@@ -107,6 +114,19 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
       const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[] };
       requests.push(record);
       const spec: FakeRound = scripts[scen]?.[round] ?? { text: scen ? `FINE-${scen}` : "ok" };
+      if (spec.failFirst) {
+        const key = `${scen}:${round}`;
+        const seen = failed.get(key) ?? 0;
+        if (seen < spec.failFirst.times) {
+          failed.set(key, seen + 1);
+          res.writeHead(spec.failFirst.status, {
+            "content-type": "application/json",
+            ...(spec.failFirst.retryAfterSec != null ? { "retry-after": String(spec.failFirst.retryAfterSec) } : {}),
+          });
+          res.end(spec.failFirst.body ?? JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "scripted failure" } }));
+          return;
+        }
+      }
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       const write = (s: string) => { try { res.write(s); } catch { /* the client went away */ } };
       write(sse("message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", content: [], model: body.model ?? "fake", usage: { input_tokens: 10, output_tokens: 0 } } }));
