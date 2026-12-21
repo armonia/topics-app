@@ -27,6 +27,7 @@ import { homedir } from "node:os";
 import { gatewayHttpHandler } from "../mcp/gateway";
 import { readGatewaySettings, writeGatewaySettings, type GatewaySettings } from "../mcp/gateway/config";
 import { executeTopicsTool, type TopicsToolContext } from "../providers/native/topics-tools";
+import { loadSkill } from "../providers/native/tools";
 import { topicsAppBaseUrl } from "../providers/claude-code-session";
 import { topicsHome } from "../services/daemon-state";
 import { SSE_PING_MS } from "../lib/sse-ping";
@@ -74,7 +75,8 @@ function registryAgents(): Array<{ id: string; name: string }> {
   return readAgents(registryHome(), (p) => p.replace(/^~(?=\/|$)/, homedir())).map((a) => ({ id: a.id, name: a.name }));
 }
 
-export function createMcpRouter(ctx: AppContext): RouteHandler {
+/** `home`: where `/api/skills/load` reads the skills; this machine's home when absent (tests pass a scratch one). */
+export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): RouteHandler {
   const { json, readJSON, errorResponse } = ctx;
 
   return async (req: Request, url: URL, pathname: string, method: string): Promise<Response | null> => {
@@ -164,6 +166,23 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
         ...(typeof body.profile === "string" ? { profile: body.profile } : {}),
       };
       return heldJson(req, async (signal) => ({ result: await executeTopicsTool(name, input, topics, signal) }));
+    }
+    /**
+     * The `skill` tool's body, for the Rust turn host (`native/turn-host/src/mcp.rs`).
+     * Its own route rather than `/api/topics-tools/call`: a skill is a coding
+     * tool, not a `TOOL_HANDLERS` entry, and needs no session or profile. The
+     * Bun host runs the same `loadSkill` in-process, so the name gate of
+     * `slash-command-source.ts` and the answer's bytes are shared. `cwd` is the
+     * turn's workspace, the Bun host's own cwd. Same token and answer shape as
+     * `/api/mcp/call`.
+     */
+    if (pathname === "/api/skills/load" && method === "POST") {
+      if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
+      const body = await readJSON(req) as { name?: unknown; cwd?: unknown } | null;
+      if (!body || typeof body !== "object") return errorResponse(400, "a JSON object is required");
+      // The model's `name` as it came, any type: the Bun host words a wrong one the same way.
+      const cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : undefined;
+      return json({ result: loadSkill(body.name, { home: opts.home, cwd }) });
     }
     /**
      * The agents' tools as one inventory (MCP, skills, CLIs), for the user menu

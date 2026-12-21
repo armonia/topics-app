@@ -1,15 +1,14 @@
 //! The file tools of the native runtime (`read_file`, `write_file`,
-//! `edit_file`), and the permission gate in front of them. Port of the
-//! matching arms of `executeTool` (`tools.ts`) and of `decide`
+//! `edit_file`), `todo_write`, and the permission gate in front of them. Port
+//! of the matching arms of `executeTool` (`tools.ts`) and of `decide`
 //! (`permissions.ts`). Messages are byte for byte the Bun host's: the model
 //! reads them, and the contract compares them.
 //!
 //! Elsewhere: `bash` (`bash.rs`), `grep` and `glob` (`search.rs`), `web_fetch`
-//! (`web.rs`); an image read hands its bytes to `images.rs`. Not ported: the
-//! Topics tools, `todo_write`, `skill`, and the extra write
+//! (`web.rs`); the Topics tools and `skill` go through the server (`mcp.rs`);
+//! an image read hands its bytes to `images.rs`. Not ported: the extra write
 //! roots of `native-write-roots.json` (a write outside the workspace and the
-//! OS scratch directory is refused here). `hostChoice` sends a turn here only
-//! when every tool it carries is in `SUPPORTED`.
+//! OS scratch directory is refused here).
 
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
@@ -43,7 +42,7 @@ fn err(content: impl Into<String>) -> ToolOut {
 }
 
 /// The tools `ask` mode lets through (`READ_ONLY` of `permissions.ts`, those this host runs).
-const READ_ONLY: &[&str] = &["read_file", "grep", "glob", "web_fetch", "tool_search"];
+const READ_ONLY: &[&str] = &["read_file", "grep", "glob", "todo_write", "web_fetch", "tool_search"];
 
 /// The verdict of `decide` for the tools this host runs: `ask` mode lets a read through and refuses the rest.
 pub fn denied_by_autonomy(tool: &str, autonomy: &str) -> Option<&'static str> {
@@ -245,12 +244,46 @@ fn edit_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
     }
 }
 
+/// `String.prototype.trim`: Unicode white space and line ends, plus the BOM, but not U+0085.
+fn js_trim(s: &str) -> &str {
+    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
+
+/// The plan is the result: nothing is written or run. The list reaches the
+/// transcript as the call's input, where the client renders it; this only
+/// refuses a shape that would render as an empty card and answers a tally.
+fn todo_write(input: &Value) -> ToolOut {
+    let raw = match input["todos"].as_array() {
+        Some(list) if !list.is_empty() => list,
+        _ => return err("`todos` must be a non-empty array of {content, status}"),
+    };
+    let mut statuses: Vec<String> = Vec::with_capacity(raw.len());
+    for t in raw {
+        let content = string_arg(&t["content"]);
+        let content = js_trim(&content);
+        let status = string_arg(&t["status"]);
+        if content.is_empty() {
+            return err("every todo needs a non-empty `content`");
+        }
+        if !["pending", "in_progress", "completed"].contains(&status.as_str()) {
+            return err(format!("unknown status \"{status}\" for \"{content}\": use pending, in_progress or completed"));
+        }
+        statuses.push(status);
+    }
+    let n = |s: &str| statuses.iter().filter(|x| x.as_str() == s).count();
+    let running = n("in_progress");
+    // More than one step in progress is said, not refused: the point is focus, not validity.
+    let note = if running > 1 { format!(" ({running} at once: keep one)") } else { String::new() };
+    ok(format!("plan updated: {} done, {running} in progress{note}, {} pending, {} total", n("completed"), n("pending"), statuses.len()))
+}
+
 /// Runs one tool. Errors come back as results, never as a failure of the turn.
 pub fn execute(name: &str, input: &Value, workspace: &Path, home: &Path) -> ToolOut {
     match name {
         "read_file" => read_file(input, workspace, home),
         "write_file" => write_file(input, workspace, home),
         "edit_file" => edit_file(input, workspace, home),
+        "todo_write" => todo_write(input),
         other => err(format!("tool sconosciuto: {other}")),
     }
 }
@@ -359,6 +392,19 @@ mod tests {
         assert!(denied_by_autonomy("write_file", "ask").unwrap().contains("chiedi prima"));
         assert!(denied_by_autonomy("write_file", "auto-apply").is_none());
         assert!(denied_by_autonomy("edit_file", "yolo").is_none());
+    }
+
+    #[test]
+    fn todo_write_tallies_the_plan_and_refuses_an_empty_card() {
+        let (_d, w) = ws();
+        let run = |input: Value| execute("todo_write", &input, &w, &w);
+        let plan = json!({"todos":[{"content":" a ","status":"completed"},{"content":"b","status":"in_progress"},{"content":"c","status":"in_progress"},{"content":"d","status":"pending"}]});
+        assert_eq!(run(plan).content, "plan updated: 1 done, 2 in progress (2 at once: keep one), 1 pending, 4 total");
+        assert_eq!(run(json!({"todos":[]})).content, "`todos` must be a non-empty array of {content, status}");
+        assert!(run(json!({})).is_error);
+        assert_eq!(run(json!({"todos":[{"content":"\u{feff} ","status":"pending"}]})).content, "every todo needs a non-empty `content`");
+        assert_eq!(run(json!({"todos":[{"content":"x","status":"done"}]})).content, "unknown status \"done\" for \"x\": use pending, in_progress or completed");
+        assert!(denied_by_autonomy("todo_write", "ask").is_none());
     }
 
     #[test]

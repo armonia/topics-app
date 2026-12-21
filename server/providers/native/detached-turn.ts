@@ -59,36 +59,21 @@ export function hostPool(env: Record<string, string | undefined> = process.env, 
 }
 
 /**
- * The tools the Rust host runs (`native/turn-host/src/tools.rs`). A turn that
- * carries any other goes to Bun: the host cannot hand a turn over mid-way.
- */
-export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file", "bash", "grep", "glob", "web_fetch"]);
-
-/**
- * WHICH HOST RUNS A TURN (cards 735db2e7, 7e654d95). The Rust host is the
- * default (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
- * release build next to the sources. `TOPICS_NATIVE_HOST=bun` selects the Bun
- * host again, kept as the way back. Rust runs text turns, the file tools,
- * `bash`, `grep`, `glob` and `web_fetch`, images, MCP calls and the Topics
- * tools through the server (`/api/mcp/call`, `/api/topics-tools/call`), MCP
- * schemas deferred behind `tool_search`, the sub-agent tool profile, lifecycle hooks, compaction, the OAuth renewal
- * (Keychain included) and the delegation counter with its nudge. A Topics tool
- * counts as runnable only in a turn that carries `topics` and lists it in
- * `topicsTools`, the same test the Rust host applies. Still on Bun: a turn
- * that carries any other tool outside `RUST_TOOLS`, and no binary on disk. The
- * Rust hosts pool under their own key, so the two kinds never share a process.
+ * WHICH HOST RUNS A TURN (cards 735db2e7, 7e654d95). Every turn goes to the
+ * Rust host (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
+ * release build next to the sources. It runs every tool the provider offers:
+ * the coding tools (`todo_write` included), and through the server the MCP
+ * calls (`/api/mcp/call`), the Topics tools (`/api/topics-tools/call`) and
+ * `skill` (`/api/skills/load`). The one case left on Bun is no binary on disk.
+ * The Rust hosts pool under their own key, so the two kinds never share a
+ * process.
  */
 export function hostChoice(
-  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "topicsTools" | "delegation" | "history">>,
   env: Record<string, string | undefined> = process.env,
   exists: (path: string) => boolean = existsSync,
 ): { cliPath: string; args: string[]; poolKey: string } {
-  const bun = { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
-  if (env.TOPICS_NATIVE_HOST === "bun") return bun;
-  const topicsTool = (name: string) => !!spec.topics && (spec.topicsTools ?? []).includes(name);
-  if ((spec.tools ?? []).some((t) => !RUST_TOOLS.has(t.name) && !topicsTool(t.name))) return bun;
   const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
-  return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;
+  return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
 }
 
 export interface DetachedTurnResult {
@@ -279,7 +264,7 @@ export async function runDetachedTurn(
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(extra.env ?? process.env)) if (typeof v === "string") env[k] = v;
   try {
-    const host = hostChoice(spec, env);
+    const host = hostChoice(env);
     await client.spawn(id, { cliPath: host.cliPath, args: host.args, cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env, host.poolKey) });
     client.write(id, JSON.stringify(spec) + "\n");
     f.armReconnect();

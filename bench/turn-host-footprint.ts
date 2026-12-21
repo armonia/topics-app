@@ -9,7 +9,7 @@
  * has loaded the tool loop before it is sampled.
  *
  * Same broker, same pool share (`TOPICS_NATIVE_HOST_POOL_MAX`), same scripted
- * API and the same turns; only `TOPICS_NATIVE_HOST` changes. Sums the memory of
+ * API and the same turns; only the host binary changes (none found = Bun). Sums the memory of
  * the distinct host processes (Linux: PSS from /proc, shared pages counted once;
  * macOS: phys_footprint from `footprint -p`, RSS only if that fails, and then
  * the output says so; elsewhere RSS from `ps`) and
@@ -103,7 +103,8 @@ function processName(pid: number): string {
 
 async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: number; cpuS: number; kinds: string; alive: number; served: number }> {
   delete process.env.TOPICS_NATIVE_HOST_POOL;
-  process.env.TOPICS_NATIVE_HOST = host;
+  // Bun runs a turn only when no Rust binary is found: point at one that does not exist.
+  process.env.TOPICS_NATIVE_HOST_BIN = host === "bun" ? join(tmpdir(), "no-turn-host-binary") : "";
   const keys = Array.from({ length: N }, (_, i) => `topic:bench${host}${String(i).padStart(3, "0")}`);
   const noop = { onTextDelta() {}, onToolStart() {}, onToolResult() {}, onDone() {}, onError() {}, onAborted() {} };
   let settled = 0;
