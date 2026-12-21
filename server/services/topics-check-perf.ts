@@ -180,7 +180,7 @@ export type GhRun = (args: string[]) => Promise<string>;
 
 /**
  * The speed checks of the CI that ran on the last push to main and said so when they did not measure
- * (a `::warning` whose title says «non misurato» or «non eseguito»). `repo` empty = off.
+ * (a `::warning` whose title says "not measured" or "not run", in the CI's Italian wording). `repo` empty = off.
  */
 export async function ciAbstentions(repo: string, gh: GhRun): Promise<PerfFinding[]> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return [];
