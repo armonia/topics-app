@@ -18684,6 +18684,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50703992028",
       "shard": "1",
       "at": "2026-12-21T01:22:39.680Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "2",
+      "at": "2026-12-21T01:42:12.753Z"
+    },
+    {
+      "file": "automations.spec.ts",
+      "title": "votes, notes, a silence and «Risolvi tu» reach the hub and are read back",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: getByTestId('automation-detail').getByTestId('automation-run-cost').first()\nExpected: \"2 agenti · 0,42% della settimana\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for getByTestId('automation-detail').getByTestId('automation-run-cost').first()",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "3",
+      "at": "2026-12-21T01:38:28.039Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"cce09758-edcb-4a08-ab5a-12bed73df5c8\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797816624796\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "3",
+      "at": "2026-12-21T01:38:28.039Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"868a0458-04ae-4614-b832-1635e0df6a37\"\nReceived string:        \"{\\\"e42cbfd1-4669-4830-86f6-9ea381bd4f6f\\\":{\\\"id\\\":\\\"e42cbfd1-4669-4830-86f6-9ea381bd4f6f\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:e42cbfd1\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-21T01:25:30.286Z\\\",\\\"updatedAt\\\":\\\"2026-12-21T01:25:30.286Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"faa16d02-eb20-4eb8-b60d-36df396b…",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "1",
+      "at": "2026-12-21T01:37:52.105Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "1",
+      "at": "2026-12-21T01:37:52.105Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "asker alive: reload, the panel is still there, the answer is the tool's result",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "1",
+      "at": "2026-12-21T01:37:52.105Z"
+    },
+    {
+      "file": "chat-native-tool-phases.spec.ts",
+      "title": "a question answered in another window before its row reaches the sender is not asked again there",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: locator('[data-testid^=\"tool-call-row-\"]').nth(1)\nExpected: \"running\"\nTimeout: 3000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 3000ms\n  - waiting for locator('[data-testid^=\"tool-call-row-\"]').nth(1)\n\n\nsender timeline:\n     0 ms  ws  stream:tool_call _0_0_7 pending\n    11 ms  ws  stream:tool_call _0_0_7 pending\n    11 ms  ws  stream:tool_call _0_0_7 pending\n    11 ms  ws  stream:tool_call _0_1_7 pending\n    12 ms  ws  stream:tool_call _0_1_7 pending\n    54 ms  ws  stream:tool_call _0_0_7 r…",
+      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
+      "shard": "5",
+      "at": "2026-12-21T01:44:05.243Z"
     }
   ]
 }
