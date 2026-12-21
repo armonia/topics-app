@@ -391,7 +391,14 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           && isThreadSpeech(previous.comment);
         // The answer to a question of the card reads «question -> choice», as in
         // the chat, never the bare words of the option.
-        const answered = answeredQuestionOf(previous?.source === 'comment' ? previous.comment : null, item.comment);
+        // Status changes and session steps can sit between the question and the
+        // answer, so look back to the last spoken comment, not the previous row.
+        let asked: TaskComment | null = null;
+        for (let i = index - 1; i >= 0; i--) {
+          const earlier = timeline[i];
+          if (earlier.source === 'comment' && isThreadSpeech(earlier.comment)) { asked = earlier.comment; break; }
+        }
+        const answered = answeredQuestionOf(asked, item.comment);
         if (answered) return <div key={item.id} className="pl-1 text-compact"><RecapLine testId="task-answer-recap" question={stripMarkdown(answered.question)} answer={stripMarkdown(answered.answer)} /></div>;
         if (foldedDeliveryNotes.has(item.id)) return (
           <details key={item.id} data-testid="task-delivery-note" className="group rounded border border-app-border-subtle">

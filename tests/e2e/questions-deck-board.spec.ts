@@ -138,10 +138,14 @@ test.describe("Board question deck", () => {
         { data: { content: "Quale opzione preferisci?", options: ["Opzione alfa", "Opzione beta"] } },
       );
       expect(res.status()).toBe(201);
+      // The agent asks and then goes to review: a status step sits between the
+      // question and the answer, and the recap must still pair them.
+      const toReview = await page.request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${task.id}`, { data: { status: "review" } });
+      expect(toReview.ok()).toBe(true);
 
       await page.goto("/");
       await openProjectBoard(page);
-      await page.getByTestId("kanban-column-in_progress").getByText(text).click();
+      await page.getByTestId("kanban-column-review").getByText(text).click();
       const drawer = page.getByTestId("task-detail-drawer");
       const options = drawer.getByTestId("task-question-options");
       await expect(options.getByRole("button", { name: "Opzione alfa", exact: true })).toBeVisible({ timeout: 10000 });
