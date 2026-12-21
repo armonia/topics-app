@@ -268,7 +268,7 @@ of it:
 
 - **While the parent's turn is in flight** (409), the result SHALL wait for
   that turn to end.
-- **Results arriving within 2 s** of one another SHALL wake the parent once.
+- **Completed results** SHALL wait for a quiet stretch of 3 minutes without a new one (never more than 15 minutes after the first) and wake the parent once. A failed or unfinished result, or one that ends with a question, goes after 2 s and takes the waiting ones with it. A calm result that names a card whose outcome the chat is about to receive (still queued, or delivered less than 3 minutes ago) SHALL add no turn of its own: it lands as a row.
 - **The child's text is untrusted data.** It SHALL be wrapped in a
   `<subagent-result agent="…" status="…">` envelope with control tags
   neutralised (`<` becomes `<\`).
@@ -291,9 +291,9 @@ is dropped.
 - **THEN** no second turn SHALL start while the first is open
 - **AND** the result SHALL be sent when that turn ends
 
-#### Scenario: two children finishing together wake the parent once
-- **GIVEN** two children of one idle parent whose turns end 1 s apart
-- **THEN** one wake SHALL carry both results
+#### Scenario: children finishing close together wake the parent once
+- **GIVEN** five children of one idle parent whose turns end 60 s apart
+- **THEN** one wake SHALL carry all the results
 
 #### Scenario: a board card that ended its turn on a working child waits for it
 - **GIVEN** a dispatched card whose agent ended its turn while a `spawn_agent` child of its session still works
