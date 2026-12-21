@@ -142,7 +142,11 @@ test.describe.serial("Permission policy", () => {
 
     // Override from the topic's settings (context menu on its tab).
     // The permalink makes its own pane id, so the tab is found by its title.
-    await page.locator('[data-testid^="pane-tab-"]').filter({ hasText: topicName }).first().click({ button: "right" });
+    // `[data-pane-id]` sits only on the tab element itself; the `pane-tab-` prefix
+    // also matches its inner slots (slot, label, agents, stop), not the tab.
+    const tab = page.locator('[data-pane-id]').filter({ hasText: topicName }).first();
+    await expect(tab).toBeVisible({ timeout: 10_000 });
+    await tab.click({ button: "right" });
     await page.getByTestId("tab-sheet-chat-settings").click();
     const radios = page.getByRole("radiogroup", { name: IT["permissionPolicy.topic.title"] });
     await expect(radios).toBeVisible({ timeout: 10_000 });
