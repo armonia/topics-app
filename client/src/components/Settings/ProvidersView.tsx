@@ -12,8 +12,8 @@
  * The card's button and its action are SIBLINGS: nothing interactive inside
  * anything interactive (A11Y-01).
  */
-import { SessionDefaultsSection } from './SessionDefaultsSection';
 import { useId } from 'react';
+import { Button } from '../../ui/primitives/Button';
 import { AlertCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { SEGNALE_ATTESA } from '../Sidebar/chromeSignals';
@@ -69,6 +69,8 @@ export interface ProvidersViewProps {
   onOpen: (card: ProviderCard) => void;
   onAction: (card: ProviderCard) => void;
   onAdd: (what: 'key' | 'endpoint' | 'program') => void;
+  /** The default session profile has its own level: a form of five rows would overflow this list. */
+  onOpenDefaults: () => void;
 }
 
 export function ProvidersView(props: ProvidersViewProps) {
@@ -134,9 +136,6 @@ export function ProvidersView(props: ProvidersViewProps) {
             />
           ))}
         </ul>
-        <div className="mt-2 border-t border-app-border px-2 pt-2">
-          <SessionDefaultsSection />
-        </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-app-border px-1 py-0.5">
         {(['key', 'endpoint', 'program'] as const).map((what) => (
@@ -151,6 +150,16 @@ export function ProvidersView(props: ProvidersViewProps) {
             {tr(`ai.providers.add.${what}`)}
           </button>
         ))}
+        <Button
+          variant="ghost"
+          size="sm"
+          testId="providers-open-defaults"
+          className="ml-auto coarse:h-11"
+          trailing={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+          onClick={props.onOpenDefaults}
+        >
+          {tr('sessionDefaults.title')}
+        </Button>
       </div>
     </div>
   );

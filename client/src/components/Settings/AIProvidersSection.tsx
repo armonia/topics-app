@@ -28,6 +28,7 @@ import { signInCommand } from '../Shared/ModelSelector/useModelCatalog';
 import { endpointHost, providerCards, type ProviderCard } from './providersModel';
 import { API_PROVIDERS, PROVIDER_MODEL_FIELD, type ApiProviderName } from './providerFormat';
 import { LevelBack, ProvidersView } from './ProvidersView';
+import { SessionDefaultsSection } from './SessionDefaultsSection';
 import { ProviderDetail, type TestResult } from './ProviderDetail';
 import { ApiKeyForm } from './ApiProviderSetup';
 import { EndpointForm } from './DirectEndpointsPanel';
@@ -42,7 +43,8 @@ export interface ProvidersTarget {
 type View =
   | { kind: 'list' }
   | { kind: 'account'; name: string; focus?: 'key' | 'path' }
-  | { kind: 'add'; what: 'key' | 'endpoint' | 'program' };
+  | { kind: 'add'; what: 'key' | 'endpoint' | 'program' }
+  | { kind: 'defaults' };
 
 /** How long a test waits for a fresh snapshot before it reports a timeout. */
 const TEST_WATCHDOG_MS = 15_000;
@@ -359,6 +361,18 @@ export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }
         }}
       />
     );
+  } else if (view.kind === 'defaults') {
+    body = (
+      <div data-testid="providers-defaults-level" className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-1 border-b border-app-border px-1 py-1">
+          <LevelBack label={tr('ai.providers.backToList')} onBack={() => setView({ kind: 'list' })} />
+          <h2 className="min-w-0 flex-1 truncate px-1 text-compact font-semibold text-app-text">{tr('sessionDefaults.title')}</h2>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+          <SessionDefaultsSection />
+        </div>
+      </div>
+    );
   } else if (view.kind === 'add') {
     body = (
       <AddLevel
@@ -389,6 +403,7 @@ export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }
         onOpen={(card) => open(card)}
         onAction={act}
         onAdd={(what) => setView({ kind: 'add', what })}
+        onOpenDefaults={() => setView({ kind: 'defaults' })}
       />
     );
   }
