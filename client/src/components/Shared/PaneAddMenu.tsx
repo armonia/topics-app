@@ -62,6 +62,8 @@ import { useExitGhost } from '../../lib/exitGhost';
 import { buildAddMenuItems, type AddMenuItem } from './addMenuItems';
 import { AddMenuIcon } from './AddMenuIcon';
 import type { PaneType } from '../../types';
+import { getAddableTypesForScope } from '../../state/pane/adapters';
+import { preloadPaneChunks } from '../../state/pane/panePreload';
 
 /** Window event that opens the centered add palette (⌘N — dispatched by
  *  useKeyboardShortcuts). Only instances with `presentation="palette"`
@@ -321,6 +323,16 @@ export function PaneAddMenu({
   const { isMobile, isTouch } = useMobile();
 
   const close = useCallback(() => setOpen(false), []);
+
+  // Warm the lazy chunks of the panes this menu can add, on mount and again
+  // when the menu opens. Without it the first pick (Dashboard) starts the
+  // chunk download after the click and the new pane sits on its fallback
+  // until it lands (~300 ms in the PERF-02 pane-open gesture). `warm` makes
+  // a settled chunk a map lookup, and a failure is reported by the lazy
+  // boundary, so the catch-all here is deliberate.
+  useEffect(() => {
+    void preloadPaneChunks(availableTypes ?? getAddableTypesForScope(scope));
+  }, [open, availableTypes, scope]);
 
   // The pencil's second gesture (A6): held down, it opens the SAME whole menu
   // the tap skips — one gesture per hand, no second list to diverge. The hook
