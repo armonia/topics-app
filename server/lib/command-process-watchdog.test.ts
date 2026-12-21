@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { execSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandArgv, hasCommandShell, jobArgv, WATCHDOG_TERM_HANDLER, WATCHDOG_TICK_SEC } from "./command-process";
