@@ -23,6 +23,6 @@ export const connectionsApi = {
    * (net shim), a paired phone passes with its cookie, an agent gets 403.
    */
   async answer(id: string, answer: ConnectionAnswer): Promise<{ request: ConnectionRequest; connection: ConnectionRow | null }> {
-    return request(`/connection-requests/${encodeURIComponent(id)}/${answer}`, { method: 'POST', body: '{}' });
+    return request(`/connection-requests/${encodeURIComponent(id)}/${answer}`, { method: 'POST', body: '{}', headers: { 'X-Topics-Action-Origin': 'interface' } });
   },
 };
