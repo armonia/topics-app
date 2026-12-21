@@ -1107,6 +1107,8 @@ export async function runAgentTurn(
     deletableFolders: splitErasableFolders(getAppSettings().agentDeletableFolders) };
   let compactedForNextRequest = false;
   let maxTokensRetries = 0;
+  // Prose of rounds cut by the cap and resumed: the final text is all of it, not the last piece.
+  let resumedText = "";
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     if (opts.signal?.aborted) {
@@ -1256,19 +1258,34 @@ export async function runAgentTurn(
         const raised = Math.min(outputCeiling(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
         if (raised > (opts.maxTokens ?? DEFAULT_MAX_TOKENS)) {
           maxTokensRetries++;
+          // The cut calls were already announced at content_block_start and
+          // will never run: close each as an error, or the turn ends with a
+          // green tick on a call nobody executed.
+          for (const t of toolUses) {
+            handler.onToolResult(t.id!, "Tool call discarded: the output token limit cut it off; asking again.", true);
+          }
+          // The prose of the discarded round was already streamed: keep it in
+          // the history and ask the model to go on, so it is not written twice.
+          const kept = round.blocks.filter((b) => b.type === "text" && (b.text ?? "").trim());
           opts.history.pop();
+          if (kept.length > 0) {
+            opts.history.push({ role: "assistant", content: forApi(kept) });
+            opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
+            resumedText += currentText(kept);
+          }
           opts = { ...opts, maxTokens: raised };
           i--; // same round, higher cap
           continue;
         }
       } else if (round.blocks.length > 0) {
         maxTokensRetries++;
+        resumedText += prosaDelGiro;
         opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
         continue;
       }
     }
     if (round.stopReason !== "tool_use" || toolUses.length === 0) {
-      finalText = currentText(round.blocks);
+      finalText = resumedText + currentText(round.blocks);
       const end = roundEnd(round.stopReason, toolUses.length, round.blocks.length, round.stopDetails);
       // IN THE LOG TOO. This death used to leave exactly one line behind —
       // «Empty response» from the route — which named the symptom and not the
