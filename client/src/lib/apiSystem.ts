@@ -309,6 +309,12 @@ export interface AppBehaviorSettings {
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
+  /** The default session profile a new chat starts from. `null` = the
+   *  provider's own default. Its sub-agent model is `taskSubagentModel`. */
+  sessionDefaultProvider: string | null;
+  sessionDefaultModel: string | null;
+  sessionDefaultEffort: string | null;
+  sessionDefaultFast: boolean | null;
   /** JSON list of the names a waits line may carry. `null` = none declared. */
   ownerNames: string | null;
   /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
@@ -384,8 +390,7 @@ export interface SessionDefaultsView {
 
 export const sessionDefaultsApi = {
   async get(projectId: string | null): Promise<SessionDefaultsView> {
-    const q = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
-    return request<SessionDefaultsView>(`/session-defaults${q}`);
+    return request<SessionDefaultsView>(projectId ? `/projects/${encodeURIComponent(projectId)}/session-defaults` : '/session-defaults');
   },
   /** Writes the project's override; a null field falls back to the global one. */
   async updateProject(projectId: string, patch: Partial<SessionDefaults>): Promise<SessionDefaultsView> {

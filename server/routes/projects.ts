@@ -50,6 +50,8 @@ import { projectIdOfFolder } from "../usage/project-folders";
 import { setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
+import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
+import { listProviders } from "../providers";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -554,6 +556,23 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           return errorResponse(409, `slug already in use: ${err.slug}`);
         }
         throw err;
+      }
+    }
+
+    // GET|PUT /api/projects/:id/session-defaults: the project's override of the
+    // default session profile, with the global layer and the two resolved. A
+    // PUT field set to null follows the global layer again.
+    {
+      const params = matchRoute(pathname, "/api/projects/:id/session-defaults");
+      if (params && (method === "GET" || method === "PUT")) {
+        const project = projectStore.get(params.id);
+        if (!project || !visibile(req, project)) return errorResponse(404, "Project not found");
+        if (method === "PUT") {
+          const parsed = parseSessionDefaultsPatch(await readJSON(req), new Set(listProviders().map((p) => p.name)));
+          if (!parsed.ok) return errorResponse(400, parsed.error);
+          writeProjectSessionDefaults(db, params.id, parsed.patch);
+        }
+        return json(sessionDefaultsView(projectSessionDefaults(db, params.id)));
       }
     }
 
