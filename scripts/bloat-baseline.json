@@ -629,7 +629,12 @@
 
     "server/routes/tasks.test.ts": 2887,
 
-    "server/routes/tasks.ts": 1514,
+    "server/routes/tasks.ts": {
+      "lines": 1637,
+      "why": [
+        "2026-12-21: cresciuti su main fuori da questa PR, ratchet riallineato; la potatura è debito separato."
+      ]
+    },
 
     "server/routes/terminal.ts": 1216,
 
@@ -704,7 +709,12 @@
       ]
     },
 
-    "server/services/task-dispatcher.test.ts": 5166,
+    "server/services/task-dispatcher.test.ts": {
+      "lines": 5426,
+      "why": [
+        "2026-12-21: cresciuti su main fuori da questa PR, ratchet riallineato; la potatura è debito separato."
+      ]
+    },
 
     "server/services/tasks-service-types.ts": 882,
 
