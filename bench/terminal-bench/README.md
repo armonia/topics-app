@@ -60,6 +60,13 @@ same `BENCH_JOBS` skips the trials already done.
   single stream at about 300 s (measured: a plain 64k-token stream ends at
   301 s, curl exit 18), which killed the first turn of both arms in the dry run.
   The cap keeps a call under that limit; it is lower than either agent's default.
+  Cause of the cut: the model proxy the tunnel points at (a local usage hub,
+  outside this repo) forwards every request with a fixed total timeout of 300 s,
+  `PROXY_TIMEOUT` at `proxy.rs:17`, applied by `forward()` at `proxy.rs:738-739`
+  in its `sb` module. It is not in the bench path (relay, tunnel) and not in
+  the product. The pilot with default limits needs that constant raised on the
+  machine that runs the hub, or a direct route to the API. The 16000 cap goes
+  away once the native loop resumes after `max_tokens` (task f61606ed).
 - Tokens: Harbor's definition for Claude Code, applied to both. `input_tokens`
   = input + cache read + cache write, `cache_read_tokens` = cache read,
   `output_tokens` = output. Topics reads them from `GET /api/usage/sessions`,
