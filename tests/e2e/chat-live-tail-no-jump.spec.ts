@@ -75,12 +75,6 @@ test.describe("a running shell with a scrolling tail", () => {
             await seedMessage(request, { sessionKey, role: "assistant", content: `${PARAGRAPH}\n\n${PARAGRAPH}\n\n${PARAGRAPH}` });
           }
           await resetPaneStore(request, [topic.id]);
-          // A real send held open: the client is then mid-turn, so what is typed next is queued.
-          await page.route("**/api/chat", async (route) => {
-            if (route.request().method() !== "POST") return route.fallback();
-            await new Promise((r) => setTimeout(r, 60_000));
-            await route.abort();
-          });
           const ws = await interceptWebSocket(page);
           await goToApp(page);
           await page.keyboard.press("Escape");
@@ -91,8 +85,6 @@ test.describe("a running shell with a scrolling tail", () => {
           await expect.poll(() => ws.getByType("subscribe").some(({ direction, data }) => direction === "client" && JSON.parse(data).topicIds?.includes(topic.id))).toBe(true);
 
           const topicId = topic.id;
-          await chatPage.messageInput.fill("go and look for the trades database");
-          await page.keyboard.press("Enter");
           ws.send({ type: "stream:start", sessionKey, topicId, messageId: `m-${Date.now()}` });
           for (const id of ["toolu_a", "toolu_b"]) {
             const cmd = `ls ${id}`;
@@ -109,9 +101,12 @@ test.describe("a running shell with a scrolling tail", () => {
           ws.send({ type: "stream:tool_update", sessionKey, topicId, toolCallId: "toolu_live", partialResult: tailAt(4) });
           await expect(tail).toContainText("Sopra c'è altro output");
 
-          // The report's footer also held a turn typed while the agent worked: it sits UNDER the working row.
-          await chatPage.messageInput.fill("the idea is to do as much as possible in the safest way");
-          await page.keyboard.press("Enter");
+          // The report's footer also held a turn written while the agent worked: it sits UNDER the working row.
+          // Delivered the way another window would (the queue's own `storage` channel), the turn itself being synthetic.
+          await page.evaluate((key) => {
+            const newValue = JSON.stringify([{ id: "queued-1", content: "the idea is to do as much as possible in the safest way", queuedAt: new Date().toISOString() }]);
+            window.dispatchEvent(new StorageEvent("storage", { key: `msgQueue:v2:${key}`, newValue }));
+          }, sessionKey);
           await expect(page.getByTestId("queued-bubble")).toBeVisible({ timeout: 10_000 });
 
           const scroller = page.locator("[data-virtuoso-scroller]").first();
