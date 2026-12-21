@@ -425,7 +425,9 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
                   allowOther={false}
                   disabled={sending || busy || uploading}
                   optionsTestId="task-question-options"
-                  onAnswer={async (answer) => { await answerOption(answer); }}
+                  // The buttons show plain words, the answer sent is the option as written
+                  // (markdown included), so the recap can match it to the question.
+                  onAnswer={async (answer) => { await answerOption(replyOptions[replyOptions.map(stripMarkdown).indexOf(answer)] ?? answer); }}
                 />
               ) : undefined}
               onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
