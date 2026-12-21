@@ -288,6 +288,31 @@ describe("collect: reading real artefacts off a checkout", () => {
     expect(rows.find((r) => r.axis === "Topics idle")?.note).toContain("8 processes");
   });
 
+  test("the first request: an estimate is marked as one, and the references keep their own day", () => {
+    const root = scratch();
+    mkdirSync(join(root, "bench/results"), { recursive: true });
+    writeFileSync(
+      join(root, "bench/results/first-request.json"),
+      JSON.stringify({
+        measured_at: "2026-12-21T10:00:00.000Z",
+        machine: "test box",
+        method: "estimated",
+        native: { total: 23_000, tools: 7_500, system: 400, context: 15_100, tools_deferred: 55 },
+        references: { topics_native_before: 60_600, claude_code_empty_folder: 44_800 },
+      }),
+    );
+    const rows = collect(root).sections.find((s) => s.title.startsWith("THE FIRST REQUEST"))?.rows ?? [];
+    const native = rows.find((r) => r.axis === "Topics native");
+    expect(native?.value).toBe(23_000);
+    expect(native?.kind).toBe("estimated");
+    expect(native?.machine).toBe("test box");
+    const before = rows.find((r) => r.axis === "Topics native before this change");
+    expect(before?.kind).toBe("measured");
+    expect(before?.date).toBe("2026-12-21");
+    expect(before?.note).toContain("not re-run");
+    expect(rows.find((r) => r.axis.startsWith("Codex"))?.kind).toBe("not-measured");
+  });
+
   test("the axes nobody measured are declared even when every artefact is present", () => {
     const rows = collect(scratch()).sections.flatMap((s) => s.rows);
     const linux = rows.find((r) => r.axis.includes("Linux"));

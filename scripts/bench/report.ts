@@ -31,9 +31,11 @@
  */
 
 /** measured: a harness read it. derived: computed here from measured rows.
+ *  estimated: a harness computed it by a declared rule of thumb (tokens as
+ *  characters / 3.5) because the exact counter was not reachable.
  *  constant: a decision in the source, not a stopwatch. not-measured: absent,
  *  and `reason` says why. */
-export type RowKind = "measured" | "derived" | "constant" | "not-measured";
+export type RowKind = "measured" | "derived" | "estimated" | "constant" | "not-measured";
 
 export interface BenchRow {
   /** What is being measured, in the words a reader would use. */
@@ -100,6 +102,7 @@ export function renderValue(row: BenchRow): string {
 export function kindMark(kind: RowKind): string {
   if (kind === "constant") return "const";
   if (kind === "derived") return "derived";
+  if (kind === "estimated") return "est";
   if (kind === "not-measured") return "";
   return "";
 }
