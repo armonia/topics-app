@@ -7,6 +7,7 @@ import { useOpenQuestions } from './useOpenQuestions';
 import { loadAllOpenQuestions, readAllOpenQuestions, setChatOpenQuestions } from '../state/openQuestionsAll';
 import { toolUpdatePatch, withToolUpdate, type ToolUpdateEvent } from './toolUpdatePatch';
 import { patchToolCallInMessages } from './heldToolFacts';
+import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { findDeckAsk, findPendingAsk } from '../state/pendingAsk';
 
 /**
@@ -154,6 +155,36 @@ describe('the whole sequence of card 553cbd7d, row and box together', () => {
     expect(row.answerRelay).toBe('sent');
     expect(findPendingAsk(messages)).toBeNull();
     expect(findDeckAsk(messages)).toBeNull();
+    expect(box.questions).toEqual([]);
+    h.unmount();
+  });
+});
+
+describe('a withdrawal lost with the socket is read again on the re-open', () => {
+  test('the pinned box and the bell drop the question after a reconnect', async () => {
+    let server: OpenQuestion[] = [pinned];
+    openQuestionApi.list = (async () => ({ questions: server })) as typeof openQuestionApi.list;
+    openQuestionApi.listAll = (async () => ({ questions: server })) as typeof openQuestionApi.listAll;
+    const ws = socket();
+    const box = { questions: [] as OpenQuestion[] };
+    const Probe = () => {
+      const { questions } = useOpenQuestions('t1', ws.onMessage);
+      useEffect(() => { box.questions = questions; });
+      return null;
+    };
+    const h = mount(createElement(Probe));
+    loadAllOpenQuestions();
+    await settle();
+    h.rerender();
+    expect(box.questions).toHaveLength(1);
+    expect(readAllOpenQuestions()).toHaveLength(1);
+
+    // The agent withdraws while the socket is down: no frame arrives.
+    server = [];
+    dispatchLifecycle('open');
+    dispatchLifecycle('open');
+    await settle();
+    h.rerender();
     expect(box.questions).toEqual([]);
     h.unmount();
   });

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { OpenQuestion, WSMessage } from '../types';
 import { openQuestionApi } from '../lib/api';
+import { subscribeReconnect } from '../lib/wsFrameBus';
 
 export function useOpenQuestions(
   topicId: string | null,
@@ -24,13 +25,18 @@ export function useOpenQuestions(
   useEffect(() => {
     if (!topicId) return;
     let live = true;
-    const framesAtRead = framesRef.current;
-    openQuestionApi.list(topicId)
-      .then((data) => {
-        if (live && framesRef.current === framesAtRead) setEntry({ topicId, questions: data?.questions ?? [] });
-      })
-      .catch(() => { /* a failed read keeps whatever the socket delivers */ });
-    return () => { live = false; };
+    const read = () => {
+      const framesAtRead = framesRef.current;
+      openQuestionApi.list(topicId)
+        .then((data) => {
+          if (live && framesRef.current === framesAtRead) setEntry({ topicId, questions: data?.questions ?? [] });
+        })
+        .catch(() => { /* a failed read keeps whatever the socket delivers */ });
+    };
+    read();
+    // A withdraw frame sent while the socket was down is lost for good: read again on every re-open.
+    const off = subscribeReconnect(read);
+    return () => { live = false; off(); };
   }, [topicId]);
 
   useEffect(() => {
