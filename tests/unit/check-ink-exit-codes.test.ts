@@ -115,6 +115,9 @@ function measurement(
           "topic-fresh": gesture(30),
           "cmdk-open": gesture(25),
           "cmdk-filter": gesture(35),
+          "menu-open": gesture(20),
+          "pane-open": gesture(30),
+          "board-open": gesture(25),
         }
       : {};
   writeFileSync(
