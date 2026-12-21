@@ -581,6 +581,25 @@ async fn agent_loop(
                         }
                         tools::ToolOut::new(out.content, out.is_error)
                     }
+                    (None, None) if name == "grep" => {
+                        let work = crate::search::grep(&input, Path::new(&workspace), &home, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        tools::ToolOut::new(out.content, out.is_error)
+                    }
+                    (None, None) if name == "glob" => {
+                        // The walk is blocking file-system work: off the reactor, so the other turns keep streaming.
+                        let (input, ws, home, abort) = (input.clone(), workspace.clone(), home.clone(), ctl.abort_tx.subscribe());
+                        let walk = tokio::task::spawn_blocking(move || crate::search::glob(&input, Path::new(&ws), &home, &abort));
+                        match ctl.pumped(walk).await {
+                            Ok(out) => tools::ToolOut::new(out.content, out.is_error),
+                            Err(e) => tools::ToolOut::new(e.to_string(), true),
+                        }
+                    }
+                    (None, None) if name == "web_fetch" => {
+                        let work = crate::web::fetch(&input, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        tools::ToolOut::new(out.content, out.is_error)
+                    }
                     (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
                 };
                 // A `post-tool` hook can add a note to the result the model reads.

@@ -15,10 +15,12 @@ mod compaction;
 mod keychain;
 mod mcp;
 mod retry;
+mod search;
 mod sse;
 mod thinking;
 mod tools;
 mod turn;
+mod web;
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};

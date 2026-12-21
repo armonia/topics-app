@@ -11,7 +11,7 @@
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, COMPACT_AT, COMPACT_TO } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
 import { CODING_TOOLS } from "./tools";
@@ -1409,5 +1409,170 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     expect(ev.map((e) => e.e)).toContain("done");
     expect(ev.at(-1)!.e).toBe("end");
     expect(existsSync(join(home, "turn-end.txt"))).toBe(false);
+  }, 40_000);
+});
+
+/**
+ * SEARCH AND FETCH. `grep` runs `/usr/bin/grep -rn` from a root checked with
+ * its links followed (`search-root.ts`); `glob` walks the tree in-process with
+ * Bun's glob syntax (`glob-files.ts`), never a shell; both stay out of other
+ * apps' data (`protected-app-data.ts`). `web_fetch` reads http(s) only, the
+ * content type deciding how it is read; an answer outside 2xx, or one that is
+ * not text, is an error result.
+ * All three are read-only: `ask` mode lets them run. Same answers, byte for
+ * byte, from either host.
+ *
+ * @covers CCLI-04
+ */
+const SEARCH_TOOLS = CODING_TOOLS.filter((t) => ["grep", "glob", "web_fetch"].includes(t.name));
+
+describe("turn host pool protocol, grep, glob and web_fetch", () => {
+  let fake: FakeAnthropic;
+  let web: ReturnType<typeof Bun.serve>;
+  let base = "";
+  const contentSearch = (input: Record<string, unknown>) => ({ name: "grep", input });
+  const nameSearch = (input: Record<string, unknown>) => ({ name: "glob", input });
+  const fetchUrl = (path: string, extra: Record<string, unknown> = {}) => ({ name: "web_fetch", input: { url: `${base}${path}`, ...extra } });
+  beforeAll(async () => {
+    web = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === "/page") {
+          return new Response(`<html><head><title>The page</title></head><body><h1>Hello</h1><p>Read <a href="/data">the data</a>.</p><script>alert(1)</script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
+        }
+        if (path === "/data") return Response.json({ a: 1, b: [true] });
+        if (path === "/missing") return new Response("no such page", { status: 404 });
+        if (path === "/img") return new Response(Buffer.from(PNG_1X1, "base64"), { headers: { "content-type": "image/png" } });
+        if (path === "/redir") return new Response(null, { status: 302, headers: { location: "/plain" } });
+        if (path === "/plain") return new Response("plain body\n");
+        if (path === "/long") return new Response("y".repeat(5000));
+        return new Response("?", { status: 500 });
+      },
+    });
+    base = `http://127.0.0.1:${web.port}`;
+    fake = await startFakeAnthropic({
+      "search-grep": [{
+        tools: [
+          contentSearch({ pattern: "needle" }),
+          contentSearch({ pattern: "needle", glob: "*.ts" }),
+          contentSearch({ pattern: "absent-word" }),
+          contentSearch({ pattern: "-x" }),
+          contentSearch({ pattern: "x", path: "../.." }),
+          contentSearch({ pattern: "secret", path: "out" }),
+          contentSearch({ pattern: "secret", path: "c" }),
+          contentSearch({ pattern: "x", path: "gone" }),
+        ],
+      }, { text: "searched" }],
+      "search-glob": [{
+        tools: [
+          nameSearch({ pattern: "**/*.ts" }),
+          nameSearch({ pattern: "**/*.js" }),
+          nameSearch({ pattern: "node_modules/**/*.js" }),
+          nameSearch({ pattern: "../*" }),
+          nameSearch({ pattern: "/etc/*" }),
+          nameSearch({ pattern: "$(touch pwned)*" }),
+          nameSearch({ pattern: "*/" }),
+          nameSearch({ pattern: "*.ts", path: "src" }),
+          nameSearch({ pattern: "**/*.ts", path: "c" }),
+        ],
+      }, { text: "found" }],
+      "search-web": [{
+        tools: [
+          fetchUrl("/page"), fetchUrl("/data"), fetchUrl("/missing"), fetchUrl("/img"), fetchUrl("/redir"),
+          { name: "web_fetch", input: { url: "file:///etc/hosts" } }, { name: "web_fetch", input: { url: "nope" } },
+          fetchUrl("/long", { max_chars: 1000 }),
+        ],
+      }, { text: "fetched" }],
+      "search-ask": [{ tools: [contentSearch({ pattern: "needle", glob: "*.ts" }), nameSearch({ pattern: "*.ts" }), fetchUrl("/plain")] }, { text: "read" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); web.stop(true); });
+
+  /**
+   * A workspace with something to find and things a search must not enter: a
+   * media library, a dependency folder, a link out of the workspace and a link
+   * into another app's data under the host's HOME.
+   */
+  function fixture(home: string): string {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "a.ts"), "const needle = 1;\n");
+    writeFileSync(join(ws, "b.md"), "a needle in markdown\n");
+    writeFileSync(join(ws, "-x.txt"), "the -x flag\n");
+    mkdirSync(join(ws, "src", "deep"), { recursive: true });
+    writeFileSync(join(ws, "src", "x.ts"), "export {};\n");
+    writeFileSync(join(ws, "src", "deep", "c.ts"), "export {};\n");
+    mkdirSync(join(ws, "node_modules"));
+    writeFileSync(join(ws, "node_modules", "dep.js"), "module.exports = 1;\n");
+    mkdirSync(join(ws, "Pics.photoslibrary"));
+    writeFileSync(join(ws, "Pics.photoslibrary", "x.txt"), "needle in a photo library\n");
+    writeFileSync(join(ws, "Pics.photoslibrary", "y.ts"), "export {};\n");
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-out-")));
+    writeFileSync(join(outside, "s.txt"), "secret outside\n");
+    symlinkSync(outside, join(ws, "out"));
+    const containers = join(realpathSync(home), "Library", "Containers");
+    mkdirSync(join(containers, "com.example.app"), { recursive: true });
+    writeFileSync(join(containers, "com.example.app", "s.txt"), "secret of another app\n");
+    symlinkSync(containers, join(ws, "c"));
+    return ws;
+  }
+
+  async function run(scen: string, extra: Record<string, unknown> = {}): Promise<{ r: Ev[]; ws: string }> {
+    let ws = "";
+    const h = startHost({ fakeApi: fake, prepare: (home) => { ws = fixture(home); } });
+    h.send(`t1\t${fullSpec(`topic:${scen}`, scen, ws, { tools: SEARCH_TOOLS, ...extra })}`);
+    const ev = await finishTurn(h);
+    return { r: resultsOf(ev), ws };
+  }
+
+  test("grep: file and line, the include filter, no match as an answer, a dash pattern, and every refused root named", async () => {
+    const { r, ws } = await run("search-grep");
+    expect(String(r[0]!.r).split("\n").sort()).toEqual([`${ws}/a.ts:1:const needle = 1;`, `${ws}/b.md:1:a needle in markdown`]);
+    expect(r[0]!.err).toBeUndefined();
+    expect(r[1]!.r).toBe(`${ws}/a.ts:1:const needle = 1;`);
+    expect(r[2]).toMatchObject({ r: "nessuna corrispondenza" });
+    expect(r[2]!.err).toBeUndefined();
+    expect(r[3]!.r).toBe(`${ws}/-x.txt:1:the -x flag`);
+    expect(r[4]).toMatchObject({ r: "percorso fuori dalla workspace: ../..", err: true });
+    expect(r[5]).toMatchObject({ r: `outside the workspace once its links are followed: ${ws}/out`, err: true });
+    expect(r[6]).toMatchObject({ r: `another app's private data, not searched: ${ws}/c`, err: true });
+    expect(r[7]).toMatchObject({ r: `no such folder: ${ws}/gone`, err: true });
+  }, 40_000);
+
+  test("glob: sorted relative paths, dependency and media folders left out, no shell, no way above the root", async () => {
+    const { r, ws } = await run("search-glob");
+    expect(r[0]!.r).toBe("a.ts\nsrc/deep/c.ts\nsrc/x.ts");
+    expect(r[1]!.r).toBe("nessun file\n(not entered: node_modules; name one in the pattern to search it)");
+    expect(r[2]!.r).toBe("node_modules/dep.js");
+    expect(r[3]).toMatchObject({ r: "`..` leaves the search root: ../*", err: true });
+    expect(r[4]).toMatchObject({ r: "the pattern is relative to the search root, pass the folder as `path`: /etc/*", err: true });
+    expect(r[5]!.r).toBe("nessun file");
+    expect(existsSync(join(ws, "pwned"))).toBe(false);
+    expect(r[6]!.r).toBe("Pics.photoslibrary/\nnode_modules/\nsrc/");
+    expect(r[7]!.r).toBe("x.ts");
+    expect(r[8]).toMatchObject({ r: `another app's private data, not searched: ${ws}/c`, err: true });
+  }, 40_000);
+
+  test("web_fetch: HTML as markdown, JSON pretty, a status or a blob as an error, the redirect said, only http(s), the cap", async () => {
+    const { r } = await run("search-web");
+    expect(r[0]).toMatchObject({ r: `# The page\n${base}/page\n\n# Hello\n\nRead [the data](${base}/data) .` });
+    expect(r[0]!.err).toBeUndefined();
+    expect(r[1]!.r).toBe(`# ${base}/data\n\n{\n  "a": 1,\n  "b": [\n    true\n  ]\n}`);
+    expect(r[2]).toMatchObject({ r: `[HTTP 404 Not Found] ${base}/missing\nno such page`, err: true });
+    expect(r[3]).toMatchObject({ r: `not a text resource: image/png, ${Buffer.from(PNG_1X1, "base64").length} bytes. Download it with bash if you need the file itself.`, err: true });
+    expect(r[4]!.r).toBe(`# ${base}/redir\n(redirected to ${base}/plain)\n\nplain body`);
+    expect(r[5]).toMatchObject({ r: "only http and https: file: is not fetched (to read a local file use read_file)", err: true });
+    expect(r[6]).toMatchObject({ r: "not a valid URL: nope", err: true });
+    const whole = `# ${base}/long\n\n${"y".repeat(5000)}`;
+    expect(r[7]!.r).toBe(`${whole.slice(0, 1000)}\n\n[...troncato: altri ${whole.length - 1000} caratteri]`);
+  }, 40_000);
+
+  test("in ask mode the three run: they read, they do not touch", async () => {
+    const { r, ws } = await run("search-ask", { autonomy: "ask" });
+    expect(r.map((x) => x.err)).toEqual([undefined, undefined, undefined]);
+    expect(r[0]!.r).toBe(`${ws}/a.ts:1:const needle = 1;`);
+    expect(r[1]!.r).toBe("a.ts");
+    expect(r[2]!.r).toBe(`# ${base}/plain\n\nplain body`);
   }, 40_000);
 });

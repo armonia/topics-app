@@ -27,7 +27,7 @@ describe("which turn host runs a turn", () => {
   });
 
   test("one tool the Rust host does not run keeps the whole turn on Bun", () => {
-    expect(hostChoice({ tools: [tool("read_file"), tool("grep")], mcpTools: [] }, {}, present).poolKey).toBe("native-turn");
+    expect(hostChoice({ tools: [tool("read_file"), tool("todo_write")], mcpTools: [] }, {}, present).poolKey).toBe("native-turn");
   });
 
   test("Topics tools and a delegation counter keep a turn on Bun", () => {
