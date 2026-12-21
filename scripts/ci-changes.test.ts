@@ -621,7 +621,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     // The quarantine jobs run only on main: a PR never writes the state.
     // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
     // No job of the e2e tier runs on a PR (18/12/2026): the merge group runs it.
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "light-placement", "pr-guards", "pr-unit", "unit-scope", "verdict"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "ink-budget", "light-placement", "pr-guards", "pr-unit", "unit-scope", "verdict"]);
     expect(run["process-groups"]).toBeUndefined();
     expect(run.tauri).toBeUndefined();
   });
