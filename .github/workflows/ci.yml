@@ -3007,6 +3007,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v5
 
@@ -3093,6 +3094,8 @@ jobs:
           git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}"
           bun run check:e2e-touched --base="origin/${{ github.base_ref }}"
         env:
+          GH_TOKEN: ${{ github.token }}
+          E2E_PR_NUMBER: ${{ github.event.pull_request.number }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
 
       - name: Warn on a red touched spec
