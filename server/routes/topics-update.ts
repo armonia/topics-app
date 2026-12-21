@@ -13,7 +13,7 @@ import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
-import { PERMISSION_POLICY_VALUES } from "../lib/permission-policy";
+import { PERMISSION_POLICY_VALUES, isPermissionPolicy, legacyAutonomyForPolicy } from "../lib/permission-policy";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
