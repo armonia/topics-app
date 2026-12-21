@@ -75,6 +75,12 @@ test.describe("a running shell with a scrolling tail", () => {
             await seedMessage(request, { sessionKey, role: "assistant", content: `${PARAGRAPH}\n\n${PARAGRAPH}\n\n${PARAGRAPH}` });
           }
           await resetPaneStore(request, [topic.id]);
+          // A real send held open: the client is then mid-turn, so what is typed next is queued.
+          await page.route("**/api/chat", async (route) => {
+            if (route.request().method() !== "POST") return route.fallback();
+            await new Promise((r) => setTimeout(r, 60_000));
+            await route.abort();
+          });
           const ws = await interceptWebSocket(page);
           await goToApp(page);
           await page.keyboard.press("Escape");
@@ -85,6 +91,8 @@ test.describe("a running shell with a scrolling tail", () => {
           await expect.poll(() => ws.getByType("subscribe").some(({ direction, data }) => direction === "client" && JSON.parse(data).topicIds?.includes(topic.id))).toBe(true);
 
           const topicId = topic.id;
+          await chatPage.messageInput.fill("go and look for the trades database");
+          await page.keyboard.press("Enter");
           ws.send({ type: "stream:start", sessionKey, topicId, messageId: `m-${Date.now()}` });
           for (const id of ["toolu_a", "toolu_b"]) {
             const cmd = `ls ${id}`;
