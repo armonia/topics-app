@@ -53,6 +53,94 @@ fn code_nested_past_the_parser_depth_is_refused_as_unparsed() {
     assert_eq!(refuse(&format!("{}$(echo hi){}", ": ${x:-".repeat(256), "}".repeat(256))), None);
 }
 
+/// A payload refused on its own line, hidden where bash still runs it.
+const HIDE: &str = "R=r; M=m; $R$M -rf /opt/x";
+
+fn hidden_forms() -> Vec<String> {
+    [
+        "[[ -n $(HIDE) ]]",
+        "x=$(echo $(( $(HIDE) )))",
+        "echo $(( $(HIDE) + 1 ))",
+        "echo $(( $(( $(HIDE) )) * 2 ))",
+        "echo \"$(( $(HIDE) ))\"",
+        "echo $(( `HIDE` ))",
+        "echo $[ $(HIDE) ]",
+        "(( $(HIDE) ))",
+        "(( x = $(HIDE) )) || true",
+        "[[ $(HIDE) == y ]]",
+        "[[ -f x && -n `HIDE` ]]",
+        "[[ ( -z a || ! -n $(HIDE) ) ]]",
+        "[[ x =~ ^$(HIDE) ]]",
+        "let \"a=$(HIDE)\"",
+        "let a=$(HIDE)+1",
+        "for ((i=$(HIDE); i<1; i++)); do :; done",
+        "echo ${a[$(HIDE)]}",
+        "echo ${#a[$(HIDE)]}",
+        "echo ${x:$(HIDE)}",
+        "echo ${x:0:$(HIDE)}",
+        "echo ${x/a/$(HIDE)}",
+        "a[$(HIDE)]=1",
+        "echo $(( ${x:-$(HIDE)} ))",
+    ]
+    .iter()
+    .map(|f| f.replace("HIDE", HIDE))
+    .collect()
+}
+
+#[test]
+fn code_inside_arithmetic_and_tests_gets_the_verdict_it_gets_outside() {
+    let outside = refuse(HIDE);
+    assert!(outside.as_deref().is_some_and(|r| r.contains(OPAQUE)));
+    let mut wrong: Vec<String> = hidden_forms().into_iter().filter(|cmd| refuse(cmd) != outside).collect();
+    for (inside, alone) in [("[[ -n $(rm -rf /opt/x) ]]", "rm -rf /opt/x"), ("echo $(( $(rm -rf /) ))", "rm -rf /")] {
+        if refuse(inside) != refuse(alone) {
+            wrong.push(inside.to_string());
+        }
+    }
+    // Where single quotes do not quote, a substitution in them still runs: unreadable, refused.
+    for cmd in [format!("echo $(( '$({HIDE})' ))"), format!("echo \"${{x:-'$({HIDE})'}}\"")] {
+        if !refuse(&cmd).is_some_and(|r| r.contains(UNPARSED)) {
+            wrong.push(cmd);
+        }
+    }
+    assert_eq!(refuse(&format!("echo ${{x:-'$({HIDE})'}}")), None);
+    assert!(wrong.is_empty(), "{} forms read unlike outside: {wrong:#?}", wrong.len());
+}
+
+#[test]
+fn arithmetic_counts_toward_the_parser_depth() {
+    // unbash counts every `$(` of a chain, `$((` included: 128 pairs are read, 129 are not.
+    let mixed = |n: usize, payload: &str| format!("echo {}{payload}{}", "$(( $(echo ".repeat(n), ") ))".repeat(n));
+    assert_eq!(refuse(&mixed(128, "1")), None);
+    assert!(refuse(&mixed(129, "1")).is_some_and(|r| r.contains(UNPARSED)));
+    assert!(refuse(&mixed(129, HIDE)).is_some_and(|r| r.contains(UNPARSED)));
+    assert!(refuse(&mixed(100, HIDE)).is_some_and(|r| r.contains(OPAQUE)));
+    // 256 arithmetic expansions are read, as by unbash; 257 are not.
+    let arith = |n: usize| format!("echo {}1{}", "$(( ".repeat(n), " ))".repeat(n));
+    assert_eq!(refuse(&arith(256)), None);
+    assert!(refuse(&arith(257)).is_some_and(|r| r.contains(UNPARSED)));
+}
+
+#[test]
+fn common_arithmetic_and_tests_stay_allowed() {
+    for cmd in [
+        "[[ -f x ]]",
+        "echo $((1+2))",
+        "[[ $(git rev-parse HEAD) == abc ]]",
+        "i=$((i+1))",
+        "[[ -n $(ls) ]]",
+        "(( i++ ))",
+        "let i=i+1",
+        "for ((i=0; i<3; i++)); do echo $i; done",
+        "[[ -d dist && $(( $(ls dist | wc -l) )) -gt 0 ]]",
+        "echo ${x:0:3} ${a[$((i+1))]} ${x/a/b}",
+        "echo \"it's $(date)\"",
+        "a[i+1]=2",
+    ] {
+        assert_eq!(refuse(cmd), None, "{cmd}");
+    }
+}
+
 #[test]
 fn nested_assignments_cost_linear_time() {
     let nest = |d: usize, payload: &str| format!("{}{payload}{}", "x=$(".repeat(d), ")".repeat(d));

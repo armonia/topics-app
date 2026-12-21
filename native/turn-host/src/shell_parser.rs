@@ -24,6 +24,8 @@ pub struct Command {
     pub prefix: Vec<Option<Word>>,
     pub suffix: Vec<Word>,
     pub redirects: Vec<Redirect>,
+    /// The index of each `a[...]=` assignment before the name, which bash expands too.
+    pub indexes: Vec<Word>,
 }
 
 #[derive(Debug, Clone)]
@@ -41,8 +43,9 @@ pub enum Node {
     Case { word: Word, items: Vec<Node> },
     /// An arithmetic for, a function or a coproc: only its body runs code.
     Body(Box<Node>),
-    /// `[[ ... ]]` and `(( ... ))`: not walked, judged on their text.
-    Opaque { pos: usize, end: usize },
+    /// `[[ ... ]]` and `(( ... ))`: the words bash expands in them (the body of
+    /// `(( ))` as one `$(( ))` word), then their text.
+    Opaque { pos: usize, end: usize, words: Vec<Word> },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -58,6 +61,8 @@ pub(crate) struct Parser<'a> {
     pub pending_redirects: Vec<Redirect>,
     /// Compound commands open in this region (`syntaxDepth`).
     pub syntax: usize,
+    /// The words of the `[[ ]]` being read.
+    pub test_words: Vec<Word>,
 }
 
 /// Parses `[start, end)` of `src`: positions in the tree index `src` itself.
@@ -67,7 +72,7 @@ pub fn parse_region(src: &str, start: usize, end: usize, depth: usize) -> Script
         sc.pos = src.find('\n').map_or(end, |n| n + 1);
     }
     let lx = Lexer { sc, pending: Vec::new(), bodies: HashMap::new(), next_heredoc: 0, peeked: None, current: Tk::Eof };
-    let mut p = Parser { lx, errors: false, pending_redirects: Vec::new(), syntax: 0 };
+    let mut p = Parser { lx, errors: false, pending_redirects: Vec::new(), syntax: 0, test_words: Vec::new() };
     let mut commands = p.list();
     let t = p.lx.peek(Ctx::CommandStart).kind;
     if t != Tk::Eof {
@@ -293,13 +298,22 @@ impl<'a> Parser<'a> {
             Tk::DblLBracket => Some(self.test_command()),
             Tk::ArithCmd => {
                 let t = self.lx.next(Ctx::CommandStart);
+                let word = self.arith_word(t.pos + 2, crate::shell_word::arith_body_end(self.lx.sc.src, t.pos + 2, t.end));
                 self.trailing_redirects();
-                Some(Node::Opaque { pos: t.pos, end: t.end })
+                Some(Node::Opaque { pos: t.pos, end: t.end, words: vec![word] })
             }
             Tk::Coproc => Some(self.coproc()),
             Tk::Word | Tk::Assignment | Tk::Redirect => Some(self.simple_or_function()),
             _ => None,
         }
+    }
+
+    /// An arithmetic body outside a word (`(( ))`, `for (( ))`) as the word `$(( ))` it reads like.
+    pub(crate) fn arith_word(&mut self, start: usize, end: usize) -> Word {
+        let end = end.max(start);
+        let text = self.lx.sc.src[start..end].to_string();
+        let parts = self.lx.sc.arith_parts(start, end);
+        Word { value: text.clone(), parts: Some(vec![Part::Arith { text: text.clone(), parts }]), text }
     }
 
     pub(crate) fn trailing_redirects(&mut self) {
@@ -317,6 +331,7 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn simple_or_function(&mut self) -> Node {
         let mut prefix = Vec::new();
+        let mut indexes = Vec::new();
         let mut redirects = Vec::new();
         let pos = self.lx.peek(Ctx::CommandStart).pos;
         let mut last = pos;
@@ -327,6 +342,9 @@ impl<'a> Parser<'a> {
                     let t = self.lx.next(ctx);
                     last = t.end;
                     let src = self.lx.sc.src;
+                    if let Some(w) = self.assignment_index(t.pos, t.eq) {
+                        indexes.push(w);
+                    }
                     prefix.push(if src.as_bytes().get(t.eq) == Some(&b'(') && t.eq < t.end {
                         None
                     } else {
@@ -345,7 +363,7 @@ impl<'a> Parser<'a> {
             ctx = Ctx::CommandPrefix;
         }
         if self.peek(Ctx::Normal) != Tk::Word {
-            return Node::Command(Command { pos, end: last, name: None, prefix, suffix: Vec::new(), redirects });
+            return Node::Command(Command { pos, end: last, name: None, prefix, suffix: Vec::new(), redirects, indexes });
         }
         let name_tok = self.lx.next(Ctx::Normal);
         last = name_tok.end;
@@ -377,7 +395,22 @@ impl<'a> Parser<'a> {
                 _ => break,
             }
         }
-        Node::Command(Command { pos, end: last, name, prefix, suffix, redirects })
+        Node::Command(Command { pos, end: last, name, prefix, suffix, redirects, indexes })
+    }
+
+    /// The index of `a[...]=` or `a[...]+=` from the assignment at `pos` whose value starts at `eq`.
+    fn assignment_index(&mut self, pos: usize, eq: usize) -> Option<Word> {
+        let b = self.lx.sc.b;
+        let mut close = eq.checked_sub(2)?;
+        if b.get(close) == Some(&b'+') {
+            close = close.checked_sub(1)?;
+        }
+        if b.get(close) != Some(&b']') {
+            return None;
+        }
+        let open = pos + b[pos..close].iter().position(|&c| c == b'[')?;
+        let word = self.lx.sc.sub_field_word(open + 1, close);
+        word.parts.is_some().then_some(word)
     }
 
     pub(crate) fn push_redirect(&mut self, out: &mut Vec<Redirect>, t: Token) {
@@ -402,10 +435,13 @@ pub fn nested_scripts<'s>(parts: &'s [Part], found: &mut Vec<&'s Script>) {
             }
             Part::Double { parts, .. } | Part::Locale { parts, .. } | Part::Brace { parts, .. } | Part::ExtGlob { parts, .. } => nested_scripts(parts, found),
             Part::Param(p) => {
-                if let Some(o) = p.operand.as_ref().and_then(|o| o.parts.as_ref()) {
-                    nested_scripts(o, found);
+                for w in p.operand.iter().chain(&p.inner) {
+                    if let Some(o) = &w.parts {
+                        nested_scripts(o, found);
+                    }
                 }
             }
+            Part::Arith { parts, .. } => nested_scripts(parts, found),
             _ => {}
         }
     }

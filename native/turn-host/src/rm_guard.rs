@@ -7,7 +7,7 @@
 use crate::guards::Scope;
 use crate::js_path::{basename, exists, inside, join, realpath, resolve, resolve_abs};
 use crate::rm_floor::{build_output_in_worktree, legacy_refusal, under_erasable_folder, REASON_FORCED, REASON_ROOT};
-use crate::rm_opaque::{looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
+use crate::rm_opaque::{hidden_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{nested_scripts, parse, Command, Node, Script};
 use regex::Regex;
@@ -356,17 +356,21 @@ fn rm_verdict(args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason
     (!allowed).then_some(REASON_FORCED)
 }
 
+/// `judgeNested`: the code in these words, arithmetic and `[[ ]]` included, judged as on its own line.
 fn judge_nested(words: &[Option<&Word>], st: &St) -> Reason {
-    if words.iter().flatten().any(|w| opaque_parts(&parts_of(w)) && mentions_rm(&w.text)) {
-        return Some(REASON_UNRESOLVED);
-    }
     let mut scripts: Vec<&Script> = Vec::new();
     for w in words.iter().flatten() {
         if let Some(p) = &w.parts {
             nested_scripts(p, &mut scripts);
         }
     }
-    scripts.into_iter().find_map(|s| judge_script(s, &mut st.clone()))
+    if let Some(v) = scripts.into_iter().find_map(|s| judge_script(s, &mut st.clone())) {
+        return Some(v);
+    }
+    if words.iter().flatten().any(|w| hidden_code(&parts_of(w), false)) {
+        return Some(REASON_UNPARSED);
+    }
+    words.iter().flatten().any(|w| opaque_parts(&parts_of(w)) && mentions_rm(&w.text)).then_some(REASON_UNRESOLVED)
 }
 
 fn judge_opaque_run(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
@@ -545,6 +549,7 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     let mut words: Vec<Option<&Word>> = vec![c.name.as_ref()];
     words.extend(c.suffix.iter().map(Some));
     words.extend(c.prefix.iter().map(Option::as_ref));
+    words.extend(c.indexes.iter().map(Some));
     words.extend(c.redirects.iter().map(|r| r.target.as_ref()));
     if let Some(v) = judge_nested(&words, st) {
         return Some(v);
@@ -631,7 +636,10 @@ fn judge_node(n: &Node, st: &mut St) -> Reason {
             judge_nested(&[Some(word)], st).or_else(|| judge_branches(&bodies, st))
         }
         Node::Body(b) => judge_branches(&[Some(b)], st),
-        Node::Opaque { pos, end } => mentions_rm(slice(st.source, *pos, *end)).then_some(REASON_UNRESOLVED),
+        Node::Opaque { pos, end, words } => {
+            let words: Vec<Option<&Word>> = words.iter().map(Some).collect();
+            judge_nested(&words, st).or_else(|| mentions_rm(slice(st.source, *pos, *end)).then_some(REASON_UNRESOLVED))
+        }
     }
 }
 

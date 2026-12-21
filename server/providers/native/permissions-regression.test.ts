@@ -252,7 +252,9 @@ describe("RT-12: the floor, the proof and the opaque parts each decide their sha
     };
     expect(reason("echo rm -rf /")).toContain("radice o sulla home");
     expect(reason("echo rm -rf x")).toContain("ricorsivo o forzato");
-    expect(reason("[[ -n $(rm --recursive ~/Projects) ]]")).toContain("non si risolve");
+    // Code inside `[[ ]]` is judged as it would be on its own line.
+    expect(reason("[[ -n $(rm --recursive ~/Projects) ]]")).toContain("ricorsivo o forzato");
+    expect(reason("[[ -n $(echo rm) ]]")).toContain("non si risolve");
   });
 });
 
@@ -335,4 +337,85 @@ describe("command word that is not a literal (card 62c7550d finding)", () => {
     expect(refused("$X /etc/passwd")).toBe(true);
     expect(refused("$X ../other")).toBe(true);
   });
+});
+
+/**
+ * Code in a substitution inside arithmetic, `[[ ]]`, `let`, an index, a slice or a
+ * replacement runs before bash evaluates them. It gets the verdict and the message
+ * it gets written on its own; what the parser reads as text there is refused.
+ */
+describe("code inside arithmetic and [[ ]] is judged as code", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-arith", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+  const HIDDEN = [
+    `[[ -n $(${HIDE}) ]]`,
+    `x=$(echo $(( $(${HIDE}) )))`,
+    `echo $(( $(${HIDE}) + 1 ))`,
+    `echo $(( $(( $(${HIDE}) )) * 2 ))`,
+    `echo "$(( $(${HIDE}) ))"`,
+    `echo $(( \`${HIDE}\` ))`,
+    `echo $[ $(${HIDE}) ]`,
+    `(( $(${HIDE}) ))`,
+    `(( x = $(${HIDE}) )) || true`,
+    `[[ $(${HIDE}) == y ]]`,
+    `[[ -f x && -n \`${HIDE}\` ]]`,
+    `[[ ( -z a || ! -n $(${HIDE}) ) ]]`,
+    `[[ x =~ ^$(${HIDE}) ]]`,
+    `let "a=$(${HIDE})"`,
+    `let a=$(${HIDE})+1`,
+    `for ((i=$(${HIDE}); i<1; i++)); do :; done`,
+    `echo \${a[$(${HIDE})]}`,
+    `echo \${#a[$(${HIDE})]}`,
+    `echo \${x:$(${HIDE})}`,
+    `echo \${x:0:$(${HIDE})}`,
+    `echo \${x/a/$(${HIDE})}`,
+    `a[$(${HIDE})]=1`,
+    `echo $(( \${x:-$(${HIDE})} ))`,
+  ];
+
+  test("the payload alone is refused as an opaque command", () => {
+    expect(OUTSIDE).toContain("comando dal nome non letterale");
+  });
+  for (const cmd of HIDDEN) {
+    test(`refused as outside: ${cmd}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+
+  test("an rm inside them gets the rm verdict it gets outside", () => {
+    expect(verdict("[[ -n $(rm -rf /opt/x) ]]")).toBe(verdict("rm -rf /opt/x"));
+    expect(verdict("echo $(( $(rm -rf /) ))")).toBe(verdict("rm -rf /"));
+  });
+
+  test("a single-quoted substitution where quotes do not quote is refused as unreadable", () => {
+    expect(verdict(`echo $(( '$(${HIDE})' ))`)).toContain("non si riesce ad analizzare");
+    expect(verdict(`echo "\${x:-'$(${HIDE})'}"`)).toContain("non si riesce ad analizzare");
+    // Unquoted, the single quotes do quote: that is text, as written.
+    expect(verdict(`echo \${x:-'$(${HIDE})'}`)).toBeNull();
+  });
+
+  const HARMLESS = [
+    "[[ -f x ]]",
+    "echo $((1+2))",
+    "[[ $(git rev-parse HEAD) == abc ]]",
+    "i=$((i+1))",
+    "[[ -n $(ls) ]]",
+    "(( i++ ))",
+    "let i=i+1",
+    "for ((i=0; i<3; i++)); do echo $i; done",
+    "[[ -d dist && $(( $(ls dist | wc -l) )) -gt 0 ]]",
+    "echo ${x:0:3} ${a[$((i+1))]} ${x/a/b}",
+    "echo \"it's $(date)\"",
+    "a[i+1]=2",
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
 });

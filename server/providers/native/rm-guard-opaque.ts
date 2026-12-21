@@ -6,28 +6,79 @@
  */
 
 import { isAbsolute, relative, resolve } from "path";
-import type { Script, Word, WordPart } from "unbash";
+import type { ArithmeticExpression, ParameterExpansionPart, Script, Word, WordPart } from "unbash";
 
 /** Stands for every expansion the guard cannot resolve when a word is rebuilt as shell code. */
 const OPAQUE_VARIABLE = "$__opaque__";
 
-/** The scripts held by `$(…)`, backticks and `<(…)` inside these parts, collected into `found`. */
+/**
+ * The parts an arithmetic expression expands, in source order: each `$(…)` atom
+ * and the parts of each word (backticks, `${…}`, quotes, nested `$((…))`).
+ * Iterative: `1+1+…` builds a tree as deep as it is long.
+ */
+export function arithmeticParts(expression: ArithmeticExpression | undefined): WordPart[] {
+  const out: WordPart[] = [];
+  const stack: ArithmeticExpression[] = expression ? [expression] : [];
+  while (stack.length) {
+    const e = stack.pop()!;
+    if (e.type === "ArithmeticCommandExpansion") out.push({ type: "CommandExpansion", text: e.text, script: e.script, inner: e.inner });
+    else if (e.type === "ArithmeticWord") out.push(...(e.parts ?? []));
+    else if (e.type === "ArithmeticBinary") stack.push(e.right, e.left);
+    else if (e.type === "ArithmeticUnary") stack.push(e.operand);
+    else if (e.type === "ArithmeticTernary") stack.push(e.alternate, e.consequent, e.test);
+    else stack.push(e.expression);
+  }
+  return out;
+}
+
+/** The words of a parameter expansion that bash expands as arithmetic or as a pattern: index, slice, replacement. */
+function parameterInnerParts(part: ParameterExpansionPart): WordPart[] {
+  return [
+    ...(part.indexParts ?? []),
+    ...(part.slice?.offset.parts ?? []),
+    ...(part.slice?.length?.parts ?? []),
+    ...(part.replace?.pattern.parts ?? []),
+    ...(part.replace?.replacement.parts ?? []),
+  ];
+}
+
+/** The scripts held by `$(…)`, backticks and `<(…)` inside these parts, arithmetic included, collected into `found`. */
 export function nestedScripts(parts: WordPart[] | undefined, found: Script[]): void {
   for (const part of parts ?? []) {
     if (part.type === "CommandExpansion" || part.type === "ProcessSubstitution") {
       if (part.script) found.push(part.script);
     } else if (part.type === "DoubleQuoted" || part.type === "LocaleString" || part.type === "BraceExpansion" || part.type === "ExtendedGlob") {
       nestedScripts(part.parts, found);
-    } else if (part.type === "ParameterExpansion" && part.operand) {
-      nestedScripts(part.operand.parts, found);
+    } else if (part.type === "ParameterExpansion") {
+      nestedScripts(part.operand?.parts, found);
+      nestedScripts(parameterInnerParts(part), found);
+    } else if (part.type === "ArithmeticExpansion") {
+      nestedScripts(arithmeticParts(part.expression), found);
     }
   }
 }
 
 /**
- * Parts that can hold code `nestedScripts` does not reach: arithmetic, array
- * indexes, `${x/…}`, `${x:…}`. Inert parts (literals, quotes, plain `$x`) and
- * the ones it walks are not.
+ * Whether these parts hide code in quotes that do not quote there: inside double
+ * quotes, in arithmetic and in a parameter's index, slice or replacement, a
+ * single-quoted `$(…)` or backtick still runs (`$(( '$(cmd)' ))`,
+ * `"${x:-'$(cmd)'}"`). The parser reads it as text, so it cannot be judged.
+ */
+export function hiddenCode(parts: WordPart[] | undefined, quoted = false): boolean {
+  return (parts ?? []).some((part) => {
+    if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return quoted && /\$\(|`/.test(part.text);
+    if (part.type === "DoubleQuoted" || part.type === "LocaleString") return hiddenCode(part.parts, true);
+    if (part.type === "BraceExpansion" || part.type === "ExtendedGlob") return hiddenCode(part.parts, quoted);
+    if (part.type === "ParameterExpansion") return hiddenCode(part.operand?.parts, quoted) || hiddenCode(parameterInnerParts(part), true);
+    if (part.type === "ArithmeticExpansion") return hiddenCode(arithmeticParts(part.expression), true);
+    return false;
+  });
+}
+
+/**
+ * Parts whose text bash reads again as arithmetic or as a pattern: arithmetic,
+ * array indexes, `${x/…}`, `${x:…}`. `nestedScripts` judges the code in them;
+ * a word with one of these that also names rm is refused all the same.
  */
 export function opaqueParts(parts: WordPart[] | undefined): boolean {
   return (parts ?? []).some((part) => {

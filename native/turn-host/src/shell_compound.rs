@@ -105,12 +105,14 @@ impl<'a> Parser<'a> {
     pub(crate) fn for_clause(&mut self) -> Node {
         let kw = self.lx.next(Ctx::CommandStart).kind;
         if kw == Tk::For && self.peek(Ctx::Normal) == Tk::LParen {
-            self.c_style_for();
+            let (start, end) = self.c_style_for();
+            let header = self.arith_word(start, end);
             if self.peek(Ctx::CommandStart) == Tk::Semi {
                 self.lx.next(Ctx::CommandStart);
             }
             self.skip_newlines(Ctx::CommandStart);
-            return Node::Body(Box::new(self.do_body()));
+            // The header is arithmetic: the code in it runs before the body.
+            return Node::For { wordlist: vec![header], body: Box::new(self.do_body()) };
         }
         self.lx.next(Ctx::Normal);
         let mut wordlist = Vec::new();
@@ -129,8 +131,8 @@ impl<'a> Parser<'a> {
         Node::For { wordlist, body: Box::new(body) }
     }
 
-    /// `readCStyleForExprs`: past `((...))`, the first `(` already peeked.
-    pub(crate) fn c_style_for(&mut self) {
+    /// `readCStyleForExprs`: past `((...))`, the first `(` already peeked; where its body starts and ends.
+    pub(crate) fn c_style_for(&mut self) -> (usize, usize) {
         let sc = &mut self.lx.sc;
         self.lx.peeked = None;
         while sc.pos < sc.end && matches!(sc.b[sc.pos], b' ' | b'\t') {
@@ -139,6 +141,8 @@ impl<'a> Parser<'a> {
         if sc.pos < sc.end && sc.b[sc.pos] == b'(' {
             sc.pos += 1;
         }
+        let start = sc.pos;
+        let mut end = sc.end;
         let mut depth = 1;
         while sc.pos < sc.end && depth > 0 {
             match sc.b[sc.pos] {
@@ -150,6 +154,7 @@ impl<'a> Parser<'a> {
                     depth -= 1;
                     sc.pos += 1;
                     if depth == 0 {
+                        end = sc.pos - 1;
                         while sc.pos < sc.end && matches!(sc.b[sc.pos], b' ' | b'\t') {
                             sc.pos += 1;
                         }
@@ -169,6 +174,7 @@ impl<'a> Parser<'a> {
                 _ => sc.pos += 1,
             }
         }
+        (start, end)
     }
 
     pub(crate) fn while_clause(&mut self) -> Node {
@@ -229,7 +235,14 @@ impl<'a> Parser<'a> {
         self.test_or(0);
         let end = self.expect(Tk::DblRBracket, Ctx::TestMode).unwrap_or(pos);
         self.trailing_redirects();
-        Node::Opaque { pos, end }
+        Node::Opaque { pos, end, words: std::mem::take(&mut self.test_words) }
+    }
+
+    /// A word of the test, kept: bash expands it before it tests anything.
+    fn test_word(&mut self) {
+        if let Some(w) = self.lx.next(Ctx::TestMode).word {
+            self.test_words.push(w);
+        }
     }
 
     pub(crate) fn test_or(&mut self, depth: usize) {
@@ -276,15 +289,22 @@ impl<'a> Parser<'a> {
         }
         let first = self.lx.next(Ctx::TestMode);
         if first.keyword && UNARY.contains(&first.value.as_str()) && self.peek(Ctx::TestMode) == Tk::Word {
-            self.lx.next(Ctx::TestMode);
+            self.test_word();
             return;
+        }
+        if let Some(w) = first.word {
+            self.test_words.push(w);
         }
         if self.test_word_is(|v| BINARY.contains(&v)) {
             let op = self.lx.next(Ctx::TestMode);
             if op.value == "=~" {
-                self.regex_word();
+                let start = self.lx.sc.pos;
+                let end = self.regex_word();
+                // The pattern is expanded too: `[[ x =~ $(cmd) ]]` runs cmd.
+                let word = self.lx.sc.sub_field_word(start, end);
+                self.test_words.push(word);
             } else {
-                self.lx.next(Ctx::TestMode);
+                self.test_word();
             }
         }
     }
@@ -374,7 +394,7 @@ impl<'a> Parser<'a> {
         let body = match self.pipeline() {
             None => {
                 let w = tentative.word.clone();
-                Node::Command(Command { pos: tentative.pos, end: tentative.end, name: w, prefix: Vec::new(), suffix: Vec::new(), redirects: Vec::new() })
+                Node::Command(Command { pos: tentative.pos, end: tentative.end, name: w, prefix: Vec::new(), suffix: Vec::new(), redirects: Vec::new(), indexes: Vec::new() })
             }
             Some(Node::Command(mut c)) => {
                 if let Some(n) = c.name.take() {

@@ -322,6 +322,47 @@ const PARITY_FORMS = [
 ];
 
 /**
+ * Code in a substitution inside arithmetic, `[[ ]]`, `let`, an index, a slice or a
+ * replacement: bash runs it, so both hosts judge it as code, and a chain of `$((`
+ * and `$(` counts toward the parser's depth on both.
+ */
+const HIDE = `R=r; M=m; $R$M -rf ${nowhere}`;
+const ARITHMETIC_FORMS = [
+  HIDE,
+  `[[ -n $(${HIDE}) ]]`,
+  `x=$(echo $(( $(${HIDE}) )))`,
+  `echo $(( $(${HIDE}) + 1 ))`,
+  `echo $(( $(( $(${HIDE}) )) * 2 ))`,
+  `echo $(( \`${HIDE}\` ))`,
+  `echo $[ $(${HIDE}) ]`,
+  `(( $(${HIDE}) ))`,
+  `[[ $(${HIDE}) == y ]]`,
+  `[[ -f x && -n \`${HIDE}\` ]]`,
+  `[[ x =~ ^$(${HIDE}) ]]`,
+  `let "a=$(${HIDE})"`,
+  `for ((i=$(${HIDE}); i<1; i++)); do :; done`,
+  `echo \${a[$(${HIDE})]} \${x:$(${HIDE})} \${x/a/$(${HIDE})}`,
+  `a[$(${HIDE})]=1`,
+  `[[ -n $(rm -rf ${nowhere}) ]]`,
+  `echo $(( '$(${HIDE})' ))`,
+  `echo "\${x:-'$(${HIDE})'}"`,
+  `echo \${x:-'$(${HIDE})'}`,
+  "[[ -f x ]]",
+  "echo $((1+2))",
+  "[[ $(git rev-parse HEAD) == abc ]]",
+  "i=$((i+1))",
+  "[[ -n $(ls) ]]",
+  "(( i++ ))",
+  "let i=i+1",
+  "for ((i=0; i<3; i++)); do echo $i; done",
+  nest("$(( $(echo ", ") ))", 128, "1"),
+  nest("$(( $(echo ", ") ))", 129, "1"),
+  nest("$(( $(echo ", ") ))", 129, HIDE),
+  nest("$(( ", " ))", 256, "1"),
+  nest("$(( ", " ))", 257, "1"),
+];
+
+/**
  * @covers CCLI-04
  */
 describe("turn host gate, forms the port once read unlike the server", () => {
@@ -351,6 +392,7 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     createdWs = outsideTemp("ws-");
     fake = await startFakeAnthropic({
       "parity-forms": [{ tools: PARITY_FORMS.map(ghost) }, { text: "ran" }],
+      "parity-arithmetic": [{ tools: ARITHMETIC_FORMS.map(ghost) }, { text: "ran" }],
       "parity-live": [{ tools: liveForms() }, { text: "ran" }],
       "parity-created": [...created(createdWs).map((c) => ({ tools: [c] })), { text: "ran" }],
     });
@@ -362,6 +404,16 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     const { results, home } = await runTurn(fake, "parity-forms", ws, { autonomy: "auto-apply" });
     const expected = serverVerdicts(PARITY_FORMS.map(ghost), "auto-apply", ws, {}, home);
     expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(12);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("code inside arithmetic and [[ ]] gets the server's verdict and message", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "parity-arithmetic", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(ARITHMETIC_FORMS.map(ghost), "auto-apply", ws, {}, home);
+    // Both sides stay honest: the hidden forms refused, the common ones allowed.
+    expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(20);
+    expect(expected.filter((v) => !v).length).toBeGreaterThanOrEqual(9);
     expectSameVerdicts(results, expected);
   }, 90_000);
 
