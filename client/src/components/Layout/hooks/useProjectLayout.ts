@@ -148,7 +148,7 @@ export interface UseProjectLayoutArgs {
   onFocusPanel: (paneId: string) => void;
   /** Create a REAL chat of this project, landing in `targetGroupId` when given
    *  (the same door the "+ new chat" of a tab bar uses). */
-  onNewChat?: (targetGroupId?: string) => void;
+  onNewChat?: (targetGroupId?: string, opts?: { companion?: boolean }) => void;
   // Closed-tab undo:
   pushClosedTab: (record: ClosedTabRecord) => void;
   removeClosedTab: (paneId: string) => void;
@@ -1550,7 +1550,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         if (sourceGroup && sourceGroup.paneIds.length <= 1) {
           if (!onNewChat) return;
           pendingCompanionSplitRef.current = { sourceGroupId, paneId, edge, opts, askedAt: Date.now() };
-          onNewChat(sourceGroupId);
+          onNewChat(sourceGroupId, { companion: true });
           return;
         }
       }
