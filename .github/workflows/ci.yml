@@ -1948,8 +1948,10 @@ jobs:
         with:
           browsers: chromium webkit
 
+      # The build died once on a loaded shared runner with no error (a killed process, the same bundle built
+      # fine on the previous run): one retry, a real compile error fails twice.
       - name: Build client for the ink bench
-        run: bun run build:client
+        run: bun run build:client || bun run build:client
 
       # Exit 1 = over budget, exit 2 = nothing measured: BOTH stop the pull request.
       - name: Click-to-ink budget (pull request, blocking)
