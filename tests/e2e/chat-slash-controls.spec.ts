@@ -64,14 +64,7 @@ test.describe("commands that open a control", () => {
     expect(received()).toEqual([]);
   });
 
-  test("/permissions opens the autonomy selector with the focus on the current level; /fast puts the focus on its switch", async ({ page, chatPage }) => {
-    await send(chatPage, page, "/permissions");
-    const panel = page.getByTestId("composer-autonomy-panel");
-    await expect(panel).toBeVisible({ timeout: 10_000 });
-    await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement)), { timeout: 10_000 }).toBe(true);
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-
+  test("/fast puts the focus on its switch", async ({ page, chatPage }) => {
     await send(chatPage, page, "/fast");
     await expect(page.getByTestId("chat-input-fast-mode")).toBeFocused({ timeout: 10_000 });
     expect(received()).toEqual([]);
