@@ -1,4 +1,4 @@
-/** @covers SUBAGENT-08, SUBAGENT-09, SUBAGENT-10 */
+/** @covers SUBAGENT-08, SUBAGENT-09, SUBAGENT-10, SUBAGENT-38 */
 import { describe, expect, test } from "bun:test";
 import type { AgentProfile } from "./agent-profiles";
 import { isClaudeModel, isTasteWork, resolveSubagentLaunch, withDirectWorkPreamble } from "./subagent-launch";
@@ -71,10 +71,14 @@ describe("resolveSubagentLaunch", () => {
     expect(l.args).not.toContain("--model");
   });
 
-  test("a parent whose model is unknown leaves the CLI default", () => {
+  test("a parent whose model is unknown gets the cheap default, never the engine's own", () => {
     const l = launch({}, { model: null, effort: null });
-    expect(l).toMatchObject({ model: null, modelNote: "default (the parent's model is not known)", effort: null });
-    expect(l.args).toEqual([]);
+    expect(l).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain", effort: null });
+  });
+
+  test("a profile with no model never follows a parent onto the long-window Opus", () => {
+    const l = launch({ agentType: "oracle" }, { model: "claude-opus-5-5[1m]", effort: null });
+    expect(l).toMatchObject({ model: "claude-opus-5-5", modelSource: "parent" });
   });
 
   test("the scout profile brings its model and effort, passed explicitly", () => {
@@ -236,9 +240,9 @@ describe("mechanical roles default to sonnet only under a Claude parent", () => 
     expect(l.modelNote).toBe("default (parent model gpt-5.6-sol is not a Claude model)");
   });
 
-  test("an explore child of a parent with an unknown model is not forced to sonnet", () => {
+  test("an explore child of a parent with an unknown model gets the cheap default", () => {
     const l = launch({ agentType: "explore" }, { model: null, effort: null }, map);
-    expect(l.model).toBeNull();
+    expect(l.model).toBe("claude-sonnet-5-5");
   });
 });
 
