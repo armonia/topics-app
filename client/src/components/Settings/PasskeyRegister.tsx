@@ -27,7 +27,7 @@ export function PasskeyRegister() {
         <h3 className="text-prose font-medium text-app-text mb-1">{tr('passkey.title')}</h3>
         <p className="text-compact leading-snug text-app-text-muted">{tr('passkey.blurb')}</p>
       </div>
-      <Button variant="outline" size="compact" icon={KeyRound} testId="passkey-register" onClick={busy ? false : () => void run()}>
+      <Button variant="outline" size="compact" icon={KeyRound} testId="passkey-register" className="coarse:min-h-11 coarse:min-w-11" onClick={busy ? false : () => void run()}>
         {busy ? tr('passkey.waiting') : tr('passkey.action')}
       </Button>
       {outcome && (
