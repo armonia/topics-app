@@ -1,7 +1,7 @@
 import { test } from "./fixtures/layout.fixture";
 import { expect } from "@playwright/test";
 import { goToApp } from "./helpers";
-import { createTopic, deleteTopic, seedPaneStore } from "./helpers/api-fixtures";
+import { deleteTopic, seedPaneStore, seedTopicIntoSidebar } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { mkdirSync } from "fs";
@@ -33,8 +33,16 @@ test.describe("@project-tab-closed project tab closed by the user", () => {
     const paneId = createPaneId("project", PROJECT_PATH);
 
     // An agent creates a chat in that project: the helper opens it in the store.
-    const topic = await createTopic(request, `Agent-chat-${Date.now()}`, { projectPath: PROJECT_PATH });
+    // `listed: true` is what a hand-off chat made for the person carries: it
+    // shows as a closed row under its project while no tab holds it.
+    const res = await request.post(`${E2E_BASE}/api/topics`, {
+      data: { name: `Agent-chat-${Date.now()}`, projectPath: PROJECT_PATH, listed: true },
+      ignoreHTTPSErrors: true,
+    });
+    expect(res.ok()).toBe(true);
+    const topic = (await res.json()) as { id: string; name: string };
     topicId = topic.id;
+    await seedTopicIntoSidebar(request, topic.id);
 
     // The user had closed this project's tab: a durable tombstone, no pane.
     await seedPaneStore(request, async () => {
