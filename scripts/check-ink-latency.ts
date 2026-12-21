@@ -58,6 +58,8 @@ const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const SPEC = "tests/e2e/ink-latency.spec.ts";
 /** Second measurement, on a seeded workspace; it merges its gestures into the same result file, so the two run serially. */
 const SCALE_SPEC = "tests/e2e/ink-scale.spec.ts";
+/** Third measurement, the everyday gestures (menus, panes, board); merges into the same result file. */
+const GESTURES_SPEC = "tests/e2e/ink-merge-gestures.spec.ts";
 const BUDGET_PATH = join(REPO_ROOT, "tests/e2e/ink-budget.json");
 const RESULT_PATH = join(REPO_ROOT, "test-results/ink-latency.json");
 
@@ -70,6 +72,9 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "topic-fresh", label: "switch to a never-opened topic (1000-topic seed)", answer: "that chat's last message" },
   { key: "cmdk-open", label: "open the command palette (1000-topic seed)", answer: "the palette dialog" },
   { key: "cmdk-filter", label: "type a query in the palette (1000-topic seed)", answer: "the first filtered result" },
+  { key: "menu-open", label: "open the add-pane menu", answer: "the menu rows" },
+  { key: "pane-open", label: "open a new pane from the menu", answer: "the new pane" },
+  { key: "board-open", label: "open the board tab", answer: "a card's title on the board" },
 ];
 
 /** Over budget, or invoked wrong: the run stops. */
@@ -86,6 +91,8 @@ interface StreamBudget {
 
 interface Budget {
   budget: { medianMs: number; maxMs: number; stream: StreamBudget };
+  /** Gestures the bench cannot measure, each with the written reason (spec-flow D12). */
+  excluded?: Record<string, { reason?: string }>;
 }
 
 interface Measured {
@@ -140,7 +147,7 @@ function main(): number {
         ? `Measuring with a ${stallMs}ms main-thread stall on every gesture…`
         : "Measuring…",
     );
-    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, "--workers=1", "--reporter=dot"], {
+    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, GESTURES_SPEC, "--workers=1", "--reporter=dot"], {
       cwd: REPO_ROOT,
       env,
       stdio: ["ignore", "inherit", "inherit"],
@@ -163,13 +170,19 @@ function main(): number {
     );
     return NOT_MEASURED;
   }
-  const budget = (JSON.parse(readFileSync(BUDGET_PATH, "utf8")) as Budget).budget;
+  const budgetFile = JSON.parse(readFileSync(BUDGET_PATH, "utf8")) as Budget;
+  const budget = budgetFile.budget;
+  const excluded = budgetFile.excluded ?? {};
   const result = JSON.parse(readFileSync(RESULT_PATH, "utf8")) as Result;
 
   const rows: string[] = [];
   const failures: string[] = [];
   const missing: string[] = [];
+  for (const [name, e] of Object.entries(excluded)) {
+    if (!(e.reason ?? "").trim()) failures.push(`${name}: excluded without a written reason`);
+  }
   for (const gesture of GESTURES) {
+    if (gesture.key in excluded) continue;
     const measured = result.gestures[gesture.key];
     if (!measured) {
       missing.push(gesture.label);
@@ -249,6 +262,7 @@ function main(): number {
       `one chunk on the large message ≤ ${streamBudget.parsedCharsMax} parsed chars (work ratios, not milliseconds)\n`,
   );
   for (const row of rows) console.log("  " + row);
+  for (const [name, e] of Object.entries(excluded)) console.log(`  excluded ${name}: ${e.reason ?? ""}`);
 
   // A MEASURED overrun beats an abstention: if even one gesture is genuinely
   // over budget the gate is red, whatever the others did or did not do.
