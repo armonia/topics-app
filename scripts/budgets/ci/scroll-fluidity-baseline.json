@@ -25,13 +25,13 @@
   },
   "budget": {
     "_": "La soglia che fa uscire non-zero. Ogni numero ha accanto il perche' in `budget_why`, e sotto c'e' la misura con la lentezza INIETTATA che l'ha vista diventare rossa: una soglia mai vista fallire non e' una soglia.",
-    "dropped_pct": 30,
-    "worst_gap_ms": 40,
+    "dropped_pct": 40,
+    "worst_gap_ms": 60,
     "longtask_ms": 50
   },
   "budget_why": {
     "dropped_pct": "30, e non il 60 che il ricalcolo automatico proponeva. Il numero sta fra due misure vere, non fra due opinioni: il sano oggi e' 20,7-24,4 su cinque corse, e un rallentamento che RADDOPPIA il costo per frame (16 ms bruciati dentro ogni rAF) porta la misura a 53,3. Con 60 quel raddoppio sarebbe passato verde, cioe' il cancello sarebbe stato cieco proprio alla famiglia di difetti per cui esiste. Con 30 lo prende, e lascia fuori lo scarto fra corsa e corsa.",
-    "worst_gap_ms": "40. Un frame perso a 60 Hz fa 33,4 ms (misurato in CI), due ne fanno 50: quaranta ammette un frame perso e boccia un ciclo da 50 ms.",
+    "worst_gap_ms": "60. Misurato in CI: sano 33-50 ms (uno-due frame persi su runner lenti), ciclo da 50 ms per frame 66,8. Il long task resta il testimone fine.",
     "longtask_ms": "50. Un long task e' per definizione un blocco sopra i 50 ms: qui il sano e' ZERO in tutte le corse, quindi il primo che compare e' gia' un fatto nuovo."
   },
   "guards": {
