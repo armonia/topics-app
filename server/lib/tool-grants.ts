@@ -130,12 +130,7 @@ export function removeToolGrant(pattern: string): boolean {
   }
 }
 
-/** La decisione, letta dal DB. Il guscio sottile sopra `decideGrant`. */
-export function decideGrantForTool(toolName: string): GrantDecision {
-  return decideGrant({ toolName, patterns: listGrantPatterns() });
-}
-
-// ─── Project-scoped grants ("Consenti sempre in questo progetto") ───────────
+// ─── Project-scoped grants ("Always allow in this project") ───────────
 
 /** Patterns granted for one project only. An empty list when the table is missing. */
 export function listProjectGrantPatterns(projectId: string): string[] {

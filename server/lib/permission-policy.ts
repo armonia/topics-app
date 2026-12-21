@@ -11,7 +11,7 @@ import type { Database } from "bun:sqlite";
 
 export type PermissionPolicy = "review" | "ask" | "auto-apply" | "yolo";
 
-export const PERMISSION_POLICIES: readonly PermissionPolicy[] = ["review", "ask", "auto-apply", "yolo"];
+export const PERMISSION_POLICY_VALUES: readonly PermissionPolicy[] = ["review", "ask", "auto-apply", "yolo"];
 
 /** The policy of a fresh install, and of anything nobody chose. */
 export const DEFAULT_PERMISSION_POLICY: PermissionPolicy = "review";
@@ -20,7 +20,7 @@ export const DEFAULT_PERMISSION_POLICY: PermissionPolicy = "review";
 export const MAX_PERMISSION_RULES_CHARS = 2000;
 
 export function isPermissionPolicy(value: unknown): value is PermissionPolicy {
-  return typeof value === "string" && (PERMISSION_POLICIES as readonly string[]).includes(value);
+  return typeof value === "string" && (PERMISSION_POLICY_VALUES as readonly string[]).includes(value);
 }
 
 /** First valid link of the chain wins; anything unknown counts as "not set". */

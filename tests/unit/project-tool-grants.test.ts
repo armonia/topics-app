@@ -1,5 +1,5 @@
 /**
- * "Consenti sempre in questo progetto": a grant that belongs to one project.
+ * "Always allow in this project": a grant that belongs to one project.
  * @covers PERMPOL-06
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

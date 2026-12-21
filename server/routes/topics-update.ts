@@ -13,7 +13,7 @@ import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
-import { PERMISSION_POLICIES, isPermissionPolicy, legacyAutonomyForPolicy, type PermissionPolicy } from "../lib/permission-policy";
+import { PERMISSION_POLICY_VALUES, isPermissionPolicy, legacyAutonomyForPolicy, type PermissionPolicy } from "../lib/permission-policy";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
@@ -196,7 +196,7 @@ export function createTopicUpdateRoutes(
         if (body.permissionPolicy !== undefined) {
           const next = body.permissionPolicy;
           if (next !== null && !isPermissionPolicy(next)) {
-            return json({ error: `permissionPolicy must be null or one of ${PERMISSION_POLICIES.join(', ')}`, code: 'invalid_permission_policy' }, 400);
+            return json({ error: `permissionPolicy must be null or one of ${PERMISSION_POLICY_VALUES.join(', ')}`, code: 'invalid_permission_policy' }, 400);
           }
           const prev = topic.permissionPolicy ?? null;
           // ask < review < auto-apply < yolo in how much control stays with the person
