@@ -1126,7 +1126,7 @@ function ChatPaneComponent({
           blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
             // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the question closes only once it went.
-            const sent = await answerOpenQuestion(q, topic.sessionKey, answer, (v) => tr('openQuestion.answer', v), sendMessage);
+            const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
             if (!sent) {
               toast.error(tr('openQuestion.failed'));
               throw new Error('not sent');

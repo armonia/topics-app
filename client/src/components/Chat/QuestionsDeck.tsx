@@ -32,7 +32,7 @@ interface Props {
 
 /** Edges of the cards behind the front one that stay visible; the rest is a «+N». */
 export const DECK_VISIBLE_EDGES = 2;
-const EDGE_PX = 6;
+const EDGE_PX = 8;
 
 export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
   const tr = useT();
@@ -73,7 +73,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           key={i}
           aria-hidden="true"
           data-testid="questions-deck-edge"
-          className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 absolute h-8 border-app-border`}
+          className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 absolute h-8 !border-app-border !bg-app-hover shadow-sm`}
           style={{ left: (i + 1) * EDGE_PX, right: (i + 1) * EDGE_PX, bottom: (edges - 1 - i) * EDGE_PX, zIndex: -1 - i }}
         />
       ))}
@@ -93,7 +93,6 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
           </span>
-          {behind > DECK_VISIBLE_EDGES && <span data-testid="questions-deck-more" title={tr('questionsDeck.counter', { n: current + 1, total })}>+{behind - DECK_VISIBLE_EDGES}</span>}
           {total > 1 && (
             <>
               <span data-testid="questions-deck-counter" className="tabular-nums">{tr('questionsDeck.counter', { n: current + 1, total })}</span>
@@ -103,7 +102,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           )}
         </div>
         {isBlockingFront && blocking ? (
-          <ToolInputForm schema={blocking.ask.schema} toolCallId={blocking.ask.toolCallId} sessionKey={blocking.sessionKey} onSubmit={blocking.onSubmit} />
+          <ToolInputForm inDeck schema={blocking.ask.schema} toolCallId={blocking.ask.toolCallId} sessionKey={blocking.sessionKey} onSubmit={blocking.onSubmit} />
         ) : q ? (
           <>
             <span className="text-compact leading-snug text-app-text">{q.question}</span>

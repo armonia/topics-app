@@ -333,7 +333,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               question={question}
               className="flex"
               onAnswer={async (answer) => {
-                const sent = await answerOpenQuestion(question, sessionKey, answer, (v) => tr('openQuestion.answer', v));
+                const sent = await answerOpenQuestion(question, sessionKey, answer);
                 if (!sent) throw new Error('not sent');
               }}
             />

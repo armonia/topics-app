@@ -3624,7 +3624,6 @@ const EN = {
   'questionsDeck.next': "Next question",
   'questionsDeck.inBox': "Answer in the box above",
   'openQuestion.title': 'Question for you',
-  'openQuestion.answer': 'Answer to open question {id} «{question}»: {answer}',
   'openQuestion.other': 'Other',
   'openQuestion.otherPlaceholder': 'Other: write your own answer',
   'openQuestion.many': '{n} open questions',

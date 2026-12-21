@@ -24,6 +24,8 @@ function errorMessage(err: unknown): string | undefined {
 }
 
 interface Props {
+  /** Drawn inside the questions deck: the deck card already says who waits and frames the form. */
+  inDeck?: boolean;
   /** The structured request the provider made. Shape is one of three
    *  flavours; the form renders accordingly. */
   schema: UserInputSchema;
@@ -63,7 +65,7 @@ interface Props {
  * agent) is severe, so every branch is straightforward and tested
  * separately.
  */
-export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionKey }: Props) {
+export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionKey, inDeck }: Props) {
   const tr = useT();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +109,7 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionK
         toolCallId={toolCallId}
         sessionKey={sessionKey}
         planText={planText}
+        inDeck={inDeck}
         submitting={submitting}
         error={error}
         onSubmit={(response) => submitAndForget(response)}
@@ -158,8 +161,9 @@ const OTHER_LABEL_KEY = 'ask.other';
 // already given needs the same clean label.
 
 function QuestionsForm({
-  questions, toolCallId, submitting, error, onSubmit, planText, sessionKey,
+  questions, toolCallId, submitting, error, onSubmit, planText, sessionKey, inDeck,
 }: {
+  inDeck?: boolean;
   questions: AskUserQuestionItem[];
   toolCallId: string;
   sessionKey?: string;
@@ -300,18 +304,19 @@ function QuestionsForm({
       // A column with a cap: header and buttons stay put, the questions scroll
       // in the middle. The cap is the pane's room (`usePaneRoom`); outside a
       // pane, the fallback one.
-      className="flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={inDeck ? 'flex flex-col gap-3 min-w-0 max-w-full' : 'flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
       data-testid={`tool-input-form-${toolCallId}`}
     >
-      <div className="flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-        <HelpCircle size={12} />
-        <span>{tr('tool.agentWaits')}</span>
+      {/* In the deck the card header already says the agent waits: one title, so only the step counter stays. */}
+      {(!inDeck || stepped) && <div className="flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+        {!inDeck && <HelpCircle size={12} />}
+        {!inDeck && <span>{tr('tool.agentWaits')}</span>}
         {stepped && (
           <span className="ml-auto normal-case tracking-normal text-app-text-muted" data-testid="ask-step-progress">
             {step + 1} di {questions.length}
           </span>
         )}
-      </div>
+      </div>}
       <div data-testid="ask-form-body" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1">
       {/* The plan, above the two choices: read it, correct it, approve it.
           Correcting is NOT answering: the decision stays the two buttons, and
