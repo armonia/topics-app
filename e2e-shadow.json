@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "4f8b5cef7beac28a4d69d597b759a7aafc6761be",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50513533732",
-      "shard": "2",
-      "at": "2026-12-19T17:08:26.296Z"
-    },
-    {
-      "file": "tab-sheet.spec.ts",
-      "title": "TABSHEET-02: the first level reads at a glance, the levels open beside it, and all of it by keyboard",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-sheet-level-tab-menu')\nExpected: visible\nTimeout: 3000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 3000ms\n  - waiting for getByTestId('tab-sheet-level-tab-menu')",
-      "sha": "4f8b5cef7beac28a4d69d597b759a7aafc6761be",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50513533732",
-      "shard": "2",
-      "at": "2026-12-19T17:08:26.296Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "4f8b5cef7beac28a4d69d597b759a7aafc6761be",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50513533732",
-      "shard": "3",
-      "at": "2026-12-19T17:05:52.054Z"
-    },
-    {
-      "file": "project-row-hub.spec.ts",
-      "title": "a short row hides the agents' mark whole, never a sliver of it",
-      "project": "chromium",
-      "attempts": 3,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')",
-      "sha": "4f8b5cef7beac28a4d69d597b759a7aafc6761be",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50513533732",
-      "shard": "4",
-      "at": "2026-12-19T17:12:54.017Z"
-    },
-    {
-      "file": "project-row-hub.spec.ts",
-      "title": "a long name keeps its letters before the hint keeps its words",
-      "project": "chromium",
-      "attempts": 3,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-acme-brand-guidelines') }).getByTestId('project-hub-week')\n    14 × locator resolved to <span data-open=\"\" data-testid=\"project-hub-week\" title=\"4% della settimana↵Nessun agente da oltre 7 giorni\" class=\"project-hub-hint text-…",
-      "sha": "4f8b5cef7beac28a4d69d597b759a7aafc6761be",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50513533732",
-      "shard": "4",
-      "at": "2026-12-19T17:12:54.017Z"
-    },
-    {
       "file": "board-mobile-phone.spec.ts",
       "title": "KANBAN-MOBILE-04: in fondo alla colonna l'ultima card ha spazio sotto, anche quando la banda cresce",
       "project": "webkit",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50844303407",
       "shard": "6",
       "at": "2026-12-21T16:34:31.365Z"
+    },
+    {
+      "file": "seen-on-any-focus.spec.ts",
+      "title": "SEEN-ANY-FOCUS-02: a pane already focused when its turn ends is never left marked, on any surface",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the inbox counts the terminal you are looking at\n\nthe inbox counts the terminal you are looking at\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: \"agree\"\nReceived: \"inbox 1, server lit [\\\"topic:434a04ed-b734-4592-b507-68073d0f5055\\\",\\\"topic:0a595238-22cc-45b1-9198-ae0e0f6a1f60\\\"]\"\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate",
+      "sha": "218c65e004825f9364b43f11329c81c968105584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50844295233",
+      "shard": "2",
+      "at": "2026-12-21T16:36:46.848Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "218c65e004825f9364b43f11329c81c968105584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50844295233",
+      "shard": "8",
+      "at": "2026-12-21T16:42:57.789Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "218c65e004825f9364b43f11329c81c968105584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50844295233",
+      "shard": "4",
+      "at": "2026-12-21T16:34:49.820Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "218c65e004825f9364b43f11329c81c968105584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50844295233",
+      "shard": "7",
+      "at": "2026-12-21T16:36:52.351Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "218c65e004825f9364b43f11329c81c968105584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50844295233",
+      "shard": "7",
+      "at": "2026-12-21T16:36:52.351Z"
     }
   ]
 }
