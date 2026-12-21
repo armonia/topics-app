@@ -100,6 +100,10 @@ pub struct Meta {
     /// che chi ha scritto non ha avuto nessun ❌ per questo messaggio.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_since: Option<i64>,
+    /// Il turno nasce da un messaggio in arrivo di una persona vera: Topics lo tratta da persona (`sender.kind`). Mai ereditato:
+    /// battiti, lavori, richiami, cron, giri di un bot e `jc agent` lo lasciano falso.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub person: bool,
     /// Il turno l'ha aperto il sistema (il richiamo a lavoro finito), non una persona: il suo testo non è una richiesta
     /// e nessuno riceve «non ho risposto a …» se resta senza quota.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1641,6 +1645,7 @@ impl TurnQueue {
                 walled: a.walled,
                 explicit_send_only: a.explicit_send_only,
                 owner: a.owner,
+                person: true,
                 sender_id: m.user.clone(),
                 sender_name: m.user_name.clone().unwrap_or_default(),
                 chat_title: m.chat_title.clone().unwrap_or_default(),
