@@ -188,3 +188,14 @@ function bootApp(container: HTMLElement): void {
     );
   });
 }
+
+// PROBE ONLY, never merge: doubles the per-frame cost by burning 16 ms in every rAF callback.
+{
+  const nativeRaf = window.requestAnimationFrame.bind(window)
+  window.requestAnimationFrame = (cb: FrameRequestCallback) =>
+    nativeRaf((t) => {
+      const end = performance.now() + 16
+      while (performance.now() < end) { /* burn */ }
+      cb(t)
+    })
+}
