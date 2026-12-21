@@ -129,9 +129,9 @@ export async function readLogTail(path: string, now: number, windowMs = 24 * 3_6
     const floor = Math.max(0, size - MAX_TAIL_BYTES);
     while (end > floor) {
       const start = Math.max(floor, end - CHUNK);
-      const buf = Buffer.allocUnsafe(end - start);
-      const n = readSync(fd, buf, 0, buf.length, start);
-      const text = buf.toString("utf8", 0, n) + carry;
+      const chunkBuf = Buffer.allocUnsafe(end - start);
+      const n = readSync(fd, chunkBuf, 0, chunkBuf.length, start);
+      const text = chunkBuf.toString("utf8", 0, n) + carry;
       const nl = start > floor ? text.indexOf("\n") : -1;
       carry = nl >= 0 ? text.slice(0, nl) : "";
       const body = nl >= 0 ? text.slice(nl + 1) : text;
@@ -150,8 +150,8 @@ export async function readLogTail(path: string, now: number, windowMs = 24 * 3_6
 /** Where this process writes its own stdout and stderr, when they are regular files (the service manager's log). */
 export async function ownLogPaths(): Promise<string[]> {
   const found = new Set<string>();
-  for (const fdn of [1, 2]) {
-    try { found.add(readlinkSync(`/proc/self/fd/${fdn}`)); } catch { /* not Linux */ }
+  for (const fdNumber of [1, 2]) {
+    try { found.add(readlinkSync(`/proc/self/fd/${fdNumber}`)); } catch { /* not Linux */ }
   }
   if (found.size === 0) {
     try {
