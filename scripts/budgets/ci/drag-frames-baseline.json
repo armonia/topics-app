@@ -64,5 +64,5 @@
     }
   },
   "how_to_see_it_red": "TOPICS_DRAG_JANK_MS=40 bun run check:drag. It burns 40 ms inside a real capture-phase `pointermove` listener, which is the exact shape of the defect this bench exists to catch: work proportional to drag events, the way a board that re-renders all its columns per move behaves. Lowering the threshold instead would only prove that `>` works.",
-  "ci_profile_why": "Profilo CI a piena velocita': il runner dipinge a 60 Hz mentre la baseline di sviluppo e' a 120 Hz, quindi con quei numeri il cancello usciva 2 su ogni run ed era stato tolto dal workflow. Qui la calibrazione e il budget sono a 60 Hz. Valori PROVVISORI finche' l'artifact `budget-measures` di una run non li conferma (--update-baseline con TOPICS_BUDGET_PROFILE=ci)."
+  "ci_profile_why": "Profilo CI a piena velocita': il runner dipinge a 60 Hz mentre la baseline di sviluppo e' a 120 Hz, quindi con quei numeri il cancello usciva 2 su ogni run ed era stato tolto dal workflow. Qui la calibrazione e il budget sono a 60 Hz. Registrata dalla run CI 50702959147: p95 16,7 ms, peggior frame 16,8 ms, 0 long task."
 }

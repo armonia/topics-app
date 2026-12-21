@@ -126,9 +126,19 @@ export interface Limit {
  * reason sits three files away from it is a number the next person raises
  * without asking what it bought.
  */
+/**
+ * A CI profile loosens a ratio through the environment, never silently: the number it
+ * was measured at sits next to the override in the workflow. Unset or invalid = the
+ * developer limit below.
+ */
+function limitFromEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 export const LIMITS: Record<string, Limit> = {
   cost_ratio: {
-    max: 1.5,
+    max: limitFromEnv("TOPICS_STREAM_COST_RATIO_MAX", 1.5),
     why:
       "Long transcript over short, per chunk. A client that pays per chunk lands at " +
       "1.0; measured 1.00–1.03 across text and tool on an M-series laptop. 1.5 is " +
@@ -136,7 +146,7 @@ export const LIMITS: Record<string, Limit> = {
       "per-chunk pass produces (2000/6 = 333x in principle, ~20x with the knob at 4 µs).",
   },
   busy_ratio: {
-    max: 1.6,
+    max: limitFromEnv("TOPICS_STREAM_BUSY_RATIO_MAX", 1.6),
     why:
       "The same claim read off the main thread instead of the wall clock. Slightly " +
       "looser than the wall-clock ratio because busy time is a rate deficit and " +
