@@ -105,6 +105,9 @@ export type CardPullRequestReader = (cwd: string, branch: string) => Promise<Got
 /** What the land needs to judge an ejection: the jobs of the merge group, and the repository slug. */
 export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd: string) => Promise<Got<string>> }
 
+/** The way back into the queue for a removal that predates the approval: `approvedAt` is when the card was last approved. */
+export interface Rearm { approvedAt: string | null; enqueue: (pr: number, head: string) => Promise<Got<string>> }
+
 /**
  * Why the land stops before any realign, push or local gate; `null` = it goes on as before (no pull
  * request, GitHub silent, or a branch that moved past what the queue saw). Queued, the merge group
@@ -115,6 +118,7 @@ export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd:
  */
 export async function mergeQueueHold(
   ask: CardPullRequestReader, repoPath: string, branch: string, localTip: string | null = null, ports: EjectionPorts = {},
+  rearm: Rearm | null = null,
 ): Promise<EjectionDecision | null> {
   const pr = await ask(repoPath, branch).catch((e: unknown): Got<CardPullRequest | null> => ({ ok: false, error: String(e) }));
   if (queuedOnGithub(pr)) {
@@ -125,6 +129,17 @@ export async function mergeQueueHold(
   // A tip past the ejected head is new work (the agent's fix): the land judges it as any other.
   if (!localTip || localTip !== pr.value.headRefOid) return null;
   if (!pr.value.ejected.failedChecks) {
+    // A person or the crew approved AFTER the removal: the removal no longer means "leave it out".
+    // One re-arm per removal: the new removal is later than the approval, so the next land waits again.
+    const at = Date.parse(pr.value.ejected.at ?? "");
+    if (rearm?.approvedAt && Number.isFinite(at) && Date.parse(rearm.approvedAt) > at) {
+      const put = await rearm.enqueue(pr.value.number, pr.value.headRefOid).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
+      if (put.ok) {
+        return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} rimessa nella merge queue dopo l'approvazione: decide il gruppo di merge`,
+          note: `La PR #${pr.value.number} era uscita dalla merge queue (${pr.value.ejected.reason || "motivo non detto"}) prima dell'approvazione: rimessa in coda sulla stessa testa, una sola volta.` };
+      }
+      return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} uscita dalla merge queue (${pr.value.ejected.reason || "motivo non detto"}) prima dell'approvazione, ma non riesco a rimetterla in coda: ${put.error.slice(0, 200)}` };
+    }
     return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} uscita dalla merge queue (${pr.value.ejected.reason || "motivo non detto"}) sullo stesso commit del ramo: niente riallineamento, push né riarmo da parte della board` };
   }
   const slug = await (ports.repo ?? ((cwd: string) => githubPort().repo(cwd)))(repoPath).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
