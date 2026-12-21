@@ -514,11 +514,11 @@ async fn a_server_and_a_waiting_agent_are_ordinary_live_work_and_a_detached_proc
     assert_eq!(h.state(server).0, "running", "visto vivo = mai chiuso né perso");
     assert_eq!(h.state(agent).0, "ended", "un agente fermo da due ore si chiude; il giro al padre lo consegna il tick degli esiti (tests/wake.rs)");
     assert!(h.db.lock().unwrap().query_row("SELECT 1 FROM bg_notes WHERE job_id = ?1 AND mark = 'fermo'", [agent], |_| Ok(())).is_ok());
-    assert!(!h.texts().iter().any(|t| t.contains("server musica: non ne ho più notizie") || t.contains("ricerca: non ne ho più notizie")), "{:?}", h.texts());
+    assert!(!h.texts().iter().any(|t| t.contains("«server musica» si era perso") || t.contains("«ricerca» si era perso")), "{:?}", h.texts());
     assert_eq!(h.db.lock().unwrap().query_row("SELECT COUNT(*) FROM bg_notes WHERE mark = 'server'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     // il processo staccato non lo vede Topics: niente righe dopo il 90, al tetto perso
     // its 15, 45 and 90 ride in the server's message of the same round, as the agent's
-    assert_eq!(of(pid), ["lost"], "{:?}", h.texts());
+    assert_eq!(of(pid), ["perso_detto"], "{:?}", h.texts());
     assert_eq!(h.texts().iter().filter(|t| t.contains("\n⏳ app aperta: in corso da ")).count(), 3, "{:?}", h.texts());
     h.done();
 }
@@ -723,7 +723,7 @@ async fn after_six_hours_a_job_nobody_sees_is_given_up_with_one_line_and_then_ig
     assert!(h.lines().is_empty(), "{:?}", h.texts());
     assert_eq!(h.state(id).0, "running", "il pid risponde: non ancora perso");
     h.tick(day() + 360 * MIN).await;
-    assert_eq!(h.texts(), ["⚠️ build sito: non ne ho più notizie"]);
+    assert_eq!(h.texts(), ["⚠️ «build sito» si era perso dalle 17:00: non sono riuscito a rilanciarlo."]);
     assert_eq!(h.state(id), ("lost".into(), 2));
     h.tick(day() + 361 * MIN).await;
     assert_eq!(h.lines().len(), 1);
@@ -752,7 +752,7 @@ async fn a_command_that_vanished_from_topics_for_minutes_is_lost() {
     assert!(!h.texts().iter().any(|t| t.contains("non ne ho più notizie")), "{:?}", h.texts());
     h.tick(day() + 23 * MIN).await;
     assert_eq!(h.state(id).0, "lost");
-    assert!(h.texts().contains(&"⚠️ build sito: non ne ho più notizie".to_string()), "{:?}", h.texts());
+    assert!(h.texts().contains(&"⚠️ «build sito» si era perso dalle 11:23: non sono riuscito a rilanciarlo.".to_string()), "{:?}", h.texts());
     h.done();
 }
 
@@ -803,8 +803,8 @@ async fn a_command_missing_from_topics_whose_pid_is_alive_is_not_lost_and_a_dead
     }
     assert_eq!(h.state(alive).0, "running", "il processo è vivo: {:?}", h.texts());
     assert_eq!(h.state(dead).0, "lost");
-    assert_eq!(h.texts().iter().filter(|t| t.contains("non ne ho più notizie")).count(), 1, "{:?}", h.texts());
-    assert!(h.texts().iter().any(|t| t.contains("migrazione: non ne ho più notizie")));
+    assert_eq!(h.texts().iter().filter(|t| t.contains("si era perso")).count(), 1, "{:?}", h.texts());
+    assert!(h.texts().iter().any(|t| t.contains("«migrazione» si era perso")));
     h.done();
 }
 
@@ -861,7 +861,7 @@ async fn a_lost_command_that_shows_up_running_again_returns_to_running_quietly()
     assert_eq!(h.state(id), ("failed".into(), 2));
     assert_eq!(h.texts().last().unwrap(), "❌ build sito: fallito (codice 255)");
     h.done();
-    // perso e poi di nuovo perso: la riga «non ne ho più notizie» è una sola
+    // perso e poi di nuovo perso: la riga del perso è una sola
     let h = Harness::new("revive-twice", "printf mai");
     let id = h.owner_job("p1", "build sito", day());
     h.probe.set_scripts(vec![]);
@@ -875,7 +875,7 @@ async fn a_lost_command_that_shows_up_running_again_returns_to_running_quietly()
         h.tick(day() + m * MIN).await;
     }
     assert_eq!(h.state(id).0, "lost");
-    assert_eq!(h.texts().iter().filter(|t| t.contains("non ne ho più notizie")).count(), 1, "{:?}", h.texts());
+    assert_eq!(h.texts().iter().filter(|t| t.contains("si era perso")).count(), 1, "{:?}", h.texts());
     h.done();
 }
 
@@ -1036,9 +1036,10 @@ async fn a_job_for_a_group_that_is_not_the_owner_gets_no_template_line_either() 
     for m in 17..=21 {
         h.tick(day() + m * MIN).await;
     }
-    assert!(h.lines().is_empty(), "perso: anche qui solo il giro in più");
+    // perso: il giro in più, poi soltanto la riga del codice sul perso, mai il testo del giro
+    assert!(h.lines().len() == 1 && h.lines()[0].0.ends_with(":perso_detto"), "{:?}", h.lines());
     assert_eq!(h.calls().len(), 1);
-    assert!(!h.all_outbox_text().contains("Segreto interno"));
+    assert!(!h.all_outbox_text().contains("non ho più notizie"), "{}", h.all_outbox_text());
     h.done();
 }
 
@@ -1620,8 +1621,9 @@ async fn a_stuck_round_that_hits_the_reserve_stop_opens_the_block_and_is_redone_
     h.done();
 }
 
-/// Revisione del 12/11: un lavoro perso del proprietario in un gruppo a invio esplicito ha il giro del guasto, e lì
-/// NO_REPLY è un buco come per il fallito. Il testo non dice «interrotto»: perso vuol dire senza notizie.
+/// Revisione del 12/11: un lavoro perso del proprietario in un gruppo a invio esplicito ha il suo giro, che non dice
+/// «interrotto»: perso vuol dire senza notizie. Dal 21/12 il giro chiede di verificare e rilanciare una volta, e se
+/// l'agente tace la riga la scrive il codice: non è un buco.
 #[tokio::test]
 async fn the_round_for_a_lost_owner_job_forbids_silence_and_does_not_claim_it_stopped() {
     let h = Harness::new("owner-lost-round", "printf NO_REPLY");
@@ -1634,8 +1636,9 @@ async fn the_round_for_a_lost_owner_job_forbids_silence_and_does_not_claim_it_st
     assert_eq!(h.state(id).0, "lost");
     let calls = h.calls();
     assert_eq!(calls.len(), 1, "un giro: {calls:?}");
-    assert!(calls[0].contains("NO_REPLY qui non è ammesso") && calls[0].contains("senza notizie") && !calls[0].contains("è interrotto"), "{}", calls[0]);
-    assert_eq!(h.logged("ospite_senza_risposta"), 1, "NO_REPLY su un lavoro perso del proprietario non è una scelta");
+    assert!(calls[0].contains("senza notizie") && calls[0].contains("retry_of=p1") && calls[0].contains("RILANCIATO") && !calls[0].contains("è interrotto"), "{}", calls[0]);
+    assert_eq!(h.logged("ospite_senza_risposta"), 0, "the code wrote the line");
+    assert_eq!(h.texts(), ["⚠️ «copia dei siti» si era perso dalle 11:23: non sono riuscito a rilanciarlo."]);
     h.done();
 }
 
@@ -1907,7 +1910,7 @@ fn a_step_is_what_a_person_reads() {
 }
 
 /// Card 15b4404f: a lost job in a group whose agent answers NO_REPLY to the extra round used to end in silence.
-/// The next round after the grace period says it in the origin chat, once.
+/// Since 21/12 the round itself ends with the code's line in the origin chat, once: nothing relaunched, so it says so.
 #[tokio::test]
 async fn a_lost_job_whose_agent_stays_silent_is_announced_in_its_chat_once() {
     let h = Harness::new("lost-silent", "printf NO_REPLY");
@@ -1917,17 +1920,109 @@ async fn a_lost_job_whose_agent_stays_silent_is_announced_in_its_chat_once() {
         h.tick(day() + m * MIN).await;
     }
     assert_eq!(h.state(id).0, "lost");
-    assert!(!h.texts().iter().any(|t| t.contains("pubblica offerta")), "the agent chose silence: {:?}", h.texts());
-    h.tick(day() + 60 * MIN).await;
     let said: Vec<_> = h.lines().into_iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).collect();
     assert_eq!(said.len(), 1, "{:?}", h.lines());
     assert_eq!(said[0].1, "g1", "to the chat the job came from");
-    assert!(said[0].3.contains("«pubblica offerta» si è perso") && said[0].3.contains("non ho più sue notizie dalle") && said[0].3.contains("«rifallo»") && !said[0].3.contains("::"), "{}", said[0].3);
-    // the turn that receives «rifallo» carries the notice and the job
-    let note = jarvis_channels::tick::lost_jobs_note(&h.db, "whatsapp", "g1", Some("th1"), day() + 61 * MIN).expect("lost job in the context");
-    assert!(note.contains("pubblica offerta") && note.contains("p9") && note.contains("«rifallo»"), "{note}");
-    assert!(jarvis_channels::tick::lost_jobs_note(&h.db, "whatsapp", "other", Some("th1"), day() + 61 * MIN).is_none());
+    assert_eq!(said[0].3, "⚠️ «pubblica offerta» si era perso dalle 11:23: non sono riuscito a rilanciarlo.");
+    h.tick(day() + 60 * MIN).await;
     h.tick(day() + 90 * MIN).await;
     assert_eq!(h.lines().iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).count(), 1, "once only");
+    assert_eq!(h.calls().len(), 1, "one round, never a second");
     h.done();
+}
+
+/// One relaunch in the messages of the topic, as the agent makes it in the round: `run_command` with `retry_of`.
+fn relaunch_msgs(new: &str, of: &str) -> Value {
+    json!({"messages": [{"id": "m1", "role": "assistant", "blocks": [{"kind": "tool", "toolCall": {"name": "run_command", "args": {"command": "x", "retry_of": of}, "result": format!("started · processId={new} · pid=7")}}]}]})
+}
+
+/// The lines the code wrote about a lost job (`bg:<id>:perso_detto`).
+fn lost_lines(h: &Harness, id: i64) -> Vec<String> {
+    h.lines().into_iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).map(|l| l.3).collect()
+}
+
+/// Decision of 21/12: a lost job is relaunched by itself. The round asks the agent to check and relaunch once with
+/// `retry_of`; the chat reads one line written by the code, «l'ho rilanciato», and no word to type.
+#[tokio::test]
+async fn a_lost_job_is_relaunched_once_and_the_chat_reads_one_line() {
+    let h = Harness::new("lost-relaunch", "printf RILANCIATO");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    let mut retry = script("p-retry", "running", None, false);
+    // starts during the round, which runs on the real clock
+    retry["startedAt"] = json!(iso(store::now_ms() + 5_000));
+    h.probe.set_scripts(vec![script("altro", "running", None, false), retry]);
+    *h.probe.msgs.lock().unwrap() = Some(relaunch_msgs("p-retry", "p9"));
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.state(id).0, "lost");
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "one round: {calls:?}");
+    assert!(calls[0].contains("retry_of=p9") && calls[0].contains("FATTO") && calls[0].contains("una volta sola"), "{}", calls[0]);
+    let chain: Vec<(String, i64, i64)> = {
+        let c = h.db.lock().unwrap();
+        let mut q = c.prepare("SELECT ref, attempt, COALESCE(root_job_id, id) FROM bg_jobs ORDER BY id").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(chain, [("p9".to_string(), 1, id), ("p-retry".to_string(), 2, id)]);
+    assert_eq!(lost_lines(&h, id), ["⚠️ «pubblica offerta» si era perso dalle 11:23: l'ho rilanciato."]);
+    h.tick(day() + 60 * MIN).await;
+    h.tick(day() + 90 * MIN).await;
+    assert_eq!(lost_lines(&h, id).len(), 1, "once only: {:?}", h.lines());
+    assert_eq!(h.calls().len(), 1, "no second round");
+    h.done();
+}
+
+/// The agent finds the lost job already did its work: no relaunch, one line «era già fatto».
+#[tokio::test]
+async fn a_lost_job_that_already_did_its_work_is_closed_as_done_with_one_line() {
+    let h = Harness::new("lost-done", "printf 'FATTO: la pagina risulta già pubblicata'");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(lost_lines(&h, id), ["⚠️ «pubblica offerta» si era perso dalle 11:23: era già fatto."]);
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 1, "no relaunch");
+    assert!(!h.all_outbox_text().contains("FATTO"), "the answer of the round is not a message");
+    h.done();
+}
+
+/// The relaunch is lost too: the final notice, no round to the agent and no third launch.
+#[tokio::test]
+async fn a_lost_relaunch_gets_the_final_notice_and_no_other_relaunch() {
+    let h = Harness::new("lost-twice", "printf RILANCIATO");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    let retry_at = store::now_ms() + 5_000;
+    let mut retry = script("p-retry", "running", None, false);
+    retry["startedAt"] = json!(iso(retry_at));
+    h.probe.set_scripts(vec![script("altro", "running", None, false), retry]);
+    *h.probe.msgs.lock().unwrap() = Some(relaunch_msgs("p-retry", "p9"));
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    let relaunch: i64 = h.db.lock().unwrap().query_row("SELECT id FROM bg_jobs WHERE ref = 'p-retry'", [], |r| r.get(0)).unwrap();
+    // from here Topics no longer lists the relaunch
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    for m in [20, 21, 22, 23, 60, 90] {
+        h.tick(retry_at + m * MIN).await;
+    }
+    assert_eq!(h.state(relaunch).0, "lost");
+    let said = lost_lines(&h, relaunch);
+    assert_eq!(said.len(), 1, "{:?}", h.lines());
+    assert!(said[0].starts_with("⚠️ «pubblica offerta» si è perso di nuovo dalle ") && said[0].ends_with(": non sono riuscito a rilanciarlo."), "{}", said[0]);
+    assert_eq!(h.calls().len(), 1, "no round for the lost relaunch");
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 2, "no third launch");
+    assert_eq!(lost_lines(&h, id).len(), 1);
+    h.done();
+}
+
+/// Decision of 21/12: nobody has to type a word to restart a lost job, and no turn carries a list of lost jobs.
+#[test]
+fn no_word_to_type_and_no_lost_jobs_block_are_left_in_the_sources() {
+    for (name, src) in [("tick.rs", include_str!("../src/tick.rs")), ("engine.rs", include_str!("../src/engine.rs"))] {
+        for gone in ["rifallo", "<lavori-persi>", "lost_jobs_note", "lost_note"] {
+            assert!(!src.contains(gone), "{name} still has {gone}");
+        }
+    }
 }
