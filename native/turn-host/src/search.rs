@@ -3,7 +3,7 @@
 //! `search-root.ts` (the root with its links followed, checked one component
 //! at a time before it is touched), `protected-app-data.ts` (other apps' data
 //! is never walked into nor grepped) and `glob-files.ts` (an in-process walk
-//! with Bun's glob syntax, no shell). Messages and limits are the Bun host's.
+//! with Bun's glob syntax, no shell). Messages and limits are those of `tools.ts`.
 //!
 //! One difference by construction: the case fold of a name is upper-then-lower
 //! without NFKC first. NFKC only folds MORE than APFS does (fullwidth letters),

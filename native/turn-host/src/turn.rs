@@ -10,11 +10,11 @@
 //! server and the sub-agent tool profile (`mcp.rs`), `todo_write`, images (`images.rs`:
 //! read_file, the history budget, the strip after a 413), the delegation counter with
 //! its nudge (`delegation.rs`), the prompt-cache marks (`cache.rs`) and the deferral
-//! of MCP schemas behind `tool_search` (`deferral.rs`). NOT ported: history repair,
-//! the image share of the token estimate, the rm guard's shell parser (only its
-//! floor), the live-checkout branch guard, resuming a round cut by `max_tokens`, and
-//! the throttled partial `tool_args`. The server sends every turn here once the
-//! binary exists (`hostChoice` in `detached-turn.ts`).
+//! of MCP schemas behind `tool_search` (`deferral.rs`), the full rm guard, the
+//! live-checkout branch guard and the extra write roots (`guards.rs`). NOT ported:
+//! history repair, the image share of the token estimate, resuming a round cut by
+//! `max_tokens`, and the throttled partial `tool_args`. Every detached turn runs
+//! here (`turnHostBinary` in `detached-turn.ts`); there is no other host.
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
@@ -411,7 +411,7 @@ struct Window {
 }
 
 impl Window {
-    /// `compactIfNeeded`: journaled and logged as the Bun host does.
+    /// `compactIfNeeded`: journaled and logged as the server's loop (`agent-loop.ts`) does.
     fn before_round(&mut self, history: &mut Vec<Value>, overhead: usize, cap: Option<f64>, session: &str, emit: Emit<'_>) {
         if let Some((pre, post, capped)) = compaction::compact_if_needed(history, self.tokens, overhead, self.cal, cap) {
             let cap_note = match cap.filter(|_| capped) {
@@ -576,7 +576,7 @@ async fn agent_loop(
                 let mut out = match (&denied, &pre.veto) {
                     (Some(reason), _) => tools::ToolOut::new(reason.clone(), true),
                     (None, Some(reason)) => tools::ToolOut::new(reason.clone(), true),
-                    // The model's own input, as the Bun host passes it: a hook's rewrite reaches only the machine tools.
+                    // The model's own input, as the server's loop passes it: a hook's rewrite reaches only the machine tools.
                     (None, None) if search => crate::deferral::search(spec, &t["input"]),
                     (None, None) if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -684,7 +684,7 @@ async fn agent_loop(
     if let Some(d) = &delegation {
         spec["delegation"] = d.state();
     }
-    // Handed back only to a caller that keeps one, as the Bun host does: it spans turns.
+    // Handed back only to a caller that keeps one, as the server's loop (`agent-loop.ts`) does: it spans turns.
     if spec.get("calibration").is_some_and(Value::is_object) {
         spec["calibration"] = window.cal.to_json();
     }

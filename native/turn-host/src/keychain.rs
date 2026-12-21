@@ -5,7 +5,7 @@
 //!
 //! Everything goes through the `security` tool, one short-lived child per
 //! lookup with a deadline, never the Security framework: no new dependency and
-//! the same behaviour the Bun host has.
+//! the same behaviour the server's loop has.
 
 use serde_json::Value;
 use std::io::Read;
