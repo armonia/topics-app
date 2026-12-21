@@ -524,6 +524,7 @@ const EN = {
   'appearance.timeZone.hint': 'The device follows you when you travel. A chosen zone stays put.',
   'perms.title': 'Always-allowed tools',
   'perms.blurb': 'When a chat asks permission to use a tool you can answer «Always allow»: the rule lands here and applies to every chat. Everything else keeps asking, one time at a time.',
+  'permission.policy.changeFailed': 'Could not change the permissions.',
   'perms.empty': 'No rules. Every tool a permission mode does not cover is asked for in chat.',
   'perms.revoke': 'Revoke: from here on it will ask again',
   'guest.error': 'I cannot read what was shared with you. Is the computer on and on the same network?',

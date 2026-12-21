@@ -526,6 +526,7 @@ const IT: Dict = {
   'appearance.timeZone.hint': 'Quello del dispositivo ti segue quando viaggi. Uno scelto resta fermo.',
   'perms.title': 'Strumenti sempre consentiti',
   'perms.blurb': 'Quando una chat chiede il permesso di usare uno strumento puoi rispondere «Consenti sempre»: la regola finisce qui e vale per tutte le chat. Tutto il resto continua a chiedere, una volta per volta.',
+  'permission.policy.changeFailed': 'Non sono riuscito a cambiare i permessi.',
   'perms.empty': 'Nessuna regola. Ogni strumento che una modalità di permessi non copre viene chiesto in chat.',
   'perms.revoke': 'Revoca: da qui in poi tornerà a chiedere',
   'guest.error': 'Non riesco a leggere cosa ti è stato condiviso. Il computer è acceso e sulla stessa rete?',
