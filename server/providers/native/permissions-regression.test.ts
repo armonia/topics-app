@@ -419,3 +419,73 @@ describe("code inside arithmetic and [[ ]] is judged as code", () => {
     });
   }
 });
+
+/**
+ * The elements of an array assignment are expanded when it runs, written before a
+ * command or handed to `declare`, `local`, `export` and the like: the code in them
+ * gets the verdict and the message it gets on its own line.
+ */
+describe("code inside an array assignment is judged as code", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-array", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+  const HIDDEN = [
+    `x=($(${HIDE}))`,
+    `x+=($(${HIDE}))`,
+    `x=(a "$(${HIDE})" b)`,
+    `x=(\`${HIDE}\`)`,
+    `x=(<(${HIDE}))`,
+    `x=([0]=$(${HIDE}))`,
+    `x=(\n  a\n  $(${HIDE})\n)`,
+    `x=(a b) y=($(${HIDE})) echo hi`,
+    `declare -a x=($(${HIDE}))`,
+    `local x=($(${HIDE}))`,
+    `export x=($(${HIDE}))`,
+    `typeset -a x=(\`${HIDE}\`)`,
+    `readonly x+=(<(${HIDE}))`,
+    `f() { local -a x=(a $(${HIDE})); }`,
+    `echo $(declare x=($(${HIDE})))`,
+  ];
+
+  test("the payload alone is refused as an opaque command", () => {
+    expect(OUTSIDE).toContain("comando dal nome non letterale");
+  });
+  for (const cmd of HIDDEN) {
+    test(`refused as outside: ${JSON.stringify(cmd)}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+
+  test("an rm in an element gets the rm verdict it gets outside", () => {
+    expect(verdict("x=($(rm -rf /opt/x))")).toBe(verdict("rm -rf /opt/x"));
+    expect(verdict("declare -a x=($(rm -rf /))")).toBe(verdict("rm -rf /"));
+  });
+
+  test("arrays nested past four levels are refused as unreadable", () => {
+    const nested = (n: number, payload: string) => "declare x=($(".repeat(n) + payload + "))".repeat(n);
+    expect(verdict(nested(4, HIDE))).toBe(OUTSIDE);
+    expect(verdict(nested(4, "echo hi"))).toBeNull();
+    expect(verdict(nested(5, "echo hi"))).toContain("non si riesce ad analizzare");
+  });
+
+  const HARMLESS = [
+    "x=($(ls))",
+    "files=(*.ts)",
+    "arr=(a b c)",
+    "arr+=(d)",
+    "declare -a arr=(a b c)",
+    "local -a files=($(git ls-files '*.ts'))",
+    // A comment in the list is no element: nothing in it runs.
+    "x=(\n  one # see $(R=r; M=m; $R$M -rf /opt/x)\n  two\n)",
+    "export PATH=$PATH:/x",
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${JSON.stringify(cmd)}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
+});

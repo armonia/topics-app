@@ -26,6 +26,8 @@ pub struct Command {
     pub redirects: Vec<Redirect>,
     /// The index of each `a[...]=` assignment before the name, which bash expands too.
     pub indexes: Vec<Word>,
+    /// The elements of each `x=(...)` assignment before the name, expanded when it is assigned.
+    pub arrays: Vec<Word>,
 }
 
 #[derive(Debug, Clone)]
@@ -332,6 +334,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn simple_or_function(&mut self) -> Node {
         let mut prefix = Vec::new();
         let mut indexes = Vec::new();
+        let mut arrays = Vec::new();
         let mut redirects = Vec::new();
         let pos = self.lx.peek(Ctx::CommandStart).pos;
         let mut last = pos;
@@ -344,6 +347,10 @@ impl<'a> Parser<'a> {
                     let src = self.lx.sc.src;
                     if let Some(w) = self.assignment_index(t.pos, t.eq) {
                         indexes.push(w);
+                    }
+                    // `parseAssignment`: a value from `(` to a closing `)` is an array.
+                    if src.as_bytes().get(t.eq) == Some(&b'(') && t.end > t.eq + 1 && src.as_bytes()[t.end - 1] == b')' {
+                        arrays.extend(self.array_elements(t.eq + 1, t.end - 1));
                     }
                     prefix.push(if src.as_bytes().get(t.eq) == Some(&b'(') && t.eq < t.end {
                         None
@@ -363,7 +370,7 @@ impl<'a> Parser<'a> {
             ctx = Ctx::CommandPrefix;
         }
         if self.peek(Ctx::Normal) != Tk::Word {
-            return Node::Command(Command { pos, end: last, name: None, prefix, suffix: Vec::new(), redirects, indexes });
+            return Node::Command(Command { pos, end: last, name: None, prefix, suffix: Vec::new(), redirects, indexes, arrays });
         }
         let name_tok = self.lx.next(Ctx::Normal);
         last = name_tok.end;
@@ -395,7 +402,29 @@ impl<'a> Parser<'a> {
                 _ => break,
             }
         }
-        Node::Command(Command { pos, end: last, name, prefix, suffix, redirects, indexes })
+        Node::Command(Command { pos, end: last, name, prefix, suffix, redirects, indexes, arrays })
+    }
+
+    /// `parseArrayElements`: the words of an array's body, newlines and comments skipped.
+    fn array_elements(&mut self, start: usize, end: usize) -> Vec<Word> {
+        let sc = Scanner::new(self.lx.sc.src, start, end, self.lx.sc.depth);
+        let mut lx = Lexer { sc, pending: Vec::new(), bodies: HashMap::new(), next_heredoc: 0, peeked: None, current: Tk::Eof };
+        let mut out = Vec::new();
+        loop {
+            match lx.peek(Ctx::Normal).kind {
+                Tk::Eof => break,
+                Tk::Newline => {
+                    lx.next(Ctx::Normal);
+                }
+                _ => {
+                    let t = lx.next(Ctx::Normal);
+                    if matches!(t.kind, Tk::Word | Tk::Assignment) {
+                        out.extend(t.word);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The index of `a[...]=` or `a[...]+=` from the assignment at `pos` whose value starts at `eq`.

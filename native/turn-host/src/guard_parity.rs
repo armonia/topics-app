@@ -142,6 +142,54 @@ fn common_arithmetic_and_tests_stay_allowed() {
 }
 
 #[test]
+fn code_inside_an_array_assignment_gets_the_verdict_it_gets_outside() {
+    let outside = refuse(HIDE);
+    let forms = [
+        "x=($(HIDE))",
+        "x+=($(HIDE))",
+        "x=(a \"$(HIDE)\" b)",
+        "x=(`HIDE`)",
+        "x=(<(HIDE))",
+        "x=([0]=$(HIDE))",
+        "x=(\n  a\n  $(HIDE)\n)",
+        "x=(a b) y=($(HIDE)) echo hi",
+        "declare -a x=($(HIDE))",
+        "local x=($(HIDE))",
+        "export x=($(HIDE))",
+        "typeset -a x=(`HIDE`)",
+        "readonly x+=(<(HIDE))",
+        "f() { local -a x=(a $(HIDE)); }",
+        "echo $(declare x=($(HIDE)))",
+    ];
+    let mut wrong: Vec<String> = forms.iter().map(|f| f.replace("HIDE", HIDE)).filter(|cmd| refuse(cmd) != outside).collect();
+    for (inside, alone) in [("x=($(rm -rf /opt/x))", "rm -rf /opt/x"), ("declare -a x=($(rm -rf /))", "rm -rf /")] {
+        if refuse(inside) != refuse(alone) {
+            wrong.push(inside.to_string());
+        }
+    }
+    let nested = |n: usize, payload: &str| format!("{}{payload}{}", "declare x=($(".repeat(n), "))".repeat(n));
+    if refuse(&nested(4, HIDE)) != outside {
+        wrong.push("4 nested arrays around the payload".into());
+    }
+    if refuse(&nested(4, "echo hi")).is_some() {
+        wrong.push("4 nested arrays around echo".into());
+    }
+    if !refuse(&nested(5, "echo hi")).is_some_and(|r| r.contains(UNPARSED)) {
+        wrong.push("5 nested arrays".into());
+    }
+    for cmd in ["x=($(ls))", "files=(*.ts)", "arr=(a b c)", "arr+=(d)", "declare -a arr=(a b c)", "local -a files=($(git ls-files '*.ts'))", "export PATH=$PATH:/x"] {
+        if refuse(cmd).is_some() {
+            wrong.push(format!("harmless: {cmd}"));
+        }
+    }
+    // A comment in the list is no element: nothing in it runs.
+    if refuse(&format!("x=(\n  one # see $({HIDE})\n  two\n)")).is_some() {
+        wrong.push("comment in the list".into());
+    }
+    assert!(wrong.is_empty(), "{} array forms read unlike outside: {wrong:#?}", wrong.len());
+}
+
+#[test]
 fn nested_assignments_cost_linear_time() {
     let nest = |d: usize, payload: &str| format!("{}{payload}{}", "x=$(".repeat(d), ")".repeat(d));
     // 20 levels took seconds and 40 never answered: each level parsed its value twice.

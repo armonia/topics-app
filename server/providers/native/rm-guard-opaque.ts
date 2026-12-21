@@ -6,7 +6,7 @@
  */
 
 import { isAbsolute, relative, resolve } from "path";
-import type { ArithmeticExpression, ParameterExpansionPart, Script, Word, WordPart } from "unbash";
+import type { ArithmeticExpression, ParameterExpansionPart, Script, TestExpression, Word, WordPart } from "unbash";
 
 /** Stands for every expansion the guard cannot resolve when a word is rebuilt as shell code. */
 const OPAQUE_VARIABLE = "$__opaque__";
@@ -29,6 +29,31 @@ export function arithmeticParts(expression: ArithmeticExpression | undefined): W
     else stack.push(e.expression);
   }
   return out;
+}
+
+/** An arithmetic expression outside a word (`(( … ))`, `for (( … ))`) as the word `$(( … ))` it reads like. */
+export function arithmeticWord(expression: ArithmeticExpression | undefined, text: string): Word {
+  return { text, value: text, pos: 0, end: 0, parts: [{ type: "ArithmeticExpansion", text, expression }] };
+}
+
+/** The words of a `[[ … ]]` test, in source order. Iterative: `a && b && …` nests as deep as it is long. */
+export function testWords(expression: TestExpression): Word[] {
+  const out: Word[] = [];
+  const stack: TestExpression[] = [expression];
+  while (stack.length) {
+    const e = stack.pop()!;
+    if (e.type === "TestUnary") out.push(e.operand);
+    else if (e.type === "TestBinary") out.push(e.left, e.right);
+    else if (e.type === "TestLogical") stack.push(e.right, e.left);
+    else if (e.type === "TestNot") stack.push(e.operand);
+    else stack.push(e.expression);
+  }
+  return out;
+}
+
+/** `x=(…)` or `x+=(…)` written plainly: a word that assigns an array. */
+export function assignsArray(text: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(text) && text.endsWith(")");
 }
 
 /** The words of a parameter expansion that bash expands as arithmetic or as a pattern: index, slice, replacement. */

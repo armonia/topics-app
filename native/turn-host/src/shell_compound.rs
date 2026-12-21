@@ -394,7 +394,7 @@ impl<'a> Parser<'a> {
         let body = match self.pipeline() {
             None => {
                 let w = tentative.word.clone();
-                Node::Command(Command { pos: tentative.pos, end: tentative.end, name: w, prefix: Vec::new(), suffix: Vec::new(), redirects: Vec::new(), indexes: Vec::new() })
+                Node::Command(Command { pos: tentative.pos, end: tentative.end, name: w, prefix: Vec::new(), suffix: Vec::new(), redirects: Vec::new(), indexes: Vec::new(), arrays: Vec::new() })
             }
             Some(Node::Command(mut c)) => {
                 if let Some(n) = c.name.take() {
