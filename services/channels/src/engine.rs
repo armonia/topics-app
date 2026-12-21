@@ -1313,7 +1313,8 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
         t.text.to_string()
     };
     let (icon, color) = if conv == OWNER_CONV { ("MessageSquare", "#5865f2") } else { chat_look(t.key, t.channel) };
-    let sender = sender_json(t);
+    // un giro in più (`follow`) è del sistema anche sul turno di una persona
+    let sender = sender_with_kind(t, t.meta.person && follow.is_none());
     let follow_since = t.meta.follow_topics;
     let own_turn = t.meta.own_turn;
     tokio::task::spawn_blocking(move || {
@@ -1485,8 +1486,21 @@ fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Steered {
 
 /// Chi ha scritto, per Topics: `sender` della POST /api/chat e dei record d'uso. Niente per cron e sistema (mittente vuoto).
 fn sender_json(t: &Turn) -> Option<Value> {
+    sender_with_kind(t, t.meta.person)
+}
+
+/// Il mittente del corpo di POST /api/chat. `kind: "person"` solo se il turno è nato da un messaggio in arrivo (`person`):
+/// battiti, lavori, richiami e `jc agent` ereditano il mittente per l'etichetta ma sono turni macchina, e Topics non li
+/// deve trattare da persona (push a fine turno, domande aperte chiuse, goal sbloccati).
+fn sender_with_kind(t: &Turn, person: bool) -> Option<Value> {
     let m = t.meta;
-    (!m.sender_id.is_empty()).then(|| json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner, "kind": "person"}))
+    (!m.sender_id.is_empty()).then(|| {
+        let mut s = json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner});
+        if person {
+            s["kind"] = json!("person");
+        }
+        s
+    })
 }
 
 /// Il posto da cui è arrivato il messaggio, perché Topics ci riporti la risposta (`recall` di POST /api/chat). Solo per gli
@@ -3911,7 +3925,7 @@ mod sender_usage_tests {
 
     #[test]
     fn chat_body_with_and_without_sender() {
-        let m = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), ..Default::default() };
+        let m = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), person: true, ..Default::default() };
         // un turno normale non chiede il richiamo: la risposta la consegna già il motore (niente doppio invio)
         let b = chat_body("topic:S", "ciao", "k", false, sender_json(&turn(&m)), None);
         assert!(b.get("recall").is_none());
@@ -3927,6 +3941,19 @@ mod sender_usage_tests {
         assert!(b.get("recall").is_none());
         assert_eq!(b["steer"], true);
         assert_eq!(b["deliverWhenIdle"], true);
+    }
+
+    #[test]
+    fn only_an_incoming_message_is_a_person() {
+        // un battito, un lavoro o `jc agent` ereditano il mittente ma non `person`: il mittente c'è, il `kind` no
+        let inherited = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), ..Default::default() };
+        let s = sender_json(&turn(&inherited)).unwrap();
+        assert_eq!(s["id"], "39@s.whatsapp.net");
+        assert!(s.get("kind").is_none());
+        // lo stesso turno di una persona, ma come giro in più: niente kind
+        let incoming = Meta { person: true, ..inherited };
+        assert_eq!(sender_with_kind(&turn(&incoming), true).unwrap()["kind"], "person");
+        assert!(sender_with_kind(&turn(&incoming), false).unwrap().get("kind").is_none());
     }
 
     #[test]

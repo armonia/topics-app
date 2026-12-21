@@ -258,7 +258,7 @@ async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, de
         match resolve_session(home, &ch, &peer, thread.as_deref()) {
             Some(s) => {
                 // cambiano solo chi esegue e chi scrive: muro, invio esplicito e proprietario restano quelli della chat
-                meta = Meta { agent: agent.map_or(s.meta.agent.clone(), Into::into), sender_id: "cli".into(), sender_name: String::new(), media: vec![], authors: vec![], media_authors: vec![], msg_id: None, retry: 0, ..s.meta };
+                meta = Meta { agent: agent.map_or(s.meta.agent.clone(), Into::into), sender_id: "cli".into(), sender_name: String::new(), media: vec![], authors: vec![], media_authors: vec![], msg_id: None, retry: 0, person: false, ..s.meta };
                 if meta.agent.is_empty() {
                     meta.agent = "main".into();
                 }
