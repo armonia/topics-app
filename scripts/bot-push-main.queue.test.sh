@@ -59,7 +59,7 @@ out=$(STATE="$tmp/err" QUEUE_SIZES=fail PATH="$tmp/bin:$PATH" RUNNER_TEMP="$tmp"
 case "$out" in *"::error::"*) ;; *) echo "FAIL unreadable queue without ::error::: $out"; fail=1 ;; esac
 
 # Busy queue + BOT_PUSH_ENQUEUE: the bump goes in as a PR, never as a push to main.
-enq() { # <name> <want exit> <PR_STATE> <PR_OPEN> <want branch pushes> <want enqueued>
+enqueue_case() { # <name> <want exit> <PR_STATE> <PR_OPEN> <want branch pushes> <want enqueued>
   local d="$tmp/$1"; mkdir -p "$d"
   out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="$3" PR_OPEN="$4" PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r \
     BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_ENQUEUE=1 BOT_PUSH_POLL_SEC=0 BOT_PUSH_ENQUEUE_TIMEOUT_MIN=0 \
@@ -69,10 +69,10 @@ enq() { # <name> <want exit> <PR_STATE> <PR_OPEN> <want branch pushes> <want enq
   if [ "$rc" = "$2" ] && [ "${pushes:-0}" = "$5" ] && [ "${enq:-0}" = "$6" ]; then echo "ok   $1"
   else echo "FAIL $1: exit $rc (want $2), pushes ${pushes:-0} (want $5), enqueued ${enq:-0} (want $6): $out"; fail=1; fi
 }
-enq busy-queue-bump-goes-through-the-queue 0 "MERGED abc123" "" 1 1
-enq busy-queue-pr-already-open-no-second-push 0 "MERGED abc123" "7" 0 1
-enq busy-queue-pr-still-queued-retries 4 "OPEN " "" 1 1
-enq busy-queue-pr-dropped-retries 4 "CLOSED " "" 2 1
+enqueue_case busy-queue-bump-goes-through-the-queue 0 "MERGED abc123" "" 1 1
+enqueue_case busy-queue-pr-already-open-no-second-push 0 "MERGED abc123" "7" 0 1
+enqueue_case busy-queue-pr-still-queued-retries 4 "OPEN " "" 1 1
+enqueue_case busy-queue-pr-dropped-retries 4 "CLOSED " "" 2 1
 [ "$(cat "$tmp/busy-queue-bump-goes-through-the-queue/result" 2>/dev/null)" = abc123 ] || { echo "FAIL merge commit not reported"; fail=1; }
 # An unreadable queue stays red even with the enqueue mode on.
 out=$(STATE="$tmp/unr" QUEUE_SIZES=fail PATH="$tmp/bin:$PATH" RUNNER_TEMP="$tmp" GITHUB_REPOSITORY=o/r \
