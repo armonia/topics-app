@@ -9,9 +9,8 @@
 //! lifecycle hooks (`hooks.rs`), MCP calls and the Topics tools through the
 //! server and the sub-agent tool profile (`mcp.rs`), images (`images.rs`: read_file, the
 //! history budget, the strip after a 413), and the delegation counter with
-//! its nudge (`delegation.rs`).
-//! NOT ported: the prompt-cache marks (`applyPromptCache`: a Rust round pays
-//! the uncached prefix), history repair, the image share of the token
+//! its nudge (`delegation.rs`) and the prompt-cache marks (`cache.rs`).
+//! NOT ported: history repair, the image share of the token
 //! estimate, `tool_search` and the deferral of MCP schemas, the rm guard's
 //! shell parser (only its floor), the live-checkout branch guard,
 //! resuming a round cut by `max_tokens`, and the throttled partial
@@ -57,7 +56,9 @@ pub enum Control {
 /// The journal sink of one turn: gets each event whole.
 pub type Emit<'a> = &'a mut (dyn FnMut(Value) + Send);
 
-/// The request body of one round (`buildRoundRequest`, without cache marks and tools).
+/// The request body of one round (`buildRoundRequest`): the keys in its order,
+/// the system mark set here, the tool and message marks already in place
+/// (`cache::mark_tools`, `cache::mark_history`).
 pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
     let model = spec["model"].as_str().unwrap_or("");
     let (bare, long_window) = match model.strip_suffix(LONG_WINDOW_SUFFIX) {
@@ -70,6 +71,7 @@ pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
     if let Some(extra) = spec["system"].as_str().filter(|s| !s.is_empty()) {
         system.push(json!({"type":"text","text":extra}));
     }
+    crate::cache::mark_system(&mut system);
     let mut body = json!({
         "model": bare,
         "max_tokens": asked.max(cfg.min_max_tokens),
@@ -77,15 +79,15 @@ pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
         "messages": history,
         "system": system,
     });
-    let tools = crate::mcp::offered_tools(spec);
-    if !tools.is_empty() {
-        body["tools"] = Value::Array(tools);
-    }
     if let Some(t) = cfg.thinking {
         body["thinking"] = t;
     }
     if let Some(o) = cfg.output_config {
         body["output_config"] = o;
+    }
+    let tools = crate::mcp::offered_tools(spec);
+    if !tools.is_empty() {
+        body["tools"] = Value::Array(tools);
     }
     (body, long_window)
 }
@@ -489,8 +491,6 @@ async fn agent_loop(
     let mut created: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     let mut total = Total::default();
     let mut final_text = String::new();
-    let tools = crate::mcp::offered_tools(spec);
-    let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &tools);
     let cap = spec["compactAtTokens"].as_f64();
     let mut delegation = crate::delegation::Tracker::from_spec(spec);
     let mut window = Window {
@@ -506,10 +506,16 @@ async fn agent_loop(
             if let Some(cause) = ctl.aborted() {
                 break 'turn Ending::Aborted { text: final_text, cause };
             }
+            // Per round, as `overheadCharsFor`: a refreshed MCP list, and the tool
+            // mark the previous round left, count from the round after.
+            let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &crate::mcp::offered_tools(spec));
             // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
             crate::images::enforce_budget(&mut history);
             window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
             let sent = compaction::estimate_chars(&history, overhead);
+            // After the estimate, as `buildRoundRequest` runs after it.
+            crate::cache::mark_tools(spec);
+            crate::cache::mark_history(&mut history);
             let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
                 Ok(r) => r,
                 Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause },
@@ -723,10 +729,16 @@ pub async fn run(
     let history = spec.get("history").cloned().unwrap_or_else(|| json!([]));
     // What the last request offered: the next turn starts warm with it.
     let tools = Value::Array(crate::mcp::offered_tools(&spec));
-    let mut end = json!({
-        "e":"end","history":history,
-        "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":tools},
-    });
+    // The keep-alive's prefix (`TurnWarmPrefix`): without the system prompt its
+    // ping would not match this turn's cached prefix and would write it again.
+    let mut warm = json!({"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null)});
+    for key in ["maxTokens", "system"] {
+        if let Some(v) = spec.get(key) {
+            warm[key] = v.clone();
+        }
+    }
+    warm["tools"] = tools;
+    let mut end = json!({"e":"end","history":history,"warm":warm});
     if let Some(cal) = spec.get("calibration").filter(|c| c.is_object()) {
         end["calibration"] = cal.clone();
     }
@@ -758,6 +770,10 @@ mod tests {
         assert_eq!(body["output_config"]["effort"], "high");
         assert_eq!(body["system"][1]["text"], "S");
         assert_eq!(body["messages"][0]["content"], "hi");
+        assert_eq!(body["system"][1]["cache_control"], crate::cache::mark());
+        // The key order of `buildRoundRequest`.
+        let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["model", "max_tokens", "stream", "messages", "system", "thinking", "output_config"]);
     }
 
     #[test]

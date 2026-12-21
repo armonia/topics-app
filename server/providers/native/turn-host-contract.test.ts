@@ -527,8 +527,8 @@ function fullHistory(scen: string): AgentMessage[] {
 
 /**
  * A conversation as the wire carries it, minus what only the prompt cache adds:
- * the Bun host marks the last block with `cache_control`, turning a string
- * content into one text block, and the Rust host does not mark (not ported).
+ * both hosts mark the last block with `cache_control`, turning a string content
+ * into one text block, and the expected conversation is computed unmarked.
  */
 function unmarked(messages: unknown[]): unknown[] {
   return messages.map((m) => {
@@ -610,12 +610,9 @@ describe("turn host pool protocol, compaction", () => {
     expect(head).toContain("please also consider");
     const end = ev.at(-1)!;
     expect(unmarked(end.history as unknown[])).toEqual(unmarked([...want.messages, { role: "assistant", content: [{ type: "text", text: "fits now" }] }]));
-    // Close, not equal: the Bun host leaves its prompt-cache mark on the last tool
-    // schema after the first request, so its later rounds count 48 more overhead
-    // characters (the marks are not ported to Rust).
-    const cal = end.calibration as { charsPerToken: number; calibrated: boolean };
-    expect(cal.calibrated).toBe(true);
-    expect(cal.charsPerToken).toBeCloseTo(charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 40_000), 2);
+    // The first request left its prompt-cache mark on the last tool schema, so
+    // the redone round counts it in the overhead, on both hosts.
+    expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD + JSON.stringify({ cache_control: MARK }).length - 1), 40_000), calibrated: true });
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("fits now");
   }, 40_000);
 
@@ -1788,5 +1785,118 @@ describe("turn host pool protocol, Topics tools", () => {
     expect(ev.map((e) => e.e)).toContain("aborted");
     expect(ev.at(-1)!.stoppedByPerson).toBe(true);
     await h.until(() => held[0]!.aborted, 5_000);
+  }, 40_000);
+});
+
+/**
+ * PROMPT CACHE. Both hosts mark the same blocks with the same `cache_control`
+ * (`prompt-cache.ts`): the last loaded tool, the last system block and the last
+ * message, 1h each, nothing else, read off the body the fake API received. The
+ * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the Bun
+ * builder, so a host that marks elsewhere pays a cache write on every ping. A
+ * host spec carries no `cacheMode`: the one-shot mode is the server's own
+ * `complete()` and never reaches a host. No MCP tools here: the Bun host defers
+ * their schemas behind `tool_search` and the Rust one does not (not ported),
+ * which changes the tool list itself, not where the marks go.
+ */
+const MARK = { type: "ephemeral", ttl: "1h" };
+
+/** Every mark in a JSON value: the path of the marked block and its value, keys walked in sorted order. */
+function cacheMarks(value: unknown, path = ""): Array<[string, unknown]> {
+  if (Array.isArray(value)) return value.flatMap((v, i) => cacheMarks(v, `${path}[${i}]`));
+  if (!value || typeof value !== "object") return [];
+  const o = value as Record<string, unknown>;
+  const own: Array<[string, unknown]> = "cache_control" in o ? [[path, o.cache_control]] : [];
+  const keys = Object.keys(o).filter((k) => k !== "cache_control").sort();
+  return [...own, ...keys.flatMap((k) => cacheMarks(o[k], path ? `${path}.${k}` : k))];
+}
+
+/**
+ * The headers the hosts set themselves, by name. Not their order on the wire:
+ * Bun's fetch reorders them on its own, and the API reads them as a set.
+ */
+const OWN_HEADERS = ["anthropic-beta", "anthropic-version", "authorization", "content-type", "user-agent", "x-topics-cwd"];
+function ownHeaders(raw: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = raw[i]!.toLowerCase();
+    if (OWN_HEADERS.includes(name)) out[name] = raw[i + 1]!;
+  }
+  return out;
+}
+
+describe("turn host pool protocol, prompt cache", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "cache-marks": [
+        { tools: [{ name: "read_file", input: { path: "missing.txt" } }] },
+        { text: "marked" },
+      ],
+      "cache-usage": [
+        { text: "first", inputTokens: 12, cache: { read: 0, creation: 900, creation1h: 900 } },
+        { text: "second", inputTokens: 7, cache: { read: 900, creation: 40, creation1h: 40 } },
+      ],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const turn = async (h: ReturnType<typeof startHost>, id: string, spec: Record<string, unknown>) => {
+    h.send(`${id}\t${JSON.stringify({ v: 1, tools: FILE_TOOLS, mcpTools: [], workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" }, ...spec })}`);
+    await h.until(() => h.of(id).includes("\x01exit 0"));
+    return events(h.of(id));
+  };
+
+  test("the tool, system and last-message marks, on the first request and on the one after a tool round", async () => {
+    const h = startHost({ fakeApi: fake });
+    const ev = await turn(h, "t1", {
+      sessionKey: "topic:cache01", model: "claude-sonnet-5-5[1m]", system: "Answer briefly.", maxTokens: 2_000,
+      history: [{ role: "user", content: "SCEN:cache-marks" }],
+    });
+    h.close();
+    await h.child.exited;
+    const reqs = fake.requests.filter((r) => r.scen === "cache-marks");
+    expect(reqs.length).toBe(2);
+    expect(cacheMarks(reqs[0]!.body)).toEqual([["messages[0].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
+    // The first message's mark is gone: one mark per message list, never piling up past four.
+    expect(cacheMarks(reqs[1]!.body)).toEqual([["messages[2].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
+    for (const r of reqs) {
+      const sent = ownHeaders(r.rawHeaders);
+      expect(Object.keys(sent).sort()).toEqual(OWN_HEADERS);
+      // The beta list in the order the Bun builder writes it, the long window last.
+      expect(sent).toMatchObject({ "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20,context-1m-2025-08-07", "x-topics-cwd": encodeURIComponent(tmpdir()) });
+    }
+    // The marks stay where the last request put them, in the history and in the keep-alive's prefix.
+    const end = ev.at(-1)!;
+    const history = end.history as AgentMessage[];
+    expect(history[0]).toEqual({ role: "user", content: [{ type: "text", text: "SCEN:cache-marks" }] });
+    expect(cacheMarks(history)).toEqual([["[2].content[0]", MARK]]);
+    const warm = end.warm as Record<string, unknown>;
+    expect({ ...warm, tools: undefined }).toEqual({ model: "claude-sonnet-5-5[1m]", effort: null, maxTokens: 2_000, system: "Answer briefly.", tools: undefined });
+    expect(cacheMarks(warm.tools)).toEqual([["[2]", MARK]]);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a repeated turn reads the cache: the usage of each round and of the turn, as the API reported it", async () => {
+    const h = startHost({ fakeApi: fake });
+    const base = { model: "claude-sonnet-5-5", system: "Answer briefly." };
+    const first = await turn(h, "t1", { ...base, sessionKey: "topic:cache02", history: [{ role: "user", content: "SCEN:cache-usage" }] });
+    const again = [...(first.at(-1)!.history as AgentMessage[]), { role: "user", content: "again" }];
+    const second = await turn(h, "t2", { ...base, sessionKey: "topic:cache02", history: again });
+    h.close();
+    await h.child.exited;
+    const usageOf = (ev: Ev[]) => ({ rounds: ev.filter((e) => e.e === "usage").map((e) => e.u), turn: (ev.find((e) => e.e === "done")!.m as { usage: unknown }).usage });
+    expect(usageOf(first)).toEqual({
+      rounds: [{ input: 12, output: 20, cacheRead: 0, cacheWrite: 900, cacheWrite1h: 900 }],
+      turn: { inputTokens: 912, outputTokens: 20, cacheRead: 0, cacheCreation: 900, cacheCreation1h: 900 },
+    });
+    expect(usageOf(second)).toEqual({
+      rounds: [{ input: 7, output: 20, cacheRead: 900, cacheWrite: 40, cacheWrite1h: 40 }],
+      turn: { inputTokens: 947, outputTokens: 20, cacheRead: 900, cacheCreation: 40, cacheCreation1h: 40 },
+    });
+    // The second request: the previous turn's mark taken off, the new prompt marked, the plain beta.
+    const req = fake.requests.filter((r) => r.scen === "cache-usage")[1]!;
+    expect(cacheMarks(req.body)).toEqual([["messages[2].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
+    expect(ownHeaders(req.rawHeaders)["anthropic-beta"]).toBe("oauth-2025-04-20");
   }, 40_000);
 });
