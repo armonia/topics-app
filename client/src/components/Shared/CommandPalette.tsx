@@ -58,6 +58,8 @@ export interface CommandAction {
   _rawContent?: string;
   /** Sort timestamp used when mixing topics with recently-closed in the main list. */
   _ts?: number;
+  /** Lowercased label and description, built once with the row so a keystroke does not redo it for every topic. */
+  _hay?: string;
   /** Optional override for the row's title tooltip — used when the row
    *  carries a long path (cwd, file path) that we want fully revealed on
    *  hover, not just the truncated description. */
@@ -421,6 +423,7 @@ export function CommandPalette({
           icon: null,
           category: 'topic' as const,
           _ts: ts,
+          _hay: `${topic.name}\n${description ?? ''}`.toLowerCase(),
           action: () => openTopicFromPalette(topic, onOpenTopic, onClose),
           prefetch: () => prefetchTopicTail(topic),
         };
@@ -547,10 +550,11 @@ export function CommandPalette({
   const filterByQuery = useCallback((arr: CommandAction[]) => {
     if (!deferredQuery.trim()) return arr;
     const q = deferredQuery.toLowerCase();
-    return arr.filter(a =>
-      a.label.toLowerCase().includes(q) ||
-      (a.description && a.description.toLowerCase().includes(q))
-    );
+    return arr.filter(a => {
+      if (a._hay !== undefined) return a._hay.includes(q);
+      return a.label.toLowerCase().includes(q) ||
+        (a.description && a.description.toLowerCase().includes(q));
+    });
   }, [deferredQuery]);
 
   const filteredProjects = useMemo(() => filterByQuery(projectItems), [projectItems, filterByQuery]);
