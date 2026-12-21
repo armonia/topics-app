@@ -2,18 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "e86168314a2bc8241513d0a5e00e5f2fa653d014",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50455261646",
-      "shard": "2",
-      "at": "2026-12-19T06:51:57.505Z"
-    },
-    {
       "file": "model-selector-revision.spec.ts",
       "title": "holding the chat's name opens the chat settings, whose model trigger opens a sheet from the bottom, and Escape goes back to them (AC-39)",
       "project": "chromium",
@@ -23892,6 +23880,126 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50781092605",
       "shard": "6",
       "at": "2026-12-21T10:48:54.636Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "2",
+      "at": "2026-12-21T11:11:43.507Z"
+    },
+    {
+      "file": "automations.spec.ts",
+      "title": "votes, notes, a silence and «Risolvi tu» reach the hub and are read back",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: getByTestId('automation-detail').getByTestId('automation-run-cost').first()\nExpected: \"2 agenti · 0,42% della settimana\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for getByTestId('automation-detail').getByTestId('automation-run-cost').first()",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "3",
+      "at": "2026-12-21T11:08:43.038Z"
+    },
+    {
+      "file": "settings-api-providers.spec.ts",
+      "title": "a GPT choice remains selected and reaches the outgoing chat request",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toMatchObject(expected)\n\nMatcher error: received value must be a non-null object\n\nReceived has value: null\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "3",
+      "at": "2026-12-21T11:08:43.038Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"d8b1cbda-684d-4d63-af8e-40f2ea59b825\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797851090164\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "3",
+      "at": "2026-12-21T11:08:43.038Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "3",
+      "at": "2026-12-21T11:08:43.038Z"
+    },
+    {
+      "file": "chat-infinite-scroll.spec.ts",
+      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    11",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "1",
+      "at": "2026-12-21T11:07:39.299Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "1",
+      "at": "2026-12-21T11:07:39.299Z"
+    },
+    {
+      "file": "chat-stream-phone-still.spec.ts",
+      "title": "a finger that drags the transcript down mid-stream owns it: nothing slides under it, nothing moves once it lifts",
+      "project": "chromium-phone",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the view moved after the finger lifted\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  -   1\n+ Received  + 198\n\n- Array []\n+ Array [\n+   Object {\n+     \"d\": 91,\n+     \"h\": 3375,\n+     \"ref\": 400,\n+     \"t\": 966.3999999999069,\n+     \"top\": 2410,\n+   },\n+   Object {\n+     \"d\": 125,\n+     \"h\": 3396,\n+     \"ref\": 413,\n+     \"t\": 995.5,\n+     \"top\": 2397,\n+   },\n+   Object {\n+     \"d\": 0,\n+     \"h\": 3396,\n+     \"ref\": 288,\n+     \"t\": 1013,\n+     \"top\": 2522,\n+   },\n+   Object {\n+     \"d\": 53,\n+     \"h\": 3436,\n+     \"ref\": 301,\n+     \"t\": 1042.5,\n+     \"top\": 2509,\n+   },\n+ …",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "1",
+      "at": "2026-12-21T11:07:39.299Z"
+    },
+    {
+      "file": "board-land-conflict.spec.ts",
+      "title": "BOARD-LAND-01: la transizione che ritira la consegna porta la ragione, e la firma è del sistema",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('task-detail-drawer').getByTestId('task-status-event').filter({ hasText: 'ha fatto conflitto' })\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 20000ms\n  - waiting for getByTestId('task-detail-drawer').getByTestId('task-status-event').filter({ hasText: 'ha fatto conflitto' })",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "5",
+      "at": "2026-12-21T11:11:14.066Z"
+    },
+    {
+      "file": "muse-provider-picker.spec.ts",
+      "title": "MUSE-04c: choosing a muse model answers on the topic",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "7f777bc0408f7ae1d1a0cbf7735b7384493d524d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50782756454",
+      "shard": "5",
+      "at": "2026-12-21T11:11:14.066Z"
     }
   ]
 }
