@@ -1,0 +1,296 @@
+/**
+ * CONTRACT of the permission gate of the Rust turn host: the rm guard, the
+ * live checkout guard and the extra write roots of `native-write-roots.json`.
+ *
+ * No expected verdict is written here by hand: each one comes from the
+ * server's own functions (`decide`, `recordTurnCreatedPaths`, `executeTool`),
+ * called on the same inputs and environment the host saw, and the host's
+ * `tool_result` must match it to the byte. Every home, workspace, checkout and
+ * config is a temporary folder. Same binary as `turn-host-contract.test.ts`.
+ *
+ * @covers CCLI-04
+ */
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { events, startHost } from "./turn-host-harness";
+import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CODING_TOOLS, executeTool } from "./tools";
+import { decide, recordTurnCreatedPaths } from "./permissions";
+import type { AutonomyLevel } from "../../../shared/types";
+
+const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "bash"].includes(t.name));
+const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+/**
+ * A folder outside the OS temp folders and /tmp, which every rm and every write
+ * may use: there only what the guards allow passes. Under the host's ignored
+ * build folder, removed at the end.
+ */
+const OUTSIDE_TEMP = join(import.meta.dir, "../../../native/turn-host/target/guards-contract");
+const outsideTemp = (prefix: string) => {
+  mkdirSync(OUTSIDE_TEMP, { recursive: true });
+  return realpathSync(mkdtempSync(join(OUTSIDE_TEMP, prefix)));
+};
+afterAll(() => rmSync(OUTSIDE_TEMP, { recursive: true, force: true }));
+/** A run that the guard wrongly let through ends in seconds instead of hanging the suite. */
+const bash = (command: string) => ({ name: "bash", input: { command, timeout: 10_000 } });
+
+type Call = { name: string; input: Record<string, unknown> };
+type Ev = Record<string, unknown>;
+
+function guardSpec(key: string, scen: string, workspace: string, extra: Record<string, unknown>): string {
+  return JSON.stringify({
+    v: 1, sessionKey: key, model: "claude-sonnet-5-5",
+    history: [{ role: "user", content: `SCEN:${scen}` }], tools: TOOLS, mcpTools: [],
+    workspace, server: { baseUrl: "http://127.0.0.1:1" }, ...extra,
+  });
+}
+
+/** One turn through the pool, to its exit frame: the tool results in call order. */
+async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}) {
+  const h = startHost({ fakeApi: fake, env });
+  h.send(`t1\t${guardSpec(`topic:${scen}`, scen, workspace, extra)}`);
+  await h.until(() => h.of("t1").includes("\x01exit 0"), 60_000);
+  const results = events(h.of("t1")).filter((e: Ev) => e.e === "tool_result") as Array<{ r: string; err?: boolean }>;
+  h.close();
+  await h.child.exited;
+  return { results, home: h.home };
+}
+
+/** Runs `fn` with these variables in this process's environment, as the host had them. */
+function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+/** The server's verdict on each `bash` call of a turn, the turn's own creations counted as it goes. */
+function serverVerdicts(calls: Call[], level: AutonomyLevel, workspace: string, guards: Record<string, unknown>, home: string) {
+  const created = new Set<string>();
+  return withEnv({ HOME: home }, () => calls.map((c) => {
+    const verdict = decide(c.name, c.input, level, { createdPaths: created, cwd: workspace, ...guards });
+    const refused = verdict.allow ? null : verdict.reason;
+    if (!refused) recordTurnCreatedPaths(created, c.name, c.input, workspace);
+    return refused;
+  }));
+}
+
+function expectSameVerdicts(results: Array<{ r: string; err?: boolean }>, expected: Array<string | null>) {
+  expect(results.length).toBe(expected.length);
+  expected.forEach((reason, i) => {
+    if (reason) {
+      expect({ i, r: results[i]!.r, err: results[i]!.err }).toEqual({ i, r: reason, err: true });
+    } else {
+      expect({ i, refused: /^(Comando bloccato|Refused:)/.test(results[i]!.r) }).toEqual({ i, refused: false });
+    }
+  });
+}
+
+function git(cwd: string, ...args: string[]) {
+  const r = spawnSync("git", ["-c", "user.name=contract", "-c", "user.email=contract@example.invalid", ...args], { cwd, encoding: "utf-8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+function newRepo(prefix: string): string {
+  const dir = newDir(prefix);
+  git(dir, "init", "-q");
+  git(dir, "commit", "-q", "--allow-empty", "-m", "init");
+  return dir;
+}
+
+const tag = `topics-guards-${process.pid}-${Date.now()}`;
+const nowhere = `/opt/${tag}`;
+
+/** rm forms the server's parser reads: flags combined or permuted, `~` and `$HOME`, sudo, chains, xargs, nested shells. */
+const RM_FORMS = [
+  `rm -rf ${nowhere}`,
+  `rm -r -f ${nowhere}`,
+  `rm ${nowhere} -rf`,
+  `rm --rec ${nowhere}`,
+  "rm -rf ~",
+  "rm -fr $HOME",
+  "rm -rf ~/",
+  `sudo rm -rf ${nowhere}`,
+  `echo ok && rm -Rf ${nowhere}`,
+  `true; rm -rf ${nowhere}`,
+  `cd /opt && rm -rf ${tag}`,
+  "ls | xargs rm -rf",
+  `find . -name ${tag} -exec rm -rf {} +`,
+  `bash -c "rm -rf ${nowhere}"`,
+  `eval "rm -rf ${nowhere}"`,
+  `rm -rf "$TOPICS_UNSET_VAR"${nowhere}`,
+  "$TOPICS_UNSET_VAR -rf /etc",
+  `echo $(rm -rf ${nowhere})`,
+  "echo 'unterminated",
+  `git rm -rf ${tag}`,
+  `rm -rf /tmp/${tag}`,
+  `rm -rf "$TMPDIR/${tag}"`,
+  `cd /tmp && rm -rf ${tag}`,
+  `rm -rf /tmp/${tag}-{a,b}`,
+  `rm ${tag}.txt`,
+  "echo rm -rf /",
+  `rm -i ${tag}.txt`,
+];
+
+/**
+ * @covers CCLI-04
+ */
+describe("turn host gate, rm guard", () => {
+  let fake: FakeAnthropic;
+  const owned: Call[] = [
+    { name: "write_file", input: { path: "own/a.txt", content: "a" } },
+    bash("mkdir -p built"),
+    bash("rm -rf own/a.txt"),
+    bash("rm -rf own"),
+    bash("rm -rf built"),
+  ];
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "rm-forms": [{ tools: RM_FORMS.map(bash) }, { text: "ran" }],
+      "rm-yolo": [{ tools: [bash("pkill -f x -P 1"), bash(`rm -rf /tmp/${tag}-yolo`)] }, { text: "ran" }],
+      "rm-ask": [{ tools: [bash(`rm -rf /tmp/${tag}-ask`)] }, { text: "ran" }],
+      "rm-owned": [...owned.map((c) => ({ tools: [c] })), { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("every rm form the server refuses is refused with its message, every one it allows runs", async () => {
+    const ws = outsideTemp("ws-");
+    const calls = RM_FORMS.map(bash);
+    const { results, home } = await runTurn(fake, "rm-forms", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(calls, "auto-apply", ws, {}, home);
+    // The list keeps both sides honest: most forms refused, some allowed.
+    expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(15);
+    expect(expected.filter((v) => !v).length).toBeGreaterThanOrEqual(5);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("what the turn wrote or made with mkdir may be removed; the folder around a written file may not", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "rm-owned", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(owned, "auto-apply", ws, {}, home);
+    expect(expected.slice(2)).toEqual([null, expect.stringContaining("rm ricorsivo o forzato"), null]);
+    expectSameVerdicts(results, expected);
+    expect(existsSync(join(ws, "built"))).toBe(false);
+    expect(existsSync(join(ws, "own"))).toBe(true);
+  }, 90_000);
+
+  test("yolo keeps only the kill guard; ask refuses before any guard", async () => {
+    const ws = newDir("turn-host-guards-ws-");
+    const unguarded = await runTurn(fake, "rm-yolo", ws, { autonomy: "yolo" });
+    expectSameVerdicts(unguarded.results, serverVerdicts([bash("pkill -f x -P 1"), bash(`rm -rf /tmp/${tag}-yolo`)], "yolo", ws, {}, unguarded.home));
+    const ask = await runTurn(fake, "rm-ask", ws, { autonomy: "ask" });
+    expectSameVerdicts(ask.results, serverVerdicts([bash(`rm -rf /tmp/${tag}-ask`)], "ask", ws, {}, ask.home));
+  }, 90_000);
+});
+
+/**
+ * @covers CCLI-04
+ */
+describe("turn host gate, live checkout", () => {
+  let fake: FakeAnthropic;
+  let live: string;
+  let other: string;
+  const callsIn = () => [
+    bash("git checkout -q -b topics/contract"),
+    bash("git read-tree --empty"),
+    bash("git stash"),
+    bash("git status --short"),
+    bash(`git -C ${other} checkout -q -b contract-elsewhere`),
+    bash(`cd ${other} && git read-tree --empty`),
+    bash(`cd ${other} && cd ${live} && git switch -c topics/sneaky`),
+  ];
+  beforeAll(async () => {
+    live = newRepo("turn-host-guards-live-");
+    other = newRepo("turn-host-guards-other-");
+    fake = await startFakeAnthropic({
+      "live-auto": [{ tools: callsIn() }, { text: "ran" }],
+      "live-yolo": [{ tools: [bash("git checkout -q -b topics/yolo"), bash("git log -1 --format=%s")] }, { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("a branch move or an index rewrite in the server's checkout is refused; the same in another repo runs", async () => {
+    const guards = { productionRoot: live };
+    const { results, home } = await runTurn(fake, "live-auto", live, { autonomy: "auto-apply", guards });
+    const expected = serverVerdicts(callsIn(), "auto-apply", live, guards, home);
+    expect(expected.map((v) => (v ? v.slice(0, 9) : null))).toEqual(["Refused: ", "Refused: ", "Refused: ", null, null, null, "Refused: "]);
+    expectSameVerdicts(results, expected);
+    const branch = spawnSync("git", ["-C", live, "branch", "--show-current"], { encoding: "utf-8" }).stdout.trim();
+    expect(branch).not.toContain("topics/");
+  }, 90_000);
+
+  test("yolo does not lift it", async () => {
+    const guards = { productionRoot: live };
+    const calls = [bash("git checkout -q -b topics/yolo"), bash("git log -1 --format=%s")];
+    const { results, home } = await runTurn(fake, "live-yolo", live, { autonomy: "yolo", guards });
+    expectSameVerdicts(results, serverVerdicts(calls, "yolo", live, guards, home));
+    expect(results[0]!.r).toContain(`(${live} is the checkout the Topics server runs from.)`);
+  }, 90_000);
+});
+
+/**
+ * @covers CCLI-04
+ */
+describe("turn host gate, native-write-roots.json", () => {
+  let fake: FakeAnthropic;
+  let base: string;
+  const paths = () => ({ ws: join(base, "ws"), extra: join(base, "extra"), other: join(base, "other"), scratch: join(base, "scratch"), data: join(base, "data") });
+  const calls = (): Call[] => {
+    const p = paths();
+    return [
+      { name: "write_file", input: { path: join(p.extra, "a.txt"), content: "one" } },
+      { name: "edit_file", input: { path: join(p.extra, "a.txt"), old: "one", new: "two" } },
+      { name: "write_file", input: { path: join(p.other, "b.txt"), content: "no" } },
+      { name: "edit_file", input: { path: join(p.other, "c.txt"), old: "c", new: "x" } },
+      { name: "write_file", input: { path: join(p.scratch, "s.txt"), content: "s" } },
+      { name: "write_file", input: { path: "in.txt", content: "in" } },
+      { name: "write_file", input: { path: join(p.extra, "..", "other", "d.txt"), content: "no" } },
+    ];
+  };
+  /** The files as the turn starts: the host and then the server each see this state. */
+  const reset = () => {
+    const p = paths();
+    for (const d of [p.extra, p.other]) rmSync(d, { recursive: true, force: true });
+    for (const d of [p.ws, p.extra, p.other, p.scratch, p.data]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(p.other, "c.txt"), "c");
+    rmSync(join(p.ws, "in.txt"), { force: true });
+    rmSync(join(p.scratch, "s.txt"), { force: true });
+  };
+  beforeAll(async () => {
+    base = outsideTemp("roots-");
+    reset();
+    const p = paths();
+    // The other workspace's roots must not leak into this one; `/` is never a declaration.
+    writeFileSync(join(p.data, "native-write-roots.json"), JSON.stringify({ [p.ws]: [p.extra, "/"], [join(base, "elsewhere")]: [p.other] }));
+    fake = await startFakeAnthropic({ "roots": [{ tools: calls() }, { text: "ran" }] });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("a declared root takes writes and edits, a folder outside the perimeter does not, as on the server", async () => {
+    const p = paths();
+    const env = { TMPDIR: p.scratch, APP_DATA_DIR: p.data };
+    const { results } = await runTurn(fake, "roots", p.ws, { autonomy: "auto-apply", guards: { writeRootsFile: join(p.data, "native-write-roots.json") } }, env);
+    expect(readFileSync(join(p.extra, "a.txt"), "utf-8")).toBe("two");
+    expect(existsSync(join(p.other, "b.txt"))).toBe(false);
+    expect(readFileSync(join(p.other, "c.txt"), "utf-8")).toBe("c");
+    reset();
+    const expected: Array<{ r: string; err?: boolean }> = [];
+    for (const c of calls()) {
+      // The perimeter is decided before the first await, while the host's environment is in place.
+      const out = await withEnv(env, () => executeTool(c.name, c.input, { workspace: p.ws }));
+      expected.push(out.isError ? { r: out.content, err: true } : { r: out.content });
+    }
+    expect(expected.map((e) => !!e.err)).toEqual([false, false, true, true, false, false, true]);
+    expect(results.map((x) => (x.err ? { r: x.r, err: true } : { r: x.r }))).toEqual(expected);
+  }, 90_000);
+});

@@ -6,9 +6,8 @@
 //!
 //! Elsewhere: `bash` (`bash.rs`), `grep` and `glob` (`search.rs`), `web_fetch`
 //! (`web.rs`); the Topics tools and `skill` go through the server (`mcp.rs`);
-//! an image read hands its bytes to `images.rs`. Not ported: the extra write
-//! roots of `native-write-roots.json` (a write outside the workspace and the
-//! OS scratch directory is refused here).
+//! an image read hands its bytes to `images.rs`; the extra write roots of
+//! `native-write-roots.json` are read by `write_roots.rs`.
 
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
@@ -116,11 +115,17 @@ fn scratch_roots() -> Vec<PathBuf> {
     vec![normalize(&tmp), PathBuf::from("/tmp")]
 }
 
-fn safe_write_path(workspace: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
+/// `safeWritePath`: the workspace, the OS scratch dir, and the roots `native-write-roots.json` declares for this workspace.
+fn safe_write_path(workspace: &Path, raw: &str, home: &Path, roots_file: Option<&str>) -> Result<PathBuf, String> {
     let expanded = expand_home(raw, home);
     safe_path(workspace, &expanded).or_else(|e| {
         let abs = absolute(&expanded, workspace);
         if scratch_roots().iter().any(|r| abs.starts_with(r)) {
+            return Ok(abs);
+        }
+        let ws = normalize(workspace).to_string_lossy().into_owned();
+        let roots = crate::write_roots::load(roots_file, &ws, home);
+        if crate::write_roots::inside_any(&abs.to_string_lossy(), &roots) {
             Ok(abs)
         } else {
             Err(e)
@@ -199,9 +204,9 @@ fn read_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
     ok(if numbered.is_empty() { "(file vuoto)".into() } else { numbered })
 }
 
-fn write_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
+fn write_file(input: &Value, workspace: &Path, home: &Path, roots_file: Option<&str>) -> ToolOut {
     let shown = string_arg(&input["path"]);
-    let p = match safe_write_path(workspace, &shown, home) {
+    let p = match safe_write_path(workspace, &shown, home, roots_file) {
         Ok(p) => p,
         Err(e) => return err(e),
     };
@@ -217,9 +222,9 @@ fn write_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
     }
 }
 
-fn edit_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
+fn edit_file(input: &Value, workspace: &Path, home: &Path, roots_file: Option<&str>) -> ToolOut {
     let shown = string_arg(&input["path"]);
-    let p = match safe_write_path(workspace, &shown, home) {
+    let p = match safe_write_path(workspace, &shown, home, roots_file) {
         Ok(p) => p,
         Err(e) => return err(e),
     };
@@ -278,11 +283,12 @@ fn todo_write(input: &Value) -> ToolOut {
 }
 
 /// Runs one tool. Errors come back as results, never as a failure of the turn.
-pub fn execute(name: &str, input: &Value, workspace: &Path, home: &Path) -> ToolOut {
+/// `roots_file` is the server's `native-write-roots.json` (`guards.writeRootsFile` of the spec).
+pub fn execute(name: &str, input: &Value, workspace: &Path, home: &Path, roots_file: Option<&str>) -> ToolOut {
     match name {
         "read_file" => read_file(input, workspace, home),
-        "write_file" => write_file(input, workspace, home),
-        "edit_file" => edit_file(input, workspace, home),
+        "write_file" => write_file(input, workspace, home, roots_file),
+        "edit_file" => edit_file(input, workspace, home, roots_file),
         "todo_write" => todo_write(input),
         other => err(format!("tool sconosciuto: {other}")),
     }
@@ -334,9 +340,9 @@ mod tests {
     #[test]
     fn write_then_read_numbers_the_lines() {
         let (_d, w) = ws();
-        let out = execute("write_file", &json!({"path":"a/b.txt","content":"one\ntwo\n"}), &w, &w);
+        let out = execute("write_file", &json!({"path":"a/b.txt","content":"one\ntwo\n"}), &w, &w, None);
         assert_eq!(out.content, "scritto a/b.txt (8 byte)");
-        let r = execute("read_file", &json!({"path":"a/b.txt","offset":2,"limit":1}), &w, &w);
+        let r = execute("read_file", &json!({"path":"a/b.txt","offset":2,"limit":1}), &w, &w, None);
         assert_eq!(r.content, "     2\ttwo");
     }
 
@@ -344,23 +350,23 @@ mod tests {
     fn the_byte_count_is_javascript_length() {
         let (_d, w) = ws();
         // "è" is one UTF-16 unit, "😀" two.
-        assert_eq!(execute("write_file", &json!({"path":"u.txt","content":"è😀"}), &w, &w).content, "scritto u.txt (3 byte)");
+        assert_eq!(execute("write_file", &json!({"path":"u.txt","content":"è😀"}), &w, &w, None).content, "scritto u.txt (3 byte)");
     }
 
     #[test]
     fn a_path_that_climbs_out_is_refused_lexically() {
         let (_d, w) = ws();
-        let r = execute("read_file", &json!({"path":"../../etc/hostname"}), &w, &w);
+        let r = execute("read_file", &json!({"path":"../../etc/hostname"}), &w, &w, None);
         assert!(r.is_error);
         assert_eq!(r.content, "percorso fuori dalla workspace: ../../etc/hostname");
-        assert!(execute("write_file", &json!({"path":"/etc/nope","content":"x"}), &w, &w).is_error);
+        assert!(execute("write_file", &json!({"path":"/etc/nope","content":"x"}), &w, &w, None).is_error);
     }
 
     #[test]
     fn the_os_scratch_directory_is_always_writable() {
         let (_d, w) = ws();
         let target = std::env::temp_dir().join(format!("turn-host-scratch-{}.txt", std::process::id()));
-        let r = execute("write_file", &json!({"path": target.to_string_lossy(), "content":"x"}), &w, &w);
+        let r = execute("write_file", &json!({"path": target.to_string_lossy(), "content":"x"}), &w, &w, None);
         assert!(!r.is_error, "{}", r.content);
         let _ = std::fs::remove_file(target);
     }
@@ -369,21 +375,21 @@ mod tests {
     fn edit_demands_exactly_one_match() {
         let (_d, w) = ws();
         std::fs::write(w.join("e.txt"), "a b a").unwrap();
-        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"a","new":"X"}), &w, &w).content, "`old` compare 2 volte in e.txt: aggiungi contesto per renderlo unico");
-        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"zz","new":"X"}), &w, &w).content, "`old` non trovato in e.txt");
-        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"b","new":"$&"}), &w, &w).content, "modificato e.txt");
+        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"a","new":"X"}), &w, &w, None).content, "`old` compare 2 volte in e.txt: aggiungi contesto per renderlo unico");
+        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"zz","new":"X"}), &w, &w, None).content, "`old` non trovato in e.txt");
+        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"b","new":"$&"}), &w, &w, None).content, "modificato e.txt");
         assert_eq!(std::fs::read_to_string(w.join("e.txt")).unwrap(), "a $& a");
-        assert_eq!(execute("edit_file", &json!({"path":"nope.txt","old":"b","new":"c"}), &w, &w).content, "file non trovato: nope.txt");
-        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"","new":"c"}), &w, &w).content, "`old` non può essere vuoto");
+        assert_eq!(execute("edit_file", &json!({"path":"nope.txt","old":"b","new":"c"}), &w, &w, None).content, "file non trovato: nope.txt");
+        assert_eq!(execute("edit_file", &json!({"path":"e.txt","old":"","new":"c"}), &w, &w, None).content, "`old` non può essere vuoto");
     }
 
     #[test]
     fn an_empty_file_reads_as_one_empty_line_and_a_far_offset_as_empty() {
         let (_d, w) = ws();
         std::fs::write(w.join("z.txt"), "").unwrap();
-        assert_eq!(execute("read_file", &json!({"path":"z.txt"}), &w, &w).content, "     1\t");
-        assert_eq!(execute("read_file", &json!({"path":"z.txt","offset":9}), &w, &w).content, "(file vuoto)");
-        assert!(execute("read_file", &json!({"path":"."}), &w, &w).content.ends_with("è una directory, non un file"));
+        assert_eq!(execute("read_file", &json!({"path":"z.txt"}), &w, &w, None).content, "     1\t");
+        assert_eq!(execute("read_file", &json!({"path":"z.txt","offset":9}), &w, &w, None).content, "(file vuoto)");
+        assert!(execute("read_file", &json!({"path":"."}), &w, &w, None).content.ends_with("è una directory, non un file"));
     }
 
     #[test]
@@ -397,7 +403,7 @@ mod tests {
     #[test]
     fn todo_write_tallies_the_plan_and_refuses_an_empty_card() {
         let (_d, w) = ws();
-        let run = |input: Value| execute("todo_write", &input, &w, &w);
+        let run = |input: Value| execute("todo_write", &input, &w, &w, None);
         let plan = json!({"todos":[{"content":" a ","status":"completed"},{"content":"b","status":"in_progress"},{"content":"c","status":"in_progress"},{"content":"d","status":"pending"}]});
         assert_eq!(run(plan).content, "plan updated: 1 done, 2 in progress (2 at once: keep one), 1 pending, 4 total");
         assert_eq!(run(json!({"todos":[]})).content, "`todos` must be a non-empty array of {content, status}");
@@ -418,6 +424,6 @@ mod tests {
     #[test]
     fn an_unknown_tool_is_an_error_result() {
         let (_d, w) = ws();
-        assert_eq!(execute("nope", &json!({}), &w, &w).content, "tool sconosciuto: nope");
+        assert_eq!(execute("nope", &json!({}), &w, &w, None).content, "tool sconosciuto: nope");
     }
 }
