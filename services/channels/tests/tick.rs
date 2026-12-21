@@ -1922,7 +1922,11 @@ async fn a_lost_job_whose_agent_stays_silent_is_announced_in_its_chat_once() {
     let said: Vec<_> = h.lines().into_iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).collect();
     assert_eq!(said.len(), 1, "{:?}", h.lines());
     assert_eq!(said[0].1, "g1", "to the chat the job came from");
-    assert!(said[0].3.contains("pubblica offerta") && said[0].3.contains("senza notizie") && said[0].3.contains("rifatto"), "{}", said[0].3);
+    assert!(said[0].3.contains("«pubblica offerta» si è perso") && said[0].3.contains("non ho più sue notizie dalle") && said[0].3.contains("«rifallo»") && !said[0].3.contains("::"), "{}", said[0].3);
+    // the turn that receives «rifallo» carries the notice and the job
+    let note = jarvis_channels::tick::lost_jobs_note(&h.db, "whatsapp", "g1", Some("th1"), day() + 61 * MIN).expect("lost job in the context");
+    assert!(note.contains("pubblica offerta") && note.contains("p9") && note.contains("«rifallo»"), "{note}");
+    assert!(jarvis_channels::tick::lost_jobs_note(&h.db, "whatsapp", "other", Some("th1"), day() + 61 * MIN).is_none());
     h.tick(day() + 90 * MIN).await;
     assert_eq!(h.lines().iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).count(), 1, "once only");
     h.done();

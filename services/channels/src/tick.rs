@@ -547,6 +547,28 @@ const LOST_GRACE_MS: i64 = 30 * 60_000;
 /// A loss older than this is history, not something to announce now.
 const LOST_WINDOW_MS: i64 = 7 * 86_400_000;
 
+/// The line sent to the origin chat for a lost job: what is known, what was not done, and the word that restarts it.
+pub(crate) fn lost_notice(j: &Job) -> String {
+    let at = chrono::DateTime::from_timestamp_millis(j.ended.unwrap_or(0)).map(|t| crate::fuso::Zone::Device.format(t, "%H:%M")).unwrap_or_default();
+    format!("⚠️ «{}» si è perso: non ho più sue notizie dalle {at}, quindi non so se ha finito. Non l'ho rilanciato da solo per non farlo girare due volte. Scrivimi «rifallo» e riparte.", j.label)
+}
+
+/// For the turn that answers in a chat: the lost jobs announced there (`lost_told`) in the last week, with the notice the
+/// person read, so that a bare «rifallo» tells the agent what to redo. None when the chat has none.
+pub fn lost_jobs_note(db: &Db, channel: &str, chat: &str, thread: Option<&str>, now: i64) -> Option<String> {
+    let lines: Vec<String> = jobs_where(db, "state = 'lost' AND ended IS NOT NULL")
+        .into_iter()
+        .filter(|j| j.channel == channel && j.chat == chat && j.thread.as_deref() == thread && now - j.ended.unwrap_or(0) <= LOST_WINDOW_MS && has_note(db, j.id, LOST_TOLD))
+        .map(|j| format!("- lavoro «{}» (tipo {}, riferimento {}), avviso mandato: {}", j.label, j.kind, j.reference, lost_notice(&j)))
+        .collect();
+    (!lines.is_empty()).then(|| {
+        format!(
+            "<lavori-persi>\nIn questa chat hai avvisato che questi lavori in background si sono persi e non sono stati rilanciati. Se chi scrive dice «rifallo» (o simile), rifai da capo quel lavoro: con più di uno, quello che nomina, e nel dubbio chiedi quale.\n{}\n</lavori-persi>",
+            lines.join("\n")
+        )
+    })
+}
+
 /// Lost jobs nobody has written about: no line of the tick, no message of the agent, no round still running.
 pub(crate) fn lost_unannounced(db: &Db, now: i64) -> Vec<Job> {
     let mut jobs = jobs_where(db, "state = 'lost' AND ended IS NOT NULL");
@@ -2183,7 +2205,7 @@ impl TurnQueue {
                 continue;
             }
             add_note(&self.db, j.id, LOST_TOLD);
-            let text = format!("⚠️ {}: {}. Non è stato rilanciato: se serve ancora, va rifatto da capo.", j.label, failure_text(&j));
+            let text = lost_notice(&j);
             self.outbox.enqueue_once(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &text, origin: &format!("bg:{}:perso_detto", j.id), media: None });
             note(&self.db, "bg_perso_detto", &format!("lavoro:{} {}", j.id, j.label));
         }

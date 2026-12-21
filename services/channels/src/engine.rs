@@ -446,6 +446,12 @@ pub fn turn_context(t: &Turn) -> String {
     format!("(turno {} · {}{resumed} · {}{home})", t.id, place, now)
 }
 
+/// Lost background jobs announced in this chat: the notice and the job travel with the turn that may say «rifallo».
+fn lost_note(home: &Path, t: &Turn) -> Option<String> {
+    let db = crate::store::open(home.join("channels.sqlite").to_str()?).ok()?;
+    crate::tick::lost_jobs_note(&db, t.channel, t.chat, t.thread, crate::store::now_ms())
+}
+
 /// Le sezioni `<fuori-dal-muro>…</fuori-dal-muro>` delle istruzioni di una chat: fonti e strumenti che dal muro non si
 /// raggiungono (Beeper, memoria dei clienti, Portachiavi). All'ospite nel muro non arrivano; al lavoro senza muro sì,
 /// senza i segni.
@@ -1290,6 +1296,9 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
     }
     // se la chat sparisce in Topics durante il turno, quella rifatta riceve il registro intero (sotto)
     let recent_full = if follow.is_none() && !is_new { chat_recent(home, t, true) } else { None };
+    if follow.is_none() && let Some(l) = lost_note(home, t) {
+        head_parts.push(l);
+    }
     head_parts.push(turn_context(t));
     let text = match follow {
         // l'id del turno serve all'agente per `jc s -t`
@@ -2416,6 +2425,9 @@ async fn cli(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, follow: Option<&str>, f
     // ciò che la chat ha visto fuori da questa sessione: i messaggi del proprietario e le risposte del lavoro di Jarvis
     if follow.is_none() {
         head_parts.extend(chat_recent(home, t, session.is_none()));
+    }
+    if follow.is_none() {
+        head_parts.extend(lost_note(home, t));
     }
     head_parts.push(turn_context(t));
     if t.meta.walled {
