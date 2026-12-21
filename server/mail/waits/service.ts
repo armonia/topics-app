@@ -108,6 +108,7 @@ export function createMailWaits(options: MailWaitsOptions) {
     /** Withdraws a wait by request; a card parked on it goes back to the queue now, or at the next round if that fails. */
     cancel(id: string): boolean {
       if (!cancelWait(db, id, now(), "cancelled by request", true)) return false;
+      changed(id);
       const wait = getWait(db, id);
       if (wait?.ownerKind === "card" && wait.wakeState === "pending") {
         try { if (owners.wakeCard(wait) === "done") markWake(db, id, "delivered"); } catch (error) { console.warn(`[mail-wait] release of ${id} failed:`, error); }

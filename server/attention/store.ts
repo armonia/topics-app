@@ -540,6 +540,18 @@ export function listAttentionSnapshots(): AttentionSnapshot[] {
   return out;
 }
 
+/**
+ * Every subject whose saved task map holds an external wait (BGVIS-11), idle
+ * rows included: a recurring scheduled job counts for nothing and leaves its
+ * chat idle, and the boot must still rewrite it.
+ */
+export function subjectsWithExternalWaits(): string[] {
+  ensureLoaded();
+  const out: string[] = [];
+  for (const [subject, e] of entries) if (Object.values(e.row.background).some((t) => isExternalWaitKind(t.kind))) out.push(subject);
+  return out;
+}
+
 let badgeSource: (() => number) | null = null;
 
 /** Who says the number the push badge carries; none = the lit subjects (the `dockCount` setting at `lit`). */

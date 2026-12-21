@@ -11,7 +11,7 @@ import { tryGetProvider } from "../providers";
 import { sessionAttentionBackground } from "../providers/background-probes";
 import { ClaudeCodeProvider } from "../providers/claude-code";
 import { commandWakeState, isChatServerTask, settleEndedShells } from "../routes/processes";
-import { configureAttentionStore, getAttention, listAttentionSnapshots, processEnded } from "../attention/store";
+import { configureAttentionStore, getAttention, processEnded, subjectsWithExternalWaits } from "../attention/store";
 import { configureExternalWaits, externalWaitsOf, readExternalWaits, withExternalWaits } from "../attention/external-waits";
 import { late } from "./late";
 import { withCommandTask, withSubagentTask } from "../attention/background-tasks";
@@ -19,7 +19,7 @@ import { subagentWakeState } from "../lib/subagent-runtime";
 import { observeSubagentWaitChanged } from "../lib/subagent-wait-events";
 import { observeCommandChanged } from "../lib/command-background";
 import { chatBackgroundChanged, chatSubjectOfSession } from "../attention/wire";
-import { isExternalWaitKind, terminalSubject, topicIdOfSubject } from "../../shared/attention";
+import { terminalSubject, topicIdOfSubject } from "../../shared/attention";
 import { createClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { noticeOwedChanges, postBackgroundNotice } from "../lib/background-notice";
 import type { AfterBrowser } from "./scope";
@@ -136,9 +136,8 @@ export function bootTracker(scope: AfterBrowser) {
   configureExternalWaits({
     read: (now) => readExternalWaits(ctx.db, now, { isChecksRunning: late.checksGateIsRunning }),
     changed: (sessionKey) => { syncChatBackgroundTasks(sessionKey); announceBackgroundChanged(sessionKey); },
-    persisted: () => listAttentionSnapshots()
-      .filter((snap) => snap.background.some((t) => isExternalWaitKind(t.kind)))
-      .map((snap) => topicIdOfSubject(snap.subject))
+    persisted: () => subjectsWithExternalWaits()
+      .map((subject) => topicIdOfSubject(subject))
       .flatMap((topicId) => {
         if (!topicId) return [];
         const topic = ctx.getTopicById(topicId);

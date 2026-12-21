@@ -12,10 +12,11 @@ import { freshDb, svc, PID } from "../services/tasks-test-db";
 import { migratedDb } from "../schedule/command-test-support";
 import type { TaskService } from "../services/tasks";
 import {
-  cardWaitTask, configureExternalWaits, externalWaitsOf, mailWaitTask, readExternalWaits, rebuildExternalWaits, refreshExternalWaits,
+  cardWaitTask, configureExternalWaits, externalWaitsOf, mailWaitTask, noteExternalWaitFrame, readExternalWaits, rebuildExternalWaits, refreshExternalWaits,
   sameExternalWaits, scheduledJobTask, withExternalWaits, type CardWaitRow,
 } from "./external-waits";
-import { configureAttentionStore, countingTasks, getAttention, resetAttentionStore, setBackgroundTasks, turnEnded, turnStarted, processEnded } from "./store";
+import { configureAttentionStore, countingTasks, getAttention, resetAttentionStore, setBackgroundTasks, subjectsWithExternalWaits, turnEnded, turnStarted, processEnded } from "./store";
+import { createMailWaits } from "../mail/waits/service";
 import { chatBackgroundChanged, configureAttentionWire } from "./wire";
 
 const AT = "2026-07-09T10:00:00.000Z";
@@ -31,7 +32,13 @@ describe("the pure composers", () => {
   it("a card parked on a condition is a card-wait named by its reason", () => {
     expect(cardWaitTask(card({ dispatchState: "waiting", waitReason: "aspetto la CI" }))).toEqual({ kind: "card-wait", label: "aspetto la CI", startedAt: AT });
     expect(cardWaitTask(card({ dispatchState: "waiting", waitReason: "mail-wait:w1" }))?.label).toBe("in attesa di una mail");
-    expect(cardWaitTask(card({ dispatchState: "waiting" }))?.label).toBe("in attesa");
+  });
+
+  it("a waiting chip with no reason, or on a card not back in todo, is an old chip and no wait", () => {
+    expect(cardWaitTask(card({ dispatchState: "waiting" }))).toBeNull();
+    expect(cardWaitTask(card({ dispatchState: "waiting", waitReason: "  " }))).toBeNull();
+    expect(cardWaitTask(card({ status: "review", dispatchState: "waiting", waitReason: "aspetto la CI" }))).toBeNull();
+    expect(cardWaitTask(card({ status: "backlog", dispatchState: "waiting" }))).toBeNull();
   });
 
   it("the pre-review checks count only when the live registry confirms them, never the row alone", () => {
@@ -164,6 +171,58 @@ describe("a card in waiting assigned to a topic", () => {
     db.prepare("UPDATE tasks SET dispatch_state = NULL WHERE id = ?").run(id);
     expect(rebuildExternalWaits(new Date(clock.t))).toEqual([SK]);
     expect(getAttention(SUBJECT).background).toEqual([]);
+  });
+
+  it("a card in review with the old waiting chip and no reason makes no task", () => {
+    const id = parkedCard();
+    db.prepare("UPDATE tasks SET status = 'review', wait_reason = NULL WHERE id = ?").run(id);
+    expect(readExternalWaits(db, new Date(clock.t)).get(SK)).toBeUndefined();
+  });
+
+  it("an idle chat whose only saved wait is a recurring job is rewritten at boot", () => {
+    setBackgroundTasks(SUBJECT, { "scheduled:gone": { kind: "scheduled", label: "Report", startedAt: AT, recurring: true } });
+    // A recurring job counts for nothing: the chat is idle, and still holds the task.
+    expect(getAttention(SUBJECT).state).toBe("idle");
+    expect(subjectsWithExternalWaits()).toEqual([SUBJECT]);
+    configureExternalWaits({
+      read: (now) => readExternalWaits(db, now),
+      changed: (sk) => chatBackgroundChanged(sk, withExternalWaits(Object.fromEntries(getAttention(SUBJECT).background.map(({ id: k, ...t }) => [k, t])), externalWaitsOf(sk))),
+      persisted: () => subjectsWithExternalWaits().map((subject) => (subject === SUBJECT ? SK : subject)),
+    });
+    // The job is gone from the database: the boot takes the saved task out.
+    expect(rebuildExternalWaits(new Date(clock.t))).toEqual([SK]);
+    expect(getAttention(SUBJECT).background).toEqual([]);
+  });
+
+  it("a wait withdrawn by request is announced like the others", () => {
+    db.prepare("INSERT INTO mail_waits (id, owner_kind, owner_id, mailbox, from_match, since, expires_at, created_at) VALUES ('w9', 'chat', ?, 'box', 'a@example.com', ?, '2026-07-20T00:00:00.000Z', ?)").run(SK, AT, AT);
+    const changes: string[] = [];
+    const waits = createMailWaits({
+      db, mailboxes: () => [], now: () => new Date(clock.t), onChanged: (id) => changes.push(id),
+      owners: { isOpen: () => true, wakeCard: () => "done", wakeChat: async () => "done" },
+    });
+    expect(waits.cancel("w9")).toBe(true);
+    expect(changes).toEqual(["w9"]);
+  });
+
+  it("a card frame that moves no wait field asks for no reading; one that moves it does", async () => {
+    let reads = 0;
+    configureExternalWaits({ read: () => { reads++; return new Map(); }, changed: () => {} });
+    const task = { id: "c9", status: "todo", dispatchState: null, text: "x" };
+    noteExternalWaitFrame({ type: "task:usage-live", task });
+    await Bun.sleep(260);
+    expect(reads).toBe(0);
+    noteExternalWaitFrame({ type: "task:updated", task });
+    await Bun.sleep(260);
+    expect(reads).toBe(1);
+    // The same wait fields again (a comment, a title): no news.
+    noteExternalWaitFrame({ type: "task:updated", task: { ...task, text: "y" } });
+    await Bun.sleep(260);
+    expect(reads).toBe(1);
+    noteExternalWaitFrame({ type: "task:updated", task: { ...task, dispatchState: "waiting", waitReason: "ci" } });
+    noteExternalWaitFrame({ type: "mail-wait:changed" });
+    await Bun.sleep(260);
+    expect(reads).toBe(2);
   });
 
   it("reads a mail wait owned by the chat or by its card, and drops it once it is no longer open", () => {
