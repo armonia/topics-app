@@ -94,7 +94,7 @@ const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for 
  * qualcosa. Regolabile senza ricompilare per il caso raro che sfora davvero.
  */
 /** Resumes after a round cut by the output cap, per turn. */
-export const MAX_TOKENS_RECOVERIES = 3;
+export const MAX_TOKENS_RETRIES = 3;
 /** The ceiling a raised cap may reach: haiku stops at the default (64k), the others at `clampMaxTokens`' top. */
 const outputCeiling = (model: string): number => (model.includes("haiku") ? DEFAULT_MAX_TOKENS : 128_000);
 const MAX_TOKENS_RESUME_PROMPT =
@@ -894,7 +894,7 @@ export function forApi(blocks: Block[]): Block[] {
  *
  * `max_tokens` keeps its own end even with tool blocks: the output cap cut it,
  * which is a different (and honest) sentence. `runAgentTurn` resumes it a capped
- * number of times (`MAX_TOKENS_RECOVERIES`) before this end is reported.
+ * number of times (`MAX_TOKENS_RETRIES`) before this end is reported.
  */
 /** Esportata per il test: e' la funzione che decide il verdetto di un giro, e
  *  il difetto del 21/09 (un rifiuto senza `cause`, quindi senza banner) viveva
@@ -1106,7 +1106,7 @@ export async function runAgentTurn(
   const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT, worktreeRoot: worktreeRootDir(),
     deletableFolders: splitErasableFolders(getAppSettings().agentDeletableFolders) };
   let compactedForNextRequest = false;
-  let maxTokensRecoveries = 0;
+  let maxTokensRetries = 0;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     if (opts.signal?.aborted) {
@@ -1245,7 +1245,7 @@ export async function runAgentTurn(
     if (prosaDelGiro.trim()) finalText = prosaDelGiro;
 
     const toolUses = round.blocks.filter((b) => b.type === "tool_use");
-    if (round.stopReason === "max_tokens" && maxTokensRecoveries < MAX_TOKENS_RECOVERIES) {
+    if (round.stopReason === "max_tokens" && maxTokensRetries < MAX_TOKENS_RETRIES) {
       // THE OUTPUT CAP CUT THE ROUND: RESUME, THE WAY CLAUDE CODE DOES.
       // A cut inside a tool call leaves arguments nobody can run, and an
       // assistant turn with a `tool_use` and no result is refused by the API:
@@ -1255,14 +1255,14 @@ export async function runAgentTurn(
       if (toolUses.length > 0) {
         const raised = Math.min(outputCeiling(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
         if (raised > (opts.maxTokens ?? DEFAULT_MAX_TOKENS)) {
-          maxTokensRecoveries++;
+          maxTokensRetries++;
           opts.history.pop();
           opts = { ...opts, maxTokens: raised };
           i--; // same round, higher cap
           continue;
         }
       } else if (round.blocks.length > 0) {
-        maxTokensRecoveries++;
+        maxTokensRetries++;
         opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
         continue;
       }

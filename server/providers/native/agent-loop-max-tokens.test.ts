@@ -9,7 +9,7 @@ import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:tes
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { runAgentTurn, MAX_TOKENS_RECOVERIES, type AgentMessage } from "./agent-loop";
+import { runAgentTurn, MAX_TOKENS_RETRIES, type AgentMessage } from "./agent-loop";
 import type { StreamHandler } from "../types";
 
 const HOME_VERA = process.env.HOME;
@@ -116,6 +116,6 @@ describe("max_tokens resumes the turn", () => {
     const sent = script([textRound("x", "max_tokens")]);
     const { out } = await run();
     expect(out.turnEnd.end).toBe("max_tokens");
-    expect(sent.length).toBe(MAX_TOKENS_RECOVERIES + 1);
+    expect(sent.length).toBe(MAX_TOKENS_RETRIES + 1);
   });
 });
