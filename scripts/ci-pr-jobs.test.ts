@@ -184,7 +184,7 @@ export function queueDrift(baseText: string, mineText: string): string[] {
   const base = parse(baseText);
   const mine = parse(mineText);
   const drift: string[] = [];
-  const NEW_JOBS = new Set(["pr-e2e-plan", "pr-unit", "pr-guards"]);
+  const NEW_JOBS = new Set(["pr-e2e-plan", "pr-unit", "pr-guards", "ink-budget"]);
   const keyOf = (st: Step) => st.id ?? st.name ?? st.uses ?? "";
   for (const event of ["merge_group", "push"] as const) {
     const c = ctx(event);
