@@ -102,8 +102,16 @@ export function reapBoundedGroups(graceMs: number = SHUTDOWN_GRACE_MS): number {
   return alive.length;
 }
 
+/** The prune below costs one `kill(2)` per live group: at most once per interval, not on every spawn (a loop stalled 113 s in it under load). */
+const PRUNE_INTERVAL_MS = 5_000;
+let lastPruneAt = 0;
+
 function trackGroup(pid: number): void {
-  for (const old of liveGroups) if (!groupExists(old)) liveGroups.delete(old); // an id that is gone may be recycled
+  const at = Date.now();
+  if (at - lastPruneAt >= PRUNE_INTERVAL_MS) {
+    lastPruneAt = at;
+    for (const old of liveGroups) if (!groupExists(old)) liveGroups.delete(old); // an id that is gone may be recycled
+  }
   liveGroups.add(pid);
   if (!exitHookInstalled) {
     exitHookInstalled = true;

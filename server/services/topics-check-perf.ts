@@ -101,12 +101,28 @@ export function memoryFindings(log: string, now: number, t: PerfThresholds = PER
   }];
 }
 
+/** The `[LOAD-TOP]` lines of the window (process groups taken while load1 was above the daily check's threshold). */
+export function loadFindings(log: string, now: number): PerfFinding[] {
+  const since = now - 24 * 3_600_000;
+  const lines = log.split("\n").filter((l) => {
+    if (!l.includes("[LOAD-TOP]")) return false;
+    const at = Date.parse(l.slice(0, 24));
+    return Number.isFinite(at) && at >= since;
+  });
+  if (!lines.length) return [];
+  return [{
+    key: "load:overload",
+    title: "Il Mac è sovraccarico", // allow-italian: board card title
+    body: `Nelle ultime 24 ore ${lines.length} fotografie dei processi con load1 sopra 24 (gruppi: comando x quanti : CPU : chi li ha avviati). Fonte: [LOAD-TOP] del log del server.\n\n${lines.slice(-20).join("\n")}`, // allow-italian: board card body
+  }];
+}
+
 export function perfFindings(input: PerfInput, t: PerfThresholds = PERF_THRESHOLDS): PerfFinding[] {
-  return [...lagFindings(input.serverLog, input.now, t), ...clickFindings(input.serverLog, input.now, t), ...memoryFindings(input.memoryLog, input.now, t)];
+  return [...loadFindings(input.serverLog, input.now), ...lagFindings(input.serverLog, input.now, t), ...clickFindings(input.serverLog, input.now, t), ...memoryFindings(input.memoryLog, input.now, t)];
 }
 
 /** The lines the voices need: everything else of a log of hundreds of MB is never parsed. */
-const WANTED = /\[LAG(?:-PROFILE)?\]|inp-summary/;
+const WANTED = /\[LAG(?:-PROFILE)?\]|\[LOAD-TOP\]|inp-summary/;
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 const CHUNK = 4 * 1024 * 1024;
 /** How far back one file is read at most: a day of a busy server is far below this. */
