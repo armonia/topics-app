@@ -143,7 +143,7 @@ test.describe.serial("Permission policy", () => {
     // Override from the topic's settings (context menu on its tab).
     // The permalink makes its own pane id, so the tab is found by its title.
     await page.locator('[data-testid^="pane-tab-"]').filter({ hasText: topicName }).first().click({ button: "right" });
-    await page.getByTestId("tab-sheet").getByRole("menuitem", { name: /^(Impostazioni della chat|Chat settings)$/ }).click();
+    await page.getByTestId("tab-sheet-chat-settings").click();
     const radios = page.getByRole("radiogroup", { name: IT["permissionPolicy.topic.title"] });
     await expect(radios).toBeVisible({ timeout: 10_000 });
     await expect(radios.getByTestId("permission-policy-follow")).toHaveAttribute("aria-checked", "true");
