@@ -85,6 +85,9 @@ export function parseGroupRuns(out: string, pr: number): { url: string; sha: str
   return { url: (red[0] ?? latest).html_url, sha: latest.head_sha, ids: red.map((r) => r.id) };
 }
 
+/** Pages of 100 merge_group runs read before giving up on a group. */
+const GROUP_RUN_PAGES = 5;
+
 type Call = <T>(argv: string[], cwd: string, parse: (out: string) => T) => Promise<Got<T>>;
 
 /** The merge queue half of the real port: GraphQL and REST through `gh api`, never `gh pr merge`. */
@@ -102,16 +105,25 @@ export function mergeQueuePort(call: Call): Required<Pick<GithubPort, "queueStat
     enqueuePullRequest: (cwd, pullRequestId, expectedHead) =>
       call(graphql(ENQUEUE_MUTATION, ["-f", `id=${pullRequestId}`, "-f", `h=${expectedHead}`]), cwd, parseEnqueued),
     mergeGroupRun: async (cwd, repo, pr): Promise<Got<MergeGroupRun | null>> => {
-      const listed = await call(["gh", "api", `repos/${repo}/actions/runs?event=merge_group&per_page=100`], cwd, (o) => parseGroupRuns(o, pr));
-      if (!listed.ok || !listed.value) return listed as Got<null>;
+      // A busy queue pushes the group out of the newest 100 runs: walk the pages until it shows up (21/12 card bab67915).
+      type Page = { group: ReturnType<typeof parseGroupRuns>; full: boolean };
+      let listed: Got<Page> = { ok: true, value: { group: null, full: false } };
+      for (let page = 1; page <= GROUP_RUN_PAGES; page++) {
+        listed = await call(["gh", "api", `repos/${repo}/actions/runs?event=merge_group&per_page=100&page=${page}`], cwd,
+          (o): Page => ({ group: parseGroupRuns(o, pr), full: (JSON.parse(o) as { workflow_runs?: unknown[] }).workflow_runs?.length === 100 }));
+        if (!listed.ok || listed.value.group || !listed.value.full) break;
+      }
+      if (!listed.ok) return listed as Got<null>;
+      if (!listed.value.group) return { ok: true, value: null };
+      const found = listed.value.group;
       const jobs: GithubJob[] = [];
-      for (const id of listed.value.ids) {
+      for (const id of found.ids) {
         const got = await call(["gh", "api", `repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`], cwd,
           (o) => (JSON.parse(o) as { jobs?: GithubJob[] }).jobs ?? []);
         if (!got.ok) return got;
         jobs.push(...got.value);
       }
-      return { ok: true, value: { url: listed.value.url, sha: listed.value.sha, jobs } };
+      return { ok: true, value: { url: found.url, sha: found.sha, jobs } };
     },
     jobLogTail: (cwd, repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], cwd, (o) => logTail(o)),
   };

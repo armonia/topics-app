@@ -164,11 +164,11 @@ describe("PR uscita dalla merge queue senza essere unita: rimessa in coda", () =
     expect(calls.filter((c) => c[0] === "log")).toEqual([["log", 71]]);
   });
 
-  test("nessun run merge_group della PR: land fallito come prima, nessun enqueue", async () => {
+  test("nessun gruppo leggibile (fuori dagli ultimi 100 run), PR MERGEABLE e verde: rimessa in coda invece di fallire", async () => {
     const calls: Calls = [];
     const got = await landViaPullRequest(input, dequeuedPort(calls, 1, GREEN, null), { fastForwardMain: ffNever });
-    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("merge_group"), noLocalMerge: true });
-    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([]);
+    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 1, why: expect.stringContaining("nessun gruppo") } });
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
   });
 
   test("job del gruppo illeggibili: attesa, nessun enqueue", async () => {
