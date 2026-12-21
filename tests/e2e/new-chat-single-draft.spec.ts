@@ -290,6 +290,6 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
     await clickProjectRowNewChat(page);
     release();
     await expect(projectComposer(page)).toBeVisible({ timeout: 10_000 });
-    expect(await liveNewChats(request)).toHaveLength(1);
+    await expect.poll(async () => (await liveNewChats(request)).length, { timeout: 10_000 }).toBe(1);
   });
 });

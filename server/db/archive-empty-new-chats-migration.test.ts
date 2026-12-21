@@ -9,6 +9,7 @@ test("archives old empty New Chats; keeps used, recent, named and layout-open on
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, session_key TEXT, archived INTEGER DEFAULT 0, initial_message TEXT, created_at TEXT, updated_at TEXT)");
   db.run("CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT)");
   db.run("CREATE TABLE provider_sessions (provider TEXT, session_key TEXT)");
+  for (const t of ["claude_code_sessions", "codex_sessions", "muse_sessions"]) db.run(`CREATE TABLE ${t} (session_key TEXT)`);
   db.run("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)");
   const old = "2026-11-19T10:00:00.000Z";
   const recent = new Date(Date.now() - 3600_000).toISOString();
@@ -19,6 +20,10 @@ test("archives old empty New Chats; keeps used, recent, named and layout-open on
   db.run("INSERT INTO messages VALUES ('m1', 'k-with-msg')");
   add("with-session", "New Chat", old);
   db.run("INSERT INTO provider_sessions VALUES ('claude', 'k-with-session')");
+  for (const t of ["claude_code_sessions", "codex_sessions", "muse_sessions"]) {
+    add(`with-${t}`, "New Chat", old);
+    db.run(`INSERT INTO ${t} VALUES ('k-with-${t}')`);
+  }
   add("with-initial", "New Chat", old, "hello");
   add("recent", "New Chat", recent);
   add("named", "My chat", old);
