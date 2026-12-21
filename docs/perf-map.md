@@ -1064,3 +1064,33 @@ JIT, pool) are idle. So on this reading the live server sits at the edge of the
 bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
 window. The 5-minute bar after the cure needs the cured release in service and
 is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
+
+## Turn host to Rust (card 735db2e7): status 2026-12-21
+
+Decided; not done. The Bun host (`server/providers/native/turn-host.ts`) costs
+~51 MB per process on the 20/12 measure (17 hosts, 866 MB).
+
+**What exists.**
+- `server/providers/native/turn-host-contract.test.ts`: the pool protocol as an
+  executable oracle (start first, end last, `\x01exit 0`, tagging, dropped bad
+  lines, ignored foreign kill, exit on stdin close). It runs against the Bun host
+  by default and against any other with
+  `TOPICS_TURN_HOST_CMD='["<bin>","--pool"]'`. 6/6 green on both.
+- `native/turn-host/`: a Rust PROTOCOL SHELL only. It does not run the agent
+  loop (every turn ends as the Bun host does without a credential). Not behind
+  any flag, not spawned by the broker.
+
+**What is missing for the bar.** The agent loop and everything it loads
+(`agent-loop.ts` 1460 lines, `provider.ts` 1604, `tools.ts` 914,
+`compaction.ts` 797, `mcp-fleet.ts` 376, plus `lib/` and `shared/` behind them) is
+not ported, so contract cases that need a real turn (tool round, abort mid-round,
+steer, freeze/thaw, MCP retry) are not written yet, and no like-for-like RAM
+comparison at 200 sessions exists. The footprint of the shell alone (10 idle
+processes, Pss: Bun 22.9 MB each, shell 0.28 MB each) is a floor, not the
+result: do not quote it as the saving.
+
+**Next, in order.** 1) contract cases with a fake API on `ANTHROPIC_BASE_URL`
+(tool round, abort, steer, freeze/thaw, MCP not-sent retry); 2) port module by
+module bottom-up: `turn-journal`, `turn-effects`, `retry`, `context-window`,
+`history-repair`, `compaction`, `tools`, `mcp-fleet`, `agent-loop`; 3) flag next
+to the Bun one; 4) 200-session footprint run, Bun vs Rust.
