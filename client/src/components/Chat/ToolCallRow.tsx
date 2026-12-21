@@ -18,7 +18,7 @@ import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
 import { formatDurationMs, formatCostCents, formatTokensCompact } from './toolGrouping';
 import { chatApi } from '../../lib/api';
-import { isDeckSchema } from '../../state/pendingAsk';
+import { DeckAskContext } from './deckAskContext';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -358,6 +358,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // (core:F02). A body opened BY HAND keeps its header where it was instead
   // (`transcriptDisclosure.ts`): the hold set by the click vetoes that follow.
   const onRowResize = useContext(TranscriptRowResizeContext);
+  const deckAskId = useContext(DeckAskContext);
   const disclose = useDisclosureToggle();
   useEffect(() => {
     if (!highlighted) return;
@@ -725,7 +726,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               onDecide={async (decision) => { await chatApi.permissionResponse(sessionKey, toolCall.id, decision); }}
             />
             </>
-          ) : isWaiting && isDeckSchema(toolCall.userInputSchema) ? (
+          ) : isWaiting && deckAskId === toolCall.id ? (
             <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">{tr('questionsDeck.inBox')}</div>
           ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
             <>
