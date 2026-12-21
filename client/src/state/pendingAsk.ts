@@ -103,3 +103,25 @@ export function answerFromText(ask: PendingAsk, text: string): ToolUserResponse 
 export function canAnswerWithText(ask: PendingAsk | null | undefined): boolean {
   return !!ask && answerFromText(ask, 'x') !== null;
 }
+
+/**
+ * Does this ask live in the questions deck above the composer? Plain question
+ * forms do; plan approval, the actions panel and schema elicitations keep
+ * their own place in the transcript.
+ */
+export function isDeckSchema(schema: UserInputSchema | undefined): boolean {
+  return schema?.kind === 'questions' && !isPlanApprovalSchema(schema) && !isActionsPanel(schema);
+}
+
+/**
+ * The blocking ask the deck can draw, only once it is complete: every question
+ * has its text, so the card appears whole in one go and never redraws while
+ * the tool input is still arriving.
+ */
+export function findDeckAsk(messages: readonly ChatMessage[] | undefined): PendingAsk | null {
+  const ask = findPendingAsk(messages);
+  if (!ask || !isDeckSchema(ask.schema) || ask.schema.kind !== 'questions') return null;
+  const questions = ask.schema.questions ?? [];
+  if (!questions.length || questions.some((q) => !q.question?.trim())) return null;
+  return ask;
+}
