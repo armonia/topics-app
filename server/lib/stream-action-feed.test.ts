@@ -171,4 +171,30 @@ describe("createStreamActionFeed", () => {
     feed.observe({ type: "stream:end", sessionKey: "other" });
     expect(feed.size()).toBe(1);
   });
+
+  test("a wait on work carries its tool name, the action stays the tool's (BGVIS-10)", () => {
+    const { sent, tool, see } = setup();
+    tool("Bash");
+    tool("mcp__topics__wait_for_process");
+    see("stream:content_chunk");
+    tool("mcp__topics__wait_for_agent");
+    expect(sent).toEqual([
+      { topicId: T, sessionKey: SK, action: "run" },
+      { topicId: T, sessionKey: SK, action: "run", tool: "mcp__topics__wait_for_process" },
+      { topicId: T, sessionKey: SK, action: "write" },
+      { topicId: T, sessionKey: SK, action: "tool", tool: "mcp__topics__wait_for_agent" },
+    ]);
+  });
+
+  test("a question to the person is `wait` with no tool name: the person's turn, not a wait on work", () => {
+    const { sent, tool } = setup();
+    tool("AskUserQuestion");
+    expect(sent).toEqual([{ topicId: T, sessionKey: SK, action: "wait" }]);
+  });
+
+  test("a window that joins mid-wait is told the tool too", () => {
+    const { feed, tool } = setup();
+    tool("wait_for_condition");
+    expect(feed.current()).toEqual([{ topicId: T, sessionKey: SK, action: "tool", tool: "wait_for_condition" }]);
+  });
 });

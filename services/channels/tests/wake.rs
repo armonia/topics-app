@@ -129,18 +129,19 @@ fn answer(id: &str, parent: &str, end: Option<&str>, text: &str, at: i64) -> Val
     m
 }
 
-/// Il blocco di una chiamata a `run_command` come Topics lo serve in `GET /api/topics/<id>/messages`: il risultato sta in
-/// `detail.result` e `toolCall.result` non c'è, perché `leanToolCall` (shared/lean-tool-call.ts) lo toglie quando `detail` ne
-/// porta una copia identica, e per `mcp__topics__run_command` la copia c'è sempre (shared/tool-detail.ts). `retry_of` è nei
-/// soli argomenti. Con la forma «vecchia» (risultato in `toolCall.result`) i rilanci non si leggevano mai (08/11, quinto giro).
+/// A `run_command` call as Topics serves it in `GET /api/topics/<id>/messages` (shape read from a live topic): name
+/// `run_command`, a shell detail with the text in `detail.output` (shared/tool-detail.ts), and no `toolCall.result`,
+/// because `leanToolCall` (shared/lean-tool-call.ts) drops it when `detail` carries the same string. `retry_of` is in the
+/// args only.
 fn run_command_block(process: &str, retry_of: Option<&str>) -> Value {
-    let mut args = json!({"command": "rsync -a dir/ host:dir/"});
+    let mut args = json!({"command": "rsync -a dir/ host:dir/", "description": "copy"});
     if let Some(r) = retry_of {
         args["retry_of"] = json!(r);
     }
     let result = format!("started · processId={process} · pid=4242 · this topic gets a message with the outcome when it ends, so you can end your turn");
-    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "mcp__topics__run_command", "args": args.clone(), "status": "success",
-        "detail": {"type": "mcp", "server": "topics", "tool": "run_command", "args": args, "result": result}}})
+    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "run_command", "args": args, "status": "success", "contentOffset": 0,
+        "startedAt": 1, "endedAt": 2, "inputStreaming": false,
+        "detail": {"type": "shell", "command": "rsync -a dir/ host:dir/", "description": "copy", "output": result}}})
 }
 
 /// La chiamata di `run_command` con cui l'agente rilancia il lavoro `retry_of`: una riga dell'assistente col blocco dello
@@ -1823,15 +1824,15 @@ fn failure_rounds(h: &Harness, label: &str) -> Vec<String> {
     engine_inputs(h).into_iter().filter(|c| c.contains(label) && (c.contains("NO_REPLY qui non è ammesso") || c.contains("è fallito") || c.contains("interrotto"))).collect()
 }
 
-/// `retries_in` legge `retry_of` dalla chiamata come la serve Topics (risultato solo in `detail.result`) e come la scrivono
-/// i test più vecchi (risultato in `toolCall.result`). Sulla prima forma leggeva `{}`: i rilanci non entravano mai nella catena.
+/// `retries_in` reads `retry_of` from the call as Topics serves it (outcome only in `detail.output`) and from the raw form
+/// (outcome in `toolCall.result`). On the first one it read `{}`: 4 relaunches out of 4 stayed out of their chain.
 #[test]
 fn the_declared_relaunch_is_read_from_the_result_wherever_topics_puts_it() {
     let wire = json!({"messages": [{"role": "assistant", "blocks": [run_command_block("p2", Some("p1"))]}]});
     assert!(wire["messages"][0]["blocks"][0]["toolCall"]["result"].is_null(), "la forma di Topics non ha toolCall.result");
     assert_eq!(jarvis_channels::launch::retries_in(&wire).get("p2").map(String::as_str), Some("p1"));
     let mut old = run_command_block("p3", Some("p2"));
-    let result = old["toolCall"]["detail"]["result"].clone();
+    let result = old["toolCall"]["detail"]["output"].clone();
     old["toolCall"].as_object_mut().unwrap().remove("detail");
     old["toolCall"]["result"] = result;
     let old = json!({"messages": [{"role": "assistant", "blocks": [old]}]});
@@ -2092,15 +2093,16 @@ fn zz6_script_ended(id: &str, status: &str, exit: Option<i64>, started: i64, com
     s
 }
 
-/// La chiamata `run_command` come la serve Topics (esito solo in `detail.result`, `retry_of` solo negli argomenti).
+/// The `run_command` call as Topics serves it (outcome only in `detail.output`, `retry_of` only in the args).
 fn zz6_run_block(process: &str, retry_of: Option<&str>) -> Value {
-    let mut args = json!({"command": "rsync -a dir/ host:dir/"});
+    let mut args = json!({"command": "rsync -a dir/ host:dir/", "description": "copy"});
     if let Some(r) = retry_of {
         args["retry_of"] = json!(r);
     }
     let result = format!("started · processId={process} · pid=4242 · this topic gets a message with the outcome when it ends, so you can end your turn");
-    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "mcp__topics__run_command", "args": args.clone(), "status": "success",
-        "detail": {"type": "mcp", "server": "topics", "tool": "run_command", "args": args, "result": result}}})
+    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "run_command", "args": args, "status": "success", "contentOffset": 0,
+        "startedAt": 1, "endedAt": 2, "inputStreaming": false,
+        "detail": {"type": "shell", "command": "rsync -a dir/ host:dir/", "description": "copy", "output": result}}})
 }
 
 fn zz6_answer_calls(id: &str, parent: &str, calls: Vec<Value>, text: &str, at: i64) -> Value {

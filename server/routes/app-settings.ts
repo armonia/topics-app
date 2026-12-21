@@ -255,6 +255,11 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // read by the limit code) and a closed set of units.
   quotaDefaultLimit: { kind: "int", clamp: (n) => Math.min(100000, Math.max(1, Math.round(n))) },
   quotaDefaultUnit: { kind: "string", allow: new Set<string>(["pct", "points", "currency"]) },
+  // The sub-agent spend ceilings (card af683036): same closed units, whole numbers, 0 = off.
+  subagentCapUnit: { kind: "string", allow: new Set<string>(["pct", "points", "currency"]) },
+  subagentChildCap: { kind: "int", clamp: (n) => Math.min(100000, Math.max(0, Math.round(n))) },
+  subagentChainCap: { kind: "int", clamp: (n) => Math.min(100000, Math.max(0, Math.round(n))) },
+  subagentParentCap: { kind: "int", clamp: (n) => Math.min(100000, Math.max(0, Math.round(n))) },
   // Rule zero for a board task: the model every sub-agent spawned inside one
   // uses instead of its agent profile's own choice (`resolveTaskSubagentModel`).
   // Same closed set as `--model` on `spawn_agent` itself, so a typo cannot

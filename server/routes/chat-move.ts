@@ -96,7 +96,7 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
       const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;
       if (typeof body.granted !== "boolean") return json({ error: "granted (boolean) is required" }, 400);
       // Only the direction that CONCEDES is the person's: taking a grant away is open to anyone.
-      if (body.granted && (agentAuthOk(req) || !(await isVerifiedPerson(req, db)))) return json({ ...personOnlyBody("letting a session move chats"), code: "grant_forbidden" }, 403);
+      if (body.granted && (agentAuthOk(req) || !(await isVerifiedPerson(req, db)))) return json({ ...personOnlyBody("letting a session move chats"), code: "person_only" }, 403);
       setMoveGrant(db, sessionKey, body.granted, "human");
       return json({ sessionKey, granted: body.granted });
     }

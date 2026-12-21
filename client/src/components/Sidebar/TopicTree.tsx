@@ -37,7 +37,7 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardTileCounts } from './BoardTileCounts';
+import { BoardTileCounts, ProjectBoardCounts } from './BoardTileCounts';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
@@ -538,7 +538,6 @@ export function TopicTree({
   onSnapshotPinned,
   onRestorePinned,
   boardTaskCount = 0,
-  boardByStatus,
   boardOpen = false,
   automationsOpen = false,
   agentsOpen = false,
@@ -1809,7 +1808,7 @@ export function TopicTree({
               <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
             </span>
             <span className="truncate flex-1">{BOARD_LABEL}</span>
-            {kanbanOpenCards > 0 && <span className="text-mini tabular-nums text-app-text-tertiary">{kanbanOpenCards}</span>}
+            <ProjectBoardCounts projectPath={pp} />
           </button>
         )}
 
@@ -2208,12 +2207,12 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            {/* The counts hang off the glyph's right side, out of the flow: in
+            {/* The counts hang off the glyph's sides, out of the flow: in
                 the flow they pushed the glyph off the tile's centre, away from
                 the other two (card 76c69af7). */}
             <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><BoardTileCounts byStatus={boardByStatus} /></span>
+              <BoardTileCounts />
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />

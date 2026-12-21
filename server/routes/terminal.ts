@@ -20,6 +20,7 @@ import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../li
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
 import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent-remote-log-epoch";
 import { readNodeToken } from "../services/node-client";
+import { raiseSpendCap } from "../lib/native-subagent-spend";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
@@ -1069,7 +1070,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
               if (refusal) return errorResponse(429, refusal);
             }
-            const sent = await sendToNativeChild(row, input);
+            const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input));
             if (!sent.ok) return errorResponse(sent.status, sent.error);
             return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), ...(sent.resumed ? { resumed: true } : {}), ...(owner !== parentKey ? { wakes: owner } : {}) });
           }

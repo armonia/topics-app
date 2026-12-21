@@ -24,6 +24,7 @@ import { appDataRoots, resolveAppDataDir, resolveStateDir } from "./lib/data-dir
 import { migrateRootStateFiles } from "./lib/runtime-state";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
+import { noteExternalWaitFrame } from "./attention/external-waits";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
 import { isInsideDir } from "./lib/path-containment";
 import { realPathForNewEntry } from "./lib/real-path";
@@ -603,6 +604,9 @@ export function createAppContext(baseDir: string): AppContext {
         try { observeCardFrame(card); } catch { /* a wake must never break a broadcast */ }
       }
     }
+    // A card or a mail wait changed: the chats that wait on them read their external waits again (BGVIS-11).
+    // Every card transition (a park, a resume, its checks, a queued land) is announced with a `task:` frame.
+    try { noteExternalWaitFrame(message as { type?: unknown; task?: unknown }); } catch { /* a wait's reading must never break a broadcast */ }
     const frame = presentedMessage as OutboundMessage & { topicId?: unknown; sessionKey?: unknown };
     // A topic frame reaches only the windows holding that topic. It goes through the same loop as
     // every other frame, so the guest rules below still decide what a guest receives.
@@ -1326,7 +1330,10 @@ export function createAppContext(baseDir: string): AppContext {
       xls: "application/vnd.ms-excel",
       xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     };
-    return types[ext] || "application/octet-stream";
+    const type = types[ext] || "application/octet-stream";
+    // WebKit reads a text type without a charset as Latin-1 and garbles accents.
+    // `normalizeMime` strips parameters, so the active-content lists still match.
+    return /^text\/|^application\/(json|javascript)$/.test(type) ? `${type}; charset=utf-8` : type;
   }
 
   function isPathAllowed(filepath: string): boolean {

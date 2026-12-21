@@ -594,6 +594,8 @@ const streamActionSchema = z.looseObject({
   sessionKey: z.string(),
   topicId: z.string(),
   action: z.enum(AGENT_ACTIONS),
+  // The running tool's name, when the action is a tool's: a wait on work is told by it.
+  tool: z.optional(z.string()),
 });
 
 const streamToolCallSchema = z.looseObject({
@@ -841,6 +843,12 @@ const personKeyChangedSchema = z.looseObject({
   type: z.literal('person-key:changed'),
   from: z.nullable(z.string()),
   to: z.nullable(z.string()),
+});
+
+/** A new key waits for the paired phone to approve its fingerprint (macOS root anchor): never the key itself. */
+const personKeyEnrollRequestedSchema = z.looseObject({
+  type: z.literal('person-key:enroll-requested'),
+  fingerprint: z.string(),
 });
 
 const machineUpdatedSchema = z.looseObject({
@@ -1624,6 +1632,7 @@ const OUTBOUND_SCHEMAS = {
   'machine:updated': machineUpdatedSchema,
   'primary:hold': primaryHoldSchema,
   'person-key:changed': personKeyChangedSchema,
+  'person-key:enroll-requested': personKeyEnrollRequestedSchema,
   'machine:upserted': machineUpsertedSchema,
   'machine:deleted': machineDeletedSchema,
   'memory:updated': memoryUpdatedSchema,
@@ -1729,6 +1738,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'machine:updated': 'global',
   'primary:hold': 'global',
   'person-key:changed': 'global',
+  'person-key:enroll-requested': 'global',
   'machine:upserted': 'global',
   'memory:updated': 'global',
   'message': 'topic',
