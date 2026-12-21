@@ -20,6 +20,14 @@ export interface SessionDefaults {
   subagentModel: string | null;
 }
 
+/** What the API answers: the global layer, the project's override (null
+ *  without a project) and the two resolved. */
+export interface SessionDefaultsView {
+  app: SessionDefaults;
+  project: SessionDefaults | null;
+  defaults: SessionDefaults;
+}
+
 export const EMPTY_SESSION_DEFAULTS: SessionDefaults = {
   provider: null,
   model: null,

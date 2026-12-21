@@ -1,4 +1,4 @@
-import type { SessionDefaults } from '../../../shared/session-defaults';
+import type { SessionDefaults, SessionDefaultsView } from '../../../shared/session-defaults';
 import { request } from './apiBase';
 
 /** The default session profile a new chat starts from, as app settings. `null`
@@ -10,13 +10,7 @@ export interface SessionDefaultSettings {
   sessionDefaultFast: boolean | null;
 }
 
-/** The default session profile as the server holds it: the global layer, the
- *  project's override (null without a project) and the two resolved. */
-export interface SessionDefaultsView {
-  app: SessionDefaults;
-  project: SessionDefaults | null;
-  defaults: SessionDefaults;
-}
+export type { SessionDefaultsView } from '../../../shared/session-defaults';
 
 export const sessionDefaultsApi = {
   async get(projectId: string | null): Promise<SessionDefaultsView> {

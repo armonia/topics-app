@@ -9,7 +9,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { EFFORT_TIERS } from "../../shared/effort";
-import { resolveSessionDefaults, type SessionDefaults } from "../../shared/session-defaults";
+import { resolveSessionDefaults, type SessionDefaults, type SessionDefaultsView } from "../../shared/session-defaults";
 import { SUBAGENT_MODELS } from "../../shared/subagent-models";
 import { getAppSettings, resolveTaskSubagentModel } from "../services/app-settings";
 import type { AppSettings } from "../services/app-settings-shape";
@@ -69,12 +69,7 @@ export function projectSessionDefaultsForPath(db: Database, projectPath: string 
   }
 }
 
-/** What the API answers: both layers and their resolution. */
-export interface SessionDefaultsView {
-  app: SessionDefaults;
-  project: SessionDefaults | null;
-  defaults: SessionDefaults;
-}
+export type { SessionDefaultsView } from '../../shared/session-defaults';
 
 export function sessionDefaultsView(project: SessionDefaults | null, app: SessionDefaults = appSessionDefaults()): SessionDefaultsView {
   return { app, project, defaults: resolveSessionDefaults(project, app) };
