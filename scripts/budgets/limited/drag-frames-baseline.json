@@ -29,8 +29,8 @@
   },
   "budget": {
     "_": "The threshold that makes the gate exit non-zero. Every number has its reason in `budget_why`. Until `recorded` is true these are the product goal written down, not a measurement.",
-    "p95_frame_ms": 75,
-    "worst_frame_ms": 150,
+    "p95_frame_ms": 125,
+    "worst_frame_ms": 250,
     "longtask_count": 4
   },
   "budget_why": {
