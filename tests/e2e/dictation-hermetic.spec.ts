@@ -139,6 +139,10 @@ test.describe.serial("Dettatura ermetica — cursore e testo esatto", () => {
     await expect(banner).toBeVisible({ timeout: 15_000 });
     await expect(banner).toContainText(/e2e-stub/i);
 
+    // Stopping at once yields a header-only blob that the app discards on purpose
+    // (below MIN_VOICE_BLOB_BYTES): wait for the banner clock to reach 0:01 first.
+    await expect(banner.getByText(/^0:0[1-9]$/)).toBeVisible({ timeout: 15_000 });
+
     // La stessa scorciatoia chiude la dettatura e spedisce il blob al server.
     await page.keyboard.press("Meta+Shift+D");
     await expect(banner).toBeHidden({ timeout: 15_000 });
