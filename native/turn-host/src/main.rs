@@ -12,6 +12,7 @@ mod guards;
 mod hooks;
 mod images;
 mod compaction;
+mod delegation;
 mod keychain;
 mod mcp;
 mod retry;

@@ -69,21 +69,24 @@ export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file
  * default (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
  * release build next to the sources. `TOPICS_NATIVE_HOST=bun` selects the Bun
  * host again, kept as the way back. Rust runs text turns, the file tools,
- * `bash`, `grep`, `glob` and `web_fetch`, images, MCP calls through the server, the sub-agent tool profile,
- * lifecycle hooks, compaction and the OAuth renewal (Keychain included).
- * Still on Bun: a turn that carries a tool outside `RUST_TOOLS`, the Topics
- * tools or a delegation counter, and no binary on disk. The Rust hosts pool
- * under their own key, so the two kinds never share a process.
+ * `bash`, `grep`, `glob` and `web_fetch`, images, MCP calls and the Topics
+ * tools through the server (`/api/mcp/call`, `/api/topics-tools/call`), the
+ * sub-agent tool profile, lifecycle hooks, compaction, the OAuth renewal
+ * (Keychain included) and the delegation counter with its nudge. A Topics tool
+ * counts as runnable only in a turn that carries `topics` and lists it in
+ * `topicsTools`, the same test the Rust host applies. Still on Bun: a turn
+ * that carries any other tool outside `RUST_TOOLS`, and no binary on disk. The
+ * Rust hosts pool under their own key, so the two kinds never share a process.
  */
 export function hostChoice(
-  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "delegation" | "history">>,
+  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "topicsTools" | "delegation" | "history">>,
   env: Record<string, string | undefined> = process.env,
   exists: (path: string) => boolean = existsSync,
 ): { cliPath: string; args: string[]; poolKey: string } {
   const bun = { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
   if (env.TOPICS_NATIVE_HOST === "bun") return bun;
-  if ((spec.tools ?? []).some((t) => !RUST_TOOLS.has(t.name))) return bun;
-  if (spec.topics || spec.delegation) return bun;
+  const topicsTool = (name: string) => !!spec.topics && (spec.topicsTools ?? []).includes(name);
+  if ((spec.tools ?? []).some((t) => !RUST_TOOLS.has(t.name) && !topicsTool(t.name))) return bun;
   const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
   return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;
 }

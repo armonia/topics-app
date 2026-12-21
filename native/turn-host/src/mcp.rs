@@ -11,9 +11,20 @@
 //! other failure answers "outcome unknown" and the model decides. A Stop ends
 //! the wait.
 //!
+//! The Topics tools (`TOOL_HANDLERS`) take the same road: the Bun host runs
+//! them in-process with `executeTopicsTool`, this one sends a name listed in
+//! `spec.topicsTools` (and only with `spec.topics` set, as `opts.topics &&
+//! isTopicsTool`) to `POST <server.baseUrl>/api/topics-tools/call`, body
+//! `{ name, input, sessionKey, profile }` from `spec.topics`. The server runs
+//! `executeTopicsTool` there and answers in the same shape; images in a result
+//! (`browser_screenshot` with `inline`, or an MCP tool's) come back as
+//! `images: [{ mediaType, data, label }]` and reach the model as image blocks.
+//! Closing the request stops the tool on the server.
+//!
 //! Not ported: `tool_search` and the deferral of MCP schemas (`tool-deferral.ts`):
 //! every MCP tool of the spec is offered with its full schema.
 
+use base64::Engine;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -24,6 +35,11 @@ const CHILD_FORBIDDEN: &str = "ask_user_question";
 
 pub fn is_mcp(name: &str) -> bool {
     name.starts_with("mcp__")
+}
+
+/// `opts.topics && isTopicsTool(name)`: the table's names travel in the spec.
+pub fn is_topics_tool(spec: &Value, name: &str) -> bool {
+    spec["topics"].is_object() && spec["topicsTools"].as_array().is_some_and(|names| names.iter().any(|n| n.as_str() == Some(name)))
 }
 
 /// `toolAllowedByPolicy`: a sub-agent's profile narrows what the turn may offer and run.
@@ -60,10 +76,23 @@ pub struct McpOut {
     pub is_error: bool,
     /// The refreshed MCP tool list, when the server sent one.
     pub specs: Option<Value>,
+    pub images: Vec<crate::images::RawImage>,
 }
 
 fn err(content: impl Into<String>) -> McpOut {
-    McpOut { content: content.into(), is_error: true, specs: None }
+    McpOut { content: content.into(), is_error: true, specs: None, images: Vec::new() }
+}
+
+/// `result.images` of an answer: base64 bytes, labelled; the format is read from the bytes later.
+fn images_of(result: &Value, name: &str) -> Vec<crate::images::RawImage> {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let Some(list) = result["images"].as_array() else { return Vec::new() };
+    list.iter()
+        .filter_map(|img| {
+            let bytes = b64.decode(img["data"].as_str()?).ok()?;
+            Some(crate::images::RawImage { label: img["label"].as_str().unwrap_or(name).to_string(), bytes })
+        })
+        .collect()
 }
 
 /// The client for the Topics server: it serves https with a self-signed certificate on loopback.
@@ -107,17 +136,32 @@ async fn pause(ms: u64, abort: &mut watch::Receiver<Option<String>>) -> bool {
 }
 
 /// One MCP call through the server, retried while the server is down.
-pub async fn call(spec: &Value, name: &str, input: &Value, mut abort: watch::Receiver<Option<String>>) -> McpOut {
-    let base = spec["server"]["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
-    let url = format!("{base}/api/mcp/call");
-    let Some(http) = client() else { return err("MCP call failed: no HTTP client") };
-    let token = spec["server"]["topicsHome"].as_str().and_then(daemon_token);
+pub async fn call(spec: &Value, name: &str, input: &Value, abort: watch::Receiver<Option<String>>) -> McpOut {
     let body = json!({"name": name, "input": input, "sessionKey": spec["sessionKey"]});
+    post(spec, "/api/mcp/call", "MCP call", name, body, abort).await
+}
+
+/// One Topics tool through the server, with the context `spec.topics` gives `executeTopicsTool` on Bun.
+pub async fn call_topics(spec: &Value, name: &str, input: &Value, abort: watch::Receiver<Option<String>>) -> McpOut {
+    let topics = &spec["topics"];
+    let mut body = json!({"name": name, "input": input, "sessionKey": topics["sessionKey"]});
+    if let Some(profile) = topics["profile"].as_str() {
+        body["profile"] = json!(profile);
+    }
+    post(spec, "/api/topics-tools/call", "Topics tool call", name, body, abort).await
+}
+
+/// A tool call to the server at `path`, retried only while it provably never left.
+async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut abort: watch::Receiver<Option<String>>) -> McpOut {
+    let base = spec["server"]["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
+    let url = format!("{base}{path}");
+    let Some(http) = client() else { return err(format!("{what} failed: no HTTP client")) };
+    let token = spec["server"]["topicsHome"].as_str().and_then(daemon_token);
     let deadline = Instant::now() + max_wait();
     let mut wait: u64 = 250;
     loop {
         if abort.borrow().is_some() {
-            return err("MCP call not sent: the turn was stopped");
+            return err(format!("{what} not sent: the turn was stopped"));
         }
         let mut req = http.post(&url).header("content-type", "application/json").body(body.to_string());
         if let Some(t) = &token {
@@ -125,7 +169,7 @@ pub async fn call(spec: &Value, name: &str, input: &Value, mut abort: watch::Rec
         }
         let not_ready: String = tokio::select! {
             _ = abort.changed() => {
-                return err("MCP call interrupted: the turn was stopped; it may or may not have run");
+                return err(format!("{what} interrupted: the turn was stopped; it may or may not have run"));
             }
             sent = req.send() => match sent {
                 Ok(res) => {
@@ -136,7 +180,7 @@ pub async fn call(spec: &Value, name: &str, input: &Value, mut abort: watch::Rec
                         let parsed: Option<Value> = res.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok());
                         let Some(v) = parsed.as_ref().filter(|v| status.is_success() && v["result"].is_object()) else {
                             let msg = parsed.as_ref().and_then(|v| v["error"].as_str()).map(str::to_string);
-                            return err(msg.unwrap_or_else(|| format!("MCP call failed ({})", status.as_u16())));
+                            return err(msg.unwrap_or_else(|| format!("{what} failed ({})", status.as_u16())));
                         };
                         let result = &v["result"];
                         let content = match &result["content"] {
@@ -147,22 +191,23 @@ pub async fn call(spec: &Value, name: &str, input: &Value, mut abort: watch::Rec
                             content,
                             is_error: result["isError"].as_bool().unwrap_or(false),
                             specs: v["specs"].is_array().then(|| v["specs"].clone()),
+                            images: images_of(result, name),
                         };
                     }
                 }
                 Err(e) => {
                     if !never_left(&e) {
-                        return err(format!("MCP call outcome unknown, not retried (the server may have run it): {e}"));
+                        return err(format!("{what} outcome unknown, not retried (the server may have run it): {e}"));
                     }
                     e.to_string()
                 }
             }
         };
         if Instant::now() > deadline {
-            return err(format!("server unreachable for MCP call: {not_ready}"));
+            return err(format!("server unreachable for {what}: {not_ready}"));
         }
         if !pause(wait, &mut abort).await {
-            return err("MCP call not sent: the turn was stopped");
+            return err(format!("{what} not sent: the turn was stopped"));
         }
         wait = (wait * 2).min(2_000);
     }
@@ -180,6 +225,22 @@ mod tests {
         assert!(!tool_allowed(&json!({"policy":{"allowed":null,"noDelegation":true}}), "spawn_agent"));
         assert!(!tool_allowed(&json!({"policy":{"allowed":null,"noDelegation":false}}), "ask_user_question"));
         assert!(tool_allowed(&json!({}), "anything"));
+    }
+
+    #[test]
+    fn a_topics_tool_is_a_listed_name_of_a_turn_with_topics() {
+        let spec = json!({"topics":{"sessionKey":"topic:a"},"topicsTools":["get_goal"]});
+        assert!(is_topics_tool(&spec, "get_goal"));
+        assert!(!is_topics_tool(&spec, "read_file"));
+        assert!(!is_topics_tool(&json!({"topics":null,"topicsTools":["get_goal"]}), "get_goal"));
+    }
+
+    #[test]
+    fn images_of_an_answer_are_decoded_and_labelled() {
+        let out = images_of(&json!({"images":[{"mediaType":"image/png","data":"aGk=","label":"/tmp/s.png"},{"data":"%%"},{"data":"aGk="}]}), "browser_screenshot");
+        assert_eq!(out.len(), 2);
+        assert_eq!((out[0].label.as_str(), out[0].bytes.as_slice()), ("/tmp/s.png", b"hi".as_slice()));
+        assert_eq!(out[1].label, "browser_screenshot");
     }
 
     #[test]
