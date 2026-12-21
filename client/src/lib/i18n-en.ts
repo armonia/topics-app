@@ -19,7 +19,7 @@ import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
 import FIND_EN from './i18n-find-en';
-import TASK_MODEL_EN from './i18n-task-model-en';
+import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
@@ -29,7 +29,7 @@ const EN = {
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
   ...FIND_EN,
-  ...TASK_MODEL_EN,
+  ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,

@@ -12,6 +12,7 @@
  * The card's button and its action are SIBLINGS: nothing interactive inside
  * anything interactive (A11Y-01).
  */
+import { SessionDefaultsSection } from './SessionDefaultsSection';
 import { useId } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -133,6 +134,9 @@ export function ProvidersView(props: ProvidersViewProps) {
             />
           ))}
         </ul>
+        <div className="mt-2 border-t border-app-border px-2 pt-2">
+          <SessionDefaultsSection />
+        </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-app-border px-1 py-0.5">
         {(['key', 'endpoint', 'program'] as const).map((what) => (
