@@ -23580,6 +23580,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50769915476",
       "shard": "6",
       "at": "2026-12-21T09:47:10.782Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "4e593f1ccb4458dc4238f696a1c8d9b5b9d6b873",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50766339809",
+      "shard": "4",
+      "at": "2026-12-21T09:42:26.016Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-MOBILE-01: project flattens to one pane at a time on a phone",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 0\n\n  Array [\n    \"browser:57876664-306f-42e6-adaf-091696ddcbda\",\n-   \"chat:e11fb4c3-cced-4aa3-83f8-5b2acec1a95a\",\n    \"terminal:834e5a09-09dc-431d-ad4a-9c0d640c1878\",\n    \"terminal:8c648e48-8d9d-48cf-b0c4-0aead949d031\",\n  ]\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "4e593f1ccb4458dc4238f696a1c8d9b5b9d6b873",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50766339809",
+      "shard": "1",
+      "at": "2026-12-21T09:55:57.059Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "4e593f1ccb4458dc4238f696a1c8d9b5b9d6b873",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50766339809",
+      "shard": "1",
+      "at": "2026-12-21T09:55:57.059Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "4e593f1ccb4458dc4238f696a1c8d9b5b9d6b873",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50766339809",
+      "shard": "1",
+      "at": "2026-12-21T09:55:57.059Z"
     }
   ]
 }
