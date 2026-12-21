@@ -57,7 +57,7 @@ async function sessionKeyOf(request: APIRequestContext, id: string): Promise<str
 
 test.beforeAll(async ({ request }) => {
   topicId = (await createTopic(request, `composer-row-fit-${Date.now()}`)).id;
-  await patchTopic(request, topicId, { effort: "xhigh", provider: null, model: null });
+  await patchTopic(request, topicId, { effort: "medium", provider: null, model: null });
   const sessionKey = await sessionKeyOf(request, topicId);
   await seedMessage(request, { sessionKey, role: "user", content: "Why is the effort chip cut off?" });
   await seedMessage(request, { sessionKey, role: "assistant", content: "Because the row scrolls instead of shrinking." });
@@ -73,7 +73,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-    test(`COMPOSER-BAR-02 — row fits at ${width}px with content and XHIGH`, async ({ page }) => {
+    test(`COMPOSER-BAR-02 — row fits at ${width}px with content and MEDIUM`, async ({ page }) => {
       await page.addInitScript((i) => {
         localStorage.setItem("topics-mobile-drawer-collapsed", "1");
         const apply = () => {
@@ -88,8 +88,8 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       const row = page.getByTestId("composer-controls");
       await expect(row).toBeVisible();
       await expect(page.getByTestId("message-content-assistant")).toBeVisible();
-      // XHIGH is an override on this topic, so the pill carries it.
-      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/xhigh/i);
+      // MEDIUM is an override on this topic, so the pill carries it.
+      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
       const label = row.getByTestId("session-profile-pill-label");
       // The pill names the model alone, never «Automatico · engine».
       await expect(label).not.toHaveText(/Automatico|Automatic|·/);
@@ -153,10 +153,10 @@ for (const [width, height] of [[768, 1024], [1440, 900]] as const) {
   test.describe(`desktop ${width}`, () => {
     test.use({ viewport: { width, height }, hasTouch: false, isMobile: false });
 
-    test(`COMPOSER-BAR-02 — effort badge on the pill fits XHIGH at ${width}px`, async ({ page }) => {
+    test(`COMPOSER-BAR-02 — effort badge on the pill fits MEDIUM at ${width}px`, async ({ page }) => {
       await page.goto(`${E2E_BASE}/topic/${topicId}`);
       const row = page.getByTestId("composer-controls");
-      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/xhigh/i);
+      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
       await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
       expect(await spilledText(row), "text spills out of its chip").toEqual([]);
     });
