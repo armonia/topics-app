@@ -183,6 +183,14 @@ export type PrWaits = ReturnType<typeof createPrWaits>;
 
 const QUERY = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
 
+interface GqlPr {
+  state?: string;
+  mergeCommit?: { oid?: string } | null;
+  mergeQueueEntry?: { state?: string; position?: number } | null;
+  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] };
+  timelineItems?: { nodes?: { __typename?: string; reason?: string }[] };
+}
+
 /** The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change". */
 export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
   return async (repo, number) => {
@@ -190,14 +198,14 @@ export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
     const r = await run(["gh", "api", "graphql", "-f", `query=${QUERY}`, "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `num=${number}`], process.cwd());
     if (r.code !== 0) return { ok: false, error: `gh api graphql exited ${r.code}: ${(r.err || r.out).trim().slice(0, 300)}` };
     try {
-      const pr = (JSON.parse(r.out) as { data?: { repository?: { pullRequest?: Record<string, any> | null } | null } }).data?.repository?.pullRequest;
+      const pr = (JSON.parse(r.out) as { data?: { repository?: { pullRequest?: GqlPr | null } | null } }).data?.repository?.pullRequest;
       if (!pr) return { ok: true, value: null };
       const state = pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN";
       const last = (pr.timelineItems?.nodes ?? []).at(-1);
       const queued = state === "OPEN" && pr.mergeQueueEntry != null;
       return { ok: true, value: {
-        state, mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
-        queueState: queued ? pr.mergeQueueEntry.state ?? null : null, queuePosition: queued ? pr.mergeQueueEntry.position ?? null : null,
+        state: state as PrSnapshot["state"], mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
+        queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
         ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
         checks: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
       } };
