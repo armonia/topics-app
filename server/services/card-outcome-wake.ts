@@ -28,7 +28,7 @@ import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
-import { forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
+import { noteCardClosed, noteCardOpen, forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -230,6 +230,14 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
     const known = seen.has(frame.id);
     const last = seen.get(frame.id) ?? null;
     seen.set(frame.id, outcome);
+    // A card of this chat that is in flight keeps its goal waiting (no nudge).
+    if (frame.openerTopicId) {
+      const sk = deps.sessionKeyOfTopic(frame.openerTopicId);
+      if (sk) {
+        if (!outcome && frame.status !== "backlog" && deps.canWake(sk, { taskId: frame.id }) !== "row") noteCardOpen(sk, frame.id);
+        else noteCardClosed(sk, frame.id);
+      }
+    }
     if (!outcome || outcome === last) return;
     if (!known) {
       const changedAt = frame.updatedAt ? Date.parse(frame.updatedAt) : NaN;
