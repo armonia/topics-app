@@ -414,7 +414,11 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //
         //    Vale per QUESTA sessione, letta dal suo topic: nessuna regola
         //    globale, nessuna altra chat toccata.
-        if (sessionIsFree(getTopicBySessionKey(sk)?.autonomyLevel)) {
+        //    «Approva per me» wins over a leftover `yolo` level: the spawn mode
+        //    follows the policy, so the reviewer must see the request too.
+        const liveTopic = getTopicBySessionKey(sk);
+        const reviewing = !!topicRow && effectivePolicyForTopic(ctx.db as never, { ...topicRow, permission_policy: liveTopic?.permissionPolicy ?? topicRow.permission_policy }) === "review";
+        if (!reviewing && sessionIsFree(liveTopic?.autonomyLevel)) {
           return json({ decision: "allow" });
         }
 
@@ -424,7 +428,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    be asked (a board card, an automatic wake), becomes a deny with the
         //    reason the agent reads. Fixed refusals live inside the reviewer.
         let reviewerNote: string | undefined;
-        if (topicRow && effectivePolicyForTopic(ctx.db as never, topicRow) === "review") {
+        if (topicRow && reviewing) {
           const reviewKey = `${sk}\u0000${toolUseId}`;
           let reviewed = reviewedRequests.get(reviewKey);
           if (!reviewed) {

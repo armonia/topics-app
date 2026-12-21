@@ -19,6 +19,8 @@ beforeAll(() => {
   insertTopic(t.db, { id: "chat-1", sessionKey: "sk-chat", projectPath: "/work/proj" });
   insertTopic(t.db, { id: "card-topic", sessionKey: "sk-card", projectPath: "/work/proj" });
   insertCard(t.db, { id: "card-1", projectId: "proj", topicId: "card-topic" });
+  insertTopic(t.db, { id: "yolo-topic", sessionKey: "sk-card-yolo", projectPath: "/work/proj" });
+  insertCard(t.db, { id: "card-2", projectId: "proj", topicId: "yolo-topic" });
   insertTopic(t.db, { id: "ask-topic", sessionKey: "sk-ask", projectPath: "/work/proj", policy: "ask" });
 });
 afterAll(() => t.close());
@@ -40,7 +42,7 @@ function router() {
       return params;
     },
     broadcastToAll: () => {},
-    getTopicBySessionKey: (key: string) => ({ id: `t-${key}`, sessionKey: key, autonomyLevel: "auto-apply" }),
+    getTopicBySessionKey: (key: string) => ({ id: `t-${key}`, sessionKey: key, autonomyLevel: key.includes("yolo") ? "yolo" : "auto-apply" }),
     saveSingleTopic: () => {},
     updateToolCallFields: () => {},
   } as never;
@@ -115,5 +117,17 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
     expect(modelCalls).toBe(before);
     expect(out.decision).toBeUndefined();
     cancelPermission("sk-ask", "tu-ask");
+  });
+
+  test("a board card still on the old yolo level goes through the reviewer: a turn with Bash and an MCP tool completes", async () => {
+    reviewerSays = "ALLOW\nnormal work";
+    const before = modelCalls;
+    expect(await ask("sk-card-yolo", "Bash", { command: "echo hi" }, "tu-y-bash")).toEqual({ decision: "allow" });
+    expect(await ask("sk-card-yolo", "mcp__other__lookup", { q: "x" }, "tu-y-mcp")).toEqual({ decision: "allow" });
+    expect(await ask("sk-card-yolo", "mcp__topics__comment_task", { content: "ok" }, "tu-y-own")).toEqual({ decision: "allow" });
+    expect(modelCalls).toBe(before + 2);
+    reviewerSays = "FLAG\ndeploy";
+    const flagged = await ask("sk-card-yolo", "Bash", { command: "echo deploy" }, "tu-y-flag");
+    expect(flagged.cancelled).toBe(true);
   });
 });
