@@ -679,7 +679,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       },
     };
     const held = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch, tip, deps.ejection, rearm);
-    return held && { status: "skipped", code: held.code, reason: held.reason, ...(held.note ? { note: held.note } : {}) };
+    return held && { status: "skipped", code: held.code, reason: held.reason, ...("note" in held && held.note ? { note: held.note } : {}) };
   };
 
   // Serialize per repo path so two approvals on the same project never run
