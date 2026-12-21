@@ -28,7 +28,7 @@ async function stopWithOpenQuestion(sessionKey: string, opts: { askerGone: boole
   const ctx = await createTestAppContext();
   const sent: Array<Record<string, unknown>> = [];
   const original = ctx.broadcastToAll;
-  ctx.broadcastToAll = (m: never) => { sent.push(m as Record<string, unknown>); return original(m); };
+  ctx.broadcastToAll = (m) => { sent.push(m as unknown as Record<string, unknown>); return original(m); };
   ctx.saveSingleTopic({
     id: `t-${sessionKey}`, name: "stop", slug: "stop", parentId: null, links: [], sessionKey,
     color: "#5865f2", icon: "MessageSquare", createdAt: new Date().toISOString(),
@@ -69,7 +69,7 @@ describe("POST /api/chat/abort with no live turn: a question whose asker is gone
     const ctx = await createTestAppContext();
     const sent: Array<Record<string, unknown>> = [];
     const original = ctx.broadcastToAll;
-    ctx.broadcastToAll = (m: never) => { sent.push(m as Record<string, unknown>); return original(m); };
+    ctx.broadcastToAll = (m) => { sent.push(m as unknown as Record<string, unknown>); return original(m); };
     ctx.saveSingleTopic({
       id: `t-${sessionKey}`, name: "stop", slug: "stop", parentId: null, links: [], sessionKey,
       color: "#5865f2", icon: "MessageSquare", createdAt: new Date().toISOString(),
