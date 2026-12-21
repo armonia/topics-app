@@ -93,6 +93,13 @@ const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for 
  * fondo alla corsa: 3 finestre da 300 sono 900 giri prima che una card paghi
  * qualcosa. Regolabile senza ricompilare per il caso raro che sfora davvero.
  */
+/** Resumes after a round cut by the output cap, per turn. */
+export const MAX_TOKENS_RETRIES = 3;
+/** The ceiling a raised cap may reach: haiku stops at the default (64k), the others at `clampMaxTokens`' top. */
+const outputCeiling = (model: string): number => (model.includes("haiku") ? DEFAULT_MAX_TOKENS : 128_000);
+const MAX_TOKENS_RESUME_PROMPT =
+  "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
+  + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
 export const MAX_ITERATIONS = Number(process.env.TOPICS_MAX_TOOL_ROUNDS) || 300;
 
 export interface Block {
@@ -886,9 +893,8 @@ export function forApi(blocks: Block[]): Block[] {
  * closes with `end_turn` and no `tool_use` block, so this never touches it.
  *
  * `max_tokens` keeps its own end even with tool blocks: the output cap cut it,
- * which is a different (and honest) sentence. The dispatcher marks that end as
- * failed; it does not compact or resume it, so the cap itself has to be high
- * enough for the work (see `DEFAULT_MAX_TOKENS`).
+ * which is a different (and honest) sentence. `runAgentTurn` resumes it a capped
+ * number of times (`MAX_TOKENS_RETRIES`) before this end is reported.
  */
 /** Esportata per il test: e' la funzione che decide il verdetto di un giro, e
  *  il difetto del 21/09 (un rifiuto senza `cause`, quindi senza banner) viveva
@@ -1100,6 +1106,9 @@ export async function runAgentTurn(
   const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT, worktreeRoot: worktreeRootDir(),
     deletableFolders: splitErasableFolders(getAppSettings().agentDeletableFolders) };
   let compactedForNextRequest = false;
+  let maxTokensRetries = 0;
+  // Prose of rounds cut by the cap and resumed: the final text is all of it, not the last piece.
+  let resumedText = "";
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     if (opts.signal?.aborted) {
@@ -1238,8 +1247,45 @@ export async function runAgentTurn(
     if (prosaDelGiro.trim()) finalText = prosaDelGiro;
 
     const toolUses = round.blocks.filter((b) => b.type === "tool_use");
+    if (round.stopReason === "max_tokens" && maxTokensRetries < MAX_TOKENS_RETRIES) {
+      // THE OUTPUT CAP CUT THE ROUND: RESUME, THE WAY CLAUDE CODE DOES.
+      // A cut inside a tool call leaves arguments nobody can run, and an
+      // assistant turn with a `tool_use` and no result is refused by the API:
+      // that round is dropped and asked again with a higher cap (doubled, up to
+      // the model ceiling). A cut inside prose is kept and the model is told to
+      // go on. The count caps both, so the loop cannot spin forever.
+      if (toolUses.length > 0) {
+        const raised = Math.min(outputCeiling(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
+        if (raised > (opts.maxTokens ?? DEFAULT_MAX_TOKENS)) {
+          maxTokensRetries++;
+          // The cut calls were already announced at content_block_start and
+          // will never run: close each as an error, or the turn ends with a
+          // green tick on a call nobody executed.
+          for (const t of toolUses) {
+            handler.onToolResult(t.id!, "Tool call discarded: the output token limit cut it off; asking again.", true);
+          }
+          // The prose of the discarded round was already streamed: keep it in
+          // the history and ask the model to go on, so it is not written twice.
+          const kept = round.blocks.filter((b) => b.type === "text" && (b.text ?? "").trim());
+          opts.history.pop();
+          if (kept.length > 0) {
+            opts.history.push({ role: "assistant", content: forApi(kept) });
+            opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
+            resumedText += currentText(kept);
+          }
+          opts = { ...opts, maxTokens: raised };
+          i--; // same round, higher cap
+          continue;
+        }
+      } else if (round.blocks.length > 0) {
+        maxTokensRetries++;
+        resumedText += prosaDelGiro;
+        opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
+        continue;
+      }
+    }
     if (round.stopReason !== "tool_use" || toolUses.length === 0) {
-      finalText = currentText(round.blocks);
+      finalText = resumedText + currentText(round.blocks);
       const end = roundEnd(round.stopReason, toolUses.length, round.blocks.length, round.stopDetails);
       // IN THE LOG TOO. This death used to leave exactly one line behind —
       // «Empty response» from the route — which named the symptom and not the
