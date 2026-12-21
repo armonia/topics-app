@@ -141,8 +141,8 @@ test.describe.serial("Permission policy", () => {
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
 
     // Override from the topic's settings (context menu on its tab).
-    await page.locator('[role="main"]').getByText(new RegExp(topicName)).first().dispatchEvent("contextmenu");
-    await page.locator("button").filter({ hasText: /^(Impostazioni della chat|Chat settings)$/ }).click();
+    await page.getByTestId(`pane-tab-${topicId}`).click({ button: "right" });
+    await page.getByTestId("tab-sheet").getByRole("menuitem", { name: /^(Impostazioni della chat|Chat settings)$/ }).click();
     const radios = page.getByRole("radiogroup", { name: IT["permissionPolicy.topic.title"] });
     await expect(radios).toBeVisible({ timeout: 10_000 });
     await expect(radios.getByTestId("permission-policy-follow")).toHaveAttribute("aria-checked", "true");
