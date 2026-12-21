@@ -74,7 +74,7 @@ export function loadTopLine(now: Date, load1: number, groups: LoadTopGroup[]): s
 
 /** One `ps`, async, with its own deadline: on timeout only that child is killed (one signal, no group walk). */
 export async function readPsTable(): Promise<string> {
-  const proc = Bun.spawn(["ps", "-axo", "pid=,ppid=,pcpu=,command="], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+  const proc = Bun.spawn(["ps", "-axo", "pid=,ppid=,pcpu=,command="], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: PS_DEADLINE_MS, killSignal: "SIGKILL" });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<string>((resolve) => {
     timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } resolve(""); }, PS_DEADLINE_MS);

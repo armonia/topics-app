@@ -38,7 +38,7 @@ export const PROC_TABLE_DEADLINE_MS = 5_000;
  * the deadline: nothing here can hold the loop.
  */
 export async function readProcTableText(argv: string[], deadlineMs = PROC_TABLE_DEADLINE_MS): Promise<string> {
-  const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+  const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: deadlineMs, killSignal: "SIGKILL" });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<string>((resolve) => {
     timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } resolve(""); }, deadlineMs);
