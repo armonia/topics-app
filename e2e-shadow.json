@@ -22296,6 +22296,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50753521169",
       "shard": "1",
       "at": "2026-12-21T07:58:55.496Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "2",
+      "at": "2026-12-21T08:01:40.638Z"
+    },
+    {
+      "file": "chat-first-send-smooth.spec.ts",
+      "title": "first send in a new topic is smooth with the send path 50 ms slower",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"f2 +165ms composer: 175.1px down 53ms after the first frame past the key (a descent started there reaches 144.0)\",\n+   \"f2 +165ms empty state: opacity 0.733 53ms after the first frame past the key (a fade started there is at 0.79)\",\n+ ]",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "7",
+      "at": "2026-12-21T08:02:36.669Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "the drawer slides on transform alone, at a constant width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: drawer closing: no single frame may carry most of the move ({\"start\":0,\"end\":-375,\"distance\":375,\"intermediate\":6,\"maxStep\":270})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 262.5\nReceived:    270",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "3",
+      "at": "2026-12-21T08:03:17.820Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"fcfca5a7-a360-44d9-9786-d0c95a33e3eb\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797839923758\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "3",
+      "at": "2026-12-21T08:03:17.820Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "1",
+      "at": "2026-12-21T08:00:11.781Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "5",
+      "at": "2026-12-21T08:01:22.621Z"
+    },
+    {
+      "file": "tab-sheet.spec.ts",
+      "title": "TABSHEET-02: the first level reads at a glance, the levels open beside it, and all of it by keyboard",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-sheet-level-layout-menu')\nExpected: visible\nTimeout: 3000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 3000ms\n  - waiting for getByTestId('tab-sheet-level-layout-menu')",
+      "sha": "b2df045d5a35345932dcf73bdf28a4fdaa039771",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
+      "shard": "6",
+      "at": "2026-12-21T08:02:46.413Z"
     }
   ]
 }
