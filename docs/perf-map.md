@@ -1190,3 +1190,61 @@ then compaction with the cache marks, then the OAuth refresh; flip the default
 only when a real chat's tool set is inside `RUST_TOOLS`, and re-measure with
 `footprint` on the Mac.
 
+### Compaction and access renewal (card 4c25b5b8): status 2026-12-21
+
+Third slice. The Rust host now **compacts the context** and **renews the OAuth
+access**, so a long conversation or a token near its expiry no longer keeps a
+turn on Bun.
+
+**Done.**
+- Contract first: 7 new cases in `turn-host-contract.test.ts`. Compaction at the
+  agent's ceiling before the first request; recovery from a "prompt is too long"
+  400 (recalibrate, cut the oldest turns with the notice that quotes the
+  person's words, `compaction` and `retry` events, round redone); the readable
+  full-context error once compacting frees nothing. Renewal of a token past its
+  margin before the turn (file rewritten 0600, rest of the file kept, no lock
+  left); a 401 mid-turn renewed once and retried; a refused renewal; a lock held
+  by another process that renewed meanwhile (double-check, no second renewal).
+  The expected histories and token counts come from `compaction.ts` itself.
+  Red on the previous Rust build (23 pass, 7 fail), **30/30 green on the Bun
+  host and on the Rust host**. The fake API serves `/v1/oauth/token`
+  (`OAUTH_TOKEN_URL_OVERRIDE`, loopback only, as in `auth.ts`), a per-round
+  `requireToken` and `inputTokens`.
+- `native/turn-host/src/compaction.rs`: `compaction.ts`, `compaction-user-words.ts`
+  and the policy of `context-window.ts`, lengths in UTF-16 units like JS. The
+  calibration rides back on `end` when the spec carries one.
+- `native/turn-host/src/auth.rs`: both credential files (Claude Code, jcode),
+  the five-minute margin, `<file>.lock` with O_EXCL, 30 s stale, 20 s wait, the
+  re-read after the lock, atomic write 0600, the unsaved-pair memory.
+- `hostChoice` keeps on Bun a history that carries an image and, on a Mac with
+  the Keychain in use, a turn whose file token would need renewing, besides what
+  it already kept there. 43 unit tests, clippy clean with `-D warnings`.
+
+**Measure on macOS, 200 agents alive, each after a tool round.**
+
+    bun bench/turn-host-footprint.ts 200 tools
+
+macOS 27.3, Mac14,6, 2026-12-21. `phys_footprint` from `footprint -p <pid>`,
+summed over the distinct host processes; CPU from `ps -o time`; 400 API
+requests served on both sides, 200/200 turns still streaming when sampled.
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1462.0 MB | 36.5 MB | 9.67 s |
+| Rust | 40 | 131.2 MB | 3.3 MB | 0.40 s |
+
+11x less. The Linux PSS figure (38.2 MB) is not comparable: footprint counts
+each process's dirty and compressed pages whole. The first run of this bench on
+the Mac measured Bun against Bun: `topicsHome` falls back to `os.homedir()`,
+which ignores HOME on macOS, so the machine's own `hooks.json` kept every turn
+on Bun. The bench now sets `TOPICS_HOME` and warns when the Rust run is not
+served by `turn-host`.
+
+**Still not ported (a turn that needs any of these stays on Bun).** `bash`,
+`grep`, `glob`, `web_fetch` and the Topics tools; images (budget, per-image
+count, strip after a 413); the prompt-cache marks; history repair; lifecycle
+hooks; the MCP fleet; the Keychain read (so on macOS the Rust host renews only
+with `TOPICS_CREDENTIALS_KEYCHAIN=0`, and `keychainTurnNeedsBun` sends a Mac turn
+whose file token is missing or near expiry to Bun: rotating a file copy that
+mirrors the Keychain would log the CLI out);
+resuming a round cut by `max_tokens`; account switching on a spent plan.

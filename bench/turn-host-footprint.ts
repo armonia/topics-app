@@ -10,9 +10,10 @@
  *
  * Same broker, same pool share (`TOPICS_NATIVE_HOST_POOL_MAX`), same scripted
  * API and the same turns; only `TOPICS_NATIVE_HOST` changes. Sums the memory of
- * the distinct host processes (Linux: PSS from /proc, shared pages counted once,
- * the closest thing to macOS's `footprint -p`; elsewhere RSS from `ps`) and
- * their CPU time (utime+stime from /proc, Linux only).
+ * the distinct host processes (Linux: PSS from /proc, shared pages counted once;
+ * macOS: phys_footprint from `footprint -p`, RSS only if that fails, and then
+ * the output says so; elsewhere RSS from `ps`) and
+ * their CPU time (utime+stime from /proc on Linux, `ps -o time` elsewhere).
  */
 import { mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,9 @@ process.env.TOPICS_AI_BRIDGE_SOCKET = join(tmpdir(), `host-pool-bench-${process.
 process.env.TOPICS_DATA_DIR = dataDir;
 process.env.TOPICS_AI_BRIDGE = "1";
 process.env.HOME = home;
+// `topicsHome` falls back to `os.homedir()`, which ignores HOME on macOS: a
+// machine's own `hooks.json` there would keep every turn on the Bun host.
+process.env.TOPICS_HOME = join(home, ".topics");
 process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
 delete process.env.ANTHROPIC_BASE_URL;
 
@@ -35,11 +39,33 @@ const { runDetachedTurn, brokerIdFor } = await import("../server/providers/nativ
 const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../server/lib/ai-bridge-client");
 const { stopOwnAiBridges } = await import("../scripts/stray-ai-bridges");
 
+/** Parses the headline of `footprint -p <pid>`: "name [pid]: 64-bit    Footprint: 1824 KB (...)". Returns KB or null. */
+export function parseFootprintKb(out: string): number | null {
+  const m = /Footprint:\s+([\d.,]+)\s*(bytes|B|KB|MB|GB)\b/.exec(out);
+  if (!m) return null;
+  const v = Number(m[1].replace(",", "."));
+  const unit = { bytes: 1 / 1024, B: 1 / 1024, KB: 1, MB: 1024, GB: 1024 * 1024 }[m[2] as "KB"];
+  return Number.isFinite(v) ? v * unit : null;
+}
+
+/** What the memory column means, printed with the result so nobody reads RSS as footprint. */
+let memoryLabel = "RSS";
+let footprintWarned = false;
+
 function memoryKb(pid: number): number {
   try {
     const m = /Pss:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"));
-    if (m) return Number(m[1]);
+    if (m) { memoryLabel = "PSS"; return Number(m[1]); }
   } catch { /* not Linux */ }
+  if (process.platform === "darwin") {
+    try {
+      const kb = parseFootprintKb(execFileSync("/usr/bin/footprint", ["-p", String(pid)], { stdio: ["ignore", "pipe", "ignore"] }).toString());
+      if (kb !== null) { memoryLabel = "phys_footprint"; return kb; }
+      if (!footprintWarned) { footprintWarned = true; console.log("WARNING: `footprint` output not parsable, falling back to RSS (NOT phys_footprint)"); }
+    } catch {
+      if (!footprintWarned) { footprintWarned = true; console.log("WARNING: `footprint` missing or failed, falling back to RSS (NOT phys_footprint)"); }
+    }
+  }
   return Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)]).toString().trim()) || 0;
 }
 
@@ -60,11 +86,19 @@ function cpuTicks(pid: number): number {
     const f = readFileSync(`/proc/${pid}/stat`, "utf8");
     const rest = f.slice(f.lastIndexOf(")") + 2).split(" ");
     return Number(rest[11]) + Number(rest[12]); // utime + stime, in ticks (100 per second)
+  } catch { /* not Linux */ }
+  // Elsewhere `ps` gives the cumulative CPU time as [[dd-]hh:]mm:ss[.cc].
+  try {
+    const t = execFileSync("ps", ["-o", "time=", "-p", String(pid)]).toString().trim();
+    const [days, clock] = t.includes("-") ? t.split("-") : ["0", t];
+    const secs = clock!.split(":").reduce((acc, part) => acc * 60 + Number(part), 0) + Number(days) * 86_400;
+    return Number.isFinite(secs) ? secs * 100 : 0;
   } catch { return 0; }
 }
 
 function processName(pid: number): string {
-  try { return readlinkSync(`/proc/${pid}/exe`).split("/").pop() ?? "?"; } catch { return "?"; }
+  try { return readlinkSync(`/proc/${pid}/exe`).split("/").pop() ?? "?"; } catch { /* not Linux */ }
+  try { return execFileSync("ps", ["-o", "comm=", "-p", String(pid)]).toString().trim().split("/").pop() || "?"; } catch { return "?"; }
 }
 
 async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: number; cpuS: number; kinds: string; alive: number; served: number }> {
@@ -84,6 +118,7 @@ async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: numbe
   const kb = [...pids].reduce((sum, p) => sum + memoryKb(p), 0);
   const ticks = [...pids].reduce((sum, p) => sum + cpuTicks(p), 0);
   const kinds = new Set([...pids].map(processName));
+  if (host === "rust" && ![...kinds].includes("turn-host")) console.log(`WARNING: the rust run is served by ${[...kinds].join(",")}, not turn-host: hostChoice kept it on Bun`);
   const result = { hosts: pids.size, mb: kb / 1024, cpuS: ticks / 100, kinds: [...kinds].join(","), alive: N - settled, served: fake.requests.length - requestsBefore };
   await Promise.allSettled(runs.map((_, i) => import("../server/providers/native/detached-turn").then((m) => m.abortDetachedTurn(keys[i], "user"))));
   await Promise.allSettled(runs);
@@ -94,9 +129,9 @@ try {
   const bun = await measure("bun");
   const rust = await measure("rust");
   console.log(`agents alive: ${N}${WITH_TOOLS ? " (each ran a tool round first)" : ""}`);
-  console.log(`bun:  ${bun.hosts} hosts (${bun.kinds}), ${bun.mb.toFixed(1)} MB total, ${(bun.mb / bun.hosts).toFixed(1)} MB each, ${bun.cpuS.toFixed(2)} s CPU, ${bun.alive}/${N} turns still streaming, ${bun.served} API requests`);
-  console.log(`rust: ${rust.hosts} hosts (${rust.kinds}), ${rust.mb.toFixed(1)} MB total, ${(rust.mb / rust.hosts).toFixed(1)} MB each, ${rust.cpuS.toFixed(2)} s CPU, ${rust.alive}/${N} turns still streaming, ${rust.served} API requests`);
-  console.log(`reduction: ${(100 * (1 - rust.mb / bun.mb)).toFixed(0)}% memory (${(bun.mb / rust.mb).toFixed(1)}x)`);
+  console.log(`bun:  ${bun.hosts} hosts (${bun.kinds}), ${bun.mb.toFixed(1)} MB total [${memoryLabel}], ${(bun.mb / bun.hosts).toFixed(1)} MB each, ${bun.cpuS.toFixed(2)} s CPU, ${bun.alive}/${N} turns still streaming, ${bun.served} API requests`);
+  console.log(`rust: ${rust.hosts} hosts (${rust.kinds}), ${rust.mb.toFixed(1)} MB total [${memoryLabel}], ${(rust.mb / rust.hosts).toFixed(1)} MB each, ${rust.cpuS.toFixed(2)} s CPU, ${rust.alive}/${N} turns still streaming, ${rust.served} API requests`);
+  console.log(`reduction: ${(100 * (1 - rust.mb / bun.mb)).toFixed(0)}% memory [${memoryLabel}] (${(bun.mb / rust.mb).toFixed(1)}x)`);
 } finally {
   undo();
   await fake.close();
