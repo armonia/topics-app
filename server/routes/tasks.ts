@@ -102,6 +102,7 @@ import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support"; import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { WaitRefused } from "../mail/waits/store";
+import { PrWaitRefused } from "../pr-waits/service";
 import { parseRequires } from "../services/machine-capabilities";
 import { mapLimit } from "../lib/map-limit";
 
@@ -1472,6 +1473,24 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       }
       broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
       return json({ waitId: wait.id, status: "open", parked: !!taskId, expiresAt: wait.expiresAt });
+    }
+    // POST /api/sessions/:sessionKey/pr-waits: a chat declares "I resume when this pull request reaches this event" (card 162b9a37).
+    const prWaitRoute = matchRoute(pathname, "/api/sessions/:sessionKey/pr-waits");
+    if (prWaitRoute && method === "POST") {
+      const sk = decodeURIComponent(prWaitRoute.sessionKey);
+      const sess = provenSession(req, sk);
+      if (sess instanceof Response) return sess;
+      const prWaits = opts?.prWaits?.();
+      if (!prWaits) return json({ error: "the pull request waits are not running", code: "unavailable" }, 503);
+      const body = (await readJSON(req)) as Record<string, unknown> | null;
+      const expiresAt = typeof body?.expires_at === "string" && body.expires_at ? body.expires_at : typeof body?.expires_in_minutes === "number" ? new Date(Date.now() + body.expires_in_minutes * 60_000).toISOString() : "";
+      try {
+        const wait = prWaits.create({ sessionKey: sk, repo: String(body?.repo ?? ""), prNumber: Number(body?.number), until: String(body?.until ?? ""), expiresAt });
+        return json({ waitId: wait.id, status: "open", expiresAt: wait.expiresAt });
+      } catch (e) {
+        if (e instanceof PrWaitRefused) return json({ error: e.message, code: "wait_refused" }, 400);
+        return fail(e);
+      }
     }
     // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
     const mailReadRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail/:op");

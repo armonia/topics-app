@@ -1,0 +1,214 @@
+/**
+ * THE WAIT FOR A GITHUB PULL REQUEST EVENT (card 162b9a37).
+ *
+ * A chat declares "wake me when PR #N is merged / thrown out of the merge queue /
+ * has its checks done, by this deadline". The server polls GitHub on a beat and
+ * wakes the chat ONCE, with the outcome and the last queue state. No model turn
+ * runs while it waits: the only thing that costs is one `gh` call per open wait.
+ *
+ * Same discipline as the mail waits: the state lives in the table, so a restart
+ * loses nothing, and the wake is keyed by the wait id so a repeat after a crash
+ * between the wake and the mark `delivered` is harmless (the chat route answers
+ * `duplicate_message`).
+ */
+import type { Database } from "bun:sqlite";
+import { spawnCapped, type Got } from "../services/ci-evidence";
+
+export type PrUntil = "merged" | "dequeued" | "checks_done";
+export const PR_UNTIL: readonly PrUntil[] = ["merged", "dequeued", "checks_done"];
+
+/** What one look at GitHub says about the pull request. */
+export interface PrSnapshot {
+  state: "OPEN" | "CLOSED" | "MERGED";
+  mergeCommit: string | null;
+  inMergeQueue: boolean;
+  /** GitHub's queue entry state (QUEUED, AWAITING_CHECKS, MERGEABLE, LOCKED, UNMERGEABLE) and place, when queued. */
+  queueState: string | null;
+  queuePosition: number | null;
+  /** Open, out of the queue, and the last queue event a removal: its reason. */
+  ejectedReason: string | null;
+  /** Rollup of the head commit's checks: PENDING until SUCCESS, FAILURE or ERROR; null when there are none. */
+  checks: string | null;
+}
+
+export type PrReader = (repo: string, number: number) => Promise<Got<PrSnapshot | null>>;
+
+export interface PrWait {
+  id: string;
+  sessionKey: string;
+  repo: string;
+  prNumber: number;
+  until: PrUntil;
+  expiresAt: string;
+  state: "open" | "matched" | "expired" | "cancelled";
+  wakeText: string | null;
+  wakeState: "none" | "pending" | "delivered" | "dropped";
+  lastSeen: string | null;
+}
+
+export class PrWaitRefused extends Error {}
+
+/** What the wake needs of its subject: the key, the chat, the words (the shape `chatWake` accepts). */
+export type PrWakeTarget = { id: string; ownerId: string; wakeText: string | null };
+
+export interface PrWaitsOptions {
+  db: Database;
+  read: PrReader;
+  wakeChat: (target: PrWakeTarget) => Promise<"done" | "retry" | "gone">;
+  chatOpen: (sessionKey: string) => boolean;
+  now?: () => Date;
+  newId?: () => string;
+  onChanged?: (waitId: string) => void;
+  beatMs?: number;
+}
+
+const MAX_WAIT_MS = 30 * 24 * 3_600_000;
+const flat = (v: string, max: number) => Array.from(v, (ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 || c === 0x2028 || c === 0x2029 ? " " : ch; }).join("").trim().slice(0, max);
+const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+interface Row {
+  id: string; session_key: string; repo: string; pr_number: number; until_event: string; expires_at: string;
+  state: string; wake_text: string | null; wake_state: string; last_seen: string | null;
+}
+const toWait = (r: Row): PrWait => ({
+  id: r.id, sessionKey: r.session_key, repo: r.repo, prNumber: r.pr_number, until: r.until_event as PrUntil, expiresAt: r.expires_at,
+  state: r.state as PrWait["state"], wakeText: r.wake_text, wakeState: r.wake_state as PrWait["wakeState"], lastSeen: r.last_seen,
+});
+
+function describe(s: PrSnapshot): string {
+  const queue = s.inMergeQueue ? `in the merge queue (${s.queueState ?? "state unknown"}${s.queuePosition != null ? `, position ${s.queuePosition}` : ""})`
+    : s.ejectedReason != null ? `thrown out of the merge queue (${flat(s.ejectedReason, 80) || "no reason given"})` : "not in the merge queue";
+  return `${s.state}, ${queue}, checks ${s.checks ?? "none"}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}`;
+}
+
+/** The outcome when the event happened, `null` while the wait goes on. A merged or closed pull request ends every wait: nothing else can happen. */
+export function outcomeOf(until: PrUntil, s: PrSnapshot): string | null {
+  if (s.state === "MERGED") return "merged";
+  if (s.state === "CLOSED") return "closed without merging";
+  if (until === "dequeued" && !s.inMergeQueue && s.ejectedReason != null) return "dequeued";
+  if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED") return `checks done (${s.checks})`;
+  return null;
+}
+
+export function createPrWaits(options: PrWaitsOptions) {
+  const { db } = options;
+  const now = options.now ?? (() => new Date());
+  const newId = options.newId ?? (() => crypto.randomUUID());
+  const changed = (id: string) => { try { options.onChanged?.(id); } catch (e) { console.warn("[pr-wait] change listener failed:", e); } };
+  const get = (id: string): PrWait | null => { const r = db.query("SELECT * FROM pr_waits WHERE id = ?").get(id) as Row | null; return r ? toWait(r) : null; };
+
+  function create(input: { sessionKey: string; repo: string; prNumber: number; until: string; expiresAt: string }): PrWait {
+    if (!REPO.test(input.repo)) throw new PrWaitRefused("'repo' must be owner/name");
+    if (!Number.isInteger(input.prNumber) || input.prNumber <= 0) throw new PrWaitRefused("'number' must be a positive integer");
+    if (!PR_UNTIL.includes(input.until as PrUntil)) throw new PrWaitRefused(`'until' must be one of ${PR_UNTIL.join(", ")}`);
+    const deadlineMs = Date.parse(input.expiresAt);
+    if (!Number.isFinite(deadlineMs)) throw new PrWaitRefused("a deadline is required (a valid time)");
+    if (deadlineMs <= now().getTime()) throw new PrWaitRefused("the deadline is already past");
+    if (deadlineMs - now().getTime() > MAX_WAIT_MS) throw new PrWaitRefused("the deadline is at most 30 days away");
+    const id = newId();
+    db.query("INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?,?,?,?,?,?,?)")
+      .run(id, input.sessionKey, input.repo, input.prNumber, input.until, new Date(deadlineMs).toISOString(), now().toISOString());
+    changed(id);
+    return get(id)!;
+  }
+
+  function cancel(id: string): boolean {
+    const r = db.query("UPDATE pr_waits SET state = 'cancelled' WHERE id = ? AND state = 'open'").run(id);
+    if (r.changes > 0) changed(id);
+    return r.changes > 0;
+  }
+
+  function close(w: PrWait, state: "matched" | "expired", text: string): void {
+    const r = db.query("UPDATE pr_waits SET state = ?, wake_text = ?, wake_state = 'pending' WHERE id = ? AND state = 'open'").run(state, text, w.id);
+    if (r.changes > 0) changed(w.id);
+  }
+
+  /** One round: look at every open wait, close the ones whose event happened or whose deadline passed, deliver the wakes owed. */
+  async function sweep(): Promise<{ matched: number; expired: number; delivered: number }> {
+    const out = { matched: 0, expired: 0, delivered: 0 };
+    const open = (db.query("SELECT * FROM pr_waits WHERE state = 'open'").all() as Row[]).map(toWait);
+    for (const w of open) {
+      if (!options.chatOpen(w.sessionKey)) { cancel(w.id); continue; }
+      const ref = `${w.repo}#${w.prNumber}`;
+      let seen: PrSnapshot | null = null;
+      try {
+        const got = await options.read(w.repo, w.prNumber);
+        if (got.ok) seen = got.value;
+      } catch (e) { console.warn(`[pr-wait] reading ${ref} failed:`, e); }
+      if (seen) {
+        db.query("UPDATE pr_waits SET last_seen = ? WHERE id = ?").run(describe(seen), w.id);
+        const outcome = outcomeOf(w.until, seen);
+        if (outcome) {
+          close(w, "matched", `Pull request ${ref}: ${outcome} (wait ${w.id}). Last state: ${describe(seen)}. You decide what to do now.`);
+          out.matched++;
+          continue;
+        }
+      }
+      if (Date.parse(w.expiresAt) <= now().getTime()) {
+        const last = get(w.id)?.lastSeen;
+        close(w, "expired", `The wait for pull request ${ref} (${w.until}) reached its deadline without the event (wait ${w.id}). Last state seen: ${last ?? "never read"}. You decide what to do now.`);
+        out.expired++;
+      }
+    }
+    for (const r of db.query("SELECT * FROM pr_waits WHERE wake_state = 'pending'").all() as Row[]) {
+      const w = toWait(r);
+      let verdict: "done" | "retry" | "gone";
+      try { verdict = await options.wakeChat({ id: w.id, ownerId: w.sessionKey, wakeText: w.wakeText }); }
+      catch (e) { console.warn(`[pr-wait] wake of ${w.id} failed:`, e); verdict = "retry"; }
+      if (verdict === "retry") continue;
+      db.query("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'").run(verdict === "done" ? "delivered" : "dropped", w.id);
+      if (verdict === "done") out.delivered++;
+    }
+    return out;
+  }
+
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let running = false;
+  return {
+    create, cancel, sweep, get,
+    start(): void {
+      if (timer) return;
+      timer = setInterval(() => {
+        if (running) return;
+        running = true;
+        void sweep().catch((e) => console.warn("[pr-wait] round failed:", e)).finally(() => { running = false; });
+      }, options.beatMs ?? 30_000);
+      timer.unref?.();
+    },
+    stop(): void { if (timer) clearInterval(timer); timer = null; },
+  };
+}
+
+export type PrWaits = ReturnType<typeof createPrWaits>;
+
+const QUERY = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
+
+interface GraphqlPullRequest {
+  state?: string;
+  mergeCommit?: { oid?: string } | null;
+  mergeQueueEntry?: { state?: string; position?: number } | null;
+  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] };
+  timelineItems?: { nodes?: { __typename?: string; reason?: string }[] };
+}
+
+/** The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change". */
+export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
+  return async (repo, number) => {
+    const [owner, name] = repo.split("/");
+    const r = await run(["gh", "api", "graphql", "-f", `query=${QUERY}`, "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `num=${number}`], process.cwd());
+    if (r.code !== 0) return { ok: false, error: `gh api graphql exited ${r.code}: ${(r.err || r.out).trim().slice(0, 300)}` };
+    try {
+      const pr = (JSON.parse(r.out) as { data?: { repository?: { pullRequest?: GraphqlPullRequest | null } | null } }).data?.repository?.pullRequest;
+      if (!pr) return { ok: true, value: null };
+      const state = pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN";
+      const last = (pr.timelineItems?.nodes ?? []).at(-1);
+      const queued = state === "OPEN" && pr.mergeQueueEntry != null;
+      return { ok: true, value: {
+        state: state as PrSnapshot["state"], mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
+        queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
+        ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
+        checks: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
+      } };
+    } catch (e) { return { ok: false, error: `gh api graphql: unreadable answer (${e instanceof Error ? e.message : String(e)})` }; }
+  };
+}

@@ -99,6 +99,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
+    prWaits: () => late.prWaits,
     scheduledCards,
     taskModelSnapshot: () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy to preserve provider startup order
