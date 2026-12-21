@@ -4,18 +4,24 @@
 //! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts,
 //! compaction before each round with the calibrated ratio and the recovery
 //! from "prompt is too long" (`compaction.rs`), and the OAuth renewal before
-//! the turn and after a 401 (`auth.rs`).
-//! NOT ported: images (pruning, the per-image count, stripping them after a
-//! 413), the prompt-cache marks (`applyPromptCache`: a Rust round pays the
-//! uncached prefix), history repair, lifecycle hooks, the MCP fleet, sub-agent
-//! policy, the Keychain, resuming a round cut by `max_tokens`, and the
-//! throttled partial `tool_args`. The server routes here only a turn none of
-//! that can touch (`hostChoice` in `detached-turn.ts`).
+//! the turn and after a 401 (`auth.rs`), `bash` (`bash.rs`, `guards.rs`), the
+//! lifecycle hooks (`hooks.rs`), MCP calls through the server and the
+//! sub-agent tool profile (`mcp.rs`), and images (`images.rs`: read_file,
+//! the history budget, the strip after a 413).
+//! NOT ported: the prompt-cache marks (`applyPromptCache`: a Rust round pays
+//! the uncached prefix), history repair, the image share of the token
+//! estimate, `tool_search` and the deferral of MCP schemas, the rm guard's
+//! shell parser (only its floor), the live-checkout branch guard, the other
+//! Topics tools, `grep`, `glob`, `web_fetch`, the Keychain, resuming a round
+//! cut by `max_tokens`, and the throttled partial `tool_args`. The server
+//! routes here only a turn none of that can touch (`hostChoice` in
+//! `detached-turn.ts`).
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
 use crate::retry::{self, Action, Attempts, Failure};
 use crate::sse::{Frames, Round, Step};
+use crate::hooks;
 use crate::tools;
 use crate::thinking;
 use futures_util::StreamExt;
@@ -42,6 +48,9 @@ pub fn now_ms() -> u64 {
 pub enum Control {
     Abort(String),
     Steer(Value),
+    /// The swap freezer stopped the command with this pid: hold its deadline.
+    Freeze(u64),
+    Thaw(u64, u64),
 }
 
 /// The journal sink of one turn: gets each event whole.
@@ -67,7 +76,7 @@ pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
         "messages": history,
         "system": system,
     });
-    let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
+    let tools = crate::mcp::offered_tools(spec);
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
@@ -183,6 +192,14 @@ async fn stream_round(
     Ok(round)
 }
 
+/// The directory a `bash` call runs in: its `cwd` under the workspace, else the workspace.
+fn bash_cwd(input: &Value, workspace: &Path) -> std::path::PathBuf {
+    match input["cwd"].as_str().filter(|c| !c.is_empty()) {
+        Some(c) => tools::absolute_in(workspace, c),
+        None => tools::absolute_in(workspace, "."),
+    }
+}
+
 /// The controls of a turn: a Stop and steered messages, folded as they arrive.
 struct Ctl {
     rx: mpsc::UnboundedReceiver<Control>,
@@ -190,6 +207,8 @@ struct Ctl {
     abort_cause: Option<String>,
     /// Steered messages waiting for a round boundary.
     steer: Vec<Value>,
+    /// Where freeze and thaw lines go while a command runs.
+    cmd_tx: Option<mpsc::UnboundedSender<crate::bash::CmdControl>>,
 }
 
 impl Ctl {
@@ -200,6 +219,16 @@ impl Ctl {
                 let _ = self.abort_tx.send(Some(cause));
             }
             Control::Steer(item) => self.steer.push(item),
+            Control::Freeze(pid) => {
+                if let Some(tx) = &self.cmd_tx {
+                    let _ = tx.send(crate::bash::CmdControl::Freeze(pid));
+                }
+            }
+            Control::Thaw(pid, ms) => {
+                if let Some(tx) = &self.cmd_tx {
+                    let _ = tx.send(crate::bash::CmdControl::Thaw(pid, ms));
+                }
+            }
         }
     }
 
@@ -419,6 +448,8 @@ impl Window {
                     return Err(f.message().to_string());
                 }
                 self.images_stripped = true;
+                // With nothing to strip (only an image the person attached) the conversation stays whole.
+                crate::images::strip_all(history);
                 log(&format!("immagine rifiutata dall'API ({status}): tolte tutte le immagini dalla storia, rifaccio il giro"));
                 emit(json!({"e":"retry","info":{"attempt":1,"maxAttempts":1,"delayMs":0,"reason":"immagine rifiutata dall'API: tolgo le immagini e riprovo"}}));
                 Ok(())
@@ -443,12 +474,21 @@ async fn agent_loop(
     }
     let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
     let home = auth::home();
+    // A `session-start` hook speaks once, on the first turn of a session.
+    if hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
+        let start = ctl.pumped(hooks::run(hooks::Event::SessionStart, spec["sessionKey"].as_str().unwrap_or(""), &workspace.to_string_lossy(), None)).await;
+        if let Some(c) = start.additional_context {
+            append_reminder(&mut history, &c);
+        }
+    }
     let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
     let session = spec["sessionKey"].as_str().unwrap_or("unknown").to_string();
     let limit = max_iterations();
+    // Paths this turn wrote itself: a later `rm` of them is cleaning its own work.
+    let mut created: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     let mut total = Total::default();
     let mut final_text = String::new();
-    let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
+    let tools = crate::mcp::offered_tools(spec);
     let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &tools);
     let cap = spec["compactAtTokens"].as_f64();
     let mut window = Window {
@@ -465,6 +505,7 @@ async fn agent_loop(
                 break 'turn Ending::Aborted { text: final_text, cause };
             }
             // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
+            crate::images::enforce_budget(&mut history);
             window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
             let sent = compaction::estimate_chars(&history, overhead);
             let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
@@ -506,16 +547,61 @@ async fn agent_loop(
             for t in tool_uses {
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
-                let out = match tools::denied_by_autonomy(name, &autonomy) {
-                    Some(reason) => tools::ToolOut { content: reason.to_string(), is_error: true },
-                    None => tools::execute(name, &t["input"], Path::new(&workspace), &home),
+                // The verdict comes first: a hook speaks after the permission, never instead of it.
+                let denied: Option<String> = (!crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string)).or_else(|| {
+                    if name != "bash" {
+                        return None;
+                    }
+                    let cwd = bash_cwd(&t["input"], Path::new(&workspace));
+                    crate::guards::bash_refusal(t["input"]["command"].as_str().unwrap_or(""), &autonomy, &crate::guards::Scope { cwd: &cwd, created: &created })
+                });
+                let hooked = denied.is_none() && !hooks::is_route_hooked(name);
+                let pre = if hooked {
+                    ctl.pumped(hooks::run(hooks::Event::PreTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await
+                } else {
+                    hooks::Outcome::default()
                 };
+                let input = pre.updated_input.clone().unwrap_or_else(|| t["input"].clone());
+                let mut out = match (&denied, &pre.veto) {
+                    (Some(reason), _) => tools::ToolOut::new(reason.clone(), true),
+                    (None, Some(reason)) => tools::ToolOut::new(reason.clone(), true),
+                    (None, None) if name == "bash" => {
+                        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+                        ctl.cmd_tx = Some(cmd_tx);
+                        let work = crate::bash::run(&input, Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
+                        let out = ctl.pumped(work).await;
+                        ctl.cmd_tx = None;
+                        tools::ToolOut::new(out.content, out.is_error)
+                    }
+                    (None, None) if crate::mcp::is_mcp(name) => {
+                        let work = crate::mcp::call(spec, name, &input, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        if let Some(specs) = out.specs {
+                            spec["mcpTools"] = specs;
+                        }
+                        tools::ToolOut::new(out.content, out.is_error)
+                    }
+                    (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
+                };
+                // A `post-tool` hook can add a note to the result the model reads.
+                if hooked && pre.veto.is_none() {
+                    let post = ctl.pumped(hooks::run(hooks::Event::PostTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await;
+                    if let Some(c) = post.additional_context {
+                        out.content = format!("{}\n\n{c}", out.content);
+                    }
+                }
+                if !out.is_error && (name == "write_file" || name == "edit_file") {
+                    if let Some(p) = t["input"]["path"].as_str() {
+                        created.insert(tools::absolute_in(Path::new(&workspace), p));
+                    }
+                }
                 emit(if out.is_error {
                     json!({"e":"tool_result","id":id,"r":out.content,"err":true})
                 } else {
                     json!({"e":"tool_result","id":id,"r":out.content})
                 });
-                let mut block = json!({"type":"tool_result","tool_use_id":id,"content":tools::clip_result(&out.content)});
+                let content = if out.images.is_empty() { Value::String(tools::clip_result(&out.content)) } else { crate::images::tool_result_content(&out.content, &out.images).await };
+                let mut block = json!({"type":"tool_result","tool_use_id":id,"content":content});
                 if out.is_error {
                     block["is_error"] = json!(true);
                 }
@@ -568,7 +654,7 @@ pub async fn run(
     emit(json!({"e":"start","v":1,"pid":std::process::id(),"at":now_ms(),"model":model}));
 
     let (abort_tx, _) = watch::channel::<Option<String>>(None);
-    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new() };
+    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None };
 
     let token = match ctl.pumped(auth::access_token(client)).await {
         Ok(Some(t)) => Some(t),
@@ -600,7 +686,8 @@ pub async fn run(
     ctl.drain();
 
     let history = spec.get("history").cloned().unwrap_or_else(|| json!([]));
-    let tools = spec.get("tools").cloned().unwrap_or_else(|| json!([]));
+    // What the last request offered: the next turn starts warm with it.
+    let tools = Value::Array(crate::mcp::offered_tools(&spec));
     let mut end = json!({
         "e":"end","history":history,
         "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":tools},

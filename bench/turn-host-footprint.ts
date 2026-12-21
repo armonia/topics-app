@@ -103,7 +103,7 @@ function processName(pid: number): string {
 
 async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: number; cpuS: number; kinds: string; alive: number; served: number }> {
   delete process.env.TOPICS_NATIVE_HOST_POOL;
-  if (host === "rust") process.env.TOPICS_NATIVE_HOST = "rust"; else delete process.env.TOPICS_NATIVE_HOST;
+  process.env.TOPICS_NATIVE_HOST = host;
   const keys = Array.from({ length: N }, (_, i) => `topic:bench${host}${String(i).padStart(3, "0")}`);
   const noop = { onTextDelta() {}, onToolStart() {}, onToolResult() {}, onDone() {}, onError() {}, onAborted() {} };
   let settled = 0;
