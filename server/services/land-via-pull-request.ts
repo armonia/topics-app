@@ -68,7 +68,7 @@ export type LandViaPrResult =
    * `noLocalMerge`: the merge queue guards main, so a local merge could never be published: the caller must stop, not fall back.
    * `ownRed`: the queue threw the pull request out for a red job of the card's own (`reason` names it, with its log): the agent fixes it.
    */
-  | { status: "failed"; reason: string; noLocalMerge?: true; ownRed?: true };
+  | { status: "failed"; reason: string; noLocalMerge?: true; ownRed?: true; /** GitHub says the pull request cannot merge into main: the branch has to be redone on main, the caller names the files. */ conflict?: true };
 
 export type FastForwardMain = (cwd: string, commit: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
@@ -310,7 +310,7 @@ export async function landThroughQueue(
     return { status: "failed", reason: `la PR #${last.number} è stata chiusa senza unione mentre era in coda: niente land` };
   }
   const open = last?.state === "OPEN" ? last : null;
-  if (open?.armed) return { status: "queued", pr: open.number };
+  if (open?.armed) return (await conflictingFailure(input.cwd, port, repo, open.number)) ?? { status: "queued", pr: open.number };
   if (open?.dequeued && isCard) return requeueDequeued(input, port, repo, open);
 
   // Publish exactly the commit the land means (a realign, a pinned sha) before GitHub sees the branch.
@@ -342,9 +342,20 @@ export async function landThroughQueue(
     const ready = await port.markReady(input.cwd, repo, pr);
     if (!ready.ok) return { status: "failed", reason: `cannot take pull request #${pr} out of draft: ${ready.error}` };
   }
+  // GitHub accepts auto-merge on a conflicting pull request and then never queues it: say it now, not never.
+  const conflicting = await conflictingFailure(input.cwd, port, repo, pr);
+  if (conflicting) return conflicting;
   const auto = await port.enableAutoMerge(input.cwd, repo, pr, input.mergeMessage, { queue: true });
   if (!auto.ok) return { status: "failed", reason: `cannot put pull request #${pr} in the merge queue: ${auto.error}` };
   return { status: "queued", pr };
+}
+
+/** A pull request GitHub reports CONFLICTING with main is a failed land for its agent, never a wait. Unreadable or UNKNOWN: no verdict here. */
+async function conflictingFailure(cwd: string, port: GithubPort, repo: string, pr: number): Promise<LandViaPrResult | null> {
+  if (!port.requeueState) return null;
+  const got = await port.requeueState(cwd, repo, pr).catch(() => null);
+  if (!got || !got.ok || got.value.mergeable !== "CONFLICTING") return null;
+  return { status: "failed", reason: `la PR #${pr} è in conflitto con main (GitHub: CONFLICTING): non entra in coda`, noLocalMerge: true, conflict: true };
 }
 
 /** Re-enqueues allowed for the same head: past this the queue's red is taken as the verdict. */
