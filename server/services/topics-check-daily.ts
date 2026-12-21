@@ -17,14 +17,13 @@
  * the one sentence the model writes, in the app's output language.
  */
 import type { Database } from "bun:sqlite";
-import { join } from "node:path";
 import { getAppSettings } from "./app-settings";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { dayOf, zonedParts } from "../lib/device-time-zone";
 import { topicsHome } from "./daemon-state";
-import { perfFindings, readPerfInput, type PerfFinding, type PerfInput } from "./topics-check-perf";
+import { ciAbstentions, perfFindings, readPerfInput, realGh, type GhRun, type PerfFinding, type PerfInput } from "./topics-check-perf";
 import {
   CAUSE_TEXT, SAMPLE_INTERVAL_MS, parseSettings, readSamples, runProofs, voices,
   type InvestigationSettings, type Runner, type Sample, type TopicsCheckSettings, type Voice,
@@ -43,7 +42,7 @@ const CHECK_EVERY_MS = 10 * 60_000;
 /** The cheap tier, named only for the provider that has one (the others answer with their own default). */
 const CHEAP_MODEL: Record<string, string> = { "claude-code": "claude-haiku-4-5" };
 
-export interface DailySettings { hour: number; model: string; /** Server log files the performance voices read; empty = the app's own `logs/topics-server.log`. */ perfLogs: string[] }
+export interface DailySettings { hour: number; model: string; /** Server log files the performance voices read; empty = the app's own `logs/topics-server.log`. */ perfLogs: string[]; /** `owner/name` of the repo whose CI speed checks are read; empty = off. */ ciRepo: string }
 
 /** `reading`: claimed, the call is out. `interrupted`: the server restarted mid-call, a new try follows. */
 export type DailyReason = "reading" | "interrupted" | "unreachable" | "unreadable";
@@ -77,15 +76,17 @@ export interface DailyDeps {
   /** Opens the cure card of a red performance voice (straight into Todo). */
   openCure?: (inv: InvestigationSettings, finding: PerfFinding) => { outcome: "opened" | "capped" | "off"; cardId: string | null };
   /** What the performance voices read: the logs' text. */
-  perfInput?: (now: number, daily: DailySettings) => PerfInput;
+  perfInput?: (now: number, daily: DailySettings) => PerfInput | Promise<PerfInput>;
+  /** `gh api` runner for the CI voice. */
+  gh?: GhRun;
 }
 
 export function parseDailySettings(raw: string | null | undefined): DailySettings {
-  let o: { dailyHour?: unknown; dailyModel?: unknown; perfLogs?: unknown } = {};
+  let o: { dailyHour?: unknown; dailyModel?: unknown; perfLogs?: unknown; ciRepo?: unknown } = {};
   try { o = raw ? (JSON.parse(raw) as typeof o) ?? {} : {}; } catch { /* defaults */ }
   const hour = typeof o.dailyHour === "number" && Number.isInteger(o.dailyHour) && o.dailyHour >= 0 && o.dailyHour <= 23 ? o.dailyHour : DEFAULT_DAILY_HOUR;
   const perfLogs = Array.isArray(o.perfLogs) ? o.perfLogs.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
-  return { hour, model: typeof o.dailyModel === "string" ? o.dailyModel.trim() : "", perfLogs };
+  return { hour, model: typeof o.dailyModel === "string" ? o.dailyModel.trim() : "", perfLogs, ciRepo: typeof o.ciRepo === "string" ? o.ciRepo.trim() : "" };
 }
 
 /** The model a provider is asked for: the setting wins, else the provider's cheap tier, else its own default. */
@@ -250,7 +251,10 @@ export async function runDaily(db: Database, deps: DailyDeps = {}): Promise<Dail
   let findings: PerfFinding[] = [];
   if (deps.perfInput || deps.openCure) try {
     const home = topicsHome();
-    findings = perfFindings((deps.perfInput ?? ((n, dl) => readPerfInput(home, dl.perfLogs.length ? dl.perfLogs : [join(home, "logs", "topics-server.log")], n)))(now, daily));
+    findings = [
+      ...perfFindings(await (deps.perfInput ?? ((n, dl) => readPerfInput(home, dl.perfLogs, n)))(now, daily)),
+      ...(daily.ciRepo ? await ciAbstentions(daily.ciRepo, deps.gh ?? realGh) : []),
+    ];
     for (const f of findings) {
       try { perf.push({ key: f.key, cardId: (deps.openCure ?? (() => ({ outcome: "off" as const, cardId: null })))(checkRaw.investigation, f).cardId }); } catch { perf.push({ key: f.key, cardId: null }); }
     }

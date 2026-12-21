@@ -11,7 +11,7 @@
  * Nothing here names a machine or a path of one person: the log files come from
  * the `topicsCheck` settings (`perfLogs`), with the app's own folder as default.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseLagLog, summarize } from "../../scripts/lag-by-profile";
 import { parseSummaryLines, poolReports } from "../../scripts/check-inp-shell";
@@ -59,7 +59,8 @@ export function profileKey(profile: string): string {
 
 export function lagFindings(log: string, now: number, t: PerfThresholds = PERF_THRESHOLDS): PerfFinding[] {
   const s = summarize(parseLagLog(log), { since: new Date(now - 24 * 3_600_000).toISOString(), maxLoad: 24, minMs: 1000 });
-  return s.byProfile.filter((p) => p.totalMs >= t.lagTotalMs).map((p) => ({
+  // «(other)» and «(no profile)» name no cause: a card for them would have nothing to cure.
+  return s.byProfile.filter((p) => p.totalMs >= t.lagTotalMs && !p.profile.startsWith("(")).map((p) => ({
     key: `lag:${profileKey(p.profile)}`,
     title: `Il server si blocca: ${p.profile}`, // allow-italian: board card title
     body: `Nelle ultime 24 ore ${p.count} blocchi del loop sopra 1 s (load1 sotto 24), ${Math.round(p.totalMs / 1000)} s in totale, il più lungo ${p.maxMs} ms, nel profilo «${p.profile}». Fonte: [LAG] e [LAG-PROFILE] del log del server (scripts/lag-by-profile.ts).`, // allow-italian: board card body
@@ -104,16 +105,109 @@ export function perfFindings(input: PerfInput, t: PerfThresholds = PERF_THRESHOL
   return [...lagFindings(input.serverLog, input.now, t), ...clickFindings(input.serverLog, input.now, t), ...memoryFindings(input.memoryLog, input.now, t)];
 }
 
-const MAX_LOG_BYTES = 64 * 1024 * 1024;
-const readIf = (path: string): string => {
-  try { return existsSync(path) && statSync(path).size <= MAX_LOG_BYTES ? readFileSync(path, "utf8") : ""; } catch { return ""; }
-};
+/** The lines the voices need: everything else of a log of hundreds of MB is never parsed. */
+const WANTED = /\[LAG(?:-PROFILE)?\]|inp-summary/;
+const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
+const CHUNK = 4 * 1024 * 1024;
+/** How far back one file is read at most: a day of a busy server is far below this. */
+const MAX_TAIL_BYTES = 256 * 1024 * 1024;
+const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
-/** Reads the real files: `logs` are the server logs (settings), the footprint file sits in the app's home. */
-export function readPerfInput(home: string, logs: readonly string[], now: number): PerfInput {
-  return {
-    serverLog: logs.map(readIf).join("\n"),
-    memoryLog: readIf(join(home, "logs", "memory-footprint.jsonl")),
-    now,
-  };
+/**
+ * The wanted lines of the last `windowMs` of a log, read from the END in chunks with the loop released between
+ * them (a whole-file read and parse of a big log is itself a stall). It stops at the first chunk whose
+ * timestamps are older than the window.
+ */
+export async function readLogTail(path: string, now: number, windowMs = 24 * 3_600_000): Promise<string> {
+  let fd: number;
+  let size: number;
+  try { if (!existsSync(path)) return ""; size = statSync(path).size; fd = openSync(path, "r"); } catch { return ""; }
+  const out: string[] = [];
+  try {
+    let end = size;
+    let carry = "";
+    const floor = Math.max(0, size - MAX_TAIL_BYTES);
+    while (end > floor) {
+      const start = Math.max(floor, end - CHUNK);
+      const buf = Buffer.allocUnsafe(end - start);
+      const n = readSync(fd, buf, 0, buf.length, start);
+      const text = buf.toString("utf8", 0, n) + carry;
+      const nl = start > floor ? text.indexOf("\n") : -1;
+      carry = nl >= 0 ? text.slice(0, nl) : "";
+      const body = nl >= 0 ? text.slice(nl + 1) : text;
+      const lines = body.split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) if (WANTED.test(lines[i]!)) out.push(lines[i]!);
+      const firstStamp = ISO.exec(body)?.[0];
+      if (firstStamp && Date.parse(`${firstStamp}Z`) < now - windowMs - 3_600_000) break;
+      end = start;
+      await yieldLoop();
+    }
+    if (carry && WANTED.test(carry)) out.push(carry);
+  } finally { closeSync(fd); }
+  return out.reverse().join("\n");
 }
+
+/** Where this process writes its own stdout and stderr, when they are regular files (the service manager's log). */
+export async function ownLogPaths(): Promise<string[]> {
+  const found = new Set<string>();
+  for (const fdn of [1, 2]) {
+    try { found.add(readlinkSync(`/proc/self/fd/${fdn}`)); } catch { /* not Linux */ }
+  }
+  if (found.size === 0) {
+    try {
+      const p = Bun.spawn(["lsof", "-a", "-p", String(process.pid), "-d", "1,2", "-Fn"], { stdout: "pipe", stderr: "ignore", timeout: 5000 });
+      for (const l of (await new Response(p.stdout).text()).split("\n")) if (l.startsWith("n/")) found.add(l.slice(1));
+    } catch { /* no lsof: the settings name the files */ }
+  }
+  return [...found].filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });
+}
+
+/** Reads the real files: `logs` are the server logs (settings; empty = the process's own stdout and stderr). */
+export async function readPerfInput(home: string, logs: readonly string[], now: number): Promise<PerfInput> {
+  const files = logs.length ? logs : await ownLogPaths();
+  const parts: string[] = [];
+  for (const f of files) parts.push(await readLogTail(f, now));
+  return { serverLog: parts.join("\n"), memoryLog: await readLogTail2(join(home, "logs", "memory-footprint.jsonl")), now };
+}
+
+/** The footprint file is small (one line an hour): read whole. */
+async function readLogTail2(path: string): Promise<string> {
+  try { return existsSync(path) && statSync(path).size < 8 * 1024 * 1024 ? await Bun.file(path).text() : ""; } catch { return ""; }
+}
+
+/** One `gh api` call: the arguments in, the stdout out (injected so the tests need no network). */
+export type GhRun = (args: string[]) => Promise<string>;
+
+/**
+ * The speed checks of the CI that ran on the last push to main and said so when they did not measure
+ * (a `::warning` whose title says «non misurato» or «non eseguito»). `repo` empty = off.
+ */
+export async function ciAbstentions(repo: string, gh: GhRun): Promise<PerfFinding[]> {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return [];
+  try {
+    const runs = JSON.parse(await gh(["api", `repos/${repo}/actions/runs?branch=main&event=push&status=completed&per_page=1`])) as { workflow_runs?: { head_sha: string }[] };
+    const sha = runs.workflow_runs?.[0]?.head_sha;
+    if (!sha) return [];
+    const checks = JSON.parse(await gh(["api", `repos/${repo}/commits/${sha}/check-runs?per_page=100`])) as { check_runs?: { id: number; output?: { annotations_count?: number } }[] };
+    const titles = new Set<string>();
+    for (const c of checks.check_runs ?? []) {
+      if (!c.output?.annotations_count) continue;
+      const ann = JSON.parse(await gh(["api", `repos/${repo}/check-runs/${c.id}/annotations`])) as { annotation_level?: string; title?: string }[];
+      for (const a of ann) if (a.annotation_level === "warning" && a.title && /non misurato|non eseguito/i.test(a.title)) titles.add(a.title);
+    }
+    if (titles.size === 0) return [];
+    return [{
+      key: "ci:speed-abstained",
+      title: "I controlli di velocità della CI non hanno misurato", // allow-italian: board card title
+      body: `L'ultimo giro sul ramo principale (${sha.slice(0, 10)}) ha dichiarato: ${[...titles].join("; ")}. Un verde così non dice niente sulla velocità.`, // allow-italian: board card body
+    }];
+  } catch { return []; }
+}
+
+/** The real `gh`: never throws past the caller, bounded in time. */
+export const realGh: GhRun = async (args) => {
+  const p = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "ignore", timeout: 20_000 });
+  const text = await new Response(p.stdout).text();
+  if ((await p.exited) !== 0) throw new Error("gh failed");
+  return text;
+};

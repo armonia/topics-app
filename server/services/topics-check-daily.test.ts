@@ -75,7 +75,7 @@ function harness(answer: string | Error = "GREEN: all regular", extra: Partial<D
     ask: async (prompt, model) => { prompts.push(prompt); models.push(model); if (answer instanceof Error) throw answer; return answer; },
     openCard: (inv, title) => { cards.push({ boardId: inv.boardId, perDay: inv.perDay, title }); return extra.opened ?? { outcome: "opened", cardId: "card-1" }; },
     settings: () => ({
-      daily: { hour: 7, model: "", perfLogs: [] }, language: null,
+      daily: { hour: 7, model: "", perfLogs: [], ciRepo: "" }, language: null,
       checkRaw: { ...parseSettings(null), checks: extra.checks ?? [], investigation: { boardId: "board-1", perDay: 3 } },
     }),
     ...extra,
@@ -254,13 +254,13 @@ describe("what the reading carries", () => {
   });
 
   test("the round asks with the model of the settings", async () => {
-    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "cheap-model-x", perfLogs: [] }, language: null, checkRaw: parseSettings(null) }) });
+    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "cheap-model-x", perfLogs: [], ciRepo: "" }, language: null, checkRaw: parseSettings(null) }) });
     await runDaily(d, h.deps);
     expect(h.models).toEqual(["cheap-model-x"]);
   });
 
   test("the sentence is asked in the app's output language", async () => {
-    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "", perfLogs: [] }, language: "it", checkRaw: parseSettings(null) }) });
+    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "", perfLogs: [], ciRepo: "" }, language: "it", checkRaw: parseSettings(null) }) });
     await runDaily(d, h.deps);
     expect(h.prompts[0]).toContain('language with code "it"');
   });
@@ -320,8 +320,8 @@ describe("the verdict line and the settings", () => {
   });
 
   test("the model setting is empty by default and the hour is range-checked", () => {
-    expect(parseDailySettings(null)).toEqual({ hour: 7, model: "", perfLogs: [] });
-    expect(parseDailySettings(JSON.stringify({ dailyHour: 24, dailyModel: " m " }))).toEqual({ hour: 7, model: "m", perfLogs: [] });
+    expect(parseDailySettings(null)).toEqual({ hour: 7, model: "", perfLogs: [], ciRepo: "" });
+    expect(parseDailySettings(JSON.stringify({ dailyHour: 24, dailyModel: " m " }))).toEqual({ hour: 7, model: "m", perfLogs: [], ciRepo: "" });
   });
 });
 
