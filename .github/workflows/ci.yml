@@ -897,6 +897,8 @@ jobs:
         timeout-minutes: 15
         env:
           GOMAXPROCS: '4'
+          # At most 2 compilers at once: 5 together at ~1.5 GB each starved the runner slice.
+          PARALLEL_JOBS: '2'
         run: bun run typecheck
 
       # The ROOT `lint`, run from the repo root, and both halves of that matter.
