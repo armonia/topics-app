@@ -10,6 +10,7 @@ mod auth;
 mod bash;
 mod guards;
 mod hooks;
+mod images;
 mod compaction;
 mod keychain;
 mod mcp;

@@ -443,6 +443,8 @@ impl Window {
                     return Err(f.message().to_string());
                 }
                 self.images_stripped = true;
+                // With nothing to strip (only an image the person attached) the conversation stays whole.
+                crate::images::strip_all(history);
                 log(&format!("immagine rifiutata dall'API ({status}): tolte tutte le immagini dalla storia, rifaccio il giro"));
                 emit(json!({"e":"retry","info":{"attempt":1,"maxAttempts":1,"delayMs":0,"reason":"immagine rifiutata dall'API: tolgo le immagini e riprovo"}}));
                 Ok(())
@@ -498,6 +500,7 @@ async fn agent_loop(
                 break 'turn Ending::Aborted { text: final_text, cause };
             }
             // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
+            crate::images::enforce_budget(&mut history);
             window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
             let sent = compaction::estimate_chars(&history, overhead);
             let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
@@ -555,15 +558,15 @@ async fn agent_loop(
                 };
                 let input = pre.updated_input.clone().unwrap_or_else(|| t["input"].clone());
                 let mut out = match (&denied, &pre.veto) {
-                    (Some(reason), _) => tools::ToolOut { content: reason.clone(), is_error: true },
-                    (None, Some(reason)) => tools::ToolOut { content: reason.clone(), is_error: true },
+                    (Some(reason), _) => tools::ToolOut::new(reason.clone(), true),
+                    (None, Some(reason)) => tools::ToolOut::new(reason.clone(), true),
                     (None, None) if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
                         ctl.cmd_tx = Some(cmd_tx);
                         let work = crate::bash::run(&input, Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
                         let out = ctl.pumped(work).await;
                         ctl.cmd_tx = None;
-                        tools::ToolOut { content: out.content, is_error: out.is_error }
+                        tools::ToolOut::new(out.content, out.is_error)
                     }
                     (None, None) if crate::mcp::is_mcp(name) => {
                         let work = crate::mcp::call(spec, name, &input, ctl.abort_tx.subscribe());
@@ -571,7 +574,7 @@ async fn agent_loop(
                         if let Some(specs) = out.specs {
                             spec["mcpTools"] = specs;
                         }
-                        tools::ToolOut { content: out.content, is_error: out.is_error }
+                        tools::ToolOut::new(out.content, out.is_error)
                     }
                     (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
                 };
@@ -592,7 +595,8 @@ async fn agent_loop(
                 } else {
                     json!({"e":"tool_result","id":id,"r":out.content})
                 });
-                let mut block = json!({"type":"tool_result","tool_use_id":id,"content":tools::clip_result(&out.content)});
+                let content = if out.images.is_empty() { Value::String(tools::clip_result(&out.content)) } else { crate::images::tool_result_content(&out.content, &out.images).await };
+                let mut block = json!({"type":"tool_result","tool_use_id":id,"content":content});
                 if out.is_error {
                     block["is_error"] = json!(true);
                 }
