@@ -380,11 +380,11 @@ test.describe("Project folder loader", () => {
       await expect(header).toBeVisible({ timeout: 15_000 });
       await expect(header.getByRole("button", { name: `Expand ${PROJECT_NAME}` })).toBeVisible();
 
-      // SHUT, only background work inside: work in progress, the same ring as
-      // a turn, and no running clock, because no turn is running.
-      await didascalia(page, "Cartella CHIUSA, solo lavoro in background: anello di lavoro, niente tempo vivo");
+      // SHUT, only background work inside: the pending loader (it waits on
+      // that work), and no running clock, because no turn is running.
+      await didascalia(page, "Cartella CHIUSA, solo lavoro in background: in attesa, niente tempo vivo");
       const rollupLoader = header.locator("[data-loader-state]");
-      await expect(rollupLoader).toHaveAttribute("data-loader-state", "working", { timeout: 15_000 });
+      await expect(rollupLoader).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
       await expect(header.getByTestId("project-elapsed")).toHaveCount(0);
       await beat(page);
     } finally {
@@ -404,7 +404,7 @@ test.describe("Project folder loader", () => {
       await expect(otherTab).toBeVisible({ timeout: 15_000 });
       await otherTab.click();
       await expect(projectTab).toHaveAttribute("data-active", "false");
-      await expect(projectTab.locator("[data-loader-state]")).toHaveAttribute("data-loader-state", "working", { timeout: 15_000 });
+      await expect(projectTab.locator("[data-loader-state]")).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
     } finally {
       await deleteTopic(request, siblingId).catch(() => {});
     }

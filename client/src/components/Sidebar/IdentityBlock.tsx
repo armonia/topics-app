@@ -59,7 +59,7 @@ import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } f
 import { TopicsLoadDot } from './TopicsLoadDot';
 import { friendChips, firstName } from './friendChips';
 import { workSignals } from './workSignals';
-import { activeAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
+import { activeAgentCount, pendingAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
@@ -199,7 +199,8 @@ function UserCard({ identity, commands, alarm, alarmText }: {
   // WHO IS AT WORK, one number (`state/atWork`): the bell's foot and System's
   // «Agenti e lavori» say the same, the hub's agents outside Topics included.
   const activeAgents = activeAgentCount(agentRows) + useOutsideAgents();
-  const agentsTitle = tr('statusBar.signals.working', { n: activeAgents });
+  const pendingAgents = pendingAgentCount(agentRows);
+  const agentsTitle = tr('statusBar.signals.working', { n: activeAgents - pendingAgents });
   const load = useLoad();
   // THE HOTTEST QUOTA, only from 80%: a signal when it matters, no fixed row (hub-smistamento).
   const hot = highestQuota(useHubLive().pace?.data, tr);
@@ -246,9 +247,11 @@ function UserCard({ identity, commands, alarm, alarmText }: {
   // (archived chats, sessions with no chat), and could say 1 beside a list
   // that reads "no agent is working". The open digit stays the installation's
   // count, which no list here names row by row.
+  // The chats that wait on their own work get their own indigo digit, as on the folder.
   const signals = workSignals({
     openSessions: counts?.openSessions ?? 0,
-    workingSessions: activeAgents,
+    workingSessions: activeAgents - pendingAgents,
+    pendingSessions: pendingAgents,
   }).map((s) => (s.kind === 'working' ? { ...s, title: agentsTitle } : s));
   // THE TOOLTIP'S PHRASE SAYS THE SAME NUMBER. The route's `workingSessions`
   // counts open streams and busy terminals, so it leaves a chat waiting on

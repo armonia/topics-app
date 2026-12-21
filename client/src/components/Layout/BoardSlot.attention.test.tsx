@@ -49,8 +49,8 @@ test('one card in review and one parked: the general board tab says 2, as the in
 });
 
 /** The number the Board row draws on its first count (`board-count-review`), or null. */
-function boardRowNumber(byStatus: unknown): string | null {
-  const h = mount(<BoardTileCounts byStatus={byStatus as never} />);
+function boardRowNumber(): string | null {
+  const h = mount(<BoardTileCounts />);
   const host = h.last().hosts.find((n) => n.props['data-testid'] === 'board-count-review');
   h.unmount();
   if (!host) return null;
@@ -60,8 +60,8 @@ function boardRowNumber(byStatus: unknown): string | null {
 
 test('the Board row in the sidebar says 2 too, and 1 once the parked card is put back in the queue', () => {
   attentionActions.applyInit([row('r1', 'review'), row('k1', 'parked')]);
-  const byStatus = { review: [tasks[0]], backlog: [tasks[1]], in_progress: [], todo: [], done: [] };
-  expect(boardRowNumber(byStatus)).toBe('2');
+  setBoardTasks(tasks);
+  expect(boardRowNumber()).toBe('2');
   attentionActions.applyUpdated({ ...row('k1', 'parked'), state: 'idle', reason: null, lit: false });
-  expect(boardRowNumber(byStatus)).toBe('1');
+  expect(boardRowNumber()).toBe('1');
 });

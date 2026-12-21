@@ -64,6 +64,8 @@ export interface JobRow {
   key: string;
   source: JobSource;
   tone: JobTone;
+  /** A live row that waits on work that is not you (a chat with its turn closed): the pending loader. */
+  pending?: boolean;
   /** Readable title, or '' when the source gave none worth showing. */
   title: string;
   /** The chat channel of a Jarvis session on the proxy: the view words the title. */
@@ -160,6 +162,8 @@ export interface TopicsAgentRow {
   since?: number | null;
   /** The folder of the chat's project, for its icon and its name. */
   projectPath?: string | null;
+  /** At work only through work it waits on (its turn closed): drawn with the pending loader. */
+  pending?: boolean;
 }
 
 export interface AgentsJobsInput {
@@ -558,6 +562,7 @@ const topicRow = (r: TopicsAgentRow, tone: JobTone): JobRow => ({
   key: `${r.kind}:${r.id}`,
   source: r.kind,
   tone,
+  ...(tone === 'live' && r.pending ? { pending: true } : {}),
   title: r.label,
   fallback: null,
   // Since when it works, waits on you, or since it finished.

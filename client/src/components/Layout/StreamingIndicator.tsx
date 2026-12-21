@@ -34,10 +34,10 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { useTopicLoading, useTopicAwaitingInput, useTopicBackgroundTasks, useTopicWaitingOn, useProjectLoading, useProjectAwaitingInput, useTerminalLoading, useTerminalBackgroundTasks, useBrowserLoading } from '../../state/signals';
-import { useTopicAction, useProjectAction, useTerminalAction, useTaskAction } from '../../state/agentActionHooks';
+import { useTopicLoading, useTopicBackgroundTasks, useTopicWaitingOn, useTerminalBackgroundTasks, useBrowserLoading } from '../../state/signals';
+import { useTopicAction, useProjectAction, useTerminalAction, useTaskAction, useTopicLoaderState, useTerminalLoaderState, useProjectLoaderState } from '../../state/agentActionHooks';
 import { useT } from '../../hooks/useT';
-import { loaderActivityForAction, loaderArcClass, loaderOutcomeInkClass, loaderStateFor, type LoaderState } from './loaderState';
+import { defaultLoaderActivity, loaderActivityForAction, loaderArcClass, loaderOutcomeInkClass, type LoaderState } from './loaderState';
 import { LoaderBody, sharedLoaderClock, type ClockClient, type LoaderActivity } from './squareLoader';
 import { useSharedNow } from '../../state/useSharedNow';
 import { deriveWorkLongevity, formatElapsedCompact } from '../../state/workLongevity';
@@ -48,7 +48,9 @@ import { useTopicAtWork } from '../../state/childWork';
  * THE SQUARE LOADER: 48 rounded squares that slide between shapes (the engine
  * is `squareLoader.ts`, a port of the approved bench). `activity` picks the
  * movement where the caller knows what is going on; without it `working` is
- * `think` and `waiting` is `wait`. The colour is the element's `currentColor`,
+ * `think` and `waiting` is `wait`. `pending` is ALWAYS the slow orbit `sync`,
+ * whatever the caller passes: a wait on something that is not you has one
+ * shape, so it never reads as the action it waits on. The colour is the element's `currentColor`,
  * so `loaderArcClass` keeps deciding it (primary, amber, the ink of a fill).
  *
  * GEOMETRY: 12x12 inside the 16px slot, so the margin is 2 on both axes, whole
@@ -68,11 +70,6 @@ const INK_FADE_MS = 400;
 /** The canvas carries the colour transition (and, set by hand, the outcome ink); the span only the arc. */
 const CANVAS_CLASS = 'block motion-safe:transition-colors motion-safe:duration-base';
 
-/** The movement a loader plays when the caller does not say. */
-function defaultActivity(state: LoaderState): LoaderActivity {
-  return state === 'waiting' ? 'wait' : 'think';
-}
-
 /** `onFill`: the glyph sits on an attention fill and takes the fill's ink (`loaderArcClass`).
  *  `size`: the tab slot draws the same body at 20 around a count (TABSLOT-02).
  *  `activity`: which movement to play; `done` and `error` only where a surface already shows that outcome. */
@@ -85,7 +82,7 @@ export function SparkLoader({ className = '', state = 'working', onFill = false,
   hollow?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const shown = activity ?? defaultActivity(state);
+  const shown = state === 'pending' ? 'sync' : activity ?? defaultLoaderActivity(state);
   const activityRef = useRef(shown);
   activityRef.current = shown;
   const refreshRef = useRef<(() => void) | null>(null);
@@ -170,7 +167,7 @@ interface LoaderSlotProps {
   className?: string;
   /** Box size in px (square). Default 16, the shared slot on every surface. */
   size?: number;
-  /** `waiting`: the turn is open but parked on an answer. See `loaderState.ts`. */
+  /** `waiting`: the turn is open but parked on an answer; `pending`: it waits on work that is not you. See `loaderState.ts`. */
   state?: LoaderState;
   /** The slot sits on an attention fill (see `loaderArcClass`). */
   onFill?: boolean;
@@ -197,7 +194,8 @@ interface LoaderSlotProps {
  * only ever answers "is it working".
  */
 export function LoaderSlot({ title, className = '', size = 16, state = 'working', onFill = false, activity, waitingOn, agents }: LoaderSlotProps) {
-  const tip = title ?? (state === 'waiting' ? 'Ferma: in attesa di una tua risposta' : 'In esecuzione');
+  const tr = useT();
+  const tip = title ?? (state === 'waiting' ? 'Ferma: in attesa di una tua risposta' : state === 'pending' ? tr('loader.pending') : 'In esecuzione');
   return (
     <span
       className={`flex-shrink-0 inline-flex items-center justify-center ${className}`}
@@ -279,27 +277,24 @@ export function TopicStreamingSpinner({
   onFill,
 }: TopicSpinnerProps) {
   const streaming = useTopicLoading(topicId);
-  // Il turno sospeso è ANCORA aperto (loading resta true, lo stop ha senso), ma
-  // non lavora: cambia il glifo, non l'esistenza dell'indicatore. Prima fuori
-  // dalla chat una domanda a schermo si leggeva identica a un turno che macina.
-  const waiting = useTopicAwaitingInput(topicId);
-  // In progress: a turn open, or the job a closed turn left running (attention
-  // `working`, the frame the fill reads too, so the ring and a fill agree).
   // Agents of its own at work beneath it keep it in progress too: a board
   // agent's chat is idle in attention (rule 2), its sub-agents are not.
-  const { atWork, agents } = useTopicAtWork(topicId);
+  const { agents } = useTopicAtWork(topicId);
   const tasks = useTopicBackgroundTasks(topicId);
   // The turn is over and the chat waits on work: the tooltip and `data-waiting-on` say on what.
   const waitingOn = useTopicWaitingOn(topicId) ?? (agents > 0 ? 'subagent' : null);
   const activity = loaderActivityForAction(useTopicAction(topicId));
   const tr = useT();
-  const state = loaderStateFor({ inProgress: atWork, waiting });
+  // working, pending or waiting (`useTopicLoaderState`). A turn parked on a
+  // question is STILL open (loading stays true, the stop makes sense) but does
+  // not work: the glyph changes, not whether it exists. A closed turn that
+  // waits on its sub-agents, a process or a job, and an open one parked on a
+  // wait tool, are `pending`; their CHILDREN are `working` on their own rows.
+  const state = useTopicLoaderState(topicId);
   if (!state) return null;
-  // No turn open: the loader of the work left running, never the labeled clock,
-  // which times a turn. Work running is work (ATTN-02): the same loader as a
-  // turn, playing what runs (`delegate` for agents, `run` for a command); the
-  // slow `wait` movement is only for a wait on the person (23/11). The tooltip
-  // says what runs, how many agents, and that the chat is free.
+  // No turn open: the loader of the work it waits on, never the labeled clock,
+  // which times a turn. The tooltip says what it waits on, how many agents,
+  // and that the chat is free.
   if (!streaming) {
     const tip = title ?? (waitingOn ? waitingTip(tr, waitingOn, workCount(tasks), agents) : backgroundTip(tr, workCount(tasks)));
     return <LoaderSlot title={tip} className={className} size={size} state={state} onFill={onFill} activity={activity} waitingOn={waitingOn ?? undefined} agents={agents} />;
@@ -315,13 +310,13 @@ export function TopicStreamingSpinner({
         className={className}
         size={size}
         quiet={quiet}
-        waiting={waiting}
+        state={state}
         activity={activity}
       />
     );
   }
-  const tip = title ?? (waiting ? 'Ferma: in attesa di una tua risposta' : 'Streaming');
-  return <LoaderSlot title={tip} className={className} size={size} state={waiting ? 'waiting' : 'working'} activity={activity} />;
+  const tip = title ?? (state === 'waiting' ? 'Ferma: in attesa di una tua risposta' : state === 'pending' ? tr('topic.waitingOnTool') : 'Streaming');
+  return <LoaderSlot title={tip} className={className} size={size} state={state} activity={activity} />;
 }
 
 /** The tasks that are work: a queued wake is the CLI about to answer, said as «resuming». */
@@ -337,6 +332,9 @@ function waitingTip(tr: ReturnType<typeof useT>, on: WaitingOn, n: number, agent
     return agents === 1 ? tr('topic.agentsAtWorkOne') : tr('topic.agentsAtWorkMany', { n: agents });
   }
   if (on === 'process') return tr('topic.waitingOnProcess');
+  if (on === 'card') return tr('topic.waitingOnCard');
+  if (on === 'mail') return tr('topic.waitingOnMail');
+  if (on === 'scheduled') return tr('topic.waitingOnScheduled');
   return backgroundTip(tr, n);
 }
 
@@ -364,7 +362,7 @@ function LabeledLoader({
   className = '',
   size,
   quiet,
-  waiting = false,
+  state,
   activity,
 }: {
   lastUpdate: number | undefined;
@@ -372,13 +370,15 @@ function LabeledLoader({
   className?: string;
   size?: number;
   quiet?: boolean;
-  waiting?: boolean;
+  state: LoaderState;
   activity?: LoaderActivity;
 }) {
+  const waiting = state === 'waiting';
+  const tr = useT();
   const now = useSharedNow();
   const { showElapsed, isStale, elapsedMs } = deriveWorkLongevity(lastUpdate, now);
 
-  const baseTip = title ?? 'In esecuzione';
+  const baseTip = title ?? (state === 'pending' ? tr('topic.waitingOnTool') : 'In esecuzione');
   // The stop is no longer up here: it lives in the row's trailing rail, where
   // it has a written name. The tooltip says so, because whoever went looking
   // for the stop went looking on this glyph.
@@ -398,7 +398,7 @@ function LabeledLoader({
   const showNumber = quiet ? isStale : showElapsed;
   // Under the threshold (or no trustworthy last-update): exactly the compact spinner.
   if (!showNumber) {
-    return <LoaderSlot title={tip} className={`${className} ${isStale ? 'opacity-70' : ''}`} size={size} state={waiting ? 'waiting' : 'working'} activity={activity} />;
+    return <LoaderSlot title={tip} className={`${className} ${isStale ? 'opacity-70' : ''}`} size={size} state={state} activity={activity} />;
   }
   return (
     <span className={`inline-flex items-center gap-1 ${className}`}>
@@ -410,7 +410,7 @@ function LabeledLoader({
       >
         {formatElapsedCompact(elapsedMs)}
       </span>
-      <LoaderSlot title={tip} size={size} className={isStale ? 'opacity-70' : ''} state={waiting ? 'waiting' : 'working'} activity={activity} />
+      <LoaderSlot title={tip} size={size} className={isStale ? 'opacity-70' : ''} state={state} activity={activity} />
     </span>
   );
 }
@@ -435,16 +435,14 @@ export function ProjectStreamingSpinner({
   // The project's "agg. X fa" last-update label is rendered by the sidebar row
   // itself (TopicTree), like the chat/terminal/browser rows — this stays the bare
   // busy glyph on every surface.
-  const loading = useProjectLoading(projectPath);
-  // Se dentro c'è qualcuno che aspetta TE, il glifo sta fermo in ambra come
-  // quello di una chat: sulla stessa riga il fill era già ambra e l'onda blu lo
-  // contraddiceva — un segno diceva «tocca a te», l'altro «lascialo lavorare».
-  const waiting = useProjectAwaitingInput(projectPath);
+  // Central rollup (`useProjectLoaderState`): a child that waits for you makes
+  // the folder wait for you (amber, still: the fill is already amber and a blue
+  // wave would contradict it); else a child that produces makes it work; else
+  // a child waiting on its own work makes it pending.
+  const state = useProjectLoaderState(projectPath);
   const activity = loaderActivityForAction(useProjectAction(projectPath));
-  // `loading` counts the children waiting on the job they launched too.
-  const state = loaderStateFor({ inProgress: loading, waiting });
   if (!state) return null;
-  const tip = state === 'waiting' ? tr('project.chatWaits') : tr('project.chatAnswers');
+  const tip = state === 'waiting' ? tr('project.chatWaits') : state === 'pending' ? tr('loader.pending') : tr('project.chatAnswers');
   return <LoaderSlot title={title ?? tip} className={className} state={state} onFill={onFill} activity={activity} />;
 }
 
@@ -464,15 +462,14 @@ export function TerminalStreamingSpinner({
   title,
   className = '',
 }: TerminalSpinnerProps) {
-  const active = useTerminalLoading(sessionId);
-  // A closed turn that left work running is at work too, as for a chat
-  // (ATTN-12): one ring, and the tooltip names the tasks.
+  // A closed turn that left work running with its pty quiet waits on it: the
+  // pending loader (ATTN-12), and the tooltip names the tasks.
+  const state = useTerminalLoaderState(sessionId);
   const tasks = useTerminalBackgroundTasks(sessionId);
   const activity = loaderActivityForAction(useTerminalAction(sessionId));
   const tr = useT();
-  const state = loaderStateFor({ inProgress: active, waiting: false });
   if (!state) return null;
-  const tip = tasks.length > 0 ? backgroundTip(tr, workCount(tasks)) : 'Terminal is producing output';
+  const tip = tasks.length > 0 ? backgroundTip(tr, workCount(tasks)) : state === 'pending' ? tr('loader.pending') : 'Terminal is producing output';
   return <LoaderSlot title={title ?? tip} className={className} state={state} activity={activity} />;
 }
 

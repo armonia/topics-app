@@ -144,10 +144,10 @@ test("with the provider held, a finished child is not working and its result is 
     const staged = await request.post(`${E2E_BASE}/api/test/subagent-phase`, { data: { id: waitingId, phase: "waiting-results" } });
     expect(staged.ok(), await staged.text()).toBe(true);
     await expect(waitingRow).toHaveAttribute("data-state", "awaiting", { timeout: 15_000 });
-    // The clock, no loader: nothing of its own runs.
-    await expect(waitingRow.locator("svg.lucide-clock")).toHaveCount(1);
-    // The loader is a canvas (`SparkLoader`): the row of a child at work has one, this has none.
-    await expect(waitingRow.locator("canvas")).toHaveCount(0);
+    // The pending loader (the slow indigo orbit), not a grey clock: it waits on its own work.
+    await expect(waitingRow).toHaveAttribute("data-loader-state", "pending");
+    await expect(waitingRow.locator("svg.lucide-clock")).toHaveCount(0);
+    await expect(waitingRow.locator("canvas")).toHaveCount(1);
     // The ended row keeps its mark, and both rows are on screen together.
     await expect(strip.getByTestId("subagent-row")).toHaveCount(2);
     await expect(endedRow).toHaveAttribute("data-state", "ended");

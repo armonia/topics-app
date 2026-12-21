@@ -507,14 +507,12 @@ test.describe("il menu utente apre i livelli di lato", () => {
       expect(await card.getAttribute("title")).not.toContain(presenceSummary(presence, "it"));
 
       const menu = await openProfileMenu(page);
-      // The working digit in the tail of the system row is the badge's number,
-      // from the same rows (BGVIS-03), and it says it with the badge's own
-      // sentence.
-      const tailWorking = menu.getByTestId("presence-summary").locator('[data-signal="working"]');
-      await expect(tailWorking).toHaveText("1", { timeout: 10_000 });
-      const badgeTitle = await badge.getAttribute("title");
-      expect(badgeTitle, "the badge carries its sentence").toBeTruthy();
-      await expect(tailWorking).toHaveAttribute("title", badgeTitle!);
+      // The chat's turn is closed and it waits on its job: the tail counts it
+      // as pending (indigo), not working, and the badge still counts it (BGVIS-03).
+      const tailPending = menu.getByTestId("presence-summary").locator('[data-signal="pending"]');
+      await expect(tailPending).toHaveText("1", { timeout: 10_000 });
+      await expect(tailPending).toHaveAttribute("data-loader-state", "pending");
+      await expect(menu.getByTestId("presence-summary").locator('[data-signal="working"]')).toHaveCount(0);
       await menu.getByTestId("menu-system-status").click();
       const status = page.getByTestId("menu-system-status-menu");
       await expect(status).toBeVisible({ timeout: 10_000 });
@@ -529,7 +527,7 @@ test.describe("il menu utente apre i livelli di lato", () => {
       // The number on the card and the digit in the tail are the rows they summarise.
       const listed = String(await rows.count());
       await expect(badge).toHaveAttribute("data-notification-count", listed);
-      await expect(tailWorking).toHaveText(listed);
+      await expect(tailPending).toHaveText(listed);
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }
