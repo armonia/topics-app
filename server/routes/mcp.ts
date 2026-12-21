@@ -26,6 +26,48 @@ import { resolveAgentToolFilter, filterByName, parseAgentToolFilter } from "../a
 import { homedir } from "node:os";
 import { gatewayHttpHandler } from "../mcp/gateway";
 import { readGatewaySettings, writeGatewaySettings, type GatewaySettings } from "../mcp/gateway/config";
+import { executeTopicsTool, type TopicsToolContext } from "../providers/native/topics-tools";
+import { topicsAppBaseUrl } from "../providers/claude-code-session";
+import { topicsHome } from "../services/daemon-state";
+import { SSE_PING_MS } from "../lib/sse-ping";
+
+const HOLD_OPEN_BYTE = new TextEncoder().encode(" ");
+
+/**
+ * A JSON answer that may take minutes: a Topics tool can wait on a process or
+ * on a person. Bun cuts a silent response at its idle timeout (255 s, see
+ * `lib/sse-ping.ts`), so the body writes one space every `SSE_PING_MS` until
+ * the value is ready. JSON allows whitespace before a value, so the caller
+ * parses the same object. The caller closing the request aborts the signal
+ * `run` gets: a stopped turn stops its tool, as `turnSignal` does in-process.
+ */
+function heldJson(req: Request, run: (signal: AbortSignal) => Promise<unknown>): Response {
+  const stop = new AbortController();
+  const gone = () => stop.abort("caller-gone");
+  req.signal?.addEventListener("abort", gone, { once: true });
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const write = (bytes: Uint8Array) => { try { controller.enqueue(bytes); } catch { /* the caller is gone */ } };
+      timer = setInterval(() => write(HOLD_OPEN_BYTE), SSE_PING_MS);
+      void run(stop.signal)
+        .then(
+          (value) => write(new TextEncoder().encode(JSON.stringify(value))),
+          (err: unknown) => write(new TextEncoder().encode(JSON.stringify({ result: { content: err instanceof Error ? err.message : String(err), isError: true } }))),
+        )
+        .finally(() => {
+          clearInterval(timer);
+          req.signal?.removeEventListener("abort", gone);
+          try { controller.close(); } catch { /* already cancelled */ }
+        });
+    },
+    cancel() {
+      clearInterval(timer);
+      gone();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "application/json" } });
+}
 
 /** Same roster `/api/agent-config` reads: the engine's own agents, by id and name. */
 function registryAgents(): Array<{ id: string; name: string }> {
@@ -96,6 +138,32 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
       const input = body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : {};
       const result = await executeMcpTool(body.name, input);
       return json({ result, specs: mcpToolSpecs() });
+    }
+    /**
+     * One Topics tool (`TOOL_HANDLERS`), for a native turn whose host does not
+     * carry the table: the Rust one (`native/turn-host/src/mcp.rs`). The Bun
+     * host runs the same `executeTopicsTool` in-process, with the context the
+     * provider builds (`topicsContext`): this server's own origin and home, the
+     * turn's session key and profile. The two come from the spec through the
+     * body; origin and home are this server's, never the caller's, so the
+     * route cannot be pointed at another host. The answer is
+     * `{ result: { content, isError?, images? } }`, the shape of
+     * `/api/mcp/call`, and the same daemon token opens it.
+     */
+    if (pathname === "/api/topics-tools/call" && method === "POST") {
+      if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
+      const body = await readJSON(req) as { name?: unknown; input?: unknown; sessionKey?: unknown; profile?: unknown } | null;
+      if (typeof body?.name !== "string") return errorResponse(400, "name required");
+      if (typeof body.sessionKey !== "string" || !body.sessionKey) return errorResponse(400, "sessionKey required");
+      const name = body.name;
+      const input = body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : {};
+      const topics: TopicsToolContext = {
+        baseUrl: topicsAppBaseUrl(),
+        sessionKey: body.sessionKey,
+        topicsHome: topicsHome(),
+        ...(typeof body.profile === "string" ? { profile: body.profile } : {}),
+      };
+      return heldJson(req, async (signal) => ({ result: await executeTopicsTool(name, input, topics, signal) }));
     }
     /**
      * The agents' tools as one inventory (MCP, skills, CLIs), for the user menu

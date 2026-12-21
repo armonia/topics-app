@@ -33,7 +33,7 @@ import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { ensureIsolatedWorkspace, sessionWorkspace } from "./production-isolation";
-import { topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
+import { topicsToolNames, topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
 import { ensureMcpFleet, mcpFleetStatus, mcpToolSpecs, closeMcpFleet } from "./mcp-fleet";
 import { homedir } from "node:os";
 import { readAgents, registryHome, resolveAgentIdForWorkspace } from "../../agents/registry";
@@ -1116,6 +1116,7 @@ export class NativeProvider implements AIProvider {
           autonomy: turnOpts.autonomy,
           workspace: workspace ?? "",
           topics: topics ?? null,
+          ...(topics ? { topicsTools: topicsToolNames() } : {}),
           server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() },
           hold: providerHold(),
         };

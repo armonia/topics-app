@@ -67,6 +67,12 @@ export interface TurnSpec {
   autonomy?: AutonomyLevel;
   workspace: string;
   topics?: TopicsToolContext | null;
+  /**
+   * Every Topics tool name (`topicsToolNames`), next to `topics`. This host
+   * reads the table itself; the Rust one has none and sends exactly these
+   * names to `/api/topics-tools/call`.
+   */
+  topicsTools?: string[];
   /** Where `/api/mcp/call` lives and how to authenticate to it. */
   server: { baseUrl: string; topicsHome?: string };
   /** The server's provider hold at spawn (see `journalHostEffects`). */

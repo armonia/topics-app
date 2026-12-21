@@ -4,18 +4,19 @@
 //! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts,
 //! compaction before each round with the calibrated ratio and the recovery
 //! from "prompt is too long" (`compaction.rs`), and the OAuth renewal before
-//! the turn and after a 401 (`auth.rs`), `bash` (`bash.rs`, `guards.rs`), the
-//! lifecycle hooks (`hooks.rs`), MCP calls through the server and the
-//! sub-agent tool profile (`mcp.rs`), and images (`images.rs`: read_file,
-//! the history budget, the strip after a 413).
+//! the turn and after a 401 (`auth.rs`, `keychain.rs`), `bash` (`bash.rs`,
+//! `guards.rs`), `grep`, `glob` (`search.rs`) and `web_fetch` (`web.rs`), the
+//! lifecycle hooks (`hooks.rs`), MCP calls and the Topics tools through the
+//! server and the sub-agent tool profile (`mcp.rs`), images (`images.rs`: read_file, the
+//! history budget, the strip after a 413), and the delegation counter with
+//! its nudge (`delegation.rs`).
 //! NOT ported: the prompt-cache marks (`applyPromptCache`: a Rust round pays
 //! the uncached prefix), history repair, the image share of the token
 //! estimate, `tool_search` and the deferral of MCP schemas, the rm guard's
-//! shell parser (only its floor), the live-checkout branch guard, the other
-//! Topics tools, `grep`, `glob`, `web_fetch`, the Keychain, resuming a round
-//! cut by `max_tokens`, and the throttled partial `tool_args`. The server
-//! routes here only a turn none of that can touch (`hostChoice` in
-//! `detached-turn.ts`).
+//! shell parser (only its floor), the live-checkout branch guard,
+//! resuming a round cut by `max_tokens`, and the throttled partial
+//! `tool_args`. The server routes here only a turn none of that can touch
+//! (`hostChoice` in `detached-turn.ts`).
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
@@ -491,6 +492,7 @@ async fn agent_loop(
     let tools = crate::mcp::offered_tools(spec);
     let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &tools);
     let cap = spec["compactAtTokens"].as_f64();
+    let mut delegation = crate::delegation::Tracker::from_spec(spec);
     let mut window = Window {
         tokens: compaction::window_for(spec["model"].as_str().unwrap_or("")),
         cal: Calibration::from_spec(&spec["calibration"]),
@@ -543,6 +545,8 @@ async fn agent_loop(
                 break 'turn Ending::Failed("the Rust turn host does not resume a round cut by max_tokens yet".into());
             }
 
+            // The round's own names, for the delegation counter once every call has run.
+            let names: Vec<String> = tool_uses.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
             let mut results: Vec<Value> = Vec::new();
             for t in tool_uses {
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
@@ -579,7 +583,12 @@ async fn agent_loop(
                         if let Some(specs) = out.specs {
                             spec["mcpTools"] = specs;
                         }
-                        tools::ToolOut::new(out.content, out.is_error)
+                        tools::ToolOut { content: out.content, is_error: out.is_error, images: out.images }
+                    }
+                    (None, None) if crate::mcp::is_topics_tool(spec, name) => {
+                        let work = crate::mcp::call_topics(spec, name, &input, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        tools::ToolOut { content: out.content, is_error: out.is_error, images: out.images }
                     }
                     (None, None) if name == "grep" => {
                         let work = crate::search::grep(&input, Path::new(&workspace), &home, ctl.abort_tx.subscribe());
@@ -640,6 +649,10 @@ async fn agent_loop(
                 emit(json!({"e":"steered","items":taken}));
                 content.extend(taken.iter().map(|m| json!({"type":"text","text":m["text"]})));
             }
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Some(nudge) = delegation.as_mut().and_then(|d| d.observe(&names, u.input + u.cache_read + u.cache_write)) {
+                content.push(json!({"type":"text","text":nudge}));
+            }
             if let Some(r) = &reminder {
                 content.push(json!({"type":"text","text":r}));
             }
@@ -651,6 +664,9 @@ async fn agent_loop(
         ))
     };
     spec["history"] = Value::Array(history);
+    if let Some(d) = &delegation {
+        spec["delegation"] = d.state();
+    }
     // Handed back only to a caller that keeps one, as the Bun host does: it spans turns.
     if spec.get("calibration").is_some_and(Value::is_object) {
         spec["calibration"] = window.cal.to_json();
@@ -713,6 +729,10 @@ pub async fn run(
     });
     if let Some(cal) = spec.get("calibration").filter(|c| c.is_object()) {
         end["calibration"] = cal.clone();
+    }
+    // The counter spans turns: handed back whenever the spec carried one, a turn with no credential included.
+    if let Some(d) = crate::delegation::Tracker::from_spec(&spec) {
+        end["delegation"] = d.state();
     }
     if !ctl.steer.is_empty() {
         end["steerLeft"] = Value::Array(std::mem::take(&mut ctl.steer));

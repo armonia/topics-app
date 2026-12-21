@@ -15,6 +15,9 @@ import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, sta
 import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, COMPACT_AT, COMPACT_TO } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
 import { CODING_TOOLS } from "./tools";
+import { delegationNudgeText } from "../../lib/delegation-policy";
+import { topicsToolNames, topicsToolSpecs } from "./topics-tools";
+import { createMcpRouter } from "../../routes/mcp";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -1574,5 +1577,216 @@ describe("turn host pool protocol, grep, glob and web_fetch", () => {
     expect(r[0]!.r).toBe(`${ws}/a.ts:1:const needle = 1;`);
     expect(r[1]!.r).toBe("a.ts");
     expect(r[2]!.r).toBe(`# ${base}/plain\n\nplain body`);
+  }, 40_000);
+});
+
+/**
+ * DELEGATION COUNTER (`lib/delegation-policy.ts`). The spec carries the
+ * session's count as `delegation: { inline, next }`. Every tool round counts
+ * its inline work calls (shell, reads, searches) and resets on a hand-off
+ * (`spawn_agent`, `Agent`, `Task`); past `next` with a context of at least
+ * 120k tokens the nudge rides in the next user message, after the results and
+ * before the reminder, and `next` moves 25 calls on; below that context it
+ * looks again 5 calls later. `end` hands the state back whenever the spec
+ * carried one, and never when it did not.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, delegation counter", () => {
+  let fake: FakeAnthropic;
+  const read = { name: "read_file", input: { path: "in.txt" } };
+  const write = { name: "write_file", input: { path: "w.txt", content: "w" } };
+  const shell = { name: "bash", input: { command: "true" } };
+  const handOff = { name: "spawn_agent", input: { prompt: "look around" } };
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "deleg-nudge": [{ tools: [read], inputTokens: 150_000 }, { text: "nudged" }],
+      "deleg-low": [{ tools: [read] }, { text: "not yet" }],
+      "deleg-reset": [{ tools: [read, write, shell] }, { tools: [handOff, read] }, { tools: [read, write, shell] }, { text: "counted" }],
+      "deleg-none": [{ tools: [read], inputTokens: 150_000 }, { text: "no counter" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  async function run(scen: string, extra: Record<string, unknown>): Promise<Ev[]> {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "in.txt"), "x\n");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec(`topic:${scen}`, scen, ws, extra)}`);
+    return finishTurn(h);
+  }
+  const lastUserTexts = (scen: string) => {
+    const req = fake.requests.filter((r) => r.scen === scen).at(-1)!;
+    const last = req.messages.at(-1) as { content: Array<{ type: string; text?: string }> };
+    return last.content.map((b) => (b.type === "text" ? b.text : b.type));
+  };
+
+  test("past the threshold with a large context the nudge follows the results and precedes the reminder; end carries the moved threshold", async () => {
+    const ev = await run("deleg-nudge", { delegation: { inline: 24, next: 25 }, reminder: "REMINDER" });
+    const nudge = delegationNudgeText(25, 150);
+    expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge, "REMINDER"]);
+    const end = ev.at(-1)!;
+    expect(end.delegation).toEqual({ inline: 25, next: 50 });
+    // The conversation handed back keeps the nudge where the model read it.
+    const history = end.history as Array<{ role: string; content: Array<{ type: string; text?: string }> }>;
+    expect(history.at(-2)!.content.some((b) => b.text === nudge)).toBe(true);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("below the minimum context no nudge goes out and the counter looks again 5 calls later", async () => {
+    const ev = await run("deleg-low", { delegation: { inline: 24, next: 25 } });
+    expect(lastUserTexts("deleg-low")).toEqual(["tool_result"]);
+    expect(ev.at(-1)!.delegation).toEqual({ inline: 25, next: 30 });
+  }, 40_000);
+
+  test("a hand-off resets the count for its whole round; writes are not inline work, reads and the shell are", async () => {
+    const ev = await run("deleg-reset", { delegation: { inline: 3, next: 25 } });
+    expect(resultsOf(ev).length).toBe(8);
+    expect(ev.at(-1)!.delegation).toEqual({ inline: 2, next: 25 });
+  }, 40_000);
+
+  test("a spec without a counter gets no nudge and no delegation in end", async () => {
+    const ev = await run("deleg-none", {});
+    expect(lastUserTexts("deleg-none")).toEqual(["tool_result"]);
+    expect("delegation" in ev.at(-1)!).toBe(false);
+  }, 40_000);
+
+  test("a turn that never reaches the API hands the counter back as it came", async () => {
+    const h = startHost();
+    h.send(`t1\t${JSON.stringify({ ...JSON.parse(spec("topic:deleg-nocred")), delegation: { inline: 7, next: 25 } })}`);
+    const ev = await finishTurn(h);
+    expect(ev.map((e) => e.e)).toContain("error");
+    expect(ev.at(-1)!.delegation).toEqual({ inline: 7, next: 25 });
+  }, 40_000);
+});
+
+/**
+ * TOPICS TOOLS (`TOOL_HANDLERS`). The Bun host runs them in-process
+ * (`executeTopicsTool`); the Rust one sends them to the server's
+ * `/api/topics-tools/call`, served here by the real MCP router on a stub that
+ * also plays the session routes the handlers call. The transport differs, so
+ * the expects are about what both share: the session route the handler
+ * reaches (session key and input in it), what the model reads, and a Stop
+ * that reaches the request the tool holds open.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, Topics tools", () => {
+  const TOKEN = "d".repeat(64);
+  const saved = { TOPICS_HOME: process.env.TOPICS_HOME, PORT: process.env.PORT, NO_TLS: process.env.NO_TLS };
+  let fake: FakeAnthropic;
+  let stub: ReturnType<typeof Bun.serve>;
+  let home = "";
+  let png = "";
+  const waits: Array<{ path: string; query: string }> = [];
+  const held: Array<{ aborted: boolean }> = [];
+  const waitFor = (id: string, timeoutMs = 5000) => ({ name: "wait_for_process", input: { process_id: id, timeout_ms: timeoutMs } });
+  beforeAll(async () => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-topics-")));
+    writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: TOKEN, startedAt: "x" }));
+    png = join(home, "shot.png");
+    writeFileSync(png, Buffer.from(PNG_1X1, "base64"));
+    const router = createMcpRouter({
+      json: (b: unknown) => Response.json(b),
+      readJSON: (r: Request) => r.json().catch(() => null),
+      errorResponse: (status: number, message: string) => Response.json({ error: message }, { status }),
+    } as never);
+    stub = Bun.serve({
+      hostname: "127.0.0.1", port: 0, idleTimeout: 60,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/topics-tools/call") return (await router(req, url, url.pathname, req.method))!;
+        if (url.pathname.endsWith("/browser/screenshot")) return Response.json({ path: png, format: "png" });
+        const wait = /\/scripts\/([^/]+)\/wait$/.exec(url.pathname);
+        if (!wait) return Response.json({ error: "no such route" }, { status: 404 });
+        waits.push({ path: url.pathname, query: url.search });
+        if (wait[1] === "bad") return Response.json({ error: "wait exploded" }, { status: 500 });
+        if (wait[1] === "hold") {
+          const entry = { aborted: false };
+          held.push(entry);
+          await new Promise<void>((r) => req.signal.addEventListener("abort", () => { entry.aborted = true; r(); }, { once: true }));
+          return new Response(null, { status: 499 });
+        }
+        return Response.json({ output: "built ok", reason: "exit", offset: 8, waitedMs: 2000, status: "done", exitCode: 0 });
+      },
+    });
+    // The route runs the handlers against this server: its origin and home are the stub's.
+    process.env.TOPICS_HOME = home;
+    process.env.PORT = String(stub.port);
+    process.env.NO_TLS = "1";
+    fake = await startFakeAnthropic({
+      "tt-ok": [{ tools: [waitFor("p1")] }, { text: "waited" }],
+      "tt-err": [{ tools: [waitFor("bad")] }, { text: "saw it fail" }],
+      "tt-profile": [{ tools: [waitFor("p1")] }, { text: "not mine" }],
+      "tt-shot": [{ tools: [{ name: "browser_screenshot", input: { inline: true } }] }, { text: "looked" }],
+      "tt-stop": [{ tools: [waitFor("hold", 60_000)] }, { text: "never" }],
+    });
+  });
+  afterAll(async () => {
+    stub.stop(true);
+    await fake.close();
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+
+  const topicsSpec = (scen: string, profile?: string) => {
+    const key = `topic:${scen}`;
+    const offered = topicsToolSpecs(profile).filter((t) => ["wait_for_process", "browser_screenshot"].includes(t.name));
+    return fullSpec(key, scen, newWorkspace(), {
+      tools: [...FILE_TOOLS, ...offered],
+      topics: { baseUrl: stub.url.origin, sessionKey: key, topicsHome: home, ...(profile ? { profile } : {}) },
+      topicsTools: topicsToolNames(),
+      server: { baseUrl: stub.url.origin, topicsHome: home },
+    });
+  };
+  async function run(scen: string, profile?: string): Promise<Ev[]> {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${topicsSpec(scen, profile)}`);
+    return finishTurn(h);
+  }
+
+  test("the tool reaches the session route with the turn's key and the model's input; its text is the result in the journal and in the history", async () => {
+    const ev = await run("tt-ok");
+    expect(waits.filter((w) => w.path.includes("tt-ok"))).toEqual([{ path: "/api/sessions/topic%3Att-ok/scripts/p1/wait", query: "?timeout_ms=5000" }]);
+    const text = "built ok\n[reason=exit offset=8] finished after 2s · status=done exit=0";
+    expect(resultsOf(ev)[0]).toMatchObject({ r: text });
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+    expect(resultText(lastResults(fake, "tt-ok")[0]!.content)).toBe(text);
+    expect(fake.requests.find((r) => r.scen === "tt-ok")!.toolNames).toContain("wait_for_process");
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("waited");
+  }, 40_000);
+
+  test("a handler that fails, here on an HTTP error of the session route, is an error result the model reads, sent once", async () => {
+    const ev = await run("tt-err");
+    expect(waits.filter((w) => w.path.includes("tt-err")).length).toBe(1);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "HTTP 500: wait exploded", err: true });
+    expect(lastResults(fake, "tt-err")[0]!.is_error).toBe(true);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a tool outside the session profile is refused at run time and never reaches its route", async () => {
+    const ev = await run("tt-profile", "global-orchestrator");
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "tool not available in this session profile: wait_for_process", err: true });
+    expect(waits.filter((w) => w.path.includes("tt-profile"))).toEqual([]);
+  }, 40_000);
+
+  test("browser_screenshot with inline reaches the model as an image block next to the text", async () => {
+    const ev = await run("tt-shot");
+    expect(JSON.parse(String(resultsOf(ev)[0]!.r))).toEqual({ path: png, format: "png" });
+    const content = lastResults(fake, "tt-shot")[0]!.content as Array<{ type: string; source?: { media_type: string } }>;
+    expect(content.map((b) => b.type)).toEqual(["text", "image"]);
+    expect(["image/png", "image/jpeg"]).toContain(content[1]!.source!.media_type);
+  }, 40_000);
+
+  test("a Stop while the tool waits ends the turn aborted at once and closes the request the tool held open", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${topicsSpec("tt-stop")}`);
+    await h.until(() => held.length > 0);
+    const t0 = Date.now();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(ev.map((e) => e.e)).toContain("aborted");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+    await h.until(() => held[0]!.aborted, 5_000);
   }, 40_000);
 });

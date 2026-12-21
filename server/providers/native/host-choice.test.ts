@@ -30,10 +30,16 @@ describe("which turn host runs a turn", () => {
     expect(hostChoice({ tools: [tool("read_file"), tool("todo_write")], mcpTools: [] }, {}, present).poolKey).toBe("native-turn");
   });
 
-  test("Topics tools and a delegation counter keep a turn on Bun", () => {
-    const base = { tools: [tool("read_file")], mcpTools: [] };
-    expect(hostChoice({ ...base, topics: {} as never }, {}, present).poolKey).toBe("native-turn");
-    expect(hostChoice({ ...base, delegation: {} as never }, {}, present).poolKey).toBe("native-turn");
+  test("Topics tools go to Rust when the turn carries their context and lists them; a delegation counter too", () => {
+    const topics = { baseUrl: "http://x", sessionKey: "topic:a" };
+    const spec = { tools: [tool("read_file"), tool("get_goal")], mcpTools: [], topics, topicsTools: ["get_goal", "spawn_agent"], delegation: { inline: 3, next: 25 } };
+    expect(hostChoice(spec, {}, present).poolKey).toBe("native-turn-rust");
+  });
+
+  test("a Topics tool name without the context, or missing from the list, keeps the turn on Bun", () => {
+    const base = { tools: [tool("read_file"), tool("get_goal")], mcpTools: [] };
+    expect(hostChoice({ ...base, topicsTools: ["get_goal"] }, {}, present).poolKey).toBe("native-turn");
+    expect(hostChoice({ ...base, topics: { baseUrl: "http://x", sessionKey: "topic:a" }, topicsTools: ["spawn_agent"] }, {}, present).poolKey).toBe("native-turn");
   });
 
   test("no binary on disk falls back to Bun", () => {
