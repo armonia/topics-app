@@ -16,6 +16,12 @@
  *   - chat C is parked on a question: `waiting`;
  *   - the Board tab says three numbers with no zeros: needs you, working, pending.
  *
+ * Two more surfaces, each with one subject at work and one that waits:
+ *   - the Agents pane: an agent session reading (`working`) and one sitting on
+ *     its wait tool (`pending`), from the server's `stream:action` frame;
+ *   - a project window: a running process's log (`working`, next to Stop) and
+ *     the project's chat waiting on its sub-agent (`pending`).
+ *
  * Mocked at the boundary only: the attention frames on the socket
  * (`routeWebSocket` via `interceptWebSocket`), the stream registry poll
  * (`/api/topics/streaming`), B's live work (`/api/topics/:id/live-work`) and the
@@ -27,10 +33,12 @@ import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
-import { E2E_BASE } from "./helpers/test-server";
+import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
+import { removeTmpDir } from "./helpers/file-project";
 
 hermetic(test);
 test.use({ video: "on" });
@@ -52,6 +60,19 @@ async function sessionKeyOf(page: Page, topicId: string): Promise<string> {
   const key = Object.values(topics).find((t) => t.id === topicId)?.sessionKey;
   expect(key, "the topic has no session key").toBeTruthy();
   return key!;
+}
+
+const WIDTHS = [[1440, 900], [3440, 1440], [768, 1024], [375, 812]] as const;
+
+/**
+ * One frame of the visual proof. The pointer goes to an empty corner first: a
+ * tab under the pointer swaps its signal for its close ring (`index.css`,
+ * `[role='tab']:hover > .tab-slot`), so the tab clicked last would be drawn
+ * with a grey ring instead of its loader.
+ */
+async function shoot(page: Page, width: number, height: number, file: string): Promise<void> {
+  await page.mouse.move(Math.round(width * 0.6), height - 4);
+  await page.screenshot({ path: test.info().outputPath(file), type: "jpeg", quality: 80 });
 }
 
 test("loader states: working, pending and needs-you side by side, the Board tab with its three numbers, the sub-agents strip", async ({ page }) => {
@@ -169,12 +190,15 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await expect(strip.filter({ hasText: "Migrazione" })).toHaveAttribute("data-loader-state", "waiting");
 
     await boardTab.screenshot({ path: test.info().outputPath("loader-states-board-tab-1440.png") });
+    // The active tab, once the pointer leaves it, draws its loader like its sidebar row, not the close ring.
+    await page.mouse.move(900, 896);
+    await expect(tabOf(NAME.pending).locator(".tab-slot-signal")).toHaveCSS("opacity", "1");
     // The frame at the four widths of the visual proof (D20): 1440 first, as it is now.
-    for (const [width, height] of [[1440, 900], [3440, 1440], [768, 1024], [375, 812]] as const) {
+    for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
       // The layout redraws: one of the three loaders is on screen again before the frame.
       await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
-      await page.screenshot({ path: test.info().outputPath(`loader-states-${width}.jpg`), type: "jpeg", quality: 80 });
+      await shoot(page, width, height, `loader-states-${width}.jpg`);
     }
 
     // The board itself: the deferred card's chip and the card waiting on its checks wear the pending loader.
@@ -185,13 +209,152 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const deferredCard = board.locator("[data-task-card]", { hasText: `E2E-Rinviata-${STAMP}` });
     await expect(deferredCard.locator('[data-testid="dispatch-chip"][data-state="waiting"]')).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
     await expect(board.locator("[data-task-card]", { hasText: `E2E-Controlli-${STAMP}` }).getByTestId("card-checks-running")).toHaveAttribute("data-loader-state", "pending");
-    for (const [width, height] of [[1440, 900], [3440, 1440], [768, 1024], [375, 812]] as const) {
+    for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
       await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
-      await page.screenshot({ path: test.info().outputPath(`loader-states-board-${width}.jpg`), type: "jpeg", quality: 80 });
+      await shoot(page, width, height, `loader-states-board-${width}.jpg`);
     }
   } finally {
     for (const c of cards) await page.request.delete(`${E2E_BASE}/api/boards/_none/tasks/${c.id}`).catch(() => {});
     for (const id of ids) await deleteTopic(page.request, id).catch(() => {});
+  }
+});
+
+test("loader states in the Agents pane: a session at work and one waiting on its wait tool", async ({ page }) => {
+  test.setTimeout(120_000);
+  // An always-on agent's sessions are the topics whose folder is the agent's home (`shared/agent-home.ts`).
+  const root = `${canonicalTmpRoot()}/e2e-loader-agents-${STAMP}`;
+  const home = `${root}/.topics/agents/jarvis`;
+  mkdirSync(home, { recursive: true });
+  const ids: string[] = [];
+  try {
+    const atWork = await createTopic(page.request, `E2E-AgenteLavora-${STAMP}`, { projectPath: home });
+    const onWait = await createTopic(page.request, `E2E-AgenteAspetta-${STAMP}`, { projectPath: home });
+    ids.push(atWork.id, onWait.id);
+    const keys = { atWork: await sessionKeyOf(page, atWork.id), onWait: await sessionKeyOf(page, onWait.id) };
+
+    // No real jarvis-channels registry behind the pane: the sessions list is what is under test.
+    await page.route("**/api/agent-config", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ health: { ok: true, text: "ok" }, issues: [], routes: [], agents: [] }),
+    }));
+    await page.route("**/api/agent-channels", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ titles: {} }) }));
+    // A turn open for both: one reads, the other sits on `wait_for_agent`.
+    await page.route("**/api/topics/streaming", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        sessions: [
+          { topicId: atWork.id, sessionKey: keys.atWork, state: "streaming" },
+          { topicId: onWait.id, sessionKey: keys.onWait, state: "streaming" },
+        ],
+      }),
+    }));
+
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+    // Open as tabs: a chat with no tab and no message is not in the window's topic list at all.
+    await resetPaneStore(page.request, [atWork.id, onWait.id]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+
+    await stageAttention(ws, attentionUpdated(`topic:${atWork.id}`, { state: "working" }));
+    await stageAttention(ws, attentionUpdated(`topic:${onWait.id}`, { state: "working" }));
+    // The action of each turn, as the server's global frame says it (`applyActionFrame`).
+    ws.send({ type: "stream:action", topicId: atWork.id, sessionKey: keys.atWork, action: "read" });
+    ws.send({ type: "stream:action", topicId: onWait.id, sessionKey: keys.onWait, action: "wait" });
+
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+    const pane = page.getByTestId("agents-pane");
+    await expect(pane).toBeVisible({ timeout: 15_000 });
+    const sessionOf = (name: string) => pane.getByTestId("agents-session").filter({ hasText: name });
+    await expect(sessionOf(`E2E-AgenteLavora-${STAMP}`).locator('[data-loader-state="working"]')).toBeVisible({ timeout: 15_000 });
+    await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
+    // The session on its wait tool is never drawn as one that writes.
+    await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).locator('[data-loader-state="working"]')).toHaveCount(0);
+
+    for (const [width, height] of WIDTHS) {
+      await page.setViewportSize({ width, height });
+      await expect(pane.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
+      await shoot(page, width, height, `loader-states-agents-${width}.jpg`);
+    }
+  } finally {
+    for (const id of ids) await deleteTopic(page.request, id).catch(() => {});
+    removeTmpDir(root);
+  }
+});
+
+test("loader states in a project window: the process log at work beside a chat that waits on its sub-agent", async ({ page }) => {
+  test.setTimeout(120_000);
+  const created = `${canonicalTmpRoot()}/e2e-loader-process-${STAMP}`;
+  mkdirSync(created, { recursive: true });
+  writeFileSync(`${created}/package.json`, JSON.stringify({ name: "e2e-loader-process" }));
+  const project = realpathSync(created);
+  const ids: string[] = [];
+  try {
+    const chat = await createTopic(page.request, `E2E-ProgettoAspetta-${STAMP}`, { projectPath: project });
+    ids.push(chat.id);
+
+    // A command at work in the project, as the process registry reports it: mocked at
+    // the boundary, because `run_command` needs a POSIX shell and Windows has none.
+    const processId = `e2e-process-${STAMP}`;
+    const startedAt = new Date().toISOString();
+    const proc = {
+      processId, scriptName: "build release", command: "bun run build", projectPath: project, status: "running",
+      pid: 4242, startedAt, ports: [], source: "command", topicId: chat.id,
+    };
+    await page.route((url) => url.pathname === "/api/scripts", (route) => route.fulfill({
+      status: 200, contentType: "application/json", body: JSON.stringify({ scripts: [proc] }),
+    }));
+    // Read from an offset past the two lines, nothing new: the log does not repeat them.
+    await page.route((url) => url.pathname === `/api/scripts/${processId}/output`, (route) => {
+      const from = Number(new URL(route.request().url()).searchParams.get("offset") ?? 0);
+      const output = from > 0 ? "" : "avvio\ncompilo il client\n";
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ output, offset: 2, done: false, status: "running", startedAt }),
+      });
+    });
+
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, project);
+    await seedProjectInnerChats(page.request, project, [chat.id]);
+    await waitForPaneStoreQuiet(page.request);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+
+    // The only project open (the pane store was reset): no path in the selector, a Windows path is all CSS escapes.
+    const win = page.getByTestId("project-window");
+    await expect(win).toHaveCount(1, { timeout: 15_000 });
+    const processes = win.locator('[data-testid="project-sidebar-processes"]');
+    await expect(processes).toBeVisible({ timeout: 10_000 });
+    if ((await processes.getAttribute("aria-expanded")) !== "true") await processes.click();
+
+    // The chat's turn is closed and it waits on a sub-agent: pending.
+    await stageAttention(ws, attentionUpdated(`topic:${chat.id}`, {
+      state: "working",
+      background: [{ id: "sub-1", kind: "subagent", label: "Verifica render", startedAt }],
+    }));
+
+    const row = win.locator(`[data-testid="command-process-row"][data-process-id="${processId}"]`);
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await row.click();
+    await expect(page.getByTestId("process-log-output").last()).toContainText("compilo il client", { timeout: 10_000 });
+    // The log's liveness mark is the working loader, next to its Stop.
+    const log = page.getByTestId("process-log-output").last().locator("..");
+    await expect(log.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-loader-state="pending"]:visible').first()).toBeVisible({ timeout: 15_000 });
+
+    for (const [width, height] of WIDTHS) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
+      await shoot(page, width, height, `loader-states-process-${width}.jpg`);
+    }
+  } finally {
+    for (const id of ids) await deleteTopic(page.request, id).catch(() => {});
+    removeTmpDir(created);
   }
 });
