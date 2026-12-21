@@ -314,6 +314,9 @@ export async function runDetachedTurn(
     // A binary that exists but cannot be executed: the broker acks the spawn
     // with no pid, and the child's error and exit follow.
     if (typeof started.pid !== "number") throw new TurnHostStartError(hostSpawnFailedMessage(bin, "no process was created"));
+    // One line per turn naming the host process: the only trace in the server
+    // log of where a turn ran (the broker logs nothing about its children).
+    console.log(`[native-detached] ${id}: turn host ${bin} pid ${started.pid}`);
     client.write(id, JSON.stringify(spec) + "\n");
     f.armReconnect();
     extra.onStarted?.();
