@@ -8,6 +8,7 @@
 
 mod auth;
 mod bash;
+mod guards;
 mod compaction;
 mod keychain;
 mod retry;

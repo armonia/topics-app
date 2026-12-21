@@ -186,6 +186,14 @@ async fn stream_round(
     Ok(round)
 }
 
+/// The directory a `bash` call runs in: its `cwd` under the workspace, else the workspace.
+fn bash_cwd(input: &Value, workspace: &Path) -> std::path::PathBuf {
+    match input["cwd"].as_str().filter(|c| !c.is_empty()) {
+        Some(c) => tools::absolute_in(workspace, c),
+        None => tools::absolute_in(workspace, "."),
+    }
+}
+
 /// The controls of a turn: a Stop and steered messages, folded as they arrive.
 struct Ctl {
     rx: mpsc::UnboundedReceiver<Control>,
@@ -461,6 +469,8 @@ async fn agent_loop(
     let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
     let session = spec["sessionKey"].as_str().unwrap_or("unknown").to_string();
     let limit = max_iterations();
+    // Paths this turn wrote itself: a later `rm` of them is cleaning its own work.
+    let mut created: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     let mut total = Total::default();
     let mut final_text = String::new();
     let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
@@ -521,8 +531,17 @@ async fn agent_loop(
             for t in tool_uses {
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
+                let mut bash_refused = if name == "bash" {
+                    let cwd = bash_cwd(&t["input"], Path::new(&workspace));
+                    crate::guards::bash_refusal(t["input"]["command"].as_str().unwrap_or(""), &autonomy, &crate::guards::Scope { cwd: &cwd, created: &created })
+                } else {
+                    None
+                };
                 let out = match tools::denied_by_autonomy(name, &autonomy) {
                     Some(reason) => tools::ToolOut { content: reason.to_string(), is_error: true },
+                    None if name == "bash" && bash_refused.is_some() => {
+                        tools::ToolOut { content: bash_refused.take().unwrap_or_default(), is_error: true }
+                    }
                     None if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
                         ctl.cmd_tx = Some(cmd_tx);
@@ -533,6 +552,11 @@ async fn agent_loop(
                     }
                     None => tools::execute(name, &t["input"], Path::new(&workspace), &home),
                 };
+                if !out.is_error && (name == "write_file" || name == "edit_file") {
+                    if let Some(p) = t["input"]["path"].as_str() {
+                        created.insert(tools::absolute_in(Path::new(&workspace), p));
+                    }
+                }
                 emit(if out.is_error {
                     json!({"e":"tool_result","id":id,"r":out.content,"err":true})
                 } else {

@@ -80,6 +80,11 @@ pub fn resolve_in_workspace(workspace: &Path, p: &str) -> Result<PathBuf, String
     safe_path(workspace, p)
 }
 
+/// A path as the tools resolve it: absolute as is, else under the workspace, folded lexically.
+pub fn absolute_in(workspace: &Path, p: &str) -> PathBuf {
+    absolute(p, workspace)
+}
+
 pub fn normalized(p: &Path) -> PathBuf {
     normalize(p)
 }
