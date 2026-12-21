@@ -57,7 +57,8 @@ describe("un'installazione nuova si avvia", () => {
     // Una catena che si applica ma fuori ordine è un database che nasce diverso
     // da quello di chi ha aggiornato: due schemi con lo stesso numero di
     // versione. `check:migrations` guarda i FILE; questo guarda l'elenco
-    // incorporato, che è ciò che gira davvero.
+    // incorporato, che è ciò che gira davvero. Rosso dopo un merge di main:
+    // `bun run scripts/gen-migrations-manifest.ts` lo rimette in ordine.
     const versioni = EMBEDDED_MIGRATIONS.map((m) => m.version);
     const ordinate = [...versioni].sort((a, b) => a - b);
     expect(versioni, "l'elenco incorporato non è in ordine di versione").toEqual(ordinate);
