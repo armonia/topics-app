@@ -16,6 +16,7 @@ use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
 use crate::retry::{self, Action, Attempts, Failure};
 use crate::sse::{Frames, Round, Step};
+use crate::hooks;
 use crate::tools;
 use crate::thinking;
 use futures_util::StreamExt;
@@ -466,6 +467,13 @@ async fn agent_loop(
     }
     let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
     let home = auth::home();
+    // A `session-start` hook speaks once, on the first turn of a session.
+    if hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
+        let start = ctl.pumped(hooks::run(hooks::Event::SessionStart, spec["sessionKey"].as_str().unwrap_or(""), &workspace.to_string_lossy(), None)).await;
+        if let Some(c) = start.additional_context {
+            append_reminder(&mut history, &c);
+        }
+    }
     let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
     let session = spec["sessionKey"].as_str().unwrap_or("unknown").to_string();
     let limit = max_iterations();
@@ -531,27 +539,41 @@ async fn agent_loop(
             for t in tool_uses {
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
-                let mut bash_refused = if name == "bash" {
+                // The verdict comes first: a hook speaks after the permission, never instead of it.
+                let denied: Option<String> = tools::denied_by_autonomy(name, &autonomy).map(str::to_string).or_else(|| {
+                    if name != "bash" {
+                        return None;
+                    }
                     let cwd = bash_cwd(&t["input"], Path::new(&workspace));
                     crate::guards::bash_refusal(t["input"]["command"].as_str().unwrap_or(""), &autonomy, &crate::guards::Scope { cwd: &cwd, created: &created })
+                });
+                let hooked = denied.is_none() && !hooks::is_route_hooked(name);
+                let pre = if hooked {
+                    ctl.pumped(hooks::run(hooks::Event::PreTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await
                 } else {
-                    None
+                    hooks::Outcome::default()
                 };
-                let out = match tools::denied_by_autonomy(name, &autonomy) {
-                    Some(reason) => tools::ToolOut { content: reason.to_string(), is_error: true },
-                    None if name == "bash" && bash_refused.is_some() => {
-                        tools::ToolOut { content: bash_refused.take().unwrap_or_default(), is_error: true }
-                    }
-                    None if name == "bash" => {
+                let input = pre.updated_input.clone().unwrap_or_else(|| t["input"].clone());
+                let mut out = match (&denied, &pre.veto) {
+                    (Some(reason), _) => tools::ToolOut { content: reason.clone(), is_error: true },
+                    (None, Some(reason)) => tools::ToolOut { content: reason.clone(), is_error: true },
+                    (None, None) if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
                         ctl.cmd_tx = Some(cmd_tx);
-                        let work = crate::bash::run(&t["input"], Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
+                        let work = crate::bash::run(&input, Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
                         let out = ctl.pumped(work).await;
                         ctl.cmd_tx = None;
                         tools::ToolOut { content: out.content, is_error: out.is_error }
                     }
-                    None => tools::execute(name, &t["input"], Path::new(&workspace), &home),
+                    (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
                 };
+                // A `post-tool` hook can add a note to the result the model reads.
+                if hooked && pre.veto.is_none() {
+                    let post = ctl.pumped(hooks::run(hooks::Event::PostTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await;
+                    if let Some(c) = post.additional_context {
+                        out.content = format!("{}\n\n{c}", out.content);
+                    }
+                }
                 if !out.is_error && (name == "write_file" || name == "edit_file") {
                     if let Some(p) = t["input"]["path"].as_str() {
                         created.insert(tools::absolute_in(Path::new(&workspace), p));
