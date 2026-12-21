@@ -6,16 +6,15 @@
 //! from "prompt is too long" (`compaction.rs`), and the OAuth renewal before
 //! the turn and after a 401 (`auth.rs`, `keychain.rs`), `bash` (`bash.rs`,
 //! `guards.rs`), `grep`, `glob` (`search.rs`) and `web_fetch` (`web.rs`), the
-//! lifecycle hooks (`hooks.rs`), MCP calls and the Topics tools through the
-//! server and the sub-agent tool profile (`mcp.rs`), images (`images.rs`: read_file, the
-//! history budget, the strip after a 413), and the delegation counter with
-//! its nudge (`delegation.rs`), the prompt-cache marks (`cache.rs`) and the
-//! deferral of MCP schemas behind `tool_search` (`deferral.rs`).
-//! NOT ported: history repair, the image share of the token
-//! estimate, the rm guard's shell parser (only its floor), the live-checkout branch guard,
-//! resuming a round cut by `max_tokens`, and the throttled partial
-//! `tool_args`. The server routes here only a turn none of that can touch
-//! (`hostChoice` in `detached-turn.ts`).
+//! lifecycle hooks (`hooks.rs`), MCP calls, the Topics tools and `skill` through the
+//! server and the sub-agent tool profile (`mcp.rs`), `todo_write`, images (`images.rs`:
+//! read_file, the history budget, the strip after a 413), the delegation counter with
+//! its nudge (`delegation.rs`), the prompt-cache marks (`cache.rs`) and the deferral
+//! of MCP schemas behind `tool_search` (`deferral.rs`). NOT ported: history repair,
+//! the image share of the token estimate, the rm guard's shell parser (only its
+//! floor), the live-checkout branch guard, resuming a round cut by `max_tokens`, and
+//! the throttled partial `tool_args`. The server sends every turn here once the
+//! binary exists (`hostChoice` in `detached-turn.ts`).
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
@@ -601,6 +600,10 @@ async fn agent_loop(
                         let work = crate::mcp::call_topics(spec, name, &input, ctl.abort_tx.subscribe());
                         let out = ctl.pumped(work).await;
                         tools::ToolOut { images: out.images, ..tools::ToolOut::new(out.content, out.is_error) }
+                    }
+                    (None, None) if name == "skill" => {
+                        let out = ctl.pumped(crate::mcp::load_skill(spec, &input, ctl.abort_tx.subscribe())).await;
+                        tools::ToolOut::new(out.content, out.is_error)
                     }
                     (None, None) if name == "grep" => {
                         let work = crate::search::grep(&input, Path::new(&workspace), &home, ctl.abort_tx.subscribe());

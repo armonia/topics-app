@@ -21,6 +21,12 @@
 //! `images: [{ mediaType, data, label }]` and reach the model as image blocks.
 //! Closing the request stops the tool on the server.
 //!
+//! `skill` reads the user's skill folders through the server too, at `POST
+//! <server.baseUrl>/api/skills/load`, body `{ name, cwd }` (the model's `name`
+//! as it came, `cwd` the workspace): the name gate of `slash-command-source.ts`
+//! stays in one place, and the server answers with the Bun host's own
+//! `loadSkill`.
+//!
 //! The deferral of MCP schemas behind `tool_search` lives in `deferral.rs`.
 
 use base64::Engine;
@@ -148,6 +154,15 @@ pub async fn call_topics(spec: &Value, name: &str, input: &Value, abort: watch::
         body["profile"] = json!(profile);
     }
     post(spec, "/api/topics-tools/call", "Topics tool call", name, body, abort).await
+}
+
+/// `skill` through the server: the model's `name` untouched (absent stays absent), the workspace as `cwd`.
+pub async fn load_skill(spec: &Value, input: &Value, abort: watch::Receiver<Option<String>>) -> McpOut {
+    let mut body = json!({"cwd": spec["workspace"]});
+    if let Some(name) = input.get("name") {
+        body["name"] = name.clone();
+    }
+    post(spec, "/api/skills/load", "skill load", "skill", body, abort).await
 }
 
 /// A tool call to the server at `path`, retried only while it provably never left.

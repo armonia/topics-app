@@ -231,7 +231,7 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
  * TOOL TURNS. The loop (round, tool call, result, next round), the file tools,
  * the permission gate, steer at a round boundary and the retry of a failed
  * round: the same cases run against the Bun host and the Rust one. The turn
- * carries only the tools the Rust host runs (`RUST_TOOLS` in `detached-turn.ts`).
+ * carries the file tools only.
  */
 const FILE_TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file"].includes(t.name));
 
@@ -1873,7 +1873,7 @@ describe("turn host pool protocol, prompt cache", () => {
     expect(history[0]).toEqual({ role: "user", content: [{ type: "text", text: "SCEN:cache-marks" }] });
     expect(cacheMarks(history)).toEqual([["[2].content[0]", MARK]]);
     const warm = end.warm as Record<string, unknown>;
-    expect({ ...warm, tools: undefined }).toEqual({ model: "claude-sonnet-5-5[1m]", effort: null, maxTokens: 2_000, system: "Answer briefly.", tools: undefined });
+    expect({ ...warm, tools: undefined } as Record<string, unknown>).toEqual({ model: "claude-sonnet-5-5[1m]", effort: null, maxTokens: 2_000, system: "Answer briefly.", tools: undefined });
     expect(cacheMarks(warm.tools)).toEqual([["[2]", MARK]]);
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -1970,7 +1970,7 @@ describe("turn host pool protocol, MCP schemas deferred behind tool_search", () 
     expect(searchTool.description.endsWith("Deferred tools:\nmcp__srv__echo\nmcp__srv__mount")).toBe(true);
     const id = ((reqs[1]!.body.messages as AgentMessage[])[1]!.content as Array<{ id: string }>)[0]!.id;
     const reference = { type: "tool_result", tool_use_id: id, content: [{ type: "tool_reference", tool_name: "mcp__srv__echo" }] };
-    expect((reqs[1]!.body.messages as AgentMessage[])[2]!.content).toEqual([{ ...reference, cache_control: MARK }]);
+    expect((reqs[1]!.body.messages as AgentMessage[])[2]!.content as unknown).toEqual([{ ...reference, cache_control: MARK }]);
     expect((reqs[2]!.body.messages as AgentMessage[])[2]!.content).toEqual([reference]);
     expect(resultsOf(ev).map((r) => [r.r, r.err])).toEqual([["Loaded 1 tool(s): mcp__srv__echo", undefined], ["echo: hi", undefined]]);
     // The keep-alive's list is the spec's own, and the mark the requests put on `tool_search` is not on it.
@@ -2026,5 +2026,125 @@ describe("turn host pool protocol, MCP schemas deferred behind tool_search", () 
       "No deferred tool matches \"+nothing\". Deferred tools:\nmcp__srv__echo\nmcp__srv__mount\nmcp__exa__web_search_exa",
     ]);
     expect(JSON.stringify(reqs[1]!.body.tools)).toBe(bunTools([FILE_TOOLS.find((t) => t.name === "read_file"), ECHO, MOUNT, WEB_SEARCH], reqs[1]!.body.messages));
+  }, 40_000);
+});
+
+/**
+ * TODO_WRITE AND SKILL. `todo_write` writes nothing: it validates the list and
+ * answers a tally, and `ask` mode lets it through. `skill` reads a skill from
+ * the user's folders: the Bun host in-process (`loadSkill`, its own HOME), the
+ * Rust one through the server's `/api/skills/load`, served here by the real MCP
+ * router with a scratch home. Both homes hold the same skills, never the
+ * user's real ones, so the expects are the same bytes on both hosts.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, todo_write and skill", () => {
+  const TOKEN = "e".repeat(64);
+  const BODY = "# Demo\n\nFollow these steps.\n";
+  const BIG = "s".repeat(70_000);
+  const writeSkills = (home: string) => {
+    for (const [name, body] of [["demo", BODY], ["big", BIG]] as const) {
+      mkdirSync(join(home, ".agents", "skills", name), { recursive: true });
+      writeFileSync(join(home, ".agents", "skills", name, "SKILL.md"), body);
+    }
+  };
+  const [todo, skill] = [(todos: unknown) => ({ name: "todo_write", input: { todos } }), (name: unknown) => ({ name: "skill", input: { name } })];
+  const OFFER = CODING_TOOLS.filter((t) => ["todo_write", "skill"].includes(t.name));
+  let fake: FakeAnthropic;
+  let stub: ReturnType<typeof Bun.serve>;
+  let topicsHome = "";
+  const savedHome = process.env.TOPICS_HOME;
+  beforeAll(async () => {
+    topicsHome = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-skill-")));
+    writeFileSync(join(topicsHome, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: TOKEN, startedAt: "x" }));
+    // The route checks the daemon token of this home, the one the Rust host reads it from.
+    process.env.TOPICS_HOME = topicsHome;
+    const skillHome = join(topicsHome, "home");
+    writeSkills(skillHome);
+    const router = createMcpRouter({
+      json: (b: unknown) => Response.json(b),
+      readJSON: (r: Request) => r.json().catch(() => null),
+      errorResponse: (status: number, message: string) => Response.json({ error: message }, { status }),
+    } as never, { home: skillHome });
+    stub = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/skills/load") return (await router(req, url, url.pathname, req.method))!;
+        return Response.json({ error: "no such route" }, { status: 404 });
+      },
+    });
+    fake = await startFakeAnthropic({
+      "todo-ok": [{
+        tools: [
+          todo([{ content: " Add the endpoint ", status: "completed", activeForm: "Adding" }, { content: "Test it", status: "in_progress" }, { content: "Ship", status: "pending" }]),
+          todo([{ content: "a", status: "in_progress" }, { content: "b", status: "in_progress" }]),
+        ],
+      }, { text: "planned" }],
+      "todo-bad": [{ tools: [todo([]), todo("nope"), todo([{ content: "  ", status: "pending" }]), todo([{ content: "x", status: "done" }]), todo([{ content: "y" }])] }, { text: "fixed" }],
+      "skill-ok": [{ tools: [skill("demo")] }, { text: "loaded" }],
+      "skill-bad": [{ tools: [skill("nope"), skill("../../etc/passwd"), skill(""), { name: "skill", input: {} }] }, { text: "unknown" }],
+      "skill-big": [{ tools: [skill("big")] }, { text: "long" }],
+      "plan-ask": [{ tools: [todo([{ content: "Read", status: "pending" }]), skill("demo")] }, { text: "asked" }],
+    });
+  });
+  afterAll(async () => {
+    stub.stop(true);
+    await fake.close();
+    if (savedHome === undefined) delete process.env.TOPICS_HOME; else process.env.TOPICS_HOME = savedHome;
+  });
+
+  async function run(scen: string, extra: Record<string, unknown> = {}): Promise<Ev[]> {
+    const h = startHost({ fakeApi: fake, prepare: writeSkills });
+    h.send(`t1\t${toolSpec(`topic:${scen}`, scen, newWorkspace(), { tools: OFFER, server: { baseUrl: stub.url.origin, topicsHome }, ...extra })}`);
+    return finishTurn(h);
+  }
+  const pairs = (ev: Ev[]) => resultsOf(ev).map((r) => [r.r, r.err ?? false]);
+
+  test("todo_write answers the tally, says two steps in progress and refuses nothing for it", async () => {
+    const ev = await run("todo-ok");
+    expect(pairs(ev)).toEqual([
+      ["plan updated: 1 done, 1 in progress, 1 pending, 3 total", false],
+      ["plan updated: 0 done, 2 in progress (2 at once: keep one), 0 pending, 2 total", false],
+    ]);
+    expect(resultText(lastResults(fake, "todo-ok")[0]!.content)).toBe("plan updated: 1 done, 1 in progress, 1 pending, 3 total");
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("planned");
+  }, 40_000);
+
+  test("todo_write refuses a list that would render as an empty card, with the reason the model reads", async () => {
+    const ev = await run("todo-bad");
+    expect(pairs(ev)).toEqual([
+      ["`todos` must be a non-empty array of {content, status}", true],
+      ["`todos` must be a non-empty array of {content, status}", true],
+      ["every todo needs a non-empty `content`", true],
+      ["unknown status \"done\" for \"x\": use pending, in_progress or completed", true],
+      ["unknown status \"\" for \"y\": use pending, in_progress or completed", true],
+    ]);
+    expect(lastResults(fake, "todo-bad").every((b) => b.is_error === true)).toBe(true);
+  }, 40_000);
+
+  test("skill answers the skill's body as written", async () => {
+    const ev = await run("skill-ok");
+    expect(pairs(ev)).toEqual([[BODY, false]]);
+    expect(resultText(lastResults(fake, "skill-ok")[0]!.content)).toBe(BODY);
+  }, 40_000);
+
+  test("an unknown name, a path and a missing name are the same refusal, naming what came", async () => {
+    const ev = await run("skill-bad");
+    const refusal = (name: string) => [`skill sconosciuta: ${name}. Usa solo i nomi elencati nel prompt di sistema.`, true];
+    expect(pairs(ev)).toEqual([refusal("nope"), refusal("../../etc/passwd"), refusal(""), refusal("undefined")]);
+  }, 40_000);
+
+  test("a long skill is cut at 60000 characters with the count of what fell out", async () => {
+    const ev = await run("skill-big");
+    expect(pairs(ev)).toEqual([[`${"s".repeat(60_000)}\n\n[...troncato: altri 10000 caratteri]`, false]]);
+  }, 40_000);
+
+  test("in ask mode todo_write runs and skill is refused", async () => {
+    const ev = await run("plan-ask", { autonomy: "ask" });
+    const [plan, refused] = pairs(ev);
+    expect(plan).toEqual(["plan updated: 0 done, 0 in progress, 1 pending, 1 total", false]);
+    expect([String(refused![0]).includes("chiedi prima"), refused![1]]).toEqual([true, true]);
   }, 40_000);
 });
