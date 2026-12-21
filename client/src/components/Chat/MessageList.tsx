@@ -246,6 +246,8 @@ interface MessageListProps {
   footerStrips?: ReactNode;
 }
 
+const JUMP_BUTTON_BAND_PX = 48;
+
 export function MessageList({
   isMobile,
   topic,
@@ -395,11 +397,13 @@ export function MessageList({
    * non ancora misurata): un `undefined` lascia lo scroller esattamente com'era.
    */
   const scrollerStyle = useMemo(() => {
-    const band = Math.round(inputAreaHeight);
+    // While the jump-to-bottom button is up, its row (button + margins) is part
+    // of the band: no readable text runs under it (CHAT-USAB-16).
+    const band = Math.round(inputAreaHeight) + (isScrolledUp ? JUMP_BUTTON_BAND_PX + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0) : 0);
     if (composerCentered || band <= 0) return { height: '100%' };
     const mask = `linear-gradient(to bottom, #000 0, #000 calc(100% - ${band + INK_FADE_RAMP_PX}px), transparent calc(100% - ${band}px))`;
     return { height: '100%', maskImage: mask, WebkitMaskImage: mask };
-  }, [inputAreaHeight, composerCentered]);
+  }, [inputAreaHeight, composerCentered, isScrolledUp, _currentStreaming]);
 
   // What the Footer draws (`ChatFooterContext`). None of it changes per
   // streaming token: the queue comes from `useChatQueue`, which keeps the same

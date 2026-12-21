@@ -128,7 +128,7 @@ describe('ReasoningRow with a translation', () => {
     expect(html).toContain('data-translated="true"');
     expect(html).toContain('reasoning-original-toggle');
     // The count in the header is the original text's: translating changes no number the row shows.
-    expect(html).toContain(`(${(ONE.length + 1 + TWO.length).toLocaleString()} chars)`);
+    expect(html).toContain(`(${(ONE.length + 1 + TWO.length).toLocaleString()} caratteri)`);
     resetReasoningTranslations();
   });
 });

@@ -129,7 +129,7 @@ test.describe("the end of a turn moves nothing, in the window that sent it and i
     const sender = await framesOf(page);
     const second = await framesOf(viewer);
     await expect(page.getByTestId("chat-streaming-indicator")).toHaveCount(0);
-    await expect(live.getByTestId("reasoning-row")).toContainText(`${REASONING.length} chars`);
+    await expect(live.getByTestId("reasoning-row")).toContainText(`${REASONING.length} caratteri`);
     judge("sender", sender, { row: true });
     judge("second window", second, { row: true });
     await viewer.close();
