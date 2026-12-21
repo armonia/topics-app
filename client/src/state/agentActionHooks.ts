@@ -161,10 +161,10 @@ export function useTopicLoaderState(topicId: string | undefined): LoaderState | 
 
 /** The loader state of a terminal: its pty or phase produces, or its closed turn waits on its tasks. */
 export function useTerminalLoaderState(sessionId: string | undefined): LoaderState | null {
-  const { producing, pending } = useTerminalWork(sessionId);
+  const { active, pending } = useTerminalWork(sessionId);
   const action = useTerminalAction(sessionId);
-  const toolWait = producing && action === 'wait';
-  return loaderStateFor({ inProgress: producing && !toolWait, waiting: false, pending: pending || toolWait });
+  const toolWait = active && action === 'wait';
+  return loaderStateFor({ inProgress: active && !toolWait, waiting: false, pending: pending || toolWait });
 }
 
 /**
@@ -174,11 +174,11 @@ export function useTerminalLoaderState(sessionId: string | undefined): LoaderSta
  * work makes it pending.
  */
 export function useProjectLoaderState(projectPath: string | undefined): LoaderState | null {
-  const { producing, pending } = useProjectWork(projectPath);
+  const { active, pending } = useProjectWork(projectPath);
   const waiting = useProjectAwaitingInput(projectPath);
-  const anyProduces = useAgentActionStore(useCallback((s: { actions: ReadonlyMap<string, ActionEntry> }) => {
-    if (!producing) return false;
-    return producing.split('\n').some((key) => s.actions.get(key)?.action !== 'wait');
-  }, [producing]));
-  return loaderStateFor({ inProgress: anyProduces, waiting, pending: pending || (producing !== '' && !anyProduces) });
+  const anyBusy = useAgentActionStore(useCallback((s: { actions: ReadonlyMap<string, ActionEntry> }) => {
+    if (!active) return false;
+    return active.split('\n').some((key) => s.actions.get(key)?.action !== 'wait');
+  }, [active]));
+  return loaderStateFor({ inProgress: anyBusy, waiting, pending: pending || (active !== '' && !anyBusy) });
 }

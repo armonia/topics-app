@@ -154,7 +154,7 @@ describe("waitingOnOf: what a chat with no turn open waits for (BGVIS-10)", () =
   });
 });
 
-describe("projectWorkFrom: the closed folder's loader, split into producing and pending (BGVIS-10)", () => {
+describe("projectWorkFrom: the closed folder's loader, split into active and pending (BGVIS-10)", () => {
   const bgRow = (subject: string) => ({
     subject, state: "working" as const, reason: null, outcome: null, detail: null, since: "", epoch: 0, seenEpoch: 0,
     lit: false, unread: 0, turnUnseen: false, lastTurnAt: null, background: [{ id: "b", kind: "bash", label: "x", startedAt: "" }],
@@ -168,11 +168,11 @@ describe("projectWorkFrom: the closed folder's loader, split into producing and 
       c: { id: "c", projectPath: "/q" },
     } as unknown as Record<string, Topic>;
     const rows = new Map(["topic:a", "topic:c", "topic:gone"].map((s) => [s, bgRow(s)]));
-    expect(projectWorkFrom("/p", topics, [], quiet, rows)).toEqual({ producing: [], pending: true });
-    expect(projectWorkFrom("/p", topics, [], { ...quiet, live: new Set(["b"]) }, rows)).toEqual({ producing: ["b"], pending: true });
+    expect(projectWorkFrom("/p", topics, [], quiet, rows)).toEqual({ active: [], pending: true });
+    expect(projectWorkFrom("/p", topics, [], { ...quiet, live: new Set(["b"]) }, rows)).toEqual({ active: ["b"], pending: true });
     // The child mid reply is not counted twice as waiting.
-    expect(projectWorkFrom("/q", topics, [], { ...quiet, hydrated: new Set(["c"]) }, rows)).toEqual({ producing: ["c"], pending: false });
-    expect(projectWorkFrom("/none", topics, [], quiet, rows)).toEqual({ producing: [], pending: false });
+    expect(projectWorkFrom("/q", topics, [], { ...quiet, hydrated: new Set(["c"]) }, rows)).toEqual({ active: ["c"], pending: false });
+    expect(projectWorkFrom("/none", topics, [], quiet, rows)).toEqual({ active: [], pending: false });
   });
 
   test("an archived chat does not light the folder: no row, no tab and no agent row would name it", () => {
@@ -192,6 +192,6 @@ describe("projectWorkFrom: the closed folder's loader, split into producing and 
       { id: "cc", type: "claude-code", cwd: "/p/sub" },
     ] as unknown as Parameters<typeof projectWorkFrom>[2];
     const busy = { ...quiet, term: new Set(["sh", "cc"]) };
-    expect(projectWorkFrom("/p", {}, terms, busy, new Map())).toEqual({ producing: ["cc"], pending: false });
+    expect(projectWorkFrom("/p", {}, terms, busy, new Map())).toEqual({ active: ["cc"], pending: false });
   });
 });
