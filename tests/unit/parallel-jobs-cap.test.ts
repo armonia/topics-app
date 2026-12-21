@@ -1,3 +1,7 @@
+/**
+ * @covers GATE-05
+ * PARALLEL_JOBS caps how many pieces scripts/parallel.ts runs at once.
+ */
 import { expect, test } from "bun:test";
 import { resolveJobs, runAll } from "../../scripts/parallel.ts";
 
