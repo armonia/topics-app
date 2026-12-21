@@ -6,12 +6,14 @@ import { PermissionPolicySection } from './PermissionPolicySection';
 export function ToolsSection() {
   return (
     <div data-testid="settings-tools" className="space-y-6">
-      <PermissionPolicySection />
-      <div className="border-t border-app-border pt-5">
+      <div>
         <McpFleetPanel />
       </div>
       <div className="border-t border-app-border pt-5">
         <PermissionsSection />
+      </div>
+      <div className="border-t border-app-border pt-5">
+        <PermissionPolicySection />
       </div>
     </div>
   );
