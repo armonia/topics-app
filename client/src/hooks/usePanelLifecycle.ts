@@ -755,9 +755,15 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // workspace stays a loose tab (never a phantom project).
         if (opensAsProjectPane(topic)) {
           const paneId = createPaneId('project', topic.projectPath!);
+          if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
+          // A project tab the user closed (durable tombstone, pane not
+          // registered) stays closed when a new chat appears in it: the chat
+          // shows in the sidebar. Every click route registers the pane first,
+          // which retracts the tombstone, so a click always reopens.
+          const paneState = usePaneStore.getState();
+          if (paneState.tombstones?.[paneId] && !paneState.panes[paneId]) return false;
           projectPanePaths.set(paneId, topic.projectPath!);
           if (!projectPanesToAdd.includes(paneId)) projectPanesToAdd.push(paneId);
-          if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           return false;
         }
         return true;
