@@ -94,8 +94,9 @@ export function boardRowCounts(
  *   working   a card in progress (its agent at work, or no wait known): the working loader
  *   pending   a card waiting on something that is not you: in Todo deferred on
  *             a condition (`dispatch_state = waiting`), or past its agent and
- *             waiting on its checks (`checks_state = running`) or the land
- *             queue (`landIntent`): the pending loader
+ *             waiting on its checks (`checks_state = running`): the pending
+ *             loader. The land queue is not here: the global feed drops
+ *             its land intent (`FEED_OMITTED_TASK_FIELDS`), so no count can read it
  *
  * Order is the order of what you would act on first; zeros are left out, so a
  * board with nothing open shows nothing.
@@ -109,7 +110,7 @@ export interface WorkCount {
 
 export const WORK_COUNT_ORDER: readonly WorkCountKind[] = ['needsYou', 'working', 'pending'];
 
-type WorkCard = Pick<BoardTask, 'status' | 'dispatchState' | 'checksState' | 'landIntent' | 'waitOnPerson'>;
+type WorkCard = Pick<BoardTask, 'status' | 'dispatchState' | 'checksState' | 'waitOnPerson'>;
 
 /** Whether one card works, waits on something that is not you, or neither. */
 export function cardWorkKind(t: WorkCard): 'working' | 'pending' | null {
@@ -118,7 +119,7 @@ export function cardWorkKind(t: WorkCard): 'working' | 'pending' | null {
   if (t.status === 'in_progress' && agent) return 'working';
   // The CI phase is a review card that does not wait on a person (`waitOnPerson`).
   const pastAgent = t.status === 'in_progress' || (t.status === 'review' && !t.waitOnPerson);
-  if (pastAgent && !agent && (t.checksState === 'running' || !!t.landIntent)) return 'pending';
+  if (pastAgent && !agent && t.checksState === 'running') return 'pending';
   // In progress with no wait known: the column says it is being worked on, and
   // a card does not sit there without an agent for long (`boardOrder` refuses
   // the move by hand). Counted as work, as the column always was.

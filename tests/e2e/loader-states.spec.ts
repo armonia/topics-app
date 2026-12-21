@@ -165,12 +165,12 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await expect(awaitingRow.locator("canvas")).toHaveCount(1);
     await expect(strip.filter({ hasText: "Migrazione" })).toHaveAttribute("data-loader-state", "waiting");
 
-    await page.waitForTimeout(1500);
     await page.screenshot({ path: test.info().outputPath("loader-states-1440.png") });
     await boardTab.screenshot({ path: test.info().outputPath("loader-states-board-tab-1440.png") });
 
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.waitForTimeout(1500);
+    // The phone layout redraws: one of the three loaders is on screen again before the frame.
+    await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: test.info().outputPath("loader-states-375.png") });
   } finally {
     for (const c of cards) await page.request.delete(`${E2E_BASE}/api/boards/_none/tasks/${c.id}`).catch(() => {});
