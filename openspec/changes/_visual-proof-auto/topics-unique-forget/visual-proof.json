@@ -48,5 +48,25 @@
       "3440": "loader-states-board-3440.jpg"
     },
     "reference": "loader-states-board-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentsPane.tsx",
+    "widths": {
+      "375": "loader-states-agents-375.jpg",
+      "768": "loader-states-agents-768.jpg",
+      "1440": "loader-states-agents-1440.jpg",
+      "3440": "loader-states-agents-3440.jpg"
+    },
+    "reference": "loader-states-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/ProcessLogPane.tsx",
+    "widths": {
+      "375": "loader-states-process-375.jpg",
+      "768": "loader-states-process-768.jpg",
+      "1440": "loader-states-process-1440.jpg",
+      "3440": "loader-states-process-3440.jpg"
+    },
+    "reference": "loader-states-process-1440.jpg"
   }
 ]
