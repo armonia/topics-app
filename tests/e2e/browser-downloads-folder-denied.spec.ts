@@ -115,12 +115,20 @@ async function openDownloadsList(page: Page): Promise<Locator> {
     await dots.click();
     await expect(tabSheet(page)).toBeVisible({ timeout: 5_000 });
   }
-  // The list lives in the Tools level. Opened straight: walking the levels in
-  // order leaves Page open, and on a phone its panel covers the Tools row.
-  if (!(await menu.count())) {
+  // The list lives in the Tools level. Opened from the dots with a download in
+  // it, the sheet asks the list to open itself ONE TASK after it mounts: clicking
+  // its row before that lands would toggle it shut again, so give the request
+  // time to land first and click only when the list is still not open.
+  if (!(await phoneTitle.count())) {
+    await menu.waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
+  }
+  if (!(await menu.isVisible())) {
+    // Opened straight: walking the levels in order leaves Page open, and on a
+    // phone its panel covers the Tools row.
     const tools = page.getByTestId("tab-sheet-level-tools-menu");
     const level = (await tools.isVisible()) ? tools : await openSheetLevel(page, "tools");
-    await level.getByTestId("browser-tab-downloads").click();
+    const row = level.getByTestId("browser-tab-downloads");
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   }
   await expect(menu).toBeVisible({ timeout: 5_000 });
   return menu;
