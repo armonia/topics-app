@@ -133,6 +133,15 @@ describe("un land fallito dice perche', e non lascia la card in done", () => {
     expect(r).toEqual([]);
   });
 
+  test("un land in attesa lascia UNA riga sulla card per motivo, non una a ogni giro (21/12, card bab67915)", async () => {
+    const { id, db: d, rt } = await landSkipping("pull-request-waiting-ci");
+    const lines = () => createTaskService(d).get(id)!.comments.filter((c) => c.content.startsWith("Land in attesa: non so quali commit siano suoi"));
+    expect(lines().length).toBe(1);
+    await call(rt, "POST", `/api/boards/pX/tasks/${id}/land`, {});
+    await new Promise((res) => setTimeout(res, 20));
+    expect(lines().length).toBe(1);
+  });
+
   /**
    * The third face of the same defect, measured 12/08 on `ee5ebbb4`: the card
    * DECLARED a branch (`delivery_branch`, and it existed) but the land could

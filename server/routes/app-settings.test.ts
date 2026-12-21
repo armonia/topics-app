@@ -732,11 +732,11 @@ describe("the folders agents may delete are the person's (card 047a51be)", () =>
   }
 
   test("adding a folder unsigned is 403 and keeps the list, signed passes, narrowing and clearing are free", async () => {
-    expect(await gated({ agentDeletableFolders: "/srv/offload" })).toBe(403);
+    expect(await gated({ agentDeletableFolders: "/mnt/scratch" })).toBe(403);
     expect(getAppSettings().agentDeletableFolders).toBeNull();
-    expect(await gated({ agentDeletableFolders: "/srv/offload\n/var/tmp/x" }, true)).toBe(200);
-    expect(getAppSettings().agentDeletableFolders).toBe("/srv/offload\n/var/tmp/x");
-    expect(await gated({ agentDeletableFolders: "/srv/offload" })).toBe(200);
+    expect(await gated({ agentDeletableFolders: "/mnt/scratch\n/var/tmp/x" }, true)).toBe(200);
+    expect(getAppSettings().agentDeletableFolders).toBe("/mnt/scratch\n/var/tmp/x");
+    expect(await gated({ agentDeletableFolders: "/mnt/scratch" })).toBe(200);
     expect(await gated({ agentDeletableFolders: null })).toBe(200);
     expect(getAppSettings().agentDeletableFolders).toBeNull();
   });

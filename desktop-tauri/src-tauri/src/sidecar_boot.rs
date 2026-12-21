@@ -2818,6 +2818,31 @@ mod contaminated_marker_cold_boot_tests {
         std::net::TcpListener::bind((host.host(), port)).expect("bind loopback")
     }
 
+    /// `None` when the host has no such loopback (a container or CI runner without
+    /// IPv6 answers `AddrNotAvailable` on `::1`). Any other error is a real failure.
+    fn bound_or_absent(res: std::io::Result<std::net::TcpListener>) -> Option<std::net::TcpListener> {
+        match res {
+            Ok(l) => Some(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrNotAvailable => None,
+            Err(e) => panic!("bind loopback: {e}"),
+        }
+    }
+
+    /// The IPv6 listener of a two-family test, or `None` to skip it on a host
+    /// without `::1` (the environment, not the code under test, is what is missing).
+    fn try_bind_v6(port: u16) -> Option<std::net::TcpListener> {
+        bound_or_absent(std::net::TcpListener::bind((Loopback::V6.host(), port)))
+    }
+
+    #[test]
+    fn a_host_without_ipv6_loopback_skips_instead_of_failing() {
+        let absent = std::io::Error::from_raw_os_error(99); // EADDRNOTAVAIL on Linux
+        let simulated = Err(std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, absent));
+        assert!(bound_or_absent(simulated).is_none());
+        let v4 = bound_or_absent(std::net::TcpListener::bind((Loopback::V4.host(), 0)));
+        assert!(v4.is_some());
+    }
+
     /// A FOREIGN process that answers 200 text/html for every path. The listener
     /// is bound HERE, by the caller, and only then handed to the thread: binding
     /// inside the thread meant two tests racing for the same "free" port, and a
@@ -2942,7 +2967,11 @@ mod contaminated_marker_cold_boot_tests {
             let squatted = bind_loopback(Loopback::V4, 0);
             let port = squatted.local_addr().unwrap().port();
             let _stranger = start_single_connection_stranger(squatted);
-            let _daemon = start_fake_daemon(bind_loopback(Loopback::V6, port));
+            let Some(v6_listener) = try_bind_v6(port) else {
+                eprintln!("skip: no IPv6 loopback on this host");
+                return;
+            };
+            let _daemon = start_fake_daemon(v6_listener);
             for _ in 0..50 {
                 if std::net::TcpStream::connect(("::1", port)).is_ok() {
                     break;
@@ -2993,7 +3022,11 @@ mod contaminated_marker_cold_boot_tests {
             // THE COEXISTENCE ITSELF: the same port, bound a second time on IPv6
             // while IPv4 is held. If this bind failed the reproduction would be
             // impossible, so the test asserts it by unwrapping.
-            let _daemon = start_fake_daemon(bind_loopback(Loopback::V6, port));
+            let Some(v6_listener) = try_bind_v6(port) else {
+                eprintln!("skip: no IPv6 loopback on this host");
+                return;
+            };
+            let _daemon = start_fake_daemon(v6_listener);
             for _ in 0..50 {
                 if std::net::TcpStream::connect(("::1", port)).is_ok() {
                     break;
