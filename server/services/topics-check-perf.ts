@@ -129,9 +129,9 @@ export async function readLogTail(path: string, now: number, windowMs = 24 * 3_6
     const floor = Math.max(0, size - MAX_TAIL_BYTES);
     while (end > floor) {
       const start = Math.max(floor, end - CHUNK);
-      const chunkBuf = Buffer.allocUnsafe(end - start);
-      const n = readSync(fd, chunkBuf, 0, chunkBuf.length, start);
-      const text = chunkBuf.toString("utf8", 0, n) + carry;
+      const chunkBytes = Buffer.allocUnsafe(end - start);
+      const n = readSync(fd, chunkBytes, 0, chunkBytes.length, start);
+      const text = chunkBytes.toString("utf8", 0, n) + carry;
       const nl = start > floor ? text.indexOf("\n") : -1;
       carry = nl >= 0 ? text.slice(0, nl) : "";
       const body = nl >= 0 ? text.slice(nl + 1) : text;
