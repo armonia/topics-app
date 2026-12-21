@@ -235,4 +235,43 @@ test.describe("Open question pinned in chat", () => {
     await expect(page.getByTestId("open-question")).toHaveCount(0);
     expect(sent.at(-1)).toContain("EU");
   });
+
+  /** @covers OPENQ-08 */
+  test("a withdrawal that beats the chat's first read leaves the strip empty without a reload", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-08" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
+    const posed = await request.post(base, { data: { question: "Which road should I take?", options: [{ label: "A" }, { label: "B" }] } });
+    expect(posed.status()).toBe(201);
+    const { id } = (await posed.json()).question as { id: string };
+
+    // The chat's first read is held on the wire with the list as it was before
+    // the withdrawal (card 553cbd7d): it answers only after the empty frame.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let readStarted!: () => void;
+    const started = new Promise<void>((r) => { readStarted = r; });
+    await page.route(new RegExp(`/api/topics/${topicId}/open-questions$`), async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const stale = await route.fetch();
+      const body = await stale.text();
+      readStarted();
+      await gate;
+      await route.fulfill({ status: stale.status(), headers: stale.headers(), body });
+    });
+
+    await openChat(page, chatPage);
+    await started;
+    const withdrawn = await request.delete(`${base}/${id}`);
+    expect(withdrawn.ok()).toBe(true);
+    // Let the empty frame reach the page, then the stale read.
+    await page.waitForTimeout(500);
+    release();
+
+    await expect(page.getByTestId("open-question")).toHaveCount(0, { timeout: 10_000 });
+    // And it stays empty: the late read must not pin it again.
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId("open-question")).toHaveCount(0);
+    await expect(page.getByTestId("questions-deck-counter")).toHaveCount(0);
+  });
 });
