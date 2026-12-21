@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
-import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
+import { raiseSpendCap, recordChildTurnUsage, spendCapVerdict, subagentCaps } from "./native-subagent-spend";
 import type { StoredMessage } from "../types";
 
 let root = "";
@@ -114,5 +114,50 @@ describe("one chat spawning many children (the 14 December case)", () => {
     db.query("INSERT INTO messages (id, session_key, role, content, timestamp, cost_cents) VALUES (?, 'topic:old1', 'assistant', 'x', ?, 9000)")
       .run(crypto.randomUUID(), new Date(Date.now() - 3 * 86_400_000).toISOString());
     expect(spendCapVerdict(db, "topic:old1", { child: 0, chain: 0, parent: 50 }).over).toBe(false);
+  });
+});
+
+describe("ceilings in three units (card af683036)", () => {
+  // 1000 cents of cost and weighted tokens in one child; no quota history in the test DB, so points = cost / USD_PER_POINT
+  const seed = (key: string, parent: string, cents: number) => {
+    addChild(`u-${key}`, `topic:${key}`, parent);
+    addMsg(`topic:${key}`, cents);
+  };
+  test("currency: 10 USD spent passes a 5 USD ceiling and names dollars", () => {
+    seed("cur", "topic:u-mother-cur", 1000);
+    const v = spendCapVerdict(getDatabase(), "topic:cur", { unit: "currency", child: 5, chain: 0 });
+    expect(v.over).toBe(true);
+    expect(v.detail).toContain("$5");
+  });
+  test("pct: the same 10 USD is 2.5% of the week and passes a 2% ceiling, with no dollar in the message", () => {
+    const v = spendCapVerdict(getDatabase(), "topic:cur", { unit: "pct", child: 2, chain: 0 });
+    expect(v.over).toBe(true);
+    expect(v.detail).toContain("2.5% of the week");
+    expect(v.detail).toContain("ceiling 2%");
+    expect(v.detail).not.toContain("$");
+    expect(spendCapVerdict(getDatabase(), "topic:cur", { unit: "pct", child: 3, chain: 0 }).over).toBe(false);
+  });
+  test("points: the same number as pct", () => {
+    const v = spendCapVerdict(getDatabase(), "topic:cur", { unit: "points", child: 2, chain: 0 });
+    expect(v.over).toBe(true);
+    expect(v.detail).toContain("2.5%");
+  });
+  test("the parent chat ceiling in pct, and an unblock lifts it for that chat", () => {
+    const db = getDatabase();
+    seed("par", "topic:u-mother-par", 2000);
+    const caps = { unit: "pct" as const, child: 0, chain: 0, parent: 4 };
+    const v = spendCapVerdict(db, "topic:par", caps);
+    expect(v.over).toBe(true);
+    expect(v.detail).toContain("5% of the week");
+    expect(v.detail).toContain("per parent chat in 24 hours");
+    expect(raiseSpendCap(db, "topic:u-mother-par")).toBe(1);
+    expect(spendCapVerdict(db, "topic:par", caps).over).toBe(false);
+  });
+  test("subagentCaps: Settings columns and the unit's own defaults", () => {
+    const db = getDatabase();
+    expect(subagentCaps(db)).toMatchObject({ unit: "pct", child: 4, chain: 10, parent: 12 });
+    db.query("UPDATE app_settings SET subagent_cap_unit = 'currency', subagent_parent_cap = 80 WHERE id = 1").run();
+    expect(subagentCaps(db)).toMatchObject({ unit: "currency", child: 15, chain: 40, parent: 80 });
+    db.query("UPDATE app_settings SET subagent_cap_unit = NULL, subagent_parent_cap = NULL WHERE id = 1").run();
   });
 });
