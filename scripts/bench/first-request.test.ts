@@ -1,3 +1,7 @@
+/**
+ * The first-request bench: the estimate, the artefact shape, the references.
+ * @covers CTX-FIRST-02
+ */
 import { describe, expect, test } from "bun:test";
 import { REFERENCES, SCHEMA, buildArtefact, estimateBody, estimateTokens } from "./first-request";
 
