@@ -38,7 +38,8 @@ describe("a delivery in conflict with main goes back to the agent", () => {
     commit(dir, "shared.txt", "main\n");
     git(dir, "push", "-q", "origin", "main");
     const msg = await conflictRefusalForBranch(dir, "topics/x");
-    expect(msg).toContain("Unisci main");
+    expect(msg).toContain("git rebase origin/main");
+    expect(msg).not.toContain("git merge origin/main");
     expect(msg).toContain("- shared.txt");
   });
 
