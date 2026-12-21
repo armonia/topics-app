@@ -12,6 +12,7 @@
  *    which start empty exactly as their `let` did;
  *  - `taskDispatcher` and `resumeCtx`, built in their own stage and assigned right after.
  */
+import type { PrWaits } from "../pr-waits/service";
 import type { ChatGoalLoop } from "../services/goal-continuation";
 import type { AnswerRelay } from "../lib/answer-relay";
 import type { PreviewManager } from "../services/preview-manager";
@@ -111,6 +112,6 @@ export const late = {
   mailWaits: null as MailWaits | null,
   mailRules: null as MailRules | null,
   /** The waits for a pull request event (card 162b9a37). */
-  prWaits: null as import("../pr-waits/service").PrWaits | null,
+  prWaits: null as PrWaits | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };
