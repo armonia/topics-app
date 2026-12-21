@@ -182,9 +182,13 @@ jobs:
           BOT_PUSH_WAIT_QUEUE: "1"
           # ... and with groups in it the bump goes in as a PR through the queue
           # instead of waiting for a window that never comes (card 52dd6442).
-          BOT_PUSH_ENQUEUE: "1"
           BOT_PUSH_RESULT_FILE: ${{ runner.temp }}/bump-merged-sha
-          GH_TOKEN: ${{ github.token }}
+          # A token whose events start runs (a GITHUB_TOKEN PR gets no CI, so the required
+          # check `verdict` never appears): RELEASE_BUMP_TOKEN (fine-grained PAT or App,
+          # contents + pull_requests on this repo), RUNNER_ADMIN_TOKEN as the declared
+          # stopgap. With neither, the bump keeps the old rule: busy queue = next tick.
+          GH_TOKEN: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
+          ENQUEUE_TOKEN_SET: ${{ (secrets.RELEASE_BUMP_TOKEN != '' || secrets.RUNNER_ADMIN_TOKEN != '') && '1' || '' }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -208,6 +212,7 @@ jobs:
           # Only exit 2 (a real non-fast-forward) is "main moved". A refused push
           # (GH013, revoked key, missing secret) exits 1 with an ::error:: and
           # stays red: green-with-no-release at every tick would hide it.
+          export BOT_PUSH_ENQUEUE="$ENQUEUE_TOKEN_SET"
           rc=0; bash scripts/bot-push-main.sh || rc=$?
           if [ "$rc" -eq 4 ]; then
             echo "::notice::the bump PR is still in the merge queue or left it: the next tick retries."

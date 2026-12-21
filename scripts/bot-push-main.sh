@@ -36,7 +36,9 @@
 # $BOT_PUSH_RESULT_FILE: that is the commit the queue CI judged, and the one to release.
 # The merge commit title carries no skip-ci marker (it would skip the group's CI), the
 # `chore(release):` prefix still stops the release gate loop. Timeout: the PR stays queued,
-# exit 4, and the next tick finds it and keeps waiting (never a second PR). PR closed
+# exit 4, and the next tick finds it and keeps waiting (never a second PR). A PR with no
+# `verdict` check, or in the queue with no merge_group run, after BOT_PUSH_GUARD_MIN (15)
+# is taken out of the queue and closed (exit 4): the bump never parks the queue. PR closed
 # without merging: branch deleted, exit 4, the next tick starts over. Unreadable queue: still
 # exit 1.
 #
@@ -99,9 +101,26 @@ publish() {
   push git push "git@$host:${GITHUB_REPOSITORY}.git" "$spec"
 }
 
-# Busy queue: the bump travels as a PR through the queue. See the header.
+# Takes the bump PR out of the queue, closes it and drops its branch: the caller exits 4.
+abort_pr() {
+  local pr="$1" branch="$2" id
+  echo "::warning::release bump PR #$pr is withdrawn: $3"
+  id="$(gh pr view "$pr" --json id --jq .id 2>/dev/null || true)"
+  gh pr merge "$pr" --disable-auto >/dev/null 2>&1 || true
+  [ -n "$id" ] && gh api graphql -f id="$id" \
+    -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){clientMutationId}}' >/dev/null 2>&1 || true
+  gh pr close "$pr" --delete-branch >/dev/null 2>&1 || git push origin --delete "$branch" >/dev/null 2>&1 || true
+}
+
+# Busy queue: the bump travels as a PR. See the header. THE GUARD (card 52dd6442): the PR
+# is opened with a token whose events start runs (a GITHUB_TOKEN PR gets no CI, so the
+# required check `verdict` never appears and the queue would wait for it for ever, or a
+# group nobody builds would block every card for the 180 minutes of check_response_timeout).
+# So within BOT_PUSH_GUARD_MIN (15) the PR must show a `verdict` check, and once in the queue
+# its group must show a merge_group run: otherwise the PR is taken out, closed, exit 4.
 enqueue_and_wait() {
-  local subject branch pr state sha deadline
+  local subject branch pr state sha deadline now head sha_head seen_verdict=0 queued_at="" guard_s start
+  guard_s=$(( ${BOT_PUSH_GUARD_MIN:-15} * 60 ))
   subject="$(git log -1 --format=%s)"
   subject="${subject% \[skip ci\]}"
   branch="release-bump/$(printf '%s' "$subject" | sed -E 's/.*bump (v[0-9][^ ]*).*/\1/')"
@@ -117,11 +136,12 @@ enqueue_and_wait() {
       return 1
     fi
   fi
+  start="$(date +%s)"
   if ! gh pr merge "$pr" --auto --squash >/dev/null 2>&1; then
     echo "::warning::could not enter PR #$pr in the merge queue (already queued, or refused): waiting on it anyway."
   fi
   echo "release bump PR #$pr is in the merge queue: waiting for it to land."
-  deadline=$(( $(date +%s) + ${BOT_PUSH_ENQUEUE_TIMEOUT_MIN:-120} * 60 ))
+  deadline=$(( start + ${BOT_PUSH_ENQUEUE_TIMEOUT_MIN:-120} * 60 ))
   while :; do
     state="$(gh pr view "$pr" --json state,mergeCommit --jq '.state + " " + (.mergeCommit.oid // "")' 2>/dev/null || true)"
     case "$state" in
@@ -135,7 +155,30 @@ enqueue_and_wait() {
         git push origin --delete "$branch" >/dev/null 2>&1 || true
         return 4 ;;
     esac
-    if [ "$(date +%s)" -ge "$deadline" ]; then
+    now="$(date +%s)"
+    if [ "$seen_verdict" = 0 ]; then
+      sha_head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+      if [ -n "$sha_head" ] && [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/$sha_head/check-runs" --jq '[.check_runs[] | select(.name == "verdict")] | length' 2>/dev/null || echo 0)" -gt 0 ]; then
+        seen_verdict=1
+      elif [ "$now" -ge $(( start + guard_s )) ]; then
+        abort_pr "$pr" "$branch" "no verdict check on the PR after ${BOT_PUSH_GUARD_MIN:-15} min (the token's events start no CI?)."
+        return 4
+      fi
+    fi
+    if [ "$seen_verdict" = 1 ]; then
+      if [ "$(gh pr view "$pr" --json isInMergeQueue --jq .isInMergeQueue 2>/dev/null || echo false)" = "true" ]; then
+        [ -z "$queued_at" ] && queued_at="$now"
+        head="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?event=merge_group&per_page=100" \
+          --jq "[.workflow_runs[] | select(.head_branch | startswith(\"gh-readonly-queue/main/pr-$pr-\"))] | length" 2>/dev/null || echo 0)"
+        if [ "${head:-0}" -gt 0 ]; then
+          queued_at="built"
+        elif [ "$queued_at" != "built" ] && [ "$now" -ge $(( queued_at + guard_s )) ]; then
+          abort_pr "$pr" "$branch" "in the queue for ${BOT_PUSH_GUARD_MIN:-15} min and its group has no merge_group run: it would block every card."
+          return 4
+        fi
+      fi
+    fi
+    if [ "$now" -ge "$deadline" ]; then
       echo "release bump PR #$pr still queued at the deadline: the next tick resumes waiting on it."
       return 4
     fi
