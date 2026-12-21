@@ -106,9 +106,9 @@ describe("PR in conflitto con main", () => {
     await new Promise((r) => setTimeout(r, 20));
     const got = createTaskService(db).get(t.id)!;
     expect(got.task.status).toBe("in_progress");
-    const sys = got.comments.filter((c) => c.author === "system").map((c) => c.content);
-    expect(sys.some((c) => c.includes("server/a.ts") && c.includes("server/b.test.ts"))).toBe(true);
-    expect(sys.filter((c) => c.startsWith("Land accodato")).length).toBe(1);
+    const systemNotes = got.comments.filter((c) => c.author === "system").map((c) => c.content);
+    expect(systemNotes.some((c) => c.includes("server/a.ts") && c.includes("server/b.test.ts"))).toBe(true);
+    expect(systemNotes.filter((c) => c.startsWith("Land accodato")).length).toBe(1);
     expect(resumed.length).toBe(1);
     expect(resumed[0]![1]).toContain("git rebase main");
     expect(resumed[0]![1]).toContain("server/a.ts");
