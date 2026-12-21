@@ -250,11 +250,6 @@ export function externalWaitsOf(sessionKey: string): AttentionTaskMap {
   return current.get(sessionKey) ?? {};
 }
 
-/** The sessions that had external waits at the last reading. */
-export function sessionsWithExternalWaits(): string[] {
-  return [...current.keys()];
-}
-
 /**
  * Read the database again and tell the listener every session whose waits
  * changed, appeared or ended. Returns those sessions. Never throws.
