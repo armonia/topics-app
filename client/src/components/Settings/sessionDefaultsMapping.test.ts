@@ -2,6 +2,8 @@
  * The global profile maps onto the app settings: the delegation model is the
  * long-standing `taskSubagentModel`, and a patch only carries the fields it
  * names, so changing one row never resets another.
+ *
+ * @covers SESSDEF-03
  */
 import { describe, test, expect } from 'bun:test';
 import { fromApp, toApp } from './sessionDefaultsMapping';
