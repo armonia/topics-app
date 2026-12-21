@@ -5,7 +5,7 @@
  *
  * The gate closes admissions when ANY of the three holds (see
  * `server/services/mac-memory-pressure-gate.ts`): the kernel's level crossed;
- * free pages short AND the compressor high; swap GROWING. A high but still swap
+ * available memory short AND the compressor high; swap GROWING. A high but still swap
  * never closes it alone. Off macOS they are ignored.
  */
 
@@ -17,16 +17,17 @@ export const DEFAULT_MEM_GATE_PRESSURE_LEVEL = 2;
 export const MEM_GATE_PRESSURE_LEVEL_RANGE = { min: 2, max: 5 } as const;
 
 /**
- * `vm_stat` "Pages free", MB, UNDER which a high compressor closes admissions.
- * The 18/12/2026 16:40 crisis read 110-830 MB free, the calm 17:05 reading
- * 2.4 GB. 0 = the compressor never closes.
+ * Available memory (free + speculative + purgeable + file-backed pages), MB,
+ * UNDER which a high compressor closes admissions. NOT "Pages free" alone:
+ * macOS keeps that near zero on a healthy Mac (70 MB free with 8.6 GB
+ * available, 20/12/2026). 0 = the compressor never closes.
  */
 export const DEFAULT_MEM_GATE_FREE_MB = 1024;
 export const MEM_GATE_FREE_MB_RANGE = { min: 0, max: 65536 } as const;
 
 /**
  * Physical RAM held by the compressor, as a percentage of total RAM, ABOVE
- * which nothing is admitted - only together with free pages under
+ * which nothing is admitted - only together with available memory under
  * `DEFAULT_MEM_GATE_FREE_MB`. 100 = never.
  */
 export const DEFAULT_MEM_GATE_COMPRESSOR_PCT = 20;

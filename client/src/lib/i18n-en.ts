@@ -23,7 +23,6 @@ import TASK_MODEL_EN from './i18n-task-model-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
-import SECURITY_EN from './i18n-security-en';
 
 const EN = {
   ...SPEND_EN,
@@ -34,7 +33,6 @@ const EN = {
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
-  ...SECURITY_EN,
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-en.ts`).
   'accounts.open': 'Accounts and quotas',
@@ -3639,6 +3637,8 @@ const EN = {
   'ask.submitFailed': 'Submission failed',
   'ask.jsonPlaceholder': 'JSON value (or plain text)...',
   'goal.edit': 'Change the goal',
+  'goal.hide': 'Hide the goal bar',
+  'goal.show': 'Show the goal bar',
   'goal.achieved': 'Goal reached',
   'openQuestion.title': 'Question for you',
   'openQuestion.answer': 'Answer to open question {id} «{question}»: {answer}',

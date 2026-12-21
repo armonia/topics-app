@@ -17,7 +17,7 @@ import { shardFileBody } from "./e2e-plan-shards.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 // Only the spec with a real red in the queue and a cure card; the other five of the first draft are out.
-const LISTED = ["sidebar-motion.spec.ts"];
+const LISTED = ["session-consumption.spec.ts"];
 const allSpecs = readdirSync(resolve(REPO, "tests/e2e")).filter((f) => f.endsWith(".spec.ts")).sort();
 const entries = loadQuarantine();
 const exists = (s: string) => existsSync(resolve(REPO, "tests/e2e", s));
@@ -125,10 +125,10 @@ describe("the expiry", () => {
 
 describe("the nightly record", () => {
   test("counts the statuses of the listed specs only", () => {
-    const report = { suites: [{ file: "sidebar-motion.spec.ts", suites: [], specs: [
-      { file: "sidebar-motion.spec.ts", tests: [{ status: "flaky" }, { status: "expected" }] },
+    const report = { suites: [{ file: "session-consumption.spec.ts", suites: [], specs: [
+      { file: "session-consumption.spec.ts", tests: [{ status: "flaky" }, { status: "expected" }] },
       { file: "chat.spec.ts", tests: [{ status: "expected" }] },
     ] }] };
-    expect([...outcomes(report, entries)]).toEqual([["sidebar-motion.spec.ts", { flaky: 1, expected: 1 }]]);
+    expect([...outcomes(report, entries)]).toEqual([["session-consumption.spec.ts", { flaky: 1, expected: 1 }]]);
   });
 });

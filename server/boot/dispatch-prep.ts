@@ -73,7 +73,8 @@ import { recordSystemNotice } from "../attention/system-notices";
 import { createMacBridgeWiring } from "./mac-bridge-wiring";
 import { createCloudGate } from "../providers/claude-cloud/gate";
 import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
-import { cloudCredentialsProbe } from "../providers/claude-cloud/keychain-status";
+import { cloudCredentialsProbe } from "../providers/claude-cloud/keychain-boot-probe";
+import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
@@ -530,7 +531,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
   // Re-read at every heartbeat while it is off: a login Keychain not yet available at boot must not switch the cloud off until the next restart.
-  const cloudGate = createCloudGate({ read: cloudCredentialsProbe, quiet: () => quietSkip("Claude cloud node") });
+  const cloudGate = createCloudGate({ read: cloudCredentialsProbe, readAsync: () => cloudCredentialsProbeAsync(), quiet: () => quietSkip("Claude cloud node") });
   const cloudEnabled = cloudGate.enabled;
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.

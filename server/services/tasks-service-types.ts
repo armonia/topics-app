@@ -678,7 +678,8 @@ export interface TaskService {
    * in backlog con chip `waited_out`: fermo, non fallito.
    *
    * THE COUNT DEPENDS ON WHO WAITS. An agent's wait costs a whole turn when
-   * it restarts, and stops at the second one (`AGENT_WAIT_STREAK_CAP`); a
+   * it restarts, so its window grows and the card parks only once that ladder
+   * is spent and repeated (`AGENT_WAIT_STREAK_CAP`); a
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */
@@ -800,6 +801,13 @@ export interface TaskService {
    */
   setDeliveryStat(args: { taskId: string; filesChanged: number; insertions: number; deletions: number }): boolean;
   setDeliveryBranch(taskId: string, branch: string): void;
+  /**
+   * Register the branch of a round as the card's own history (`past_delivery_branches`),
+   * without touching `delivery_branch`, the commit or the landing verdict. A round whose
+   * delivery never reaches review (empty, red checks, plant failed) leaves its branch
+   * behind; unregistered, the land would count it as another session's work.
+   */
+  rememberAttemptBranch(taskId: string, branch: string): void;
   /** Esito dei checks pre-review sul task (evidenza per il reviewer). */
   recordChecks(args: {
     taskId: string;

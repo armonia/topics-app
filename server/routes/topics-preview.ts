@@ -1,4 +1,5 @@
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { readableErrorText } from "../../shared/error-text";
 
 /** Quanti caratteri grezzi leggere per ricavarne {@link PREVIEW_MAX_CHARS} puliti.
  *  Largo abbastanza da sopravvivere a un blocco di codice in testa al messaggio,
@@ -50,7 +51,8 @@ const NOT_MACHINE_ROW_SQL = `NOT ${MACHINE_ROW_SQL}`;
  * e finché solo una aveva un test potevano divergere in silenzio.
  */
 export function topicPreviewText(raw: string): string {
-  let s = raw;
+  // Old rows hold the provider's raw JSON body: the row shows its sentence.
+  let s = readableErrorText(raw);
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a 600 caratteri.
@@ -87,11 +89,14 @@ export function topicPreviewText(raw: string): string {
   return s.slice(0, PREVIEW_MAX_CHARS - 1).trimEnd() + "…";
 }
 
+/** Topics read per synchronous slice of the previews build. */
+const PREVIEW_SLICE_TOPICS = 25;
+
 type TopicPreviewsBody = Record<string, { text: string; role: "user" | "assistant"; at: number }>;
 type PreviewCacheEntry = { until: number; stamp: string; body: TopicPreviewsBody };
 
 /** The boot photograph of every chat's last message, with its own cache. */
-export function createTopicPreviews(db: import("bun:sqlite").Database): { topicPreviewsPayload: (archived: boolean) => TopicPreviewsBody } {
+export function createTopicPreviews(db: import("bun:sqlite").Database): { topicPreviewsPayload: (archived: boolean) => Promise<TopicPreviewsBody> } {
   /**
    * L'ultimo messaggio di OGNI chat, pronto per la riga di sidebar.
    *
@@ -131,9 +136,9 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
    * lo compra la forma della query, non il `substr`: le righe toccate dai filtri
    * passano da tutte e 13.348 a una manciata per topic.
    */
-  function topicPreviewsQuery(archived: boolean): { topicId: string; sessionKey: string; role: string; text: string; at: string }[] {
+  function topicPreviewsQuery(archived: boolean, afterRowid: number, limit: number): { rowid: number; topicId: string; sessionKey: string; role: string; text: string; at: string }[] {
     return db.prepare(`
-      SELECT t.id AS topicId, t.session_key AS sessionKey,
+      SELECT t.rowid AS rowid, t.id AS topicId, t.session_key AS sessionKey,
              m.role AS role, substr(m.content, 1, ${PREVIEW_SOURCE_CHARS}) AS text, m.timestamp AS at
       FROM topics t
       JOIN messages m ON m.rowid = (
@@ -146,8 +151,10 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
         ORDER BY p.sort_order DESC
         LIMIT 1
       )
-      WHERE t.archived = ?
-    `).all(archived ? 1 : 0) as { topicId: string; sessionKey: string; role: string; text: string; at: string }[];
+      WHERE t.archived = ? AND t.rowid > ?
+      ORDER BY t.rowid
+      LIMIT ?
+    `).all(archived ? 1 : 0, afterRowid, limit) as { rowid: number; topicId: string; sessionKey: string; role: string; text: string; at: string }[];
   }
 
   /** Le righe SUCCESSIVE alla prima, per il ripiego di {@link topicPreviewsPayload}.
@@ -193,40 +200,61 @@ export function createTopicPreviews(db: import("bun:sqlite").Database): { topicP
     return `${own.c}:${other.data_version}`;
   }
 
-  function topicPreviewsPayload(archived: boolean): TopicPreviewsBody {
-    const stamp = writeStamp();
+  // One build at a time per variant: windows asking together after a reload share it.
+  const inflight = new Map<string, Promise<TopicPreviewsBody>>();
+
+  async function topicPreviewsPayload(archived: boolean): Promise<TopicPreviewsBody> {
     const slot = archived ? "archived" : "live";
+    const stamp = writeStamp();
     const cached = previewCache.get(slot);
     if (cached && cached.until > Date.now() && cached.stamp === stamp) {
       return cached.body;
     }
+    const running = inflight.get(slot);
+    if (running) return running;
+    const build = buildPreviews(archived, slot, stamp).finally(() => inflight.delete(slot));
+    inflight.set(slot, build);
+    return build;
+  }
+
+  /**
+   * Built in slices of topics with the loop handed back between them. The
+   * archived variant answers for ~1,500 topics in one synchronous `.all()` and
+   * held the loop for seconds on a loaded machine (card 85900bf0); a slice is a
+   * few milliseconds and every other request is served in between. The stamp is
+   * read BEFORE the first slice, so a write that lands mid-build leaves the
+   * cached body stale for the validator and the next call rebuilds it.
+   */
+  async function buildPreviews(archived: boolean, slot: string, stamp: string): Promise<TopicPreviewsBody> {
     const previews: TopicPreviewsBody = {};
-    for (const r of topicPreviewsQuery(archived)) {
-      let text = topicPreviewText(r.text);
-      let role = r.role;
-      let at = r.at;
-      // Il ripiego che il commento SQL prometteva e il codice non faceva: la
-      // riga scelta ha `content` in SQL ma dopo la potatura può non avere più
-      // prosa (era tutta un blocco di codice), e allora il topic restava muto
-      // invece di mostrare «la precedente che parla». Oggi non scatta mai
-      // (0 topic su 456), quindi non costa una query in più — esiste perché la
-      // promessa sia vera il giorno che il caso si presenta.
-      if (!text) {
-        for (const c of topicPreviewCandidates(r.sessionKey)) {
-          const t = topicPreviewText(c.text);
-          if (!t) continue;
-          text = t; role = c.role; at = c.at;
-          break;
+    let after = 0;
+    for (;;) {
+      const rows = topicPreviewsQuery(archived, after, PREVIEW_SLICE_TOPICS);
+      for (const r of rows) {
+        after = r.rowid;
+        let text = topicPreviewText(r.text);
+        let role = r.role;
+        let at = r.at;
+        // The row picked has `content` in SQL but may have no prose left after
+        // the pruning (it was all a code block): show the previous one that speaks.
+        if (!text) {
+          for (const c of topicPreviewCandidates(r.sessionKey)) {
+            const t = topicPreviewText(c.text);
+            if (!t) continue;
+            text = t; role = c.role; at = c.at;
+            break;
+          }
         }
+        // No prose in {@link PREVIEW_FALLBACK_DEPTH} rows back: a mute row beats a noisy one.
+        if (!text) continue;
+        previews[r.topicId] = {
+          text,
+          role: role === "user" ? "user" : "assistant",
+          at: Date.parse(at) || 0,
+        };
       }
-      // Nemmeno {@link PREVIEW_FALLBACK_DEPTH} righe indietro c'era prosa:
-      // meglio una riga muta che una riga di rumore.
-      if (!text) continue;
-      previews[r.topicId] = {
-        text,
-        role: role === "user" ? "user" : "assistant",
-        at: Date.parse(at) || 0,
-      };
+      if (rows.length < PREVIEW_SLICE_TOPICS) break;
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
     previewCache.set(slot, { until: Date.now() + PREVIEW_CACHE_TTL_MS, stamp, body: previews });
     return previews;
