@@ -70,7 +70,7 @@ test.describe.serial("Permission policy", () => {
   test.beforeAll(async ({ request }) => {
     mkdirSync(projectPath, { recursive: true });
     const settings = await request.get(`${BASE}/api/app-settings`, { ignoreHTTPSErrors: true });
-    previousGlobal = ((await settings.json()) as { defaultPermissionPolicy?: string | null }).defaultPermissionPolicy ?? null;
+    previousGlobal = ((await settings.json()) as { settings: { defaultPermissionPolicy?: string | null } }).settings.defaultPermissionPolicy ?? null;
     const registered = await request.post(`${BASE}/api/projects`, { data: { name: projectName, path: projectPath }, ignoreHTTPSErrors: true });
     expect(registered.ok(), await registered.text()).toBe(true);
     projectId = ((await registered.json()) as { id: string }).id;
@@ -111,7 +111,7 @@ test.describe.serial("Permission policy", () => {
     // Tightening only: a looser app-wide default is the verified person's, an anonymous test client gets 403.
     await choose(page, section.getByRole("combobox", { name: IT["permissionPolicy.global.label"], exact: true }), IT["permissionPolicy.ask.label"]);
     await expect
-      .poll(async () => ((await (await page.request.get(`${BASE}/api/app-settings`, { ignoreHTTPSErrors: true })).json()) as { defaultPermissionPolicy?: string | null }).defaultPermissionPolicy, { timeout: 10_000 })
+      .poll(async () => ((await (await page.request.get(`${BASE}/api/app-settings`, { ignoreHTTPSErrors: true })).json()) as { settings: { defaultPermissionPolicy?: string | null } }).settings.defaultPermissionPolicy, { timeout: 10_000 })
       .toBe("ask");
 
     // With more than one project the section offers a project select first.
