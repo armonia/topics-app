@@ -27,12 +27,12 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import type { Topic, ClaudeSessionPhase, ClaudeSessionState, AttentionTier, PhaseTier } from '../types';
+import type { Topic, ClaudeSessionPhase, ClaudeSessionState, AttentionTier, PhaseTier, TerminalSessionInfo } from '../types';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { mergeBackgroundWork, waitingOnOf, type TopicBackgroundWork, type WaitingOn } from './backgroundWork';
 import { SEEN_DWELL_MS as SHARED_SEEN_DWELL_MS, type AttentionTask } from '../../../shared/attention';
 import { attentionOf, useAttentionRows, useAttentionStore, useTerminalAttention, useTopicAttention, type AttentionRows } from './attention';
-import { projectAttention, projectWorkingCount } from './attentionRollups';
+import { projectAttention, projectChildSubjects } from './attentionRollups';
 import { classifyToolAction, type AgentAction } from '../../../shared/agent-action';
 
 /** Phases that mean "Claude STOPPED and is waiting for YOU" — the subset of
@@ -664,11 +664,48 @@ export function terminalBelongsToProject(cwd: string, projectPath: string): bool
 
 // ---- Loading facade --------------------------------------------------------
 
-/** Reactive: is any child of this project loading? Computed for the SPECIFIC
- *  path — a chat topic in it streaming, or a terminal whose cwd lives under it
- *  (covers projects with no chat topic, e.g. a bare claude-code session). Used
- *  by both the project tab and the sidebar project row so they always agree. */
-export function useProjectLoading(projectPath: string | undefined): boolean {
+/**
+ * WHAT THE CHILDREN OF A PROJECT ARE DOING, split by the loader's states:
+ *
+ *   producing  the subjects that produce right now: a chat with a turn open
+ *              (live or hydrated), a non-shell terminal loading (phase-active,
+ *              or pty-busy and not resting). Their ids, so the caller can read
+ *              their action (a turn open on `wait_for_agent` waits, it does not
+ *              produce: `useProjectLoaderState`).
+ *   pending    a child whose turn is closed and waits on its work (attention
+ *              `working` and not producing): a sub-agent, a process, a job.
+ *
+ * Plain shells never roll up: their intermittent pty output is the user's own
+ * background process (dev servers, watchers), not "a chat or a Claude Code
+ * session in this project is working". A shell still shows loading on its OWN
+ * terminal tab; it just doesn't roll up. Pure, for its unit test.
+ */
+export function projectWorkFrom(
+  projectPath: string,
+  topics: Record<string, Topic>,
+  terminalSessions: readonly TerminalSessionInfo[],
+  sig: { live: ReadonlySet<string>; hydrated: ReadonlySet<string>; term: Set<string>; phaseActive: Set<string>; phaseResting?: Set<string> },
+  attention: AttentionRows,
+): { producing: string[]; pending: boolean } {
+  const producing: string[] = [];
+  for (const t of Object.values(topics)) {
+    if (t.projectPath === projectPath && (sig.live.has(t.id) || sig.hydrated.has(t.id))) producing.push(t.id);
+  }
+  for (const ts of terminalSessions) {
+    if (ts.type === 'shell') continue;
+    if (!ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;
+    if (terminalLoadingFrom(ts.id, sig.phaseActive, sig.term, sig.phaseResting)) producing.push(ts.id);
+  }
+  // The waiting children: the same walk as the folder's fill (`projectChildSubjects`).
+  const busy = new Set(producing);
+  const pending = projectChildSubjects(projectPath, topics, terminalSessions)
+    .some((c) => !busy.has(c.id) && attentionOf(attention, c.subject).tier === 'working');
+  return { producing, pending };
+}
+
+/** The project's children at work, as `projectWorkFrom` splits them: the producing ids joined
+ *  (a string, so a poll that changes nothing re-renders nobody) and whether one waits on its work. */
+export function useProjectWork(projectPath: string | undefined): { producing: string; pending: boolean } {
   const topics = useTopics();
   const terminalSessions = useTerminalSessions();
   const attention = useAttentionRows();
@@ -682,25 +719,18 @@ export function useProjectLoading(projectPath: string | undefined): boolean {
     })),
   );
   return useMemo(() => {
-    if (!projectPath) return false;
-    for (const t of Object.values(topics)) {
-      if (t.projectPath === projectPath && (live.has(t.id) || hydrated.has(t.id))) return true;
-    }
-    // A child waiting on the job it launched is at work too (ATTN-12).
-    if (projectWorkingCount(attention, projectPath, topics, terminalSessions) > 0) return true;
-    for (const ts of terminalSessions) {
-      // Plain shells are the user's own background processes (dev servers,
-      // watchers, ad-hoc commands). Their intermittent pty output must NOT make
-      // the project tab flicker "loading" — the rollup means "a chat or a Claude
-      // Code session in this project is working", not "a shell printed a line".
-      // (A shell still shows loading on its OWN terminal tab; it just doesn't
-      // roll up.) Only claude-code / claude-code-team sessions count here.
-      if (ts.type === 'shell') continue;
-      if (!ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;
-      if (terminalWorkingFrom(ts.id, phaseActive, term, phaseResting, attention)) return true;
-    }
-    return false;
+    if (!projectPath) return { producing: '', pending: false };
+    const w = projectWorkFrom(projectPath, topics, terminalSessions, { live, hydrated, term, phaseActive, phaseResting }, attention);
+    return { producing: w.producing.join('\n'), pending: w.pending };
   }, [projectPath, topics, terminalSessions, live, hydrated, term, phaseActive, phaseResting, attention]);
+}
+
+/** Reactive: is any child of this project at work, producing or waiting on its own work?
+ *  The project tab and the sidebar project row read it to know there IS a glyph; which
+ *  one (working or pending) is `useProjectLoaderState`. Same child walk as `projectWorkFrom`. */
+export function useProjectLoading(projectPath: string | undefined): boolean {
+  const { producing, pending } = useProjectWork(projectPath);
+  return producing !== '' || pending;
 }
 
 /**
@@ -908,6 +938,19 @@ export function useTerminalLoading(sessionId: string | undefined): boolean {
   return loading || working;
 }
 
+/**
+ * A terminal's work split by the loader's states: `producing` (phase-active, or
+ * pty-busy and not resting) or `pending` (its turn closed, its own tasks still
+ * run: attention `working` with the pty quiet). `useTerminalLoading` is either.
+ */
+export function useTerminalWork(sessionId: string | undefined): { producing: boolean; pending: boolean } {
+  const producing = useSignalsStore((s) =>
+    !!sessionId && terminalLoadingFrom(sessionId, s.claudePhaseActiveTermIds, s.terminalBusyIds, s.claudePhaseRestingTermIds),
+  );
+  const working = useAttentionStore((s) => !!sessionId && s.rows.get(`terminal:${sessionId}`)?.state === 'working');
+  return useMemo(() => ({ producing, pending: !producing && working }), [producing, working]);
+}
+
 /** A terminal session is restarting via "Ricarica", until it reconnects. */
 export function useTerminalReloading(sessionId: string | undefined): boolean {
   return useSignalsStore((s) => !!sessionId && s.terminalReloadingIds.has(sessionId));
@@ -950,6 +993,9 @@ export interface ActiveAgentRow {
   id: string;
   kind: 'terminal' | 'topic';
   label: string;
+  /** In `working`, but nothing of it produces: its turn is closed and it waits on its own
+   *  work (a sub-agent, a process, a job). Drawn with the pending loader, still counted. */
+  pending?: boolean;
 }
 
 /** The agent lists of the menu, as `activeAgentRowsFrom` builds them. */
@@ -1023,8 +1069,9 @@ export function activeAgentRowsFrom(
     const a = attentionOf(sig.attention, subject);
     if (a.tier === 'needs-you') awaitingInput.push(row);
     else if (a.lit) finished.push(row);
-    // A chat waiting on its job, no turn open: at work like one that answers.
-    else if (a.tier === 'working' && !counted) working.push(row);
+    // A chat waiting on its job, no turn open: active like one that answers,
+    // and drawn as what it is, a wait (`pending`).
+    else if (a.tier === 'working' && !counted) working.push({ ...row, pending: true });
   };
   for (const t of roster) {
     // The exclusion is THE SHELL, not "everything but the three I remember":
@@ -1033,7 +1080,8 @@ export function activeAgentRowsFrom(
     if (t.type === 'shell') continue;
     const row: ActiveAgentRow = { id: t.id, kind: 'terminal', label: t.name };
     const loading = terminalWorkingFrom(t.id, sig.active, sig.busy, sig.resting, sig.attention);
-    if (loading) working.push(row);
+    const producing = terminalLoadingFrom(t.id, sig.active, sig.busy, sig.resting);
+    if (loading) working.push(producing ? row : { ...row, pending: true });
     place(`terminal:${t.id}`, row, loading);
   }
   // Chat sessions (distinct id space from terminals: no overlap). A turn open

@@ -537,7 +537,6 @@ export function TopicTree({
   onSnapshotPinned,
   onRestorePinned,
   boardTaskCount = 0,
-  boardByStatus,
   boardOpen = false,
   automationsOpen = false,
   agentsOpen = false,
@@ -2212,7 +2211,7 @@ export function TopicTree({
                 the other two (card 76c69af7). */}
             <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><BoardTileCounts byStatus={boardByStatus} /></span>
+              <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><BoardTileCounts /></span>
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />

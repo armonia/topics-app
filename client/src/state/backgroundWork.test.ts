@@ -158,6 +158,18 @@ describe("waitingOnOf: what a chat with no turn open waits for (BGVIS-10)", () =
     expect(waitingOnOf([{ kind: 'monitor' }])).toBe('job');
   });
 
+  test("a card, a mail and a schedule are named after a process and before the CLI's own job", () => {
+    expect(waitingOnOf([{ kind: 'bash' }, { kind: 'card-wait' }])).toBe('card');
+    expect(waitingOnOf([{ kind: 'mail' }, { kind: 'scheduled' }])).toBe('mail');
+    expect(waitingOnOf([{ kind: 'scheduled' }, { kind: 'monitor' }])).toBe('scheduled');
+    expect(waitingOnOf([{ kind: 'command' }, { kind: 'card-wait' }])).toBe('process');
+    expect(waitingOnOf([{ kind: 'subagent' }, { kind: 'mail' }])).toBe('subagent');
+  });
+
+  test("a recurring schedule is not a wait, as a recurring cron is not", () => {
+    expect(waitingOnOf([{ kind: 'scheduled', recurring: true }])).toBe('resuming');
+  });
+
   test("a queued wake, or nothing named, is the chat about to resume", () => {
     expect(waitingOnOf([{ kind: 'wake' }])).toBe('resuming');
     expect(waitingOnOf([])).toBe('resuming');
