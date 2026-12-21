@@ -1,5 +1,5 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, X, Workflow } from 'lucide-react';
 import { useObjectMenu } from '../Shared/ObjectMenu';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -39,6 +39,7 @@ import {
  */
 function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const tr = useT();
+  const locale = useLocale();
   const settledMetricClass = useSettledMetricClass('toolgroup');
   const [open, setOpen] = useState(false);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
@@ -68,7 +69,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const settledCount = summary.total - summary.running - summary.queued;
   // Costo del gruppo: prezzo se noto, altrimenti i token sommati.
   const groupCost = typeof summary.costCents === 'number'
-    ? formatCostCents(summary.costCents)
+    ? formatCostCents(summary.costCents, locale)
     : typeof summary.tokens === 'number' && summary.tokens > 0
       ? `${formatTokensCompact(summary.tokens)} tok`
       : '';
@@ -190,7 +191,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
             </button>
           )}
           <span className="min-w-0 flex-1 text-mini text-app-text-muted truncate">
-            {formatToolCounts(summary.counts)}
+            {formatToolCounts(summary.counts, tr)}
           </span>
           {/* La colonna di destra è ormai di soli NUMERI: durata e costo, che si
               allineano a destra riga per riga. */}
@@ -202,8 +203,8 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               <ElapsedTimer since={summary.startedAt} title={tr('toolgroup.elapsed')} />
             )}
             {summary.durationMs !== undefined && !live && (
-              <span className={`text-mini tabular-nums text-app-text-muted ${settledMetricClass}`} data-testid="tool-group-duration">
-                {formatDurationMs(summary.durationMs)}
+              <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-group-duration">
+                {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs, locale) })}
               </span>
             )}
             {/* Costo sommato delle azioni del gruppo — la sua parte del turno. */}

@@ -50,11 +50,11 @@ describe('ToolCallRow chevron', () => {
     const html = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: subAgent }));
     expect(html).toContain('Controlla il modulo di pagamento');
     expect(html).toContain('data-testid="tool-call-name"');
-    expect(html).toContain('>Sub-agent<');
+    expect(html).toContain('>Sotto-agente<');
     expect(html).toContain('data-work-kind="subagent"');
     expect(html).toContain('group-hover/tool:opacity-100');
     expect(html).not.toContain('>(<');
-    expect(html).toContain('title="Sub-agent · Explore');
+    expect(html).toContain('title="Sotto-agente · Explore');
   });
 
   test('a sub-agent call with no description is not an empty row (the bare robot)', () => {
@@ -65,7 +65,7 @@ describe('ToolCallRow chevron', () => {
       { id: 'e4', name: 'Task', args: {}, status: 'error', error: 'boom' },
     ] as ToolCall[]) {
       const html = renderToStaticMarkup(createElement(ToolCallRow, { toolCall }));
-      expect(html).toMatch(/data-testid="tool-call-name"[^>]*>Sub-agent</);
+      expect(html).toMatch(/data-testid="tool-call-name"[^>]*>Sotto-agente</);
     }
   });
 
@@ -73,7 +73,7 @@ describe('ToolCallRow chevron', () => {
     const nothing = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: { id: 'n1', name: 'Task', args: {}, status: 'success' } as ToolCall }));
     expect(nothing).toBe('');
     const failed = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: { id: 'n2', name: 'Task', args: {}, status: 'error', error: 'boom' } as ToolCall }));
-    expect(failed).toMatch(/data-testid="tool-call-name"[^>]*>Sub-agent</);
+    expect(failed).toMatch(/data-testid="tool-call-name"[^>]*>Sotto-agente</);
   });
 
   test('background work is its own kind: another name, not the sub-agent\'s', () => {
@@ -81,7 +81,7 @@ describe('ToolCallRow chevron', () => {
       toolCall: { id: 'bg1', name: 'run_command', args: { command: 'bun run dev' }, status: 'success', result: 'started · processId=p1' },
     }));
     expect(html).toContain('data-work-kind="background"');
-    expect(html).toMatch(/data-testid="tool-call-name"[^>]*>Background</);
+    expect(html).toMatch(/data-testid="tool-call-name"[^>]*>In background</);
   });
 
   test('the running tool is flat: no tint, no ring, no negative margin', () => {

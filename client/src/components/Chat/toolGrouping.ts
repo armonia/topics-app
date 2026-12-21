@@ -188,10 +188,12 @@ export function isWhollyFailed(summary: Pick<ToolGroupSummary, 'errors' | 'total
 /** Costo in centesimi → stringa breve per la riga del tool: `$0.0012` sotto un
  *  dollaro (quattro decimali, un'azione costa poco), `$1.20` sopra. Torna ''
  *  per zero/non-finito così il chiamante può ometterlo. */
-export function formatCostCents(cents: number): string {
+export function formatCostCents(cents: number, locale: string = 'en'): string {
   if (!Number.isFinite(cents) || cents <= 0) return '';
   const usd = cents / 100;
-  return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(4)}`;
+  const fmt = (v: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+  // Never more than two decimals: a smaller figure reads as "less than a cent", the exact one is on hover.
+  return usd < 0.005 ? `<${fmt(0.01)}` : fmt(usd);
 }
 
 /** Token → stringa compatta: `1.2k`, `340`, `1.5M`. Il fallback quando il
@@ -205,15 +207,28 @@ export function formatTokensCompact(tokens: number): string {
 }
 
 /** "Read ×5 · Edit ×3" — the counts joined for the summary header. */
-export function formatToolCounts(counts: ToolGroupSummary['counts']): string {
-  return counts.map((c) => (c.count > 1 ? `${c.name} ×${c.count}` : c.name)).join(' · ');
+const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait']);
+
+/** The row name in the interface language; names without a catalogue entry stay as the tool calls them. */
+export function toolNameLabel(name: string, tr: (key: string) => string): string {
+  return TRANSLATED_TOOL_NAMES.has(name) ? tr(`chat.tool.name.${name}`) : name;
+}
+
+export function formatToolCounts(counts: ToolGroupSummary['counts'], tr?: (key: string) => string): string {
+  return counts
+    .map((c) => {
+      const name = tr ? toolNameLabel(c.name, tr) : c.name;
+      return c.count > 1 ? `${name} ×${c.count}` : name;
+    })
+    .join(' · ');
 }
 
 /** Human duration: "0.8s" under 10s, "41s" under a minute, "1m 05s" under an
  *  hour, "1h 02m" above (seconds dropped at the hour scale). */
-export function formatDurationMs(ms: number): string {
+export function formatDurationMs(ms: number, locale: string = 'en'): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+  // The decimal separator follows the interface language: «0,9s» in Italian (CHAT-USAB-10).
+  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)}s`;
   const totalS = Math.round(ms / 1000);
   if (totalS < 60) return `${totalS}s`;
   const totalM = Math.floor(totalS / 60);
