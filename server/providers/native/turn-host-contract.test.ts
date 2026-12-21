@@ -11,7 +11,9 @@
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync } from "node:fs";
+import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, COMPACT_AT, COMPACT_TO } from "./compaction";
+import type { AgentMessage } from "./agent-loop";
 import { CODING_TOOLS } from "./tools";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -28,14 +30,15 @@ function spec(key: string): string {
   });
 }
 
-function startHost(opts: { fakeApi?: FakeAnthropic } = {}) {
+function startHost(opts: { fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void } = {}) {
   const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));
   if (opts.fakeApi) installFakeAnthropic(home, opts.fakeApi.baseUrl);
+  opts.prepare?.(home);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && !/^(ANTHROPIC_|CLAUDE_)/.test(k)) env[k] = v;
   }
-  const child = Bun.spawn(HOST_CMD, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...env, HOME: home } });
+  const child = Bun.spawn(HOST_CMD, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...env, TOPICS_CREDENTIALS_KEYCHAIN: "0", ...opts.env, HOME: home } });
   const lines: string[] = [];
   const waiters: Array<() => void> = [];
   (async () => {
@@ -58,7 +61,7 @@ function startHost(opts: { fakeApi?: FakeAnthropic } = {}) {
     }
   };
   const of = (id: string) => lines.filter((l) => l.startsWith(`${id}\t`)).map((l) => l.slice(id.length + 1));
-  return { child, lines, send, until, of, close: () => child.stdin.end() };
+  return { child, home, lines, send, until, of, close: () => child.stdin.end() };
 }
 
 const events = (payloads: string[]) => payloads.filter((p) => !p.startsWith("\x01")).map((p) => JSON.parse(p) as Record<string, unknown>);
@@ -461,5 +464,274 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(Date.now() - t0).toBeLessThan(2_000);
     expect(ev.map((e) => e.e)).toContain("aborted");
     expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+  }, 40_000);
+});
+
+/**
+ * COMPACTION. The history a turn carries can pass the agent's ceiling or the
+ * window, and the API can refuse it as too long: the host lightens it, says so
+ * on the journal, and goes on. The expected shapes and numbers come from
+ * `compaction.ts` itself, so any host must compact exactly as the Bun one.
+ *
+ * @covers RT-03
+ * @covers CHAT-COMPACT-04
+ * @covers CHAT-COMPACT-06
+ */
+const IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
+const OVERHEAD = IDENTITY.length + JSON.stringify(FILE_TOOLS).length;
+const LONG_MODEL_WINDOW = 1_000_000;
+
+const use = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool_use", id, name, input });
+const result = (id: string, content: string) => ({ type: "tool_result", tool_use_id: id, content });
+
+/** Heavy old results in the middle, a light recent tail: the agent's ceiling fires. */
+function cappedHistory(): AgentMessage[] {
+  return [
+    { role: "user", content: "Original request: tidy the files" },
+    { role: "assistant", content: [use("r1", "read_file", { path: "a.txt" })] },
+    { role: "user", content: [result("r1", "A".repeat(6_000))] },
+    { role: "assistant", content: [use("w1", "write_file", { path: "b.txt", content: "B".repeat(3_000) })] },
+    { role: "user", content: [result("w1", "scritto b.txt")] },
+    { role: "assistant", content: [use("r2", "read_file", { path: "c.txt" })] },
+    { role: "user", content: [result("r2", "C".repeat(6_000))] },
+    { role: "assistant", content: [use("r3", "read_file", { path: "d.txt" })] },
+    { role: "user", content: [result("r3", "D".repeat(2_000))] },
+    { role: "assistant", content: [{ type: "text", text: "noted" }] },
+    { role: "user", content: "and one more thing" },
+    { role: "assistant", content: [{ type: "text", text: "sure" }] },
+    { role: "user", content: "SCEN:compact-cap" },
+  ] as AgentMessage[];
+}
+
+/** Long plain messages the lightening cannot touch: only cutting the oldest turns fits it. */
+function fullHistory(scen: string): AgentMessage[] {
+  return [
+    { role: "user", content: "Original request: write the report" },
+    { role: "assistant", content: [use("t1", "read_file", { path: "r.txt" })] },
+    { role: "user", content: [result("t1", "R".repeat(20_000))] },
+    { role: "assistant", content: [{ type: "text", text: "noted" }] },
+    { role: "user", content: `please also consider ${"y".repeat(50_000)}` },
+    { role: "assistant", content: [use("t2", "write_file", { path: "w.txt", content: "W".repeat(30_000) })] },
+    { role: "user", content: [result("t2", "scritto w.txt")] },
+    { role: "assistant", content: [{ type: "text", text: "half done" }] },
+    { role: "user", content: "z".repeat(50_000) },
+    { role: "assistant", content: [use("t3", "read_file", { path: "s.txt" })] },
+    { role: "user", content: [result("t3", "S".repeat(25_000))] },
+    { role: "assistant", content: [{ type: "text", text: "ok" }] },
+    { role: "user", content: `SCEN:${scen}` },
+  ] as AgentMessage[];
+}
+
+/**
+ * A conversation as the wire carries it, minus what only the prompt cache adds:
+ * the Bun host marks the last block with `cache_control`, turning a string
+ * content into one text block, and the Rust host does not mark (not ported).
+ */
+function unmarked(messages: unknown[]): unknown[] {
+  return messages.map((m) => {
+    const { role, content } = m as { role: string; content: unknown };
+    const blocks = typeof content === "string" ? [{ type: "text", text: content }] : (content as Array<Record<string, unknown>>);
+    return { role, content: blocks.map(({ cache_control: _mark, ...b }) => b) };
+  });
+}
+
+const TOO_LONG = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "prompt is too long: 300000 tokens > 200000 maximum" } });
+
+describe("turn host pool protocol, compaction", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "compact-cap": [{ text: "compacted fine", inputTokens: 3_000 }],
+      "compact-full": [{ text: "fits now", inputTokens: 40_000, failFirst: { status: 400, times: 1, body: TOO_LONG } }],
+      "compact-dead": [{ text: "never", failFirst: { status: 400, times: 9, body: TOO_LONG } }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const run = async (spec: Record<string, unknown>) => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${JSON.stringify({ v: 1, model: "claude-sonnet-5-5", tools: FILE_TOOLS, mcpTools: [], workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" }, ...spec })}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const ev = events(h.of("t1"));
+    h.close();
+    await h.child.exited;
+    return ev;
+  };
+
+  test("a history past the agent's ceiling is compacted before the first request: journaled, sent, handed back", async () => {
+    const history = cappedHistory();
+    const cap = 4_000;
+    const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
+    const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75 });
+    expect(want.after).toBeLessThan(want.before);
+
+    const ev = await run({ sessionKey: "topic:compact01", history, compactAtTokens: cap, calibration: { charsPerToken: 4, calibrated: false } });
+    const names = ev.map((e) => e.e as string);
+    const comp = ev.filter((e) => e.e === "compaction");
+    expect(comp.length).toBe(1);
+    expect(comp[0]!.m).toEqual({ trigger: "auto", preTokens: want.before, postTokens: want.after });
+    expect(names.indexOf("compaction")).toBeLessThan(names.indexOf("req"));
+    // The request carried the compacted conversation, not the one in the spec.
+    const req = fake.requests.filter((r) => r.scen === "compact-cap").at(-1)!;
+    expect(unmarked(req.messages)).toEqual(unmarked(want.messages));
+    const end = ev.at(-1)!;
+    expect(unmarked(end.history as unknown[])).toEqual(unmarked([...want.messages, { role: "assistant", content: [{ type: "text", text: "compacted fine" }] }]));
+    // The old results became placeholders, the request and the recent tail are whole.
+    expect(JSON.stringify(end.history)).not.toContain("A".repeat(100));
+    expect(unmarked((end.history as AgentMessage[]).slice(0, 1))).toEqual(unmarked(history.slice(0, 1)));
+    // The ratio the API's count implies rides back on `end`, for the next turn.
+    expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 3_000), calibrated: true });
+    expect(names).toContain("done");
+  }, 40_000);
+
+  test("a 'prompt is too long' 400 is a measurement: recalibrate, cut the oldest turns, announce it, redo the round", async () => {
+    const history = fullHistory("compact-full");
+    const sent = estimateChars(history, OVERHEAD);
+    const ratio = charsPerTokenFrom(sent, 300_000);
+    const want = compact(history, { windowTokens: 200_000, overheadChars: OVERHEAD, charsPerToken: ratio, compactAt: COMPACT_AT, compactTo: COMPACT_TO });
+    expect(want.droppedMessages).toBeGreaterThan(0);
+
+    const ev = await run({ sessionKey: "topic:compact02", history, calibration: { charsPerToken: 4, calibrated: false } });
+    const names = ev.map((e) => e.e as string);
+    expect(ev.find((e) => e.e === "compaction")!.m).toEqual({ trigger: "auto", preTokens: want.before, postTokens: want.after });
+    const retries = ev.filter((e) => e.e === "retry").map((e) => e.info);
+    expect(retries).toEqual([{ attempt: 1, maxAttempts: 2, delayMs: 0, reason: "contesto pieno: compatto e riprovo" }]);
+    expect(names.indexOf("compaction")).toBeLessThan(names.indexOf("retry"));
+    const reqs = fake.requests.filter((r) => r.scen === "compact-full");
+    expect(reqs.length).toBe(2);
+    expect(unmarked(reqs[1]!.messages)).toEqual(unmarked(want.messages));
+    // The initial request survives with the notice that quotes the person's removed words.
+    const head = JSON.stringify(reqs[1]!.messages[0]);
+    expect(head).toContain("Original request: write the report");
+    expect(head).toContain("earlier messages of this conversation were removed");
+    expect(head).toContain("please also consider");
+    const end = ev.at(-1)!;
+    expect(unmarked(end.history as unknown[])).toEqual(unmarked([...want.messages, { role: "assistant", content: [{ type: "text", text: "fits now" }] }]));
+    // Close, not equal: the Bun host leaves its prompt-cache mark on the last tool
+    // schema after the first request, so its later rounds count 48 more overhead
+    // characters (the marks are not ported to Rust).
+    const cal = end.calibration as { charsPerToken: number; calibrated: boolean };
+    expect(cal.calibrated).toBe(true);
+    expect(cal.charsPerToken).toBeCloseTo(charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 40_000), 2);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("fits now");
+  }, 40_000);
+
+  test("when compacting frees nothing more, the turn ends with the readable full-context error, not the raw 400", async () => {
+    const ev = await run({ sessionKey: "topic:compact03", history: fullHistory("compact-dead") });
+    const err = ev.find((e) => e.e === "error")!;
+    expect(String(err.msg)).toContain("Contesto pieno");
+    expect(String(err.msg)).toContain("300000 token contro un tetto di 200000");
+    expect(ev.filter((e) => e.e === "retry").length).toBeLessThanOrEqual(2);
+    expect(ev.map((e) => e.e)).not.toContain("done");
+    expect(ev.at(-1)!.e).toBe("end");
+  }, 40_000);
+});
+
+/**
+ * RENEWAL OF THE ACCESS. An OAuth token past its margin before the turn, or
+ * refused with a 401 in the middle of it, is renewed with the refresh token
+ * against the token endpoint (`OAUTH_TOKEN_URL_OVERRIDE`, loopback only), and
+ * the rotated pair is written back to the credential file under its lock.
+ *
+ * @covers RT-02
+ * @covers CHAT-REL-06
+ */
+describe("turn host pool protocol, renewing the access", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "auth-expired": [{ text: "renewed and answered" }],
+      "auth-401": [
+        { tools: [{ name: "write_file", input: { path: "x.txt", content: "x" } }] },
+        { text: "after the renewal", requireToken: "fake-renewed-1" },
+      ],
+      "auth-dead": [{ text: "never" }],
+      "auth-lock": [{ text: "used the disk's token" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const credPath = (home: string) => join(home, ".claude", ".credentials.json");
+  const writeCreds = (home: string, oauth: Record<string, unknown>) => {
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    writeFileSync(credPath(home), JSON.stringify({ claudeAiOauth: { scopes: ["user:inference"], subscriptionType: "max", ...oauth }, otherApp: { keep: true } }));
+  };
+  const reset = () => { fake.tokenRequests.length = 0; fake.oauth.status = 200; fake.oauth.body = null; fake.oauth.delayMs = 0; };
+  const env = () => ({ OAUTH_TOKEN_URL_OVERRIDE: fake.tokenUrl });
+  const finish = async (h: ReturnType<typeof startHost>) => {
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const ev = events(h.of("t1"));
+    h.close();
+    await h.child.exited;
+    return ev;
+  };
+
+  test("a token past its margin is renewed before the first request, and the rotated pair is saved 0600 with the rest of the file kept", async () => {
+    reset();
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCreds(home, { accessToken: "a-old", refreshToken: "r-old", expiresAt: Date.now() + 60_000 }) });
+    const t0 = Date.now();
+    h.send(`t1\t${liveSpec("topic:auth01", "auth-expired")}`);
+    const ev = await finish(h);
+    expect(fake.tokenRequests.length).toBe(1);
+    expect(fake.tokenRequests[0]!.body).toMatchObject({ grant_type: "refresh_token", refresh_token: "r-old", client_id: expect.any(String) });
+    expect(String(fake.tokenRequests[0]!.headers["anthropic-beta"])).toContain("oauth-2025-04-20");
+    const req = fake.requests.filter((r) => r.scen === "auth-expired").at(-1)!;
+    expect(req.authorization).toBe("Bearer fake-renewed-1");
+    const doc = JSON.parse(readFileSync(credPath(h.home), "utf8"));
+    expect(doc.claudeAiOauth).toMatchObject({ accessToken: "fake-renewed-1", refreshToken: "fake-refresh-1", subscriptionType: "max" });
+    expect(doc.claudeAiOauth.expiresAt).toBeGreaterThanOrEqual(t0 + 28_800_000);
+    expect(doc.claudeAiOauth.expiresAt).toBeLessThan(Date.now() + 28_800_000 + 1_000);
+    expect(doc.otherApp).toEqual({ keep: true });
+    expect(statSync(credPath(h.home)).mode & 0o777).toBe(0o600);
+    expect(existsSync(`${credPath(h.home)}.lock`)).toBe(false);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a 401 in the middle of a turn renews the token once, announces it, and retries the round with the new one", async () => {
+    reset();
+    const ws = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-ws-")));
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCreds(home, { accessToken: "a-stale", refreshToken: "r-live", expiresAt: Date.now() + 3_600_000 }) });
+    h.send(`t1\t${toolSpec("topic:auth02", "auth-401", ws)}`);
+    const ev = await finish(h);
+    const reqs = fake.requests.filter((r) => r.scen === "auth-401");
+    expect(reqs.map((r) => [r.round, r.authorization])).toEqual([[0, "Bearer a-stale"], [1, "Bearer a-stale"], [1, "Bearer fake-renewed-1"]]);
+    expect(fake.tokenRequests.length).toBe(1);
+    expect(fake.tokenRequests[0]!.body.refresh_token).toBe("r-live");
+    expect(ev.filter((e) => e.e === "retry").map((e) => e.info)).toEqual([{ attempt: 1, maxAttempts: 28, delayMs: 0, reason: "API 401" }]);
+    expect(JSON.parse(readFileSync(credPath(h.home), "utf8")).claudeAiOauth.accessToken).toBe("fake-renewed-1");
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("after the renewal");
+  }, 40_000);
+
+  test("a refused renewal ends the turn with the sentence that says to log in again, and the file is left as it was", async () => {
+    reset();
+    fake.oauth.status = 400;
+    fake.oauth.body = { error: "invalid_grant", error_description: "refresh token revoked" };
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCreds(home, { accessToken: "a-old", refreshToken: "r-dead", expiresAt: Date.now() - 1_000 }) });
+    h.send(`t1\t${liveSpec("topic:auth03", "auth-dead")}`);
+    const ev = await finish(h);
+    const err = String(ev.find((e) => e.e === "error")!.msg);
+    expect(err).toContain("sessione Claude scaduta");
+    expect(err).toContain("/login");
+    expect(fake.requests.filter((r) => r.scen === "auth-dead")).toEqual([]);
+    expect(JSON.parse(readFileSync(credPath(h.home), "utf8")).claudeAiOauth.refreshToken).toBe("r-dead");
+  }, 40_000);
+
+  test("while another process holds the lock, the host waits, re-reads, and uses the pair that process saved without renewing again", async () => {
+    reset();
+    let home = "";
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (dir) => {
+      home = dir;
+      writeCreds(dir, { accessToken: "a-old", refreshToken: "r-old", expiresAt: Date.now() - 1_000 });
+      writeFileSync(`${credPath(dir)}.lock`, JSON.stringify({ pid: 999_999, at: Date.now() }));
+    } });
+    h.send(`t1\t${liveSpec("topic:auth04", "auth-lock")}`);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(fake.requests.filter((r) => r.scen === "auth-lock")).toEqual([]);
+    writeCreds(home, { accessToken: "a-disk", refreshToken: "r-disk", expiresAt: Date.now() + 3_600_000 });
+    unlinkSync(`${credPath(home)}.lock`);
+    const ev = await finish(h);
+    expect(fake.tokenRequests.length).toBe(0);
+    expect(fake.requests.filter((r) => r.scen === "auth-lock").at(-1)!.authorization).toBe("Bearer a-disk");
+    expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
 });
