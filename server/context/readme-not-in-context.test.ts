@@ -2,6 +2,8 @@
  * The project README does not reach the model: it is written for whoever
  * downloads the app, and the root listing names it for a Read.
  * @covers CTX-README-01
+ * @covers CTX-STABLE-01
+ * @covers CTX-FIRST-03
  *
  * CLAUDE.md and AGENTS.md are the project's instructions and arrive whole.
  */
@@ -63,13 +65,40 @@ describe("the README in the context block", () => {
     expect(block(dir, "template:CLAUDE.md")!.content).toBe(rules);
   });
 
-  it("the project-awareness block is the same on two builds (CTX-STABLE-01)", async () => {
+  it("two turns of one session, hours apart: the awareness slot is not sent again (CTX-STABLE-01)", () => {
     const dir = join(ROOT, "graph");
     mkdirSync(join(dir, "graphify-out"), { recursive: true });
     writeFileSync(join(dir, "graphify-out", "graph.json"), "{}");
-    const first = block(dir, "template:project-awareness")!.content;
-    await new Promise((r) => setTimeout(r, 1100));
-    expect(block(dir, "template:project-awareness")!.content).toBe(first);
-    expect(first).not.toContain("rebuilt");
+    const realNow = Date.now;
+    try {
+      const turn1 = adaptEnvelope(envelopeFor(dir));
+      const sent = new Map((turn1.inlineSlots ?? []).map((s) => [s.slot, s.hash]));
+      expect(sent.size).toBeGreaterThan(0);
+      // Three hours later the graph is "3h old" to a clock-reading label; it must read the same.
+      Date.now = () => realNow() + 3 * 3_600_000;
+      const turn2 = adaptEnvelope(envelopeFor(dir), { alreadySent: sent });
+      expect(turn2.userContent).not.toContain("Code graph available");
+      expect(turn2.inlineSlots).toEqual(turn1.inlineSlots);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});
+
+describe("the memory index in the context block (CTX-FIRST-03)", () => {
+  /** @covers CTX-FIRST-03 */
+  it("a long index arrives cut at a line end with a note that names the file; a short one whole", async () => {
+    const { capMemoryIndex, MEMORY_INDEX_MAX_CHARS } = await import("./assemble");
+    const line = (i: number) => `- **entry ${i}** → [card](card_${i}.md): what it says\n`;
+    const long = Array.from({ length: 600 }, (_, i) => line(i)).join("");
+    expect(long.length).toBeGreaterThan(MEMORY_INDEX_MAX_CHARS);
+    const cut = capMemoryIndex(long, "/memory/MEMORY.md");
+    expect(cut.length).toBeLessThan(MEMORY_INDEX_MAX_CHARS + 400);
+    expect(cut).toContain("entry 0");
+    expect(cut).not.toContain("entry 599");
+    expect(cut).toContain("/memory/MEMORY.md");
+    expect(cut.split("\n").filter((l) => l.startsWith("- **")).every((l) => l.endsWith("says"))).toBe(true);
+    const short = line(1);
+    expect(capMemoryIndex(short, "/memory/MEMORY.md")).toBe(short);
   });
 });

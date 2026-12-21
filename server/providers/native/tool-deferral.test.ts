@@ -264,3 +264,17 @@ describe("Topics tools deferred (CTX-FIRST-01)", () => {
     expect(withDeferredMcp(fleet, [])).toEqual(fleet);
   });
 });
+
+describe("what the board card's kickoff tells the agent to call (CTX-FIRST-01)", () => {
+  /** @covers CTX-FIRST-01 */
+  test("every Topics tool the kickoff names travels loaded, never behind a search", async () => {
+    const { readFileSync } = await import("fs");
+    const { topicsToolSpecs } = await import("./topics-tools");
+    const kickoff = readFileSync(join(import.meta.dir, "../../services/task-dispatcher-kickoff.ts"), "utf8");
+    const named = topicsToolSpecs(undefined, { hasProject: true }).map((t) => t.name).filter((n) => new RegExp(`\\b${n}\\b`).test(kickoff));
+    // The ones the board protocol cannot do without.
+    for (const must of ["get_task", "update_task", "create_task", "comment_task", "wait_for_condition", "spawn_agent"]) expect(named).toContain(must);
+    const offered = withDeferredMcp(topicsToolSpecs(undefined, { hasProject: true }), []);
+    for (const name of named) expect(offered.find((t) => t.name === name)?.defer_loading).toBeUndefined();
+  });
+});

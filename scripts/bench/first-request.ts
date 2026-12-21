@@ -7,17 +7,17 @@
  *   bun run scripts/bench/first-request.ts --project DIR      another project folder
  *   bun run scripts/bench/first-request.ts --out FILE         another artefact path
  *
- * In process, no server, no network unless ANTHROPIC_API_KEY is set. The body
+ * In process, no server. It counts through the API (`ANTHROPIC_API_KEY`, or the
+ * OAuth login the native runtime already holds) and falls back to an estimate. The body
  * is built by the same functions the native provider calls on a new chat:
  * `nativeSystemPrompt` for the system prompt, CODING_TOOLS plus the Topics
  * tools through `withDeferredMcp` for the tool list, `assembleTopicContext` +
  * `adaptEnvelope` for the context that rides in the first user message, and
  * `buildRoundRequest` for the body itself.
  *
- * With a key the totals come from POST /v1/messages/count_tokens ("measured").
- * Without one they are characters / 3.5 over the text and the JSON of the
- * tools ("estimated"), and the artefact says so in `method`. Per-block rows are
- * always estimates: the API counts a request, not a slice of a string.
+ * Counted ("measured") by POST /v1/messages/count_tokens: totals by difference,
+ * each context block on its own. With no credential the numbers are characters
+ * / 3.5 ("estimated") and the artefact says so in `method`.
  */
 import { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -26,6 +26,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { adaptEnvelope } from "../../server/context/adapt";
 import { assembleTopicContext } from "../../server/context/assemble";
 import { buildRoundRequest } from "../../server/providers/native/agent-loop";
+import { getAccessToken } from "../../server/providers/native/auth";
+import { claudeCliUserAgent } from "../../server/providers/native/cli-user-agent";
 import { nativeSystemPrompt } from "../../server/providers/native/provider";
 import { withDeferredMcp } from "../../server/providers/native/tool-deferral";
 import { CODING_TOOLS } from "../../server/providers/native/tools";
@@ -101,6 +103,8 @@ export interface FirstRequestArtefact {
     tools_deferred: number;
     perBlock: Array<{ id: string; tokens: number }>;
   };
+  /** The same request with no user instruction files, memory or skills: what Topics itself adds. */
+  native_clean?: { total: number; tools: number; system: number; context: number };
   references: typeof REFERENCES & { source: string };
 }
 
@@ -112,7 +116,8 @@ export function buildArtefact(args: {
   parts: { total: number; tools: number; system: number; context: number };
   toolsLoaded: number;
   toolsDeferred: number;
-  blocks: Array<{ id: string; content: string }>;
+  blocks: Array<{ id: string; content: string; tokens?: number }>;
+  cleanParts?: { total: number; tools: number; system: number; context: number };
 }): FirstRequestArtefact {
   return {
     schema: SCHEMA,
@@ -121,7 +126,7 @@ export function buildArtefact(args: {
     method: args.method,
     method_note:
       args.method === "measured"
-        ? "totals from POST /v1/messages/count_tokens; per-block rows are chars / 3.5"
+        ? "every number counted by POST /v1/messages/count_tokens (totals by difference, each context block on its own)"
         : "chars / 3.5 over the text and the JSON of the loaded tools; no API key, so nothing was counted by the API",
     project: args.project,
     native: {
@@ -129,9 +134,10 @@ export function buildArtefact(args: {
       tools_loaded: args.toolsLoaded,
       tools_deferred: args.toolsDeferred,
       perBlock: args.blocks
-        .map((b) => ({ id: b.id, tokens: estimateTokens(b.content) }))
+        .map((b) => ({ id: b.id, tokens: b.tokens ?? estimateTokens(b.content) }))
         .sort((a, b) => b.tokens - a.tokens),
     },
+    ...(args.cleanParts ? { native_clean: args.cleanParts } : {}),
     references: {
       ...REFERENCES,
       source: "median first request, recorded 2026-12-21 from session logs with the internal report's method",
@@ -187,11 +193,24 @@ function firstRequest(projectDir: string, scratch: string) {
   return { body, blocks, toolsLoaded: offered.length - deferred, toolsDeferred: deferred };
 }
 
-async function countTokens(key: string, body: Record<string, unknown>): Promise<number> {
-  const { stream: _s, max_tokens: _m, ...rest } = body;
+/** Headers that authenticate a count: an API key when set, else the same OAuth token the native runtime uses. */
+async function countAuth(): Promise<Record<string, string> | null> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (key) return { "x-api-key": key };
+  try {
+    const token = await getAccessToken();
+    if (!token) return null;
+    return { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", "user-agent": claudeCliUserAgent() };
+  } catch {
+    return null;
+  }
+}
+
+async function countTokens(auth: Record<string, string>, body: Record<string, unknown>): Promise<number> {
+  const { stream: _s, max_tokens: _m, thinking: _t, output_config: _o, ...rest } = body;
   const res = await fetch("https://api.anthropic.com/v1/messages/count_tokens", {
     method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    headers: { ...auth, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify(rest),
   });
   if (!res.ok) throw new Error(`count_tokens ${res.status}: ${await res.text()}`);
@@ -199,13 +218,20 @@ async function countTokens(key: string, body: Record<string, unknown>): Promise<
 }
 
 /** Totals by difference: the whole body, then without tools, then the messages alone. */
-async function measuredParts(key: string, body: Record<string, unknown>) {
+async function measuredParts(auth: Record<string, string>, body: Record<string, unknown>) {
   const { tools: _t, ...noTools } = body;
   const { system: _s, ...messagesOnly } = noTools;
-  const total = await countTokens(key, body);
-  const withoutTools = await countTokens(key, noTools);
-  const context = await countTokens(key, messagesOnly);
+  const total = await countTokens(auth, body);
+  const withoutTools = await countTokens(auth, noTools);
+  const context = await countTokens(auth, messagesOnly);
   return { total, tools: total - withoutTools, system: withoutTools - context, context };
+}
+
+/** Each context block counted alone, minus the cost of an empty message. */
+async function measuredBlocks(auth: Record<string, string>, blocks: Array<{ id: string; content: string }>) {
+  const one = (text: string) => countTokens(auth, { model: "claude-opus-5", messages: [{ role: "user", content: text }] });
+  const floor = await one(".");
+  return Promise.all(blocks.map(async (b) => ({ ...b, tokens: Math.max(0, (await one(b.content)) - floor) })));
 }
 
 /* ------------------------------------------------------------------ CLI */
@@ -228,9 +254,24 @@ async function main(): Promise<void> {
   mkdirSync(scratch, { recursive: true });
 
   const built = firstRequest(project, scratch);
-  const key = process.env.ANTHROPIC_API_KEY;
-  const method = key ? "measured" : "estimated";
-  const parts = key ? await measuredParts(key, built.body) : estimateBody(built.body);
+  if (argv.includes("--dump-body")) {
+    console.log(JSON.stringify(built));
+    return;
+  }
+  const auth = await countAuth();
+  const method = auth ? "measured" : "estimated";
+  const parts = auth ? await measuredParts(auth, built.body) : estimateBody(built.body);
+  const blocks = auth ? await measuredBlocks(auth, built.blocks) : built.blocks;
+  // The same chat on an empty home: no global rules, no memory index, no skills. What is left is Topics' own weight.
+  // A child process, because `os.homedir()` does not follow a HOME changed at run time.
+  const emptyHome = join(scratch, "empty-home");
+  mkdirSync(emptyHome, { recursive: true });
+  const child = Bun.spawnSync([process.execPath, import.meta.path, "--dump-body", "--project", project], {
+    env: { ...process.env, HOME: emptyHome },
+  });
+  if (child.exitCode !== 0) throw new Error(`clean build failed: ${child.stderr.toString()}`);
+  const cleanBuilt = JSON.parse(child.stdout.toString()) as ReturnType<typeof firstRequest>;
+  const cleanParts = auth ? await measuredParts(auth, cleanBuilt.body) : estimateBody(cleanBuilt.body);
 
   const artefact = buildArtefact({
     measuredAt: new Date().toISOString(),
@@ -240,7 +281,8 @@ async function main(): Promise<void> {
     parts,
     toolsLoaded: built.toolsLoaded,
     toolsDeferred: built.toolsDeferred,
-    blocks: built.blocks,
+    blocks,
+    cleanParts,
   });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(artefact, null, 2)}\n`);
@@ -251,7 +293,8 @@ async function main(): Promise<void> {
   console.log(`  tools    ${k(parts.tools)}   ${built.toolsLoaded} loaded, ${built.toolsDeferred} deferred`);
   console.log(`  system   ${k(parts.system)}`);
   console.log(`  context  ${k(parts.context)}`);
-  console.log("\nContext blocks (chars / 3.5):");
+  console.log(`  no user config: ${k(cleanParts.total)} (tools ${k(cleanParts.tools)}, context ${k(cleanParts.context)})`);
+  console.log(`\nContext blocks (${auth ? "counted by the API" : "chars / 3.5"}):`);
   for (const b of artefact.native.perBlock) console.log(`  ${k(b.tokens)}  ${b.id}`);
   console.log("\nReferences (recorded 2026-12-21, not re-run):");
   for (const [name, value] of Object.entries(REFERENCES)) console.log(`  ${k(value)}  ${name}`);

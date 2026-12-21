@@ -385,6 +385,10 @@ export function collect(root: string): Collected {
           kind: firstKind,
           note: firstNote(first),
         }),
+        firstRow("Topics native, no user config", num(first, "native_clean.total"), "tokens", {
+          kind: firstKind,
+          note: "the same chat on an empty home (no global rules, memory index or skills): what Topics itself adds.",
+        }),
         refRow("Topics native before this change", num(first, "references.topics_native_before"), "tokens", {
           note: REFERENCE_NOTE,
         }),

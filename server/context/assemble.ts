@@ -837,28 +837,40 @@ function pushUserRulesBlock(blocks: SystemBlock[], isEnabled: (id: string) => bo
  * travels with the user's message (`routes/chat.ts`), as the CLI's hook does.
  */
 function pushClaudeMemoryIndexBlock(blocks: SystemBlock[], cwd: string, isEnabled: (id: string) => boolean): void {
-  const index = readClaudeMemoryIndex(cwd);
-  if (!index) return;
+  const found = readClaudeMemoryIndex(cwd);
+  if (!found) return;
+  const index = { ...found, content: capMemoryIndex(found.content, found.path) };
   const id = "user:MEMORY.md";
-  // A POINTER, NOT THE INDEX. The index is a line per card (~5k tokens on a
-  // mature project) and rode in the first message of every chat; the cards
-  // that matter to a prompt already arrive with it (the per-prompt recall), and
-  // the file is one Read away.
-  const entries = index.content.split("\n").filter((l) => /^\s*[-*] /.test(l)).length;
-  const content = `Memory index: ${tildePath(index.path)} (${entries} entries, one line each, with links to the cards). ` +
-    "It is not pasted here: read it, or grep the cards next to it, when the task touches something earlier sessions may have learned.";
   blocks.push({
     id,
     label: tildePath(index.path),
     category: "memory",
-    content,
-    tokens: estimateTokens(content),
+    content: index.content,
+    tokens: estimateTokens(index.content),
     enabled: isEnabled(id),
     countInBudget: true,
     sourceUri: index.path,
     editable: false,
     injectedByTopicsApp: true,
   });
+}
+
+/**
+ * How much of the memory index the first message carries. A mature project's
+ * index is a line per card and ran to ~9k tokens in the first request of every
+ * chat; its head holds the lines that matter most and the rest is one Read or
+ * grep away, as the note says.
+ */
+export const MEMORY_INDEX_MAX_CHARS = 8_000;
+
+/** The index up to {@link MEMORY_INDEX_MAX_CHARS}, cut at a line end, with a note that names the file. */
+export function capMemoryIndex(content: string, path: string): string {
+  if (content.length <= MEMORY_INDEX_MAX_CHARS) return content;
+  const head = content.slice(0, MEMORY_INDEX_MAX_CHARS);
+  const lineEnd = head.lastIndexOf("\n");
+  const kept = lineEnd > MEMORY_INDEX_MAX_CHARS / 2 ? head.slice(0, lineEnd) : head;
+  return `${kept}\n\n[Memory index cut here: the first ${kept.length} of ${content.length} characters. ` +
+    `The whole file is ${path}; read or grep it when the task touches something earlier sessions may have learned.]`;
 }
 
 /** L'ELENCO delle skill, non il loro corpo: quello lo carica il tool `skill`. */

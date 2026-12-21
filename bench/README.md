@@ -130,13 +130,13 @@ What every agent pays before the person has said anything. Topics native is buil
 
 | what | value | machine | measured | source |
 | --- | --- | --- | --- | --- |
-| Topics native _(est)_<br>tools 7519, system 408, context 9910; 55 tools deferred behind tool_search. characters / 3.5, no API key. | `17837 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
+| Topics native<br>tools 15904, system 481, context 20110; 47 tools deferred behind tool_search. counted by the API. | `36495 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
+| Topics native, no user config<br>the same chat on an empty home (no global rules, memory index or skills): what Topics itself adds. | `20768 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
 | Topics native before this change<br>recorded 2026-12-21 from session logs, not re-run by this command. | `60600 tokens` | session logs | 2026-12-21 | `first-request` |
 | Claude Code, empty folder<br>recorded 2026-12-21 from session logs, not re-run by this command. | `44800 tokens` | session logs | 2026-12-21 | `first-request` |
 | jcode, user config<br>recorded 2026-12-21 from session logs, not re-run by this command. | `34600 tokens` | session logs | 2026-12-21 | `first-request` |
 | jcode, clean<br>recorded 2026-12-21 from session logs, not re-run by this command. | `12800 tokens` | session logs | 2026-12-21 | `first-request` |
 | Codex, median of 38 sessions<br>recorded 2026-12-21 from session logs, not re-run by this command. | `34100 tokens` | session logs | 2026-12-21 | `first-request` |
-
 
 ### FRAMES AND BYTES, from the gates that already measure them
 

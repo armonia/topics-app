@@ -55,7 +55,9 @@ export const TOOL_SEARCH_NAME = "tool_search";
 export const ESSENTIAL_TOPICS_TOOLS: ReadonlySet<string> = new Set([
   "spawn_agent", "send_to_agent", "read_agent", "stop_agent", "list_agents",
   "ask_user_question", "run_command", "run_script", "read_process_output", "wait_for_process",
-  "list_tasks", "get_task", "comment_task",
+  "list_tasks", "get_task", "comment_task", "create_task", "update_task", "wait_for_condition",
+  // Named by the board card's kickoff: a deferred tool the prompt tells the agent to call is a search for nothing.
+  "open_browser_pane", "request_login", "browser_read_screen", "browser_save_state", "list_processes",
   "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
 ]);
 
