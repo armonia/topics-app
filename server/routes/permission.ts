@@ -613,7 +613,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         // concedes it (card 3d385474). A plain allow/deny of this one request stays open. The check
         // comes first so a refusal leaves the request pending.
         if ((decision === "allow_always" || decision === "allow_always_project" || decisionFreesSession(decision)) && !(await isVerifiedPerson(req, ctx.db))) {
-          return json({ ...personOnlyBody("a standing permission or free mode"), code: "grant_forbidden" }, 403);
+          return json({ ...personOnlyBody("a standing permission or free mode"), code: "person_only" }, 403);
         }
 
         const openId = resolvePendingPermission(sk, toolCallId);
@@ -754,7 +754,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
       }
       if (pathname === "/api/tool-grants" && method === "POST") {
         // A standing exception is the person's to write (card 3d385474); revoking one stays open.
-        if (!(await isVerifiedPerson(req, ctx.db))) return json({ ...personOnlyBody("adding a tool grant"), code: "grant_forbidden" }, 403);
+        if (!(await isVerifiedPerson(req, ctx.db))) return json({ ...personOnlyBody("adding a tool grant"), code: "person_only" }, 403);
         const body = (await readJSON(req)) as { pattern?: unknown } | null;
         const pattern = typeof body?.pattern === "string" ? body.pattern.trim() : "";
         if (!pattern) return json({ error: "pattern is required" }, 400);

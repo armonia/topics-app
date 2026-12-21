@@ -16,6 +16,7 @@
  * would be a second copy of all that to keep honest.
  */
 
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
@@ -51,10 +52,30 @@ const HOST_PATH = join(import.meta.dir, "turn-host.ts");
  * twenty live agents paid twenty times). `TOPICS_NATIVE_HOST_POOL=0` goes back
  * to a process per turn; `TOPICS_NATIVE_HOST_POOL_MAX` sets the share.
  */
-export function hostPool(env: Record<string, string | undefined> = process.env): SpawnOpts["pool"] | undefined {
+export function hostPool(env: Record<string, string | undefined> = process.env, key = "native-turn"): SpawnOpts["pool"] | undefined {
   if (env.TOPICS_NATIVE_HOST_POOL === "0") return undefined;
   const max = Number(env.TOPICS_NATIVE_HOST_POOL_MAX) || 5;
-  return { key: "native-turn", max, lifetime: Number(env.TOPICS_NATIVE_HOST_POOL_LIFETIME) || 40 };
+  return { key, max, lifetime: Number(env.TOPICS_NATIVE_HOST_POOL_LIFETIME) || 40 };
+}
+
+/**
+ * WHICH HOST RUNS A TURN (card 735db2e7). `TOPICS_NATIVE_HOST=rust` opts in to
+ * the Rust host (`native/turn-host`), whose binary is `TOPICS_NATIVE_HOST_BIN`
+ * or the release build next to the sources. It runs TEXT-ONLY turns: the tool
+ * loop, compaction and the MCP fleet are not ported, so a turn that carries any
+ * tool, or no binary on disk, goes to the Bun host as before. The Rust hosts
+ * pool under their own key, so the two kinds never share a process.
+ */
+export function hostChoice(
+  spec: Pick<TurnSpec, "tools" | "mcpTools">,
+  env: Record<string, string | undefined> = process.env,
+  exists: (path: string) => boolean = existsSync,
+): { cliPath: string; args: string[]; poolKey: string } {
+  const bun = { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
+  if (env.TOPICS_NATIVE_HOST !== "rust") return bun;
+  if ((spec.tools?.length ?? 0) > 0 || (spec.mcpTools?.length ?? 0) > 0) return bun;
+  const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
+  return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;
 }
 
 export interface DetachedTurnResult {
@@ -245,7 +266,8 @@ export async function runDetachedTurn(
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(extra.env ?? process.env)) if (typeof v === "string") env[k] = v;
   try {
-    await client.spawn(id, { cliPath: process.execPath, args: [HOST_PATH], cwd: spec.workspace || env.HOME || "/", env, pool: hostPool() });
+    const host = hostChoice(spec, env);
+    await client.spawn(id, { cliPath: host.cliPath, args: host.args, cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env, host.poolKey) });
     client.write(id, JSON.stringify(spec) + "\n");
     f.armReconnect();
     extra.onStarted?.();

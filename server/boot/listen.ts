@@ -14,6 +14,7 @@ import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
+import { PASSKEY_HEADER } from "../lib/person-passkey";
 import type { createFrontDoor } from "../routes/front-door";
 import type { AfterFront } from "./scope";
 import { late } from "./late";
@@ -100,7 +101,7 @@ function withNodeState(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
  */
 function withPersonBody(handler: ApiFetch): ApiFetch {
   return async function (this: unknown, req, srv) {
-    if (req.headers.has(PERSON_SIGNATURE_HEADER)) await rememberRequestBody(req);
+    if (req.headers.has(PERSON_SIGNATURE_HEADER) || req.headers.has(PASSKEY_HEADER)) await rememberRequestBody(req);
     return handler.call(this as never, req, srv);
   } as ApiFetch;
 }

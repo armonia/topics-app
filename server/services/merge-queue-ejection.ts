@@ -58,6 +58,9 @@ const groupOf = (pr: number) => new RegExp(`^gh-readonly-queue/.+/pr-${pr}-[0-9a
 
 const LOG_LINES = 60;
 
+/** Pages of 100 merge_group runs read before giving up on the group. */
+const EJECTION_RUN_PAGES = 5;
+
 /**
  * The newest merge group run of `pr` started before the ejection, read through `gh`. A run or job
  * list that cannot be read is `ok: false` (retry later), never "nothing red".
@@ -70,12 +73,19 @@ export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise
   };
   return async (cwd, repo, pr, ejectedAt) => {
     type Run = { id: number; html_url: string; head_branch: string; created_at: string };
-    const runs = await json<{ workflow_runs?: Run[] }>(["gh", "api", `repos/${repo}/actions/runs?event=merge_group&per_page=100`], cwd);
-    if (!runs.ok) return runs;
     const before = ejectedAt ? Date.parse(ejectedAt) : Number.POSITIVE_INFINITY;
-    const mine = (runs.value.workflow_runs ?? [])
-      .filter((r) => groupOf(pr).test(r.head_branch) && Date.parse(r.created_at) <= before)
-      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+    // A busy queue pushes the group out of the newest 100 runs: page until it shows up.
+    let mine: Run | undefined;
+    for (let page = 1; page <= EJECTION_RUN_PAGES; page++) {
+      const runs = await json<{ workflow_runs?: Run[] }>(["gh", "api", `repos/${repo}/actions/runs?event=merge_group&per_page=100&page=${page}`], cwd);
+      if (!runs.ok) return runs;
+      const all = runs.value.workflow_runs ?? [];
+      const found = all
+        .filter((r) => groupOf(pr).test(r.head_branch) && Date.parse(r.created_at) <= before)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+      if (found) { mine = found; break; }
+      if (all.length < 100) break; // a short page is the last one
+    }
     const log = async (jobId: number) => {
       const r = await run(["gh", "run", "view", "--job", String(jobId), "--log-failed", "-R", repo], cwd);
       return r.code === 0 ? r.out.trimEnd().split("\n").slice(-LOG_LINES).join("\n") : null;
@@ -90,7 +100,7 @@ export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise
 /** What the board does with an ejected pull request whose head is still the branch's tip: never a re-arm. */
 export type EjectionDecision =
   | { code: "merge-queue-ejected-red"; reason: string }
-  | { code: "pull-request-waiting-ci"; reason: string };
+  | { code: "pull-request-waiting-ci"; reason: string; /** A sentence for the card thread when the board put the pull request back in the queue. */ note?: string };
 
 /** From a failed_checks ejection to a decision. Re-queueing is `requeueDequeued`'s, never this board's. */
 export async function decideEjection(
