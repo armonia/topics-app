@@ -41,10 +41,6 @@
     "menu-close": {
       "reason": "Closing removes content, and the probe only recognises a PAINTED target (a missing element is not ink). The close shares the render path of menu-open, which is measured."
     },
-    "cmdk-filter": {
-      "ceiling": { "medianMs": 250, "maxMs": 500 },
-      "reason": "One Backspace on a 1000-topic seed measured 89 to 142 ms median on a quiet hosted runner (119 ms on the last clean run), 218 ms when the runner was loaded. The row cap and the precomputed search text did not bring it under 100 ms and the cost is not in the filter itself (a profile of the palette render on the runner is still needed). Judged against its own ceiling until then (card fa009e72), so it cannot get worse unnoticed."
-    },
     "topic-fresh": {
       "ceiling": { "medianMs": 200, "maxMs": 400 },
       "reason": "Measured OVER budget on the hosted pull request runner (131 ms median, one sample at 267 ms, run 50694837410): the first open of a chat fetches its history and mounts its pane, which is real work, not noise. The tab already warms the history on pointer enter; what is left is the pane mount, which needs a profile on the runner before a cut. Judged against its own ceiling (written above) until the mount is cured (card fa009e72), so it cannot get worse unnoticed."

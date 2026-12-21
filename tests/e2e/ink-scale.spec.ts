@@ -119,6 +119,18 @@ test.describe("INK: click to ink on a seeded workspace", () => {
         await expect(palette).toHaveCount(0, { timeout: 10_000 });
       }
 
+      // A short query matches the whole seed: the palette must stop at its row cap and
+      // show it. Not timed; the picture is the proof that the cap reads well.
+      await page.keyboard.press("Meta+k");
+      await expect(palette).toBeVisible();
+      await page.keyboard.type("Bulk topic");
+      await expect(palette.getByRole("option").first()).toBeVisible();
+      expect(await palette.getByRole("option").count()).toBeLessThanOrEqual(60);
+      await page.screenshot({ path: testInfo.outputPath("palette-over-50-results.png") });
+      await testInfo.attach("palette-over-50-results", { path: testInfo.outputPath("palette-over-50-results.png"), contentType: "image/png" });
+      await page.keyboard.press("Escape");
+      await expect(palette).toHaveCount(0, { timeout: 10_000 });
+
       const gestures: Record<string, unknown> = {};
       for (const [key, samples] of Object.entries({
         "topic-open": openSamples,

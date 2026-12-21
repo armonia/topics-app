@@ -633,7 +633,14 @@ export function CommandPalette({
   useExitGhost(rootRef, isOpen, 'modal');
 
   // The highlighted result warms its chat tail, so Enter finds the read done.
-  useEffect(() => { allItems[selectedIndex]?.prefetch?.(); }, [allItems, selectedIndex]);
+  // Held back a beat: the row that appears under a keystroke is selected in the
+  // same commit, and a read started there competes with the frame that paints it.
+  useEffect(() => {
+    const item = allItems[selectedIndex];
+    if (!item?.prefetch) return;
+    const timer = setTimeout(() => item.prefetch?.(), 150);
+    return () => clearTimeout(timer);
+  }, [allItems, selectedIndex]);
 
   // Keyboard navigation
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
