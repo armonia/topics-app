@@ -18,11 +18,11 @@ describe('chat speaks one language', () => {
       variant: 'inline', latencyMs: 252_000, promptTokens: 48_210, cacheReadTokens: 40_100, cacheCreationTokens: 0, cacheCreation1hTokens: 0, completionTokens: 3_120, costCents: 41, model: 'claude-sonnet-4-5',
     }));
     expect(html).toContain('4m 12s');
-    expect(html).toContain('token');
-    expect(html).not.toContain('tokens');
-    expect(html).toContain('letti dalla cache');
-    expect(html).toContain('nuovi');
-    expect(html).not.toMatch(/\d\.\d{3,}/);
+    // One unit (raw tokens), each figure named; the cache share is "of which", the cost is "in all".
+    expect(html).toContain('48 k token letti (di cui 40 k da cache)');
+    expect(html).toContain('3,1 k token prodotti');
+    expect(html).toMatch(/0,41\s\$ in tutto \(di cui 0,06\s\$ cache\)/);
+    expect(html).not.toMatch(/\d,\d{3,}\s\$/);
     // The turn duration says what it measures, so it cannot be read as the tools' sum.
     expect(html).toContain('title="Durata del turno: dalla richiesta all&#x27;ultima uscita"');
   });

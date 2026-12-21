@@ -69,16 +69,15 @@ se è venuto prima (riquadro P3).
 - **WHEN** il puntatore entra nel ragionamento
 - **THEN** il pulsante «Originale» compare
 
-### Requirement: CHAT-USAB-05 — La barra dei metadati del messaggio compare solo all'hover
+### Requirement: CHAT-USAB-05 — La riga dei metadati del messaggio è sempre visibile e coerente
 
-La barra dei metadati di un messaggio (ora relativa, durata, token, cache, costo) SHALL avere opacità 0 quando il messaggio non è in hover o focus, su ogni messaggio compreso l'ultimo, senza stati semitrasparenti fissi. Su touch SHALL comparire con un tap o una pressione lunga. Il suo spazio verticale SHALL restare riservato perché il testo non salti.
+La riga dei metadati di un messaggio finito (ora, durata, token, costo) SHALL essere visibile senza hover, focus o tap, su ogni messaggio finito, su desktop e su touch. SHALL usare una sola unità per i token (token grezzi) con voci che dicono cosa sono: «letti (di cui da cache)» e «prodotti»; il costo pesato SHALL stare solo nel title. Il costo SHALL dirsi totale e la quota cache SHALL dirsi una parte («in tutto (di cui … cache)»). Numeri e durate SHALL usare la locale dell'interfaccia (un solo separatore decimale). Su pane strette la riga SHALL andare a capo senza che nessuna voce esca dal bordo. La velocità in tok/s SHALL dire nel title che è la risposta prodotta divisa per il tempo di generazione, ed essere verde solo se misurata dall'usage del provider.
 
-#### Scenario: Nascosta fuori dall'hover
-- **GIVEN** un turno finito con metadati
-- **WHEN** il puntatore è fuori dal messaggio
-- **THEN** la barra dei metadati ha opacità 0
-- **WHEN** il puntatore entra nel messaggio
-- **THEN** la barra ha opacità piena e il testo sopra non si sposta
+#### Scenario: Riga dei metadati sempre visibile
+- **GIVEN** un turno finito con 88k token letti, di cui 87k da cache, 1,4k prodotti, 5,3s e 3 centesimi
+- **WHEN** il messaggio è mostrato, senza che il puntatore lo tocchi, a 1440 e a 375 di larghezza
+- **THEN** la riga ha opacità piena e mostra «5,3s», «88 k token letti (di cui 87 k da cache)», «1,4 k token prodotti» e il costo «in tutto»
+- **AND** a 375 nessuna voce esce dal bordo della finestra
 
 ### Requirement: CHAT-USAB-07 — Il sotto-agente mostra la sua linea di lavoro
 

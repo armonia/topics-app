@@ -72,6 +72,8 @@ async function seedThread(request: APIRequestContext, sessionKey: string, count:
       sessionKey,
       role: user ? "user" : "assistant",
       content: user ? `${seededText(i)}\n\nA short question.` : `${seededText(i)}\n\n${REPLY_PROSE}`,
+      // The tail answers carry the usage the producer writes (raw prompt split by cache, completion, cost cents).
+      ...(!user && i >= count - 1 ? { latencyMs: 5300, usagePromptTokens: 88_000, cacheReadTokens: 87_000, cacheCreationTokens: 0, cacheCreation1hTokens: 0, usageCompletionTokens: 1_400, costCents: 3 } : {}),
     });
   }
 }
@@ -675,9 +677,9 @@ test.describe("Infinite scroll della chat", () => {
     await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
   });
 
-  // CHAT-USAB-05: the metadata row is hidden at rest and shows on hover; shot at 1440 and 375.
+  // CHAT-USAB-05: the metadata row is always visible on a finished message, with one unit and named figures; shot at 1440 and 375.
   for (const [name, width, height] of [["1440", 1440, 900], ["375", 375, 812]] as const) {
-    test(`la barra dei metadati compare solo all'hover (${name})`, async ({ page, request }) => {
+    test(`la riga dei metadati e' sempre visibile (${name})`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
       // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
       await openOnTail(page, request);
@@ -687,7 +689,6 @@ test.describe("Infinite scroll della chat", () => {
       await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
       const row = list.locator('[data-testid="message-meta-row"]').last();
       await expect(row).toHaveCount(1);
-      // Layout may still shift after the resize: keep the row in view until it is inside the viewport.
       const pillBtn = page.getByTestId("scroll-to-bottom");
       if (await pillBtn.isVisible()) await pillBtn.click();
       await expect.poll(async () => {
@@ -695,17 +696,23 @@ test.describe("Infinite scroll della chat", () => {
         const b = await row.boundingBox();
         return !!b && b.y >= 0 && b.y + b.height <= height;
       }).toBe(true);
-      const opacity = () => row.evaluate((el) => Number(getComputedStyle(el).opacity));
+      // No hover at all: the pointer is parked in a corner and the row is fully opaque.
       await page.mouse.move(2, 2);
-      await expect.poll(opacity).toBe(0);
-      await page.screenshot({ path: test.info().outputPath(`metadati-riposo-${name}.png`) });
-      // Move the mouse onto the row's own box (a tall bubble's .hover() would scroll the row out of view).
-      const rb = (await row.boundingBox())!;
-      await page.mouse.move(rb.x + Math.min(rb.width / 2, 40), rb.y + rb.height / 2);
-      await expect.poll(opacity).toBeGreaterThan(0.9);
-      const after = (await row.boundingBox())!;
-      expect(after.y >= 0 && after.y + after.height <= height, "the row stays inside the viewport while hovered").toBe(true);
-      await page.screenshot({ path: test.info().outputPath(`metadati-hover-${name}.png`) });
+      expect(await row.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+      // One unit (raw tokens), each figure named, the cache a part of the read, the cost a total with its part.
+      await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3s$/);
+      await expect(row.getByTestId("message-token-split")).toHaveText(/^88\s?k (token letti \(di cui 87\s?k da cache\)|tokens read \(87\s?k from cache\))$/);
+      await expect(row.getByTestId("message-token-out")).toHaveText(/^1[.,]4\s?k (token prodotti|tokens produced)$/);
+      await expect(row.getByTestId("message-cost")).toHaveText(/(\$0[.,]03|0[.,]03\s\$) (in tutto|total)/);
+      // The raw weighted cost never shows next to the raw read: it lives in the title only.
+      await expect(row.getByTestId("message-token-split")).toHaveAttribute("title", /\d/);
+      // Nothing runs past the pane edge: every voice sits inside the viewport.
+      const boxes = await row.locator("span").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width }; }));
+      for (const b of boxes.filter((x) => x.w > 0)) {
+        expect(b.l, "a voice starts inside the viewport").toBeGreaterThanOrEqual(0);
+        expect(b.r, "a voice ends inside the viewport").toBeLessThanOrEqual(width);
+      }
+      await page.screenshot({ path: test.info().outputPath(`metadati-sempre-${name}.png`) });
     });
   }
 });
