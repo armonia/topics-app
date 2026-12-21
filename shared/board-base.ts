@@ -357,6 +357,7 @@ const PUBLIC_REPO_RULE =
  * protocol doc). They used to ride in every kickoff of every board; now they are
  * the value this repo's own board stores in `kickoffRules`, and any other board
  * starts with that setting empty.
+ * @knipignore read by tests and the seed migration (SQL copy), not by the production graph
  */
 export const TOPICS_APP_KICKOFF_RULES = [
   PUBLIC_REPO_RULE,
