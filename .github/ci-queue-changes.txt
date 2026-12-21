@@ -164,3 +164,8 @@ merge_group: ink-budget waits for other jobs
 push: gates step Click-to-ink budget changed
 push: gates step Click-to-ink budget (spec-flow check-perf) changed
 push: ink-budget waits for other jobs
+# Smoothness, idle CPU and limited-resource budgets as steps of ink-budget (card d9569283): job of the PR, they also run where ink-budget runs.
+merge_group: ink-budget step Frame and idle budgets (full speed) runs differently
+merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) runs differently
+push: ink-budget step Frame and idle budgets (full speed) runs differently
+push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) runs differently

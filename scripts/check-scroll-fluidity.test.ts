@@ -68,6 +68,18 @@ describe("judge", () => {
 
   // Le tre metriche una per volta: nessuna deve poter essere coperta da un'altra.
   // Se una di queste passasse in verde, quella metrica sarebbe decorazione.
+  it("a report-only metric is printed but never fails, the long task still does", () => {
+    const base = { ...BASELINE, report_only: ["dropped_pct", "worst_gap_ms"] };
+    const soft = judge(
+      patched({ median: { dropped_pct: BASELINE.budget.dropped_pct + 20, worst_gap_ms: BASELINE.budget.worst_gap_ms + 100 } }),
+      base,
+    );
+    expect(soft.exitCode).toBe(0);
+    expect(soft.exceeded).toHaveLength(0);
+    const hard = judge(patched({ median: { longtask_ms: BASELINE.budget.longtask_ms + 1 } }), base);
+    expect(hard.exitCode).toBe(1);
+  });
+
   it("va rossa sui frame persi", () => {
     // Il valore si DERIVA dal budget invece di essere cablato: una taratura
     // nuova non deve rompere un test che parla di un'altra cosa. E' successo il

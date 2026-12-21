@@ -149,6 +149,7 @@ beforeAll(() => {
     mkdirSync(join(root, rel, ".."), { recursive: true });
   }
   copyFileSync(join(REPO_ROOT, SCRIPT_REL), join(root, SCRIPT_REL));
+  copyFileSync(join(REPO_ROOT, "scripts/ink-load-guard.ts"), join(root, "scripts/ink-load-guard.ts"));
   copyFileSync(join(REPO_ROOT, BUDGET_REL), join(root, BUDGET_REL));
 });
 

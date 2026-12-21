@@ -1419,8 +1419,9 @@ jobs:
       # of the change that caused it. If it ever needs to leave the PR path
       # entirely, its home is e2e-nightly.yml.
       #
-      # Note that until the baseline is recorded this step costs nothing at all:
-      # the script answers "never recorded" BEFORE spawning the bench.
+      # WHERE THE STEP LIVES NOW: the job `growth` below (steps "Long-session growth
+      # budget", Chromium and WebKit), which runs on push only. The choice is
+      # written: after the merge, never on the PR, for the ten-minute cost above.
   # THE PR SHARE OF THE UNIT TESTS, parallel to `gates` (card 9ef4b88e: verdict p50 <= 3 min).
   # They used to run in series with typecheck, lint and the static guard rails inside `gates`; now the jobs
   # prepare and measure at the same time, and the verdict waits for the longest of them. The CI script guards are `pr-guards`. Merge group and push never run it:
@@ -1911,7 +1912,7 @@ jobs:
   # a bench that produces no number is RED (exit 2 is not forgiven), and so is a result file with fewer than
   # 10 measured gestures. The INP of the engine source is judged in the same job, in WebKit.
   ink-budget:
-    timeout-minutes: 30
+    timeout-minutes: 60
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     # Always the reference runner: this is the blocking measure, never a shared light node.
     runs-on: ubuntu-24.04
@@ -2006,6 +2007,50 @@ jobs:
           name: ink-latency
           path: test-results/ink-latency.json
           if-no-files-found: ignore
+
+      # SMOOTHNESS AND REST COST ON THE PULL REQUEST (card d9569283). Scrolling a transcript, dragging on the board,
+      # absorbing a streamed answer and an idle chat were measured by benches nobody ran on a PR. Here each is a
+      # blocking step: exit 1 = over budget, exit 2 = nothing measured, and BOTH stop the pull request (a bench that
+      # measures nothing must not read as green). All four run even when one is red, so a run names every regression.
+      # Profile `ci`: budgets at the 60 Hz the runner paints at (`scripts/budgets/ci/`). The developer baselines are
+      # recorded at 120 Hz and exited 2 on every CI run, which is why these two gates had left the workflow.
+      - name: Frame and idle budgets (full speed)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          TOPICS_BUDGET_PROFILE: ci
+          # Streaming ratios measured on this runner (run 50702959147): cost 2.79x and 2.58x, busy 1.73x; limit = measure x1.4.
+          TOPICS_STREAM_COST_RATIO_MAX: "4"
+          TOPICS_STREAM_BUSY_RATIO_MAX: "2.5"
+        run: |
+          rc=0
+          bun run check:scroll-fluidity || rc=1
+          bun run check:drag || rc=1
+          bun run scripts/bench/streaming.ts || rc=1
+          npx playwright test tests/e2e/idle-frame-budget.spec.ts --project=chromium --reporter=list || rc=1
+          exit "$rc"
+
+      # THE SAME BENCHES IN A FIXED QUOTA: one core and 2 GB shared by the browser and the test server, which is
+      # what a small user machine gives the app. A stall that stays under the budget at full speed (the work fits
+      # in the idle cores) goes over it here. The budgets of this profile live in `scripts/budgets/limited/` (provisional
+      # until a run under the quota records them) and the CPU-at-rest ceiling loosens with TOPICS_BUDGET_PROFILE.
+      # The log of each command says which branch of in-quota.sh ran (systemd, sudo, taskset).
+      # With taskset only the CPU is squeezed; the 2 GB ceiling is NOT enforced.
+      - name: Frame and idle budgets (limited resources, 1 CPU and 2 GB)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          TOPICS_BUDGET_PROFILE: limited
+          # One pinned core runs server, browser and test together: waits get 4x.
+          TOPICS_TEST_TIME_SLACK: "4"
+          # Under the quota (run 50702959147): cost 2.53x and 1.73x, busy 2.13x; limit = measure x1.4.
+          TOPICS_STREAM_COST_RATIO_MAX: "3.6"
+          TOPICS_STREAM_BUSY_RATIO_MAX: "3"
+        run: |
+          rc=0
+          scripts/in-quota.sh bun run check:scroll-fluidity || rc=1
+          scripts/in-quota.sh bun run check:drag || rc=1
+          scripts/in-quota.sh bun run scripts/bench/streaming.ts || rc=1
+          scripts/in-quota.sh npx playwright test tests/e2e/idle-frame-budget.spec.ts --project=chromium --reporter=list || rc=1
+          exit "$rc"
 
   check:
     timeout-minutes: 30

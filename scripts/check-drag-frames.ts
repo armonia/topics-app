@@ -54,7 +54,13 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO_ROOT = join(import.meta.dir, "..");
-const BASELINE_PATH = join(REPO_ROOT, "scripts/drag-frames-baseline.json");
+// CI profiles (`ci` at 60 Hz, `limited` under a CPU quota) judge against their own budgets:
+// the developer baseline is recorded at 120 Hz and would exit 2 or red for the machine.
+const BASELINE_PATH = join(
+  REPO_ROOT,
+  process.env.TOPICS_BUDGET_PROFILE ? `scripts/budgets/${process.env.TOPICS_BUDGET_PROFILE}` : "scripts",
+  "drag-frames-baseline.json",
+);
 const SPEC_PATH = "tests/e2e/board-drag-frames.spec.ts";
 const DEFAULT_OUT = join(REPO_ROOT, "test-results/drag-frames-measure.json");
 
