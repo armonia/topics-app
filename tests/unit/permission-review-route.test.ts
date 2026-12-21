@@ -127,7 +127,7 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
     expect(await ask("sk-card-yolo", "mcp__topics__comment_task", { content: "ok" }, "tu-y-own")).toEqual({ decision: "allow" });
     expect(modelCalls).toBe(before + 2);
     reviewerSays = "FLAG\ndeploy";
-    const flagged = await ask("sk-card-yolo", "Bash", { command: "echo deploy" }, "tu-y-flag");
-    expect(flagged.cancelled).toBe(true);
+    const refused = await ask("sk-card-yolo", "Bash", { command: "echo deploy" }, "tu-y-flag");
+    expect(refused.cancelled).toBe(true);
   });
 });
