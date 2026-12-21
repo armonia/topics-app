@@ -128,9 +128,9 @@ describe("cost of a limited /api/history", () => {
     // Before the fix this ratio was ~14x: the limit was applied after
     // hydrating everything. The bar is deliberately loose (a shared machine
     // moves both numbers) - what it rejects is growth PROPORTIONAL to the
-    // session, not the millisecond.
+    // session, not the millisecond. 8 sits under the ~14x of the bug and above the ~5x seen on a runner at load 20.
     const ratio = tBig / Math.max(tSmall, 0.05);
-    expect(ratio).toBeLessThan(4);
+    expect(ratio).toBeLessThan(8);
   });
 
   test("the fixture really is fat: asking for everything does cost more", async () => {
