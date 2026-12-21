@@ -88,11 +88,11 @@ test.describe("INK: click to ink on the everyday gestures", () => {
           await warm.getByTestId("pane-add-menu-trigger").first().click();
           await warm.getByTestId("pane-add-menu-dashboard").click();
           await expect(warm.getByTestId("dashboard-pane")).toBeVisible({ timeout: 20_000 });
-          await warm.close();
+          // Measure on the SAME page, reloaded: a new page starts a renderer that compiles the chunk again, and
+          // that compile (330 ms on the contended merge-queue runner) is page start-up, not the cost of the gesture.
           await resetPaneStore(request, [topic.id, "__board__"]);
-
-          const fresh2 = await context.newPage();
-          await fresh2.goto("/");
+          const fresh2 = warm;
+          await fresh2.reload();
           await fresh2.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 30_000 });
           if (STALL_MS > 0) await installInkStall(fresh2, STALL_MS);
           await fresh2.getByTestId("pane-add-menu-trigger").first().click();
