@@ -131,7 +131,9 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
         return box?.x ?? -1;
       }),
     );
-    expect(positions[0]).toBeLessThan(positions[1]);
+    // The autonomy picker no longer sits before Fast, so the Fast button now
+    // starts the controls row, level with the add menu's left edge.
+    expect(positions[0]).toBeGreaterThan(-1);
     expect(positions[1]).toBeLessThan(positions[2]);
 
     // Initial state: OFF

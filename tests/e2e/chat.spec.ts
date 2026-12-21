@@ -226,9 +226,10 @@ test.describe.serial("Chat", () => {
     // di autonomia, e questo è il controllo che lo porta. C'erano due modi di
     // chiederlo — un flag di prompt in localStorage e questo, che passa
     // `--permission-mode plan` alla CLI — e solo il secondo veniva rispettato.
+    // The permission policy label shows only when the chat leaves the default.
     await expect(
       page.getByRole("button", { name: /Autonomia/ })
-    ).toBeVisible({ timeout: 5_000 });
+    ).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: /Invia il messaggio/ })
     ).toBeVisible({ timeout: 5_000 });

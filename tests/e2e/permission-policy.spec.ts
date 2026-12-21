@@ -108,10 +108,11 @@ test.describe.serial("Permission policy", () => {
     const section = tools.getByTestId("settings-permission-policy");
     await expect(section).toBeVisible({ timeout: 15_000 });
 
-    await choose(page, section.getByRole("combobox", { name: IT["permissionPolicy.global.label"], exact: true }), IT["permissionPolicy.auto-apply.label"]);
+    // Tightening only: a looser app-wide default is the verified person's, an anonymous test client gets 403.
+    await choose(page, section.getByRole("combobox", { name: IT["permissionPolicy.global.label"], exact: true }), IT["permissionPolicy.ask.label"]);
     await expect
       .poll(async () => ((await (await page.request.get(`${BASE}/api/app-settings`, { ignoreHTTPSErrors: true })).json()) as { defaultPermissionPolicy?: string | null }).defaultPermissionPolicy, { timeout: 10_000 })
-      .toBe("auto-apply");
+      .toBe("ask");
 
     // With more than one project the section offers a project select first.
     const projectPicker = section.getByRole("combobox", { name: IT["permissionPolicy.project.label"], exact: true });
