@@ -19,7 +19,7 @@ import { envDataDir, resolveStateDir } from "./data-dir";
 import { registerFleetSocket } from "./fleet-usage";
 import { aiBridgeDaemonLaunch } from "./ai-bridge-daemon-argv";
 import { withoutGatewayToken } from "./child-env";
-import { BridgeAckStalled, BridgeConnectionLost, isRetryableBridgeError, shouldRecycleSocket } from "./ai-bridge-errors";
+import { BridgeAckStalled, BridgeConnectionLost, BridgeSpawnRefused, isRetryableBridgeError, shouldRecycleSocket } from "./ai-bridge-errors";
 export { shouldRecycleSocket } from "./ai-bridge-errors";
 // runtime-dep-ok: a static import, not a spawn. The compiled server bundles this
 // module like any other, so there is no loose .mjs to miss and no runtime to run it.
@@ -637,7 +637,7 @@ export class AiBridgeClient {
         this.dropSocket();
         throw err;
       });
-      if (m.type === "error") throw new Error(`ai-bridge spawn: ${m.error}`);
+      if (m.type === "error") throw new BridgeSpawnRefused(`ai-bridge spawn: ${m.error}`);
       return { pid: m.pid, resumed: m.resumed === true };
     } finally {
       if (this.spawnsInFlight.get(id) === token) this.spawnsInFlight.delete(id);

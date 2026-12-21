@@ -4,7 +4,7 @@
  * The native runtime (`topics`, the default for chats and cards) used to run
  * each turn inside the server: every restart aborted it, the chat showed the
  * restart notice and the card redid its turn. Each turn now runs in its own
- * process under the AI broker (`server/providers/native/turn-host.ts`), and the
+ * process under the AI broker (the Rust turn host, `native/turn-host`), and the
  * next server finds it again from the broker's journal.
  *
  * Three native turns are in flight at once: a chat streaming a long answer, a

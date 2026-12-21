@@ -73,7 +73,7 @@ export function createDelegationTracker(nudge = DELEGATION_NUDGE, from?: Delegat
   let inline = from?.inline ?? 0;
   let next = from?.next ?? nudge.everyInlineCalls;
   return {
-    /** The count, serializable: a detached turn (`turn-host.ts`) carries it across processes. */
+    /** The count, serializable: a detached turn (the Rust turn host, `native/turn-host`) carries it across processes. */
     state(): DelegationState {
       return { inline, next };
     },

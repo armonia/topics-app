@@ -1,11 +1,11 @@
 /**
  * CONTRACT of the turn host's pool protocol (card 735db2e7).
  *
- * Written before the Rust port: the same file runs against any host that speaks
- * the protocol of `turn-host.ts`. By default the host is the Bun one; set
- * `TOPICS_TURN_HOST_CMD` (a JSON array, e.g. `["target/release/turn-host","--pool"]`)
- * to run it against another. Every case uses a turn that needs no network: no
- * credential in an empty HOME, so the host answers `error` then `end`.
+ * The host is the release build of `native/turn-host` (`cargo build --release`
+ * there first); set `TOPICS_TURN_HOST_CMD` (a JSON array, e.g.
+ * `["target/debug/turn-host","--pool"]`) to run it against another build. A
+ * case that needs no network runs with no credential in an empty HOME, so the
+ * host answers `error` then `end`.
  *
  * @covers CCLI-04
  */
@@ -25,7 +25,7 @@ import { join, resolve } from "node:path";
 
 const HOST_CMD: string[] = process.env.TOPICS_TURN_HOST_CMD
   ? JSON.parse(process.env.TOPICS_TURN_HOST_CMD)
-  : ["bun", resolve(import.meta.dir, "turn-host.ts"), "--pool"];
+  : [resolve(import.meta.dir, "../../../native/turn-host/target/release/turn-host"), "--pool"];
 
 function spec(key: string): string {
   return JSON.stringify({
@@ -230,8 +230,7 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
 /**
  * TOOL TURNS. The loop (round, tool call, result, next round), the file tools,
  * the permission gate, steer at a round boundary and the retry of a failed
- * round: the same cases run against the Bun host and the Rust one. The turn
- * carries the file tools only.
+ * round. The turn carries the file tools only.
  */
 const FILE_TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file"].includes(t.name));
 
@@ -476,7 +475,7 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
  * COMPACTION. The history a turn carries can pass the agent's ceiling or the
  * window, and the API can refuse it as too long: the host lightens it, says so
  * on the journal, and goes on. The expected shapes and numbers come from
- * `compaction.ts` itself, so any host must compact exactly as the Bun one.
+ * `compaction.ts` itself, so the host compacts exactly as the server does.
  *
  * @covers RT-03
  * @covers CHAT-COMPACT-04
@@ -529,7 +528,7 @@ function fullHistory(scen: string): AgentMessage[] {
 
 /**
  * A conversation as the wire carries it, minus what only the prompt cache adds:
- * both hosts mark the last block with `cache_control`, turning a string content
+ * the host marks the last block with `cache_control`, turning a string content
  * into one text block, and the expected conversation is computed unmarked.
  */
 function unmarked(messages: unknown[]): unknown[] {
@@ -613,7 +612,7 @@ describe("turn host pool protocol, compaction", () => {
     const end = ev.at(-1)!;
     expect(unmarked(end.history as unknown[])).toEqual(unmarked([...want.messages, { role: "assistant", content: [{ type: "text", text: "fits now" }] }]));
     // The first request left its prompt-cache mark on the last tool schema, so
-    // the redone round counts it in the overhead, on both hosts.
+    // the redone round counts it in the overhead.
     expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD + JSON.stringify({ cache_control: MARK }).length - 1), 40_000), calibrated: true });
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("fits now");
   }, 40_000);
@@ -1150,7 +1149,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     servers.push(server);
     return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
   };
-  const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
+  const waitEnv = { TOPICS_TURN_HOST_MCP_WAIT_MS: "15000" };
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
     const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
@@ -1421,8 +1420,7 @@ describe("turn host pool protocol, lifecycle hooks", () => {
  * apps' data (`protected-app-data.ts`). `web_fetch` reads http(s) only, the
  * content type deciding how it is read; an answer outside 2xx, or one that is
  * not text, is an error result.
- * All three are read-only: `ask` mode lets them run. Same answers, byte for
- * byte, from either host.
+ * All three are read-only: `ask` mode lets them run.
  *
  * @covers CCLI-04
  */
@@ -1660,13 +1658,11 @@ describe("turn host pool protocol, delegation counter", () => {
 });
 
 /**
- * TOPICS TOOLS (`TOOL_HANDLERS`). The Bun host runs them in-process
- * (`executeTopicsTool`); the Rust one sends them to the server's
+ * TOPICS TOOLS (`TOOL_HANDLERS`). The host sends them to the server's
  * `/api/topics-tools/call`, served here by the real MCP router on a stub that
- * also plays the session routes the handlers call. The transport differs, so
- * the expects are about what both share: the session route the handler
- * reaches (session key and input in it), what the model reads, and a Stop
- * that reaches the request the tool holds open.
+ * also plays the session routes the handlers call. The expects are the
+ * session route the handler reaches (session key and input in it), what the
+ * model reads, and a Stop that reaches the request the tool holds open.
  *
  * @covers CCLI-04
  */
@@ -1791,11 +1787,11 @@ describe("turn host pool protocol, Topics tools", () => {
 });
 
 /**
- * PROMPT CACHE. Both hosts mark the same blocks with the same `cache_control`
+ * PROMPT CACHE. The host marks the same blocks with the same `cache_control`
  * (`prompt-cache.ts`): the last loaded tool, the last system block and the last
  * message, 1h each, nothing else, read off the body the fake API received. The
- * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the Bun
- * builder, so a host that marks elsewhere pays a cache write on every ping. A
+ * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the
+ * server's builder, so a host that marks elsewhere pays a cache write on every ping. A
  * host spec carries no `cacheMode`: the one-shot mode is the server's own
  * `complete()` and never reaches a host. MCP tools and their deferral behind
  * `tool_search` have their own block below.
@@ -1903,7 +1899,7 @@ describe("turn host pool protocol, prompt cache", () => {
 });
 
 /**
- * MCP SCHEMAS DEFERRED (`tool-deferral.ts`). Both hosts send the non-MCP tools,
+ * MCP SCHEMAS DEFERRED (`tool-deferral.ts`). The host sends the non-MCP tools,
  * then the MCP tools the history called and no longer references, then
  * `tool_search`, then every other MCP tool with `defer_loading: true`, then a
  * stub for each referenced tool the fleet no longer lists; the tool mark falls
@@ -2002,7 +1998,7 @@ describe("turn host pool protocol, MCP schemas deferred behind tool_search", () 
     const off = await turn("defer-pinned", { mcpTools: [ECHO, MOUNT], history }, { TOPICS_TOOL_SEARCH: "off" });
     const req = off.reqs.at(-1)!;
     expect(listOf(req.body)).toEqual([...files, ["mcp__srv__echo", false, null], ["mcp__srv__mount", false, MARK], gone]);
-    // The spec's own last tool keeps the mark the request put on it, as the Bun host leaves its objects.
+    // The spec's own last tool keeps the mark the request put on it.
     expect(cacheMarks((off.ev.at(-1)!.warm as { tools: unknown[] }).tools)).toEqual([[`[${FILE_TOOLS.length + 1}]`, MARK]]);
   }, 40_000);
 
@@ -2032,10 +2028,9 @@ describe("turn host pool protocol, MCP schemas deferred behind tool_search", () 
 /**
  * TODO_WRITE AND SKILL. `todo_write` writes nothing: it validates the list and
  * answers a tally, and `ask` mode lets it through. `skill` reads a skill from
- * the user's folders: the Bun host in-process (`loadSkill`, its own HOME), the
- * Rust one through the server's `/api/skills/load`, served here by the real MCP
- * router with a scratch home. Both homes hold the same skills, never the
- * user's real ones, so the expects are the same bytes on both hosts.
+ * the user's folders through the server's `/api/skills/load`, served here by
+ * the real MCP router with a scratch home that holds the skills, never the
+ * user's real ones.
  *
  * @covers CCLI-04
  */

@@ -553,7 +553,7 @@ describe("F12: the guards, and what happens when one trips", () => {
     const HOST = 60200;
     const procs = [
       ...BASE,
-      { pid: HOST, ppid: BRIDGE, pgid: BRIDGE, command: "bun server/providers/native/turn-host.ts", cores: 0.1, footprintGB: 0.2 },
+      { pid: HOST, ppid: BRIDGE, pgid: BRIDGE, command: "native/turn-host/target/release/turn-host --pool", cores: 0.1, footprintGB: 0.2 },
       { pid: 60210, ppid: HOST, pgid: BRIDGE, command: "/bin/bash -lc bun run test:unit", cores: 0.9, footprintGB: 2.4, residentGB: 1.8 },
       { pid: 60211, ppid: 60210, pgid: BRIDGE, command: "bun test", cores: 0.9, footprintGB: 1.0, residentGB: 0.8 },
     ];
