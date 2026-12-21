@@ -50,8 +50,7 @@ describe("what is a cause", () => {
 });
 
 describe("the CI speed voice", () => {
-  const gh = (title: string) => async (args: string[]) => {
-    const url = args[1]!;
+  const gh = (title: string) => async (url: string) => {
     if (url.includes("/actions/runs")) return JSON.stringify({ workflow_runs: [{ head_sha: "abcdef0123456789" }] });
     if (url.includes("/check-runs?")) return JSON.stringify({ check_runs: [{ id: 7, output: { annotations_count: 1 } }] });
     return JSON.stringify([{ annotation_level: "warning", title }]);

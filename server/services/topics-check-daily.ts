@@ -77,7 +77,7 @@ export interface DailyDeps {
   openCure?: (inv: InvestigationSettings, finding: PerfFinding) => { outcome: "opened" | "capped" | "off"; cardId: string | null };
   /** What the performance voices read: the logs' text. */
   perfInput?: (now: number, daily: DailySettings) => PerfInput | Promise<PerfInput>;
-  /** `gh api` runner for the CI voice. */
+  /** GitHub GET for the CI voice. */
   gh?: GhRun;
 }
 

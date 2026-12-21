@@ -175,8 +175,8 @@ async function readLogTail2(path: string): Promise<string> {
   try { return existsSync(path) && statSync(path).size < 8 * 1024 * 1024 ? await Bun.file(path).text() : ""; } catch { return ""; }
 }
 
-/** One `gh api` call: the arguments in, the stdout out (injected so the tests need no network). */
-export type GhRun = (args: string[]) => Promise<string>;
+/** One GET of the GitHub REST API: the path in, the body out (injected so the tests need no network). */
+export type GhRun = (path: string) => Promise<string>;
 
 /**
  * The speed checks of the CI that ran on the last push to main and said so when they did not measure
@@ -185,14 +185,14 @@ export type GhRun = (args: string[]) => Promise<string>;
 export async function ciAbstentions(repo: string, gh: GhRun): Promise<PerfFinding[]> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return [];
   try {
-    const runs = JSON.parse(await gh(["api", `repos/${repo}/actions/runs?branch=main&event=push&status=completed&per_page=1`])) as { workflow_runs?: { head_sha: string }[] };
+    const runs = JSON.parse(await gh(`repos/${repo}/actions/runs?branch=main&event=push&status=completed&per_page=1`)) as { workflow_runs?: { head_sha: string }[] };
     const sha = runs.workflow_runs?.[0]?.head_sha;
     if (!sha) return [];
-    const checks = JSON.parse(await gh(["api", `repos/${repo}/commits/${sha}/check-runs?per_page=100`])) as { check_runs?: { id: number; output?: { annotations_count?: number } }[] };
+    const checks = JSON.parse(await gh(`repos/${repo}/commits/${sha}/check-runs?per_page=100`)) as { check_runs?: { id: number; output?: { annotations_count?: number } }[] };
     const titles = new Set<string>();
     for (const c of checks.check_runs ?? []) {
       if (!c.output?.annotations_count) continue;
-      const ann = JSON.parse(await gh(["api", `repos/${repo}/check-runs/${c.id}/annotations`])) as { annotation_level?: string; title?: string }[];
+      const ann = JSON.parse(await gh(`repos/${repo}/check-runs/${c.id}/annotations`)) as { annotation_level?: string; title?: string }[];
       for (const a of ann) if (a.annotation_level === "warning" && a.title && /non misurato|non eseguito/i.test(a.title)) titles.add(a.title);
     }
     if (titles.size === 0) return [];
@@ -204,10 +204,9 @@ export async function ciAbstentions(repo: string, gh: GhRun): Promise<PerfFindin
   } catch { return []; }
 }
 
-/** The real `gh`: never throws past the caller, bounded in time. */
-export const realGh: GhRun = async (args) => {
-  const p = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "ignore", timeout: 20_000 });
-  const text = await new Response(p.stdout).text();
-  if ((await p.exited) !== 0) throw new Error("gh failed");
-  return text;
+/** The real call: the public REST API, no token, bounded in time (a private repo simply answers nothing). */
+export const realGh: GhRun = async (path) => {
+  const res = await fetch(`https://api.github.com/${path}`, { headers: { accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`github ${res.status}`);
+  return res.text();
 };
