@@ -1,6 +1,7 @@
 //! Server-sent events of the Messages API, folded into the round's blocks.
 
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 
 /// Splits a byte stream into `data:` payloads (events end at a blank line).
 #[derive(Default)]
@@ -53,23 +54,102 @@ pub enum Step {
     Thinking(String),
     ThinkingStart,
     ThinkingEnd,
-    /// A block the Rust host cannot run yet (a tool call).
-    Unsupported(String),
-    Error(String),
-    Nothing,
+    /// A tool call announced while the model is still writing it.
+    ToolStart { id: String, name: String },
+    /// A piece of a call's arguments arrived: the turn is alive.
+    ToolActivity(String),
+    /// The call's arguments are whole (or unreadable: `input` is `{}`).
+    ToolArgs { id: String, input: Value },
+    /// The API put an `error` event in the stream.
+    Error { error_type: String, message: String },
 }
 
 #[derive(Default)]
 pub struct Round {
     pub usage: Usage,
     pub stop_reason: Option<String>,
-    pub text: String,
-    thinking_open: bool,
+    pub stop_details: Option<Value>,
+    /// The round's blocks by stream index, as the API wants them back (after `for_api`).
+    blocks: Vec<Option<Value>>,
+    partial_json: HashMap<usize, String>,
+    open_thinking: HashSet<usize>,
+    /// Characters of each text block already handed out.
+    delivered: HashMap<usize, usize>,
+    /// Has any block started: a retry after that would replay what was seen.
+    pub emitted: bool,
+}
+
+fn text_of(block: &Value) -> &str {
+    block["text"].as_str().unwrap_or("")
 }
 
 impl Round {
-    pub fn fold(&mut self, ev: &Value) -> Step {
+    pub fn blocks(&self) -> Vec<&Value> {
+        self.blocks.iter().flatten().collect()
+    }
+
+    /// The prose of the round: every text block, joined.
+    pub fn text(&self) -> String {
+        self.blocks().into_iter().filter(|b| b["type"] == "text").map(text_of).collect()
+    }
+
+    /// The round's `tool_use` blocks.
+    pub fn tool_uses(&self) -> Vec<&Value> {
+        self.blocks().into_iter().filter(|b| b["type"] == "tool_use").collect()
+    }
+
+    /// `forApi`: the blocks without the scaffolding built while streaming.
+    pub fn for_api(&self) -> Vec<Value> {
+        self.blocks()
+            .into_iter()
+            .map(|b| match b["type"].as_str() {
+                Some("text") => json!({"type":"text","text":text_of(b)}),
+                Some("tool_use") => json!({"type":"tool_use","id":b["id"],"name":b["name"],"input":if b["input"].is_null() { json!({}) } else { b["input"].clone() }}),
+                Some("thinking") => {
+                    let mut o = json!({"type":"thinking","thinking":b["thinking"].as_str().unwrap_or("")});
+                    if let Some(sig) = b["signature"].as_str().filter(|s| !s.is_empty()) {
+                        o["signature"] = json!(sig);
+                    }
+                    o
+                }
+                Some("redacted_thinking") => json!({"type":"redacted_thinking","data":b["data"]}),
+                _ => b.clone(),
+            })
+            .collect()
+    }
+
+    /// Whatever text a block still owes (`deliverText`): its whole text minus what went out.
+    fn deliver(&mut self, index: usize) -> Option<String> {
+        let block = self.blocks.get(index)?.as_ref()?;
+        if block["type"] != "text" {
+            return None;
+        }
+        let text = text_of(block);
+        let sent = self.delivered.get(&index).copied().unwrap_or(0);
+        let total = text.chars().count();
+        if total <= sent {
+            return None;
+        }
+        let piece: String = text.chars().skip(sent).collect();
+        self.delivered.insert(index, total);
+        Some(piece)
+    }
+
+    /// Text a stream that ended without closing its blocks still owes.
+    pub fn pending_text(&mut self) -> String {
+        (0..self.blocks.len()).filter_map(|i| self.deliver(i)).collect()
+    }
+
+    fn slot(&mut self, index: usize) -> &mut Option<Value> {
+        if self.blocks.len() <= index {
+            self.blocks.resize(index + 1, None);
+        }
+        &mut self.blocks[index]
+    }
+
+    pub fn fold(&mut self, ev: &Value) -> Vec<Step> {
         let kind = ev.get("type").and_then(Value::as_str).unwrap_or("");
+        let index = ev["index"].as_u64().unwrap_or(0) as usize;
         match kind {
             "message_start" => {
                 let u = &ev["message"]["usage"];
@@ -77,41 +157,102 @@ impl Round {
                 self.usage.cache_read += u["cache_read_input_tokens"].as_u64().unwrap_or(0);
                 self.usage.cache_write += u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
                 self.usage.cache_write_1h += u["cache_creation"]["ephemeral_1h_input_tokens"].as_u64().unwrap_or(0);
-                Step::Nothing
+                vec![]
             }
-            "content_block_start" => match ev["content_block"]["type"].as_str() {
-                Some("thinking") => {
-                    self.thinking_open = true;
-                    Step::ThinkingStart
+            "content_block_start" => {
+                self.emitted = true;
+                let mut b = ev["content_block"].clone();
+                let mut steps = Vec::new();
+                match b["type"].as_str() {
+                    Some("text") => b["text"] = json!(b["text"].as_str().unwrap_or("")),
+                    Some("tool_use") => {
+                        if b["input"].is_null() {
+                            b["input"] = json!({});
+                        }
+                        self.partial_json.insert(index, String::new());
+                        steps.push(Step::ToolStart { id: b["id"].as_str().unwrap_or("").into(), name: b["name"].as_str().unwrap_or("").into() });
+                    }
+                    _ => {}
                 }
-                Some("tool_use") | Some("server_tool_use") => Step::Unsupported("tool_use".into()),
-                _ => Step::Nothing,
-            },
+                *self.slot(index) = Some(b);
+                steps.extend(self.deliver(index).map(Step::Text));
+                steps
+            }
             "content_block_delta" => {
                 let d = &ev["delta"];
                 match d["type"].as_str() {
                     Some("text_delta") => {
                         let t = d["text"].as_str().unwrap_or("");
-                        self.text.push_str(t);
-                        Step::Text(t.to_string())
+                        match self.slot(index).as_mut() {
+                            Some(b) => {
+                                b["text"] = json!(format!("{}{t}", text_of(b)));
+                                self.deliver(index).map(Step::Text).into_iter().collect()
+                            }
+                            None => vec![Step::Text(t.to_string())],
+                        }
                     }
-                    Some("thinking_delta") => Step::Thinking(d["thinking"].as_str().unwrap_or("").to_string()),
-                    _ => Step::Nothing,
+                    Some("thinking_delta") => {
+                        let t = d["thinking"].as_str().unwrap_or("");
+                        if let Some(b) = self.slot(index).as_mut() {
+                            b["thinking"] = json!(format!("{}{t}", b["thinking"].as_str().unwrap_or("")));
+                        }
+                        let mut steps = Vec::new();
+                        if !t.is_empty() && self.open_thinking.insert(index) {
+                            steps.push(Step::ThinkingStart);
+                        }
+                        steps.push(Step::Thinking(t.to_string()));
+                        steps
+                    }
+                    Some("signature_delta") => {
+                        if let Some(b) = self.slot(index).as_mut() {
+                            b["signature"] = json!(format!("{}{}", b["signature"].as_str().unwrap_or(""), d["signature"].as_str().unwrap_or("")));
+                        }
+                        vec![]
+                    }
+                    Some("input_json_delta") => {
+                        self.partial_json.entry(index).or_default().push_str(d["partial_json"].as_str().unwrap_or(""));
+                        match self.blocks.get(index).and_then(Option::as_ref).and_then(|b| b["id"].as_str()) {
+                            Some(id) => vec![Step::ToolActivity(id.to_string())],
+                            None => vec![],
+                        }
+                    }
+                    _ => vec![],
                 }
             }
-            "content_block_stop" if self.thinking_open => {
-                self.thinking_open = false;
-                Step::ThinkingEnd
+            "content_block_stop" => {
+                let mut steps = Vec::new();
+                if self.open_thinking.remove(&index) {
+                    steps.push(Step::ThinkingEnd);
+                }
+                steps.extend(self.deliver(index).map(Step::Text));
+                if let Some(raw) = self.partial_json.remove(&index) {
+                    if let Some(b) = self.slot(index).as_mut() {
+                        let parsed = if raw.is_empty() { Some(json!({})) } else { serde_json::from_str::<Value>(&raw).ok() };
+                        // Truncated arguments are reported as an empty call, never faked into a real one.
+                        b["input"] = parsed.clone().unwrap_or_else(|| json!({}));
+                        if parsed.is_none() {
+                            b["inputTruncated"] = json!(true);
+                        }
+                        steps.push(Step::ToolArgs { id: b["id"].as_str().unwrap_or("").into(), input: b["input"].clone() });
+                    }
+                }
+                steps
             }
             "message_delta" => {
                 if let Some(s) = ev["delta"]["stop_reason"].as_str() {
                     self.stop_reason = Some(s.to_string());
                 }
-                self.usage.output = ev["usage"]["output_tokens"].as_u64().unwrap_or(self.usage.output);
-                Step::Nothing
+                if ev["delta"]["stop_details"].is_object() {
+                    self.stop_details = Some(ev["delta"]["stop_details"].clone());
+                }
+                self.usage.output += ev["usage"]["output_tokens"].as_u64().unwrap_or(0);
+                vec![]
             }
-            "error" => Step::Error(ev["error"]["message"].as_str().unwrap_or("API stream error").to_string()),
-            _ => Step::Nothing,
+            "error" => vec![Step::Error {
+                error_type: ev["error"]["type"].as_str().unwrap_or("unknown").to_string(),
+                message: format!("stream error: {}", ev["error"].to_string().chars().take(200).collect::<String>()),
+            }],
+            _ => vec![],
         }
     }
 }
@@ -119,7 +260,6 @@ impl Round {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn frames_survive_arbitrary_chunking() {
@@ -137,16 +277,60 @@ mod tests {
     fn a_round_folds_text_and_usage() {
         let mut r = Round::default();
         r.fold(&json!({"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":5}}}));
-        assert_eq!(r.fold(&json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}})), Step::Text("hi".into()));
+        r.fold(&json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}));
+        assert_eq!(r.fold(&json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}})), vec![Step::Text("hi".into())]);
         r.fold(&json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}));
-        assert_eq!(r.text, "hi");
+        assert_eq!(r.text(), "hi");
         assert_eq!(r.usage, Usage { input: 10, output: 20, cache_read: 5, cache_write: 0, cache_write_1h: 0 });
         assert_eq!(r.stop_reason.as_deref(), Some("end_turn"));
     }
 
     #[test]
-    fn a_tool_call_is_flagged_unsupported() {
+    fn a_text_block_that_starts_with_text_delivers_it_once() {
         let mut r = Round::default();
-        assert!(matches!(r.fold(&json!({"type":"content_block_start","content_block":{"type":"tool_use"}})), Step::Unsupported(_)));
+        assert_eq!(r.fold(&json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":"abc"}})), vec![Step::Text("abc".into())]);
+        assert_eq!(r.fold(&json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"d"}})), vec![Step::Text("d".into())]);
+        assert!(r.fold(&json!({"type":"content_block_stop","index":0})).is_empty());
+        assert_eq!(r.text(), "abcd");
+    }
+
+    #[test]
+    fn a_tool_call_is_announced_then_its_fragments_join_into_the_args() {
+        let mut r = Round::default();
+        let s = r.fold(&json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"read_file","input":{}}}));
+        assert_eq!(s, vec![Step::ToolStart { id: "t1".into(), name: "read_file".into() }]);
+        assert_eq!(r.fold(&json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}})), vec![Step::ToolActivity("t1".into())]);
+        r.fold(&json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"a\"}"}}));
+        let s = r.fold(&json!({"type":"content_block_stop","index":1}));
+        assert_eq!(s, vec![Step::ToolArgs { id: "t1".into(), input: json!({"path":"a"}) }]);
+        assert_eq!(r.for_api(), vec![json!({"type":"tool_use","id":"t1","name":"read_file","input":{"path":"a"}})]);
+    }
+
+    #[test]
+    fn truncated_arguments_become_an_empty_call_and_say_so() {
+        let mut r = Round::default();
+        r.fold(&json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"write_file"}}));
+        r.fold(&json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a"}}));
+        assert_eq!(r.fold(&json!({"type":"content_block_stop","index":0})), vec![Step::ToolArgs { id: "t".into(), input: json!({}) }]);
+        assert_eq!(r.blocks()[0]["inputTruncated"], true);
+        assert!(r.for_api()[0].get("inputTruncated").is_none());
+    }
+
+    #[test]
+    fn thinking_comes_back_whole_with_its_signature_and_no_scaffolding() {
+        let mut r = Round::default();
+        r.fold(&json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}));
+        assert_eq!(r.fold(&json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}})), vec![Step::ThinkingStart, Step::Thinking("hm".into())]);
+        r.fold(&json!({"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}));
+        assert_eq!(r.fold(&json!({"type":"content_block_stop","index":0})), vec![Step::ThinkingEnd]);
+        assert_eq!(r.for_api(), vec![json!({"type":"thinking","thinking":"hm","signature":"sig"})]);
+    }
+
+    #[test]
+    fn an_error_event_names_its_type() {
+        let mut r = Round::default();
+        let s = r.fold(&json!({"type":"error","error":{"type":"overloaded_error","message":"x"}}));
+        assert!(matches!(&s[0], Step::Error { error_type, .. } if error_type == "overloaded_error"));
+        assert!(!r.emitted);
     }
 }

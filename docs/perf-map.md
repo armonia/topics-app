@@ -1138,3 +1138,55 @@ Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
 300 5`) needs the rebuilt app, and the 1.3 GB renderer is a separate cause
 (the live renderer showed 2.5 GB RSS) that this change does not address. The
 stale `assets/` pile itself is dev-checkout debris, not product code.
+
+### Tool turns (card 877dfde4): status 2026-12-21
+
+Second slice. The Rust host now runs the **tool loop**, with a first set of
+tools, and **retries**; it is still not the default and not every real chat can
+go to it.
+
+**Done.**
+- Contract first: 13 new cases in `turn-host-contract.test.ts` (tool round with
+  its journal order, history shape back, `read_file` numbering, `edit_file`
+  once-only, unknown tool, workspace escape, `ask` mode denial, two calls in one
+  round, steer at the round boundary and steer left over, 529 retried with
+  `retry` events, 400 not retried, Stop during the backoff). **23/23 green on
+  the Bun host and on the Rust host** (`TOPICS_TURN_HOST_CMD=...`). The fake API
+  can now fail a round (`failFirst`).
+- `native/turn-host/src/`: `retry.rs` (policy and backoff of `retry.ts`, pure,
+  9 unit tests), `tools.rs` (`read_file`, `write_file`, `edit_file`, the `ask`
+  gate, result clipping; 9 tests), `sse.rs` (blocks, tool calls, `forApi`),
+  `turn.rs` (the round loop of `runAgentTurn`). 33 unit tests, clippy clean with
+  `-D warnings`.
+- `hostChoice` sends a turn to Rust when every tool it carries is in
+  `RUST_TOOLS`, with no MCP tools, sub-agent policy, Topics tools, delegation
+  counter or declared lifecycle hooks.
+
+**Measure, 200 agents alive, each after a tool round** (`bun
+bench/turn-host-footprint.ts 200 tools`, Linux PSS, container, 2026-12-21; 400
+API requests served on both sides):
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1046.7 MB | 26.2 MB | 10.8 s |
+| Rust | 40 | 38.2 MB | 1.0 MB | 0.04 s |
+
+27x less. Text-only re-measured the same day: 816 MB against 28.9 MB (28x), so
+the tool loop cost the Rust host about 0.3 MB per host process. **NOT measured:**
+the macOS `footprint` figure on 200 real sessions (needs the user's Mac).
+
+**Still not ported (a turn that needs any of these stays on Bun).** `bash`,
+`grep`, `glob`, `web_fetch` and the Topics tools (so a real chat, which carries
+them, does not go to Rust yet); compaction and the full-context recovery; the
+prompt-cache marks (a Rust round pays the uncached prefix); history repair;
+lifecycle hooks; the MCP fleet; the OAuth refresh and the Keychain read (a 401
+only re-reads the credential file); image reads; resuming a round cut by
+`max_tokens`; the throttled partial `tool_args`; the extra write roots of
+`native-write-roots.json`; account switching on a spent plan; HTTP-date
+`retry-after`. The default flip needs the first four to land.
+
+**Next.** `bash` (command registry, freeze/thaw, rm guard) and `grep`/`glob`,
+then compaction with the cache marks, then the OAuth refresh; flip the default
+only when a real chat's tool set is inside `RUST_TOOLS`, and re-measure with
+`footprint` on the Mac.
+
