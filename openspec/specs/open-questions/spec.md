@@ -46,15 +46,15 @@ The system SHALL send the answer to an open question as a message that cites the
 - **WHEN** the person sends two messages from the composer
 - **THEN** the question is still open; answering it from the strip closes it and the message cites it
 
-### Requirement: OPENQ-04 — Many open questions fold into one row
+### Requirement: OPENQ-04 — Many open questions are one deck of cards
 
-The system SHALL show one or two open questions as strips and, from three, a single closed row «N open questions» no taller than one row, which opens a scrolling list of the questions, each answerable.
+The system SHALL show open questions as a deck above the composer: only the front card is drawn whole, the others show their edge behind it, and a counter «N of M» with previous and next controls moves through them. The deck SHALL never take more than one card of height, on a phone included.
 
-#### Scenario: Ten questions stay one row
+#### Scenario: Ten questions stay one card
 
 - **GIVEN** ten open questions
 - **WHEN** the chat is shown at 390 and at 1440 pixels
-- **THEN** the closed strip is at most 48 pixels tall and a tap opens the list
+- **THEN** one card is whole, the counter reads «1 of 10» and the deck is under half the screen tall
 
 ### Requirement: OPENQ-05 — Open questions wait for the person in the bell
 
@@ -65,3 +65,13 @@ The system SHALL list every open question in the bell's «Decide» group with th
 - **GIVEN** an open question in a chat
 - **WHEN** the person answers it from the bell
 - **THEN** the chat's strip is empty
+
+### Requirement: OPENQ-06 — Questions that stop the agent share the deck
+
+The system SHALL draw an `ask_user_question` form in the same deck, as its front card, marked as the agent waiting for the answer, once the question is complete; the transcript SHALL keep only a pointer to the box while it is open. Plan approval, the actions panel and schema elicitations stay in the transcript.
+
+#### Scenario: Blocking ask on top of three open questions
+
+- **GIVEN** three open questions and one blocking ask
+- **WHEN** the chat is shown
+- **THEN** the blocking ask is the only whole card, the counter reads «1 of 4», and answering it brings up the next card
