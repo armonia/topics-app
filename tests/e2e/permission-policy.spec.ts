@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
-import { goToApp, openTopic } from "./helpers";
+import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { seedMessage } from "./helpers/seed-messages";
@@ -133,7 +133,6 @@ test.describe.serial("Permission policy", () => {
     await resetPaneStore(page.request, [topicId]);
     await goToApp(page);
     await page.keyboard.press("Escape");
-    await openTopic(page, new RegExp(topicName));
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
     // The topic follows the default: nothing in the composer, and the old picker is gone.
@@ -195,7 +194,6 @@ test.describe.serial("Permission policy", () => {
     await resetPaneStore(page.request, [topicId]);
     await goToApp(page);
     await page.keyboard.press("Escape");
-    await openTopic(page, new RegExp(topicName));
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
     const panel = page.locator(`[data-testid="tool-permission-${TOOL_CALL_ID}"]`);
