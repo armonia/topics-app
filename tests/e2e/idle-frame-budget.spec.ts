@@ -1,5 +1,5 @@
 /**
- * @covers IDLE-01
+ * @covers IDLE-01 IDLE-05
  */
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp, openTestChat } from "./helpers";
@@ -56,6 +56,9 @@ const WINDOW_MS = 3000;
  * frame mentre non succede niente.
  */
 const MAX_RAF = 90;
+/** Main-thread CPU at rest: window and ceiling, percent of one core. */
+const IDLE_CPU_WINDOW_MS = 10_000;
+const MAX_IDLE_CPU_PCT = process.env.TOPICS_BUDGET_PROFILE === "limited" ? 10 : 5;
 /** Un observer che si assesta ne emette pochi; a frame pieno sono centinaia. */
 const MAX_RESIZE_NOTIFICATIONS = 60;
 
@@ -163,6 +166,38 @@ test.describe("perf: app a riposo", () => {
     // DELIBERATE FIXED WAIT: same exclusion window as above.
     await page.waitForTimeout(2500);
     reportAndAssert("chat", await measureQuietWindow(page));
+  });
+
+  // IDLE-05: the CPU the renderer burns while nothing happens. Frames asked
+  // are a proxy; this reads the main-thread task time itself from the browser
+  // (CDP `Performance.getMetrics`), so a timer storm that never touches rAF
+  // still shows up. The budget is a share of one core; the constrained bench
+  // (`TOPICS_BUDGET_PROFILE=limited`) judges against a looser one because the
+  // same work takes longer wall time under a fixed CPU quota.
+  test("chat aperta e ferma: il main thread non consuma CPU", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "CDP Performance metrics exist only in chromium");
+    test.info().annotations.push({ type: "spec", description: "IDLE-05" });
+    await goToApp(page);
+    await openTestChat(page);
+    await page
+      .locator("[data-testid='chat-scroll-container']")
+      .waitFor({ state: "visible", timeout: 10000 });
+    // DELIBERATE FIXED WAIT: boot and first layout are excluded from the window.
+    await page.evaluate((ms) => new Promise((r) => setTimeout(r, ms)), 2500);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const taskSeconds = async (): Promise<number> => {
+      const { metrics } = await cdp.send("Performance.getMetrics");
+      return metrics.find((m) => m.name === "TaskDuration")?.value ?? Number.NaN;
+    };
+    const before = await taskSeconds();
+    // DELIBERATE FIXED WAIT: the measured window itself.
+    await page.evaluate((ms) => new Promise((r) => setTimeout(r, ms)), IDLE_CPU_WINDOW_MS);
+    const after = await taskSeconds();
+    const pct = ((after - before) / (IDLE_CPU_WINDOW_MS / 1000)) * 100;
+    console.log(`[idle-frame-budget/cpu] main thread busy ${pct.toFixed(2)}% of one core over ${IDLE_CPU_WINDOW_MS}ms (budget ${MAX_IDLE_CPU_PCT}%)`);
+    expect(Number.isFinite(pct), "the browser reported no TaskDuration").toBe(true);
+    expect(pct, "main-thread CPU at rest, percent of one core").toBeLessThan(MAX_IDLE_CPU_PCT);
   });
 
   // Terzo caso, e quello che mancava: i timer PER PANE. Shell e chat non ne
