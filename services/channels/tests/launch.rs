@@ -351,6 +351,42 @@ fn a_retry_is_read_from_the_tool_call_arguments_and_nothing_else() {
     assert_eq!(got, want);
 }
 
+/// The relaunch as `GET /api/topics/<id>/messages` really serves it (keys read from a live topic, 21/12): name
+/// `run_command`, shell detail with the text in `detail.output`, no `toolCall.result` (`leanToolCall` drops it). On
+/// this shape the reader found nothing: 4 relaunches out of 4 with `retry_of` stayed at attempt 1.
+#[test]
+fn a_retry_is_read_from_run_command_as_topics_serves_it() {
+    let messages = json!({"messages": [{"id": "m1", "role": "assistant", "timestamp": "2026-12-20T17:50:00.000Z", "blocks": [
+        {"kind": "text", "text": "Lo rilancio."},
+        {"kind": "tool", "toolCall": {"id": "toolu_1", "name": "run_command", "status": "success", "contentOffset": 12, "inputStreaming": false,
+            "startedAt": 1_797_000_000_000_i64, "endedAt": 1_797_000_000_900_i64,
+            "args": {"command": "rsync -a a/ b/", "description": "copy again", "retry_of": "p-lost"},
+            "detail": {"type": "shell", "command": "rsync -a a/ b/", "description": "copy again",
+                "output": "started · processId=p-new · pid=4976 · this topic gets a message with the outcome when it ends, so you can end your turn"}}},
+    ]}]});
+    let got = jarvis_channels::launch::retries_in(&messages);
+    assert_eq!(got.get("p-new").map(String::as_str), Some("p-lost"), "{got:?}");
+}
+
+/// `spawn_agent` has no `retry_of`: the one new agent born in the answer to a lost agent is its relaunch; two, or one
+/// already linked, link nothing.
+#[test]
+fn the_only_new_agent_in_the_answer_to_a_lost_agent_is_its_relaunch() {
+    use jarvis_channels::launch::{Launch, attach_lone_agent};
+    let agent = |r: &str| Launch { kind: "agent", reference: r.into(), label: "x".into(), started: 1, wakes: true, end: None, retry_of: None };
+    let cmd = Launch { kind: "command", ..agent("p1") };
+    let mut one = vec![agent("a2"), cmd.clone()];
+    attach_lone_agent(&mut one, "a1");
+    assert_eq!(one[0].retry_of.as_deref(), Some("a1"));
+    assert_eq!(one[1].retry_of, None, "a command is not an agent relaunch");
+    let mut two = vec![agent("a2"), agent("a3")];
+    attach_lone_agent(&mut two, "a1");
+    assert!(two.iter().all(|l| l.retry_of.is_none()), "two candidates: no guess");
+    let mut itself = vec![agent("a1")];
+    attach_lone_agent(&mut itself, "a1");
+    assert_eq!(itself[0].retry_of, None, "the lost agent seen again is not its own relaunch");
+}
+
 /// Il segno di vita di un sottoagente: l'ora del suo ultimo messaggio (forma vera di `messages?limit=1`, `timestamp` ISO),
 /// e un comando in corso della sua chat in `/api/scripts`.
 #[test]
