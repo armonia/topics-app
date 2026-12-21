@@ -1067,30 +1067,55 @@ is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
 
 ## Turn host to Rust (card 735db2e7): status 2026-12-21
 
-Decided; not done. The Bun host (`server/providers/native/turn-host.ts`) costs
-~51 MB per process on the 20/12 measure (17 hosts, 866 MB).
+Decided. First real slice done: the Rust host runs **text-only turns** for real
+behind a flag; the tool loop is not ported yet.
 
 **What exists.**
-- `server/providers/native/turn-host-contract.test.ts`: the pool protocol as an
-  executable oracle (start first, end last, `\x01exit 0`, tagging, dropped bad
-  lines, ignored foreign kill, exit on stdin close). It runs against the Bun host
-  by default and against any other with
-  `TOPICS_TURN_HOST_CMD='["<bin>","--pool"]'`. 6/6 green on both.
-- `native/turn-host/`: a Rust PROTOCOL SHELL only. It does not run the agent
-  loop (every turn ends as the Bun host does without a credential). Not behind
-  any flag, not spawned by the broker.
+- `server/providers/native/turn-host-contract.test.ts`: the pool protocol and a
+  real text turn as an executable oracle (10 cases: framing, bad lines, kill,
+  streamed answer, history back, abort mid-answer with `stoppedByPerson`). It
+  runs against the Bun host by default and against any other with
+  `TOPICS_TURN_HOST_CMD='["native/turn-host/target/release/turn-host","--pool"]'`.
+  The turn cases talk to the scripted API of the e2e (`fake-anthropic-api.ts`).
+- `native/turn-host/` (Rust, tokio current-thread + reqwest/rustls, 2.9 MB):
+  pool framing, credential and base URL as `auth.ts`/`base-url.ts` read them,
+  request body as `buildRoundRequest` builds it (identity, system, thinking per
+  model generation), SSE folded into `text`/`think`/`usage`/`done`, abort, kill,
+  steer-left, `end`. 10 unit tests, clippy clean with `-D warnings`.
+- The flag: `TOPICS_NATIVE_HOST=rust` (binary: `TOPICS_NATIVE_HOST_BIN` or the
+  release build). `hostChoice` in `detached-turn.ts` sends a turn to Rust only
+  when it carries no tool and the binary exists; everything else stays on Bun.
+  The Rust hosts pool under their own key.
 
-**What is missing for the bar.** The agent loop and everything it loads
-(`agent-loop.ts` 1460 lines, `provider.ts` 1604, `tools.ts` 914,
-`compaction.ts` 797, `mcp-fleet.ts` 376, plus `lib/` and `shared/` behind them) is
-not ported, so contract cases that need a real turn (tool round, abort mid-round,
-steer, freeze/thaw, MCP retry) are not written yet, and no like-for-like RAM
-comparison at 200 sessions exists. The footprint of the shell alone (10 idle
-processes, Pss: Bun 22.9 MB each, shell 0.28 MB each) is a floor, not the
-result: do not quote it as the saving.
+**Measure, 200 agents alive** (`bun bench/turn-host-footprint.ts 200`, Linux
+PSS, same broker, pool share 5, same scripted API, all 200 turns confirmed
+still streaming at the sample; 2026-12-21, container):
 
-**Next, in order.** 1) contract cases with a fake API on `ANTHROPIC_BASE_URL`
-(tool round, abort, steer, freeze/thaw, MCP not-sent retry); 2) port module by
-module bottom-up: `turn-journal`, `turn-effects`, `retry`, `context-window`,
-`history-repair`, `compaction`, `tools`, `mcp-fleet`, `agent-loop`; 3) flag next
-to the Bun one; 4) 200-session footprint run, Bun vs Rust.
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 815 MB | 20.4 MB | 7.5 s |
+| Rust | 40 | 26.7 MB | 0.7 MB | under 0.01 s |
+
+30x less memory. **Read it with its limits:** (1) Linux PSS here, not macOS
+`footprint` (the 20/12 Bun figure there was ~51 MB per host, so the Bun side is
+smaller in this container and the ratio on a Mac is larger, not smaller);
+(2) the Rust host does only the text path, so it will grow as the tool loop,
+compaction and the MCP fleet land: 0.7 MB is the floor, not the end state;
+(3) CPU over a 15 s window of mostly waiting, a streaming-only profile.
+
+**Not ported, and what happens instead.** Tool rounds (`tools.ts`), compaction,
+history repair, retries on 429/5xx, hooks, the MCP fleet proxy, the OAuth
+refresh and the macOS Keychain read, the prompt-cache marks
+(`applyPromptCache`: a Rust turn pays the uncached prefix), freeze/thaw of
+commands. A tool-less turn that meets an expired token, or one whose stream asks
+for a tool, ends with an `error` naming it; real chats always carry tools, so
+today they all stay on Bun.
+
+**Next, in order** (each with the same pipeline: a cheap model ports the module,
+`cargo build` plus the contract are the oracle, the costly model only on red
+modules and on the idiomatic pass, one before/after number per step):
+1) contract cases with a tool round, steer, freeze/thaw and the MCP not-sent
+retry, written first; 2) `retry`, `history-repair`, `context-window`, then
+`tools` and `mcp-fleet`, then `compaction` and the cache marks; 3) the OAuth
+refresh; 4) re-run the 200-agent measure with tools loaded and widen
+`hostChoice`; 5) then providers and the server, same order of work.

@@ -1,59 +1,108 @@
-//! Rust turn host: PROTOCOL SHELL (card 735db2e7, first slice).
-//!
-//! Speaks the pool protocol of `server/providers/native/turn-host.ts` (tagged
-//! stdin/stdout lines, `\x01kill`, `\x01exit <code>`, journal `start`/`end`).
-//! It does NOT run the agent loop yet: every turn ends as the Bun host does
-//! with no credential. It exists so the contract test
-//! (`turn-host-contract.test.ts`) has a second target and the per-process
-//! footprint floor can be measured. Not wired behind any flag.
+//! Rust turn host (card 735db2e7). Speaks the pool protocol of
+//! `server/providers/native/turn-host.ts`: tagged stdin/stdout lines,
+//! `\x01kill`, `\x01exit <code>`, the journal. Runs TEXT-ONLY turns for real
+//! (credential, streamed answer, abort, kill, steer-left); the tool loop is
+//! not ported, so the server routes only tool-less turns here.
 
-use serde_json::{json, Value};
-use std::io::{BufRead, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
+mod auth;
+mod sse;
+mod thinking;
+mod turn;
+
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::mpsc;
+use turn::Control;
 
 const FRAME: char = '\u{1}';
 
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-fn emit(out: &mut impl Write, id: &str, payload: &str) {
-    // One write per line, flushed: `end` must be out before `exit`.
+/// One synchronous, flushed line: `end` must be out before `exit`.
+fn write_line(id: &str, payload: &str) {
+    let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{id}\t{payload}");
     let _ = out.flush();
 }
 
-fn run_turn(out: &mut impl Write, id: &str, spec: &Value) {
-    let model = spec.get("model").cloned().unwrap_or(Value::Null);
-    emit(out, id, &json!({"e":"start","v":1,"pid":std::process::id(),"at":now_ms(),"model":model}).to_string());
-    emit(out, id, &json!({"e":"error","msg":"nessuna credenziale Claude: fai `claude` → /login una volta, poi riprova"}).to_string());
-    let history = spec.get("history").cloned().unwrap_or_else(|| json!([]));
-    emit(out, id, &json!({"e":"end","history":history,"warm":{"model":model,"effort":null,"tools":[]}}).to_string());
-    emit(out, id, &format!("{FRAME}exit 0"));
+fn log(msg: &str) {
+    eprintln!("[turn-host {}] {msg}", std::process::id());
 }
 
-fn main() {
+type Turns = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Control>>>>;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
     if !std::env::args().any(|a| a == "--pool") {
         eprintln!("[turn-host] only --pool is implemented");
         std::process::exit(2);
     }
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
+    let client = reqwest::Client::builder().build().expect("http client");
+    let turns: Turns = Arc::default();
+    let killed: Arc<Mutex<HashSet<String>>> = Arc::default();
+    let mut running = tokio::task::JoinSet::new();
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+
+    while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
             continue;
         }
         let Some((id, payload)) = line.split_once('\t').filter(|(id, _)| !id.is_empty()) else {
-            eprintln!("[turn-host] untagged stdin line in pool mode");
+            log("untagged stdin line in pool mode");
             continue;
         };
-        if payload.starts_with(FRAME) {
-            continue; // kill of a turn this shell does not hold
+        let live = turns.lock().unwrap().get(id).cloned();
+        if let Some(rest) = payload.strip_prefix(FRAME) {
+            if rest == "kill" {
+                if let Some(tx) = live {
+                    killed.lock().unwrap().insert(id.to_string());
+                    let _ = tx.send(Control::Abort("killed".into()));
+                }
+            }
+            continue;
         }
-        match serde_json::from_str::<Value>(payload) {
-            Ok(spec) => run_turn(&mut out, id, &spec),
-            Err(_) => eprintln!("[turn-host] unparseable stdin line for {id}"),
+        let Ok(msg) = serde_json::from_str::<Value>(payload) else {
+            log(&format!("unparseable stdin line for {id}"));
+            continue;
+        };
+        if let Some(tx) = live {
+            match msg["t"].as_str() {
+                Some("abort") => {
+                    let cause = msg["cause"].as_str().unwrap_or("user").to_string();
+                    let _ = tx.send(Control::Abort(cause));
+                }
+                Some("steer") if msg["item"]["id"].is_string() && msg["item"]["text"].is_string() => {
+                    let _ = tx.send(Control::Steer(msg["item"].clone()));
+                }
+                _ => {} // freeze and thaw belong to commands, which this host has none of
+            }
+            continue;
         }
+        if killed.lock().unwrap().contains(id) {
+            continue;
+        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        turns.lock().unwrap().insert(id.to_string(), tx);
+        let (id, client, turns, killed) = (id.to_string(), client.clone(), turns.clone(), killed.clone());
+        running.spawn(async move {
+            let dropped = |id: &str| killed.lock().unwrap().contains(id);
+            let mut emit = |ev: Value| {
+                if !dropped(&id) {
+                    write_line(&id, &ev.to_string());
+                }
+            };
+            turn::run(&client, msg, rx, &mut emit).await;
+            turns.lock().unwrap().remove(&id);
+            if !dropped(&id) {
+                write_line(&id, &format!("{FRAME}exit 0"));
+            }
+            killed.lock().unwrap().remove(&id);
+        });
     }
+    // The broker closed stdin: whatever still runs has no one to answer to.
+    for tx in turns.lock().unwrap().values() {
+        let _ = tx.send(Control::Abort("host-closed".into()));
+    }
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async { while running.join_next().await.is_some() {} }).await;
 }
