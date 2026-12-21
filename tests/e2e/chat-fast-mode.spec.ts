@@ -291,7 +291,11 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     const fastSwitch = await openFastSwitch(page);
     await expect(fastSwitch).toBeEnabled();
     await expect(fastSwitch).toContainText(/(costa|costs) 2×/);
+    // Earlier serial tests may leave Fast on for this topic: start from off.
+    if ((await fastSwitch.getAttribute("aria-checked")) === "true") await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "false");
     await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("session-profile-pill-fast")).toContainText("2×");
     // Leave the topic as it was for the next serial test.
