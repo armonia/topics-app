@@ -162,7 +162,7 @@ interface StandaloneChatGroupProps {
   pendingProjectPane?: { projectPath: string; type: import('../../types').PaneType; terminalSessionId?: string; terminalType?: TerminalAgentType; nearPaneId?: string } | null;
   onPendingProjectPaneConsumed?: () => void;
   // Create new chat in a project (optional groupId = the tab bar clicked)
-  onNewChatInProject?: (projectPath: string, groupId?: string) => void;
+  onNewChatInProject?: (projectPath: string, groupId?: string, opts?: { companion?: boolean }) => void;
   // Pending focus for project tabs (navigate to a topic inside a project)
   pendingProjectFocus?: { projectPath: string; topicId: string; targetGroupId?: string; preview?: boolean } | null;
   onPendingProjectFocusConsumed?: () => void;
@@ -966,7 +966,7 @@ export function StandaloneChatGroup({
           pendingTerminalType={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalType : undefined}
           pendingNearPaneId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.nearPaneId : undefined}
           onPendingPaneConsumed={onPendingProjectPaneConsumed}
-          onNewChat={onNewChatInProject ? (groupId?: string) => onNewChatInProject(projectPath, groupId) : undefined}
+          onNewChat={onNewChatInProject ? (groupId?: string, opts?: { companion?: boolean }) => onNewChatInProject(projectPath, groupId, opts) : undefined}
           // Il pin della sidebar scende fin qui: dentro il progetto il menu
           // di una tab può così offrire «Fissa il progetto» e «Fissa questa
           // tab». Senza, `PaneTabBar` nasconde la voce e col dito non resta

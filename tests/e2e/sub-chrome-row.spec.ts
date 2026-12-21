@@ -200,6 +200,9 @@ test.describe("La riga di chrome subordinata", () => {
       await win.locator('[data-testid="pane-add-menu-trigger"]').last().click();
       await page.getByRole("menuitem").filter({ hasText: /^Chat/ }).first().click();
       await expect(win.locator(".pane-chrome-bar [data-pane-id]")).toHaveCount(i + 1, { timeout: 15000 });
+      // A new chat left empty is reused by the next request (CHAT-NEWEMPTY-01):
+      // write in it so it is a real chat and the second request opens another.
+      await win.getByRole("textbox").last().fill("x");
     }
     await chooseInTabSheet(page, win.locator(".pane-chrome-bar [data-pane-id]").first(), "Dividi a destra");
     await expect(win.locator(".pane-chrome-bar")).toHaveCount(2, { timeout: 15000 });

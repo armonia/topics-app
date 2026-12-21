@@ -82,8 +82,8 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
 
   // La regola è l'INTERAZIONE, non lo sguardo: una chat nuova che non hai mai
   // toccato è un'anteprima e si richiude quando passi ad altro; toccata (un
-  // clic dentro, un tasto, un doppio clic sulla tab) o con del testo, resta.
-  test("non toccata si richiude, toccata resta", async ({ page }) => {
+  // clic dentro, un tasto, un doppio clic sulla tab) ma vuota si richiude lo stesso; solo con del testo resta.
+  test("vuota si richiude, toccata o no; con testo resta", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await ensureTopicVisible(page, new RegExp(topicName));
@@ -126,20 +126,20 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await page.waitForTimeout(1500);
     await expect(draftTabs(page)).toHaveCount(1);
 
-    // ── toccata (doppio clic sulla tab) → resta, anche se vuota ─────────
-    // Svuoto il campo: senza testo l'unica cosa che la tiene in vita è il
-    // gesto. È il caso che la regola nuova aggiunge, e va misurato da solo.
+    // ── toccata (doppio clic sulla tab) ma vuota → si richiude ──────────
+    // Svuoto il campo: toccarla non la rende più permanente (CHAT-NEWEMPTY-01).
     await draftTabs(page).first().click();
     await composer.fill("");
     await draftTabs(page).first().dblclick();
+    // DELIBERATE FIXED WAIT: DRAFT_MIN_LOOKED_AT_MS is a product timer.
+    await page.waitForTimeout(800);
     await page
       .locator('[data-testid="panel-tab-bar"]')
       .first()
       .getByText(new RegExp(topicName))
       .first()
       .click();
-    await page.waitForTimeout(1500);
-    await expect(draftTabs(page)).toHaveCount(1);
+    await expect(draftTabs(page)).toHaveCount(0, { timeout: 10_000 });
   });
 
   test("appena aperta non si chiude da sola, nemmeno con altre tab davanti", async ({ page, request }) => {
