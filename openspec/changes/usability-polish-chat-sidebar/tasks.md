@@ -20,7 +20,7 @@
 - [ ] 1.8 CHAT-USAB-13 azioni su un livello
 
 ## 2. Chat: numeri, lingua, 375 (sottocard «chat-dettagli»)
-- [x] 2.1 CHAT-USAB-05 barra dei metadati solo all'hover
+- [x] 2.1 CHAT-USAB-05 riga dei metadati sempre visibile e coerente
 - [x] 2.2 CHAT-USAB-10 una lingua sola
 - [x] 2.3 CHAT-USAB-11 una durata sola (barra «4m 12s» con title «Durata del turno: dalla richiesta all'ultima uscita», gruppo «in strumenti 1m 29s»; `evidence/prima-dopo-1440.jpg`)
 - [x] 2.4 CHAT-USAB-15 righe intere a 375 (durate e costi misurati dentro 375, nessuno tagliato: `evidence/chat-measurements.json`, `evidence/prima-dopo-375.jpg`)
