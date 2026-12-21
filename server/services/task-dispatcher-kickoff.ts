@@ -5,7 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, VERSION_BUMP_RULE, WORK_REF_RULE } from "../../shared/board";
+import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
@@ -166,7 +166,8 @@ export function createKickoff(ctx: DispatcherCtx) {
     // costa tre righe e gli risparmia un giro completo: senza, scopre il gate solo
     // quando lo sbatte, e il rosso arriva a lavoro già "finito".
     let checks: { name: string; cmd: string }[] = [];
-    try { checks = deps.svc.getBoardSettings(task.projectId).reviewChecks; } catch { /* board senza gate */ }
+    let kickoffRules = "";
+    try { const bs = deps.svc.getBoardSettings(task.projectId); checks = bs.reviewChecks; kickoffRules = bs.kickoffRules ?? ""; } catch { /* board senza gate */ }
     const ciE2e = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd);
     const ciUnit = checks.some((c) => c.cmd.trim() === UNIT_CI_CHECK.cmd);
     checks = checks.filter((c) => !isCiEvidenceCheck(c));
@@ -222,7 +223,6 @@ export function createKickoff(ctx: DispatcherCtx) {
         // ogni volta e' curare il sintomo: l'origine e' che nessuno gliel'ha
         // detto PRIMA, e l'unica cosa che un agente legge davvero e' questo
         // envelope (CLAUDE.md non esiste nelle worktree).
-        "- THE REPO IS PUBLIC: NEVER write into a tracked file the first name, surname, email or username of a real person — not in comments either, not even to say who asked for something. You name the ROLE ('whoever uses the app', 'the reviewer') and you cite the card id, which is private. There is a gate that checks it (`tests/unit/no-personal-data-tracked.test.ts`) and it stops the delivery. Paths too: no `/Users/<name>/...` in a tracked file.",
         // Regola 2 e 5 di docs/board-protocol.md. Il documento si presenta come
         // copia canonica e afferma che l'envelope "porta gia' queste regole":
         // non le portava, e sono le due che riguardano l'agente (le altre sei
@@ -260,12 +260,12 @@ export function createKickoff(ctx: DispatcherCtx) {
         // solo dentro il ramo `checks.length` qui sotto, cioè: nessuna board
         // dichiarava comandi → nessun kickoff nominava un cancello → tre card
         // in un pomeriggio hanno lasciato main con `check:deadcode` rosso.
-        `- ${CODE_GATES_RULE}`,
+        `- ${GENERIC_GATES_RULE}`,
         // Stessa forma, stessa cura: il bump di versione è un gesto solo. Due
         // card in una notte l'hanno fatto a mano dimenticando il lockfile, e
         // il cancello che le ha prese non nominava il rimedio.
-        `- ${VERSION_BUMP_RULE}`,
         `- ${WORK_REF_RULE}`,
+        ...(kickoffRules.trim() ? [kickoffRules.trim().split("\n").map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n")] : []),
         // Mail and Google: same shape as the other two shared rules. An agent
         // that does not see them named here does not know it may use them, and
         // hands back a mail it could have sent itself.
@@ -326,7 +326,8 @@ export function createKickoff(ctx: DispatcherCtx) {
   // allow-emdash-block: prompt di fan-out, stessa ragione del kickoff qui sopra.
   function buildFanoutKickoff(task: Task, idx: number, total: number): string {
     let checks: { name: string; cmd: string }[] = [];
-    try { checks = deps.svc.getBoardSettings(task.projectId).reviewChecks; } catch { /* board senza gate */ }
+    let kickoffRules = "";
+    try { const bs = deps.svc.getBoardSettings(task.projectId); checks = bs.reviewChecks; kickoffRules = bs.kickoffRules ?? ""; } catch { /* board senza gate */ }
     const ciE2e = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd);
     const ciUnit = checks.some((c) => c.cmd.trim() === UNIT_CI_CHECK.cmd);
     checks = checks.filter((c) => !isCiEvidenceCheck(c));
@@ -348,9 +349,9 @@ export function createKickoff(ctx: DispatcherCtx) {
         // Stessa costante del kickoff normale: un tentativo che lascia il ramo
         // con un cancello rosso parte svantaggiato al confronto, e il tentativo
         // SCELTO è quello che poi finisce su main.
-        `- ${CODE_GATES_RULE}`,
-        `- ${VERSION_BUMP_RULE}`,
+        `- ${GENERIC_GATES_RULE}`,
         `- ${WORK_REF_RULE}`,
+        ...(kickoffRules.trim() ? [kickoffRules.trim().split("\n").map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n")] : []),
         ...(checks.length
           ? [
               `- Before you finish, run ${checks.length === 1 ? "this command" : "these commands"} — ${checks.map((c) => `\`${c.cmd}\``).join(", ")}: the server re-runs them on the chosen attempt, and a red attempt starts at a disadvantage.`,

@@ -257,7 +257,7 @@ export const MAIN_CLAIM_RULE =
  * commits behind). The agent does it first, in its own run: the server realign stays as a net.
  */
 export const MAIN_SYNC_RULE =
-  "BEFORE status=\"review\", BRING MAIN INTO YOUR BRANCH: `git fetch origin main && git merge origin/main` (always `origin/main`: on a node the local `main` is old), resolve and commit, then run the project's pre-delivery gates (here `bun run gates:deliver`) and fix what they reject: a branch green on its own base can be red once merged. PASTE the command and its exit code in the thread. Main INTO your branch is allowed, towards main never.";
+  "BEFORE status=\"review\", BRING MAIN INTO YOUR BRANCH: `git fetch origin main && git merge origin/main` (always `origin/main`: on a node the local `main` is old), resolve and commit, then run the project's pre-delivery gates (the ones the project names; read them in its docs or `package.json`) and fix what they reject: a branch green on its own base can be red once merged. PASTE the command and its exit code in the thread. Main INTO your branch is allowed, towards main never.";
 
 /**
  * A fix that reads data owned by another module is proven on what that module really
@@ -309,7 +309,7 @@ export const CODE_GATES_RULE =
  * and the second wait is the real one.
  */
 export const OUTBOUND_TOOLS_RULE =
-  "MAIL AND GOOGLE ARE TOOLS: `send_mail(to, subject, body, account?, attachments?)`, `google_call(service, resource, method, params?, body?)`. Call them with the FINAL text: the server opens the confirmation in this card's thread, so do not ask first. Details: docs/board-protocol.md 5-ter.";
+  "MAIL AND GOOGLE ARE TOOLS: `send_mail(to, subject, body, account?, attachments?)`, `google_call(service, resource, method, params?, body?)`. Call them with the FINAL text: the server opens the confirmation in this card's thread, so do not ask first.";
 
 /**
  * Il bump di versione è UN GESTO, non quattro modifiche a mano.
@@ -345,6 +345,27 @@ export const VERSION_BUMP_RULE =
  * `spec-flow check-work-ref` on every pull request and merge group, so this line only says what
  * that check wants; the check itself is the rule. Kept short: the kickoff has a byte ceiling.
  */
+export const GENERIC_GATES_RULE =
+  "BEFORE YOU DELIVER, run the project's own checks (typecheck, lint, tests) for the code you changed: read their names in `package.json` or the project's docs, prefer targeted tests over the full suite, and fix every red you leave. A board with declared checks re-runs them at delivery and refuses the review on red.";
+
+/** The public-repo rule of the Topics repository itself: a project-specific rule, so it travels in `kickoffRules`. */
+const PUBLIC_REPO_RULE =
+  "THE REPO IS PUBLIC: NEVER write into a tracked file the first name, surname, email or username of a real person — not in comments either, not even to say who asked for something. You name the ROLE ('whoever uses the app', 'the reviewer') and you cite the card id, which is private. There is a gate that checks it (`tests/unit/no-personal-data-tracked.test.ts`) and it stops the delivery. Paths too: no `/Users/<name>/...` in a tracked file."; // allow-emdash: text copied verbatim from the envelope the agents already read
+
+/**
+ * The rules of the Topics repository itself (its gates, scripts, public repo,
+ * protocol doc). They used to ride in every kickoff of every board; now they are
+ * the value this repo's own board stores in `kickoffRules`, and any other board
+ * starts with that setting empty.
+ */
+export const TOPICS_APP_KICKOFF_RULES = [
+  PUBLIC_REPO_RULE,
+  CODE_GATES_RULE,
+  VERSION_BUMP_RULE,
+  "PRE-DELIVERY GATES of this repo: `bun run gates:deliver`.",
+  "Details of the board protocol: docs/board-protocol.md (mail and Google tools: section 5-ter).",
+].map((r) => `- ${r}`).join("\n");
+
 export const WORK_REF_RULE =
   "WITH `openspec/`, end every commit message with `Req: <ID>` (a `### Requirement:`) or `Change: <name>` (an `openspec/changes/` folder): CI refuses work without one. None fits: write the requirement first.";
 
