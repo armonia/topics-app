@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import { useDashboard } from '../../hooks/useDashboard';
 import { useHubEverRead } from '../../state/hubLive';
 import { useT } from '../../hooks/useT';
@@ -37,6 +37,10 @@ interface DashboardPaneProps {
 export function DashboardPane({ onMessage }: DashboardPaneProps) {
   const tr = useT();
   const hubPresent = useHubEverRead();
+  // The pane's frame paints first; the cards, the chart and the usage boxes follow in a background
+  // render that React can interrupt. Mounting all of them in the click's own commit was most of the
+  // click-to-ink time of opening the pane (card f69a0e01).
+  const bodyReady = useDeferredValue(true, false);
   // The usage per project's window outlives a refresh of the numbers: it is the person's choice.
   const [usageRange, setUsageRange] = useState<UsageRange>('all');
   const {
@@ -99,13 +103,15 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   if (hubPresent) {
     return (
       <div data-testid="dashboard-pane" className="scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
-        <Suspense fallback={null}>
-          <HubUsageSection kpis={kpis}>
-            {chartCard}
-            {peopleUsage}
-            {projectUsage}
-          </HubUsageSection>
-        </Suspense>
+        {bodyReady && (
+          <Suspense fallback={null}>
+            <HubUsageSection kpis={kpis}>
+              {chartCard}
+              {peopleUsage}
+              {projectUsage}
+            </HubUsageSection>
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -139,6 +145,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
         </div>
       </div>
 
+      {bodyReady && (
       <div className="flex flex-col gap-4 p-4">
         {/* The one banner, whether or not numbers had landed before the failure. */}
         {error && (
@@ -154,6 +161,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
         {peopleUsage}
         {projectUsage}
       </div>
+      )}
     </div>
   );
 }
