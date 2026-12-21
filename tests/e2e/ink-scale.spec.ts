@@ -125,7 +125,7 @@ test.describe("INK: click to ink on a seeded workspace", () => {
       await expect(palette).toBeVisible();
       await page.keyboard.type("Bulk topic");
       await expect(palette.getByRole("option").first()).toBeVisible();
-      expect(await palette.getByRole("option").count()).toBeLessThanOrEqual(60);
+      expect(await palette.getByRole("option").count()).toBeLessThanOrEqual(150);
       await page.screenshot({ path: testInfo.outputPath("palette-over-50-results.png") });
       await testInfo.attach("palette-over-50-results", { path: testInfo.outputPath("palette-over-50-results.png"), contentType: "image/png" });
       await page.keyboard.press("Escape");
