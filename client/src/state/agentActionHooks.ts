@@ -1,9 +1,10 @@
 /**
  * The action facade: WHAT a working subject is doing, for the loader.
  *
- * Kept out of `signals.ts` so the store module stays under its size ceiling and
- * does not import the action store: this module reads both, `signals.ts` reads
- * neither of the hooks here. Callers import the hooks from this module.
+ * Kept out of `signals.ts` so the store module stays under its size ceiling:
+ * this module reads both stores, `signals.ts` reads only the action store's
+ * tool names (the agents' rows tell a wait on work by them) and none of the
+ * hooks here. Callers import the hooks from this module.
  */
 import { useCallback, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -25,6 +26,7 @@ import {
   useTopicAwaitingInput,
   useTopicBackgroundTasks,
   useTopicLoading,
+  useTopicWaitingOn,
 } from './signals';
 
 // The loading hooks of `signals.ts` say WHETHER a subject works; these say which action
@@ -198,4 +200,18 @@ export function useProjectLoaderState(projectPath: string | undefined): LoaderSt
     return { anyBusy: busy, personWait: person };
   }, [active, phaseTools])));
   return loaderStateFor({ inProgress: anyBusy || personWait, waiting: waiting || personWait, pending: pending || active !== '' });
+}
+
+/**
+ * What a chat waiting on its work waits on, as an i18n key (a sub-agent, a
+ * process): the closed turn's work (`useTopicWaitingOn`), else the wait tool
+ * its open turn sits on, else the bare pending word. The Agents pane and the
+ * agents-and-jobs level say it beside the indigo glyph.
+ */
+export function usePendingReasonKey(topicId: string | undefined): string {
+  const on = useTopicWaitingOn(topicId);
+  const tool = useSubjectTool(topicId);
+  const byTool = !isToolWaitName(tool) ? null : /agent/i.test(tool ?? '') ? 'subagent' : /process/i.test(tool ?? '') ? 'process' : null;
+  const what = on ?? byTool;
+  return what && what !== 'resuming' ? `topic.waitLine.${what}` : 'agents.state.pending';
 }

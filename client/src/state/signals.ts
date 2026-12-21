@@ -33,7 +33,8 @@ import { mergeBackgroundWork, waitingOnOf, type TopicBackgroundWork, type Waitin
 import { SEEN_DWELL_MS as SHARED_SEEN_DWELL_MS, type AttentionTask } from '../../../shared/attention';
 import { attentionOf, useAttentionRows, useAttentionStore, useTerminalAttention, useTopicAttention, type AttentionRows } from './attention';
 import { projectAttention, projectChildSubjects } from './attentionRollups';
-import { classifyToolAction, type AgentAction } from '../../../shared/agent-action';
+import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../shared/agent-action';
+import { useAgentActionStore } from './agentActions';
 
 /** Phases that mean "Claude STOPPED and is waiting for YOU" — the subset of
  *  NOTABLE that warrants a blue "awaiting feedback" tab/row highlight.
@@ -1027,6 +1028,8 @@ type AgentActivitySlice = {
   liveStream: Set<string>;
   hydratedStream: Set<string>;
   attention: AttentionRows;
+  /** Subjects whose open turn sits on a tool that waits on work: drawn `pending`. */
+  toolWaits?: ReadonlySet<string>;
 };
 
 function useAgentActivitySlice(): AgentActivitySlice {
@@ -1040,7 +1043,17 @@ function useAgentActivitySlice(): AgentActivitySlice {
     })),
   );
   const attention = useAttentionRows();
-  return useMemo(() => ({ ...loading, attention }), [loading, attention]);
+  // A turn open on a wait tool (`wait_for_process`...) waits on work: by the tool's NAME,
+  // from the chat's stream frame or the hook phase (`isToolWaitName`).
+  const streamTools = useAgentActionStore((s) => s.tools);
+  const phase = useSignalsStore((s) => s.sessionActivity);
+  const toolWaits = useMemo(() => {
+    const ids = new Set<string>();
+    for (const [id, tool] of streamTools) if (isToolWaitName(tool)) ids.add(id);
+    for (const [id, a] of phase) if (isToolWaitName(a.tool)) ids.add(id);
+    return ids;
+  }, [streamTools, phase]);
+  return useMemo(() => ({ ...loading, attention, toolWaits }), [loading, attention, toolWaits]);
 }
 
 /**
@@ -1112,7 +1125,9 @@ export function activeAgentRowsFrom(
   for (const id of visibleTopicSignalIds(chatSubjects, topics)) {
     place(`topic:${id}`, { id, kind: 'topic', label: topics[id].name }, streamingTopics.has(id));
   }
-  return { working, awaitingInput, finished };
+  const waits = sig.toolWaits;
+  const marked = waits?.size ? working.map((r) => (!r.pending && waits.has(r.id) ? { ...r, pending: true } : r)) : working;
+  return { working: marked, awaitingInput, finished };
 }
 
 /** The agents at work: the number on the card's badge, counted from the same rows the menu lists. */
