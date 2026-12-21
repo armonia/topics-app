@@ -132,7 +132,8 @@ test.describe.serial("Permission policy", () => {
   test("Topic: no label with the default, the label after an override from the topic settings, and no picker", async ({ page, chatPage }) => {
     await resetPaneStore(page.request, [topicId]);
     await goToApp(page);
-    await page.keyboard.press("Escape");
+    // The chat lives inside its project: the permalink opens it.
+    await page.goto(`/topic/${topicId}`);
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
     // The topic follows the default: nothing in the composer, and the old picker is gone.
@@ -193,7 +194,8 @@ test.describe.serial("Permission policy", () => {
 
     await resetPaneStore(page.request, [topicId]);
     await goToApp(page);
-    await page.keyboard.press("Escape");
+    // The chat lives inside its project: the permalink opens it.
+    await page.goto(`/topic/${topicId}`);
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
     const panel = page.locator(`[data-testid="tool-permission-${TOOL_CALL_ID}"]`);
