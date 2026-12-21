@@ -11,6 +11,22 @@ import { openHomePanel } from "./helpers/user-menu";
 import IT from "../../client/src/lib/i18n-it";
 import { VIDEO_ON } from "./video-evidence";
 
+
+// Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants the
+// surfaces this card touched at four widths, committed as the visual proof.
+const SHOTS = "test-results/visual-proof";
+const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
+
+async function proofShots(page: Page, name: string) {
+  mkdirSync(SHOTS, { recursive: true });
+  const original = page.viewportSize() ?? { width: 1280, height: 800 };
+  for (const width of PROOF_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
+  }
+  await page.setViewportSize(original);
+}
+
 hermetic(test);
 
 const BASE = E2E_BASE;
@@ -108,6 +124,7 @@ test.describe.serial("Permission policy", () => {
     await block.getByTestId("permission-rules-save").click();
 
     await expect.poll(async () => (await projectFromServer(page))?.permissionPolicy, { timeout: 10_000 }).toBe("review");
+    await proofShots(page, "settings-permissions");
     await expect.poll(async () => (await projectFromServer(page))?.permissionRules, { timeout: 10_000 }).toBe(RULES);
   });
 
@@ -135,6 +152,7 @@ test.describe.serial("Permission policy", () => {
     const label = page.getByTestId("composer-permission-policy");
     await expect(label).toBeVisible({ timeout: 10_000 });
     await expect(label).toContainText(IT["permissionPolicy.ask.label"]);
+    await proofShots(page, "composer-label");
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
   });
 
@@ -185,6 +203,7 @@ test.describe.serial("Permission policy", () => {
     const always = panel.getByTestId(`tool-permission-allow_always_project-${TOOL_CALL_ID}`);
     await expect(always).toBeVisible();
     await expect(always).toHaveText(IT["permission.decision.allow_always_project.label"]!);
+    await proofShots(page, "permission-request");
 
     await ready;
     await always.click();
