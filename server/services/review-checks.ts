@@ -1074,6 +1074,22 @@ export function formatChecksThreadSummary(runs: CheckRun[], _opts?: { commit?: s
  */
 export const FAST_GATES_CHECK: ReviewCheck = { name: "gates:fast", cmd: "bun run gates:fast" };
 
+/**
+ * A new requirement appended to a shared spec.md passes the fast gates and is
+ * refused by CI as an overlap. The guard has to run in the pre-review round
+ * itself: `gates:deliver` carries it too, but a delivery that ran only
+ * `gates:fast` never reaches it.
+ */
+export const SPEC_APPEND_CHECK: ReviewCheck = { name: "check:spec-append", cmd: "bun run check:spec-append --base origin/main" };
+
+/** The checks the round adds ahead of the declared ones, for what this checkout declares. */
+export function ownReviewChecks(cwd: string): ReviewCheck[] {
+  return [
+    ...(hasScript(cwd, "gates:fast") ? [FAST_GATES_CHECK] : []),
+    ...(hasScript(cwd, "check:spec-append") ? [SPEC_APPEND_CHECK] : []),
+  ];
+}
+
 /** Does this checkout declare the package.json script `name`? Other projects do not. */
 export function hasScript(cwd: string, name: string): boolean {
   try {
@@ -1082,11 +1098,6 @@ export function hasScript(cwd: string, name: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Does this checkout declare the `gates:fast` script? Other projects do not. */
-export function hasFastGates(cwd: string): boolean {
-  return hasScript(cwd, "gates:fast");
 }
 
 /**
