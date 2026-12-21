@@ -38,7 +38,6 @@ import { useBackgroundShell, parseShellIdFromStartResult } from '../../hooks/use
 import { useWaitedProcess } from '../../hooks/useWaitedProcess';
 import { LaunchedProcessTail, LiveShellTail } from './LiveShellTail';
 import { SparkLoader } from '../Layout/StreamingIndicator';
-import { STATUS_DOT, STATUS_INK } from '../../lib/statusVisual';
 import { liveShellTail } from './runningShellTail';
 import { subAgentBodyDescription } from './toolDetail';
 
@@ -504,11 +503,10 @@ export function MonitorCard({ description, command, wsUrl, persistent, result, i
       {description && <div className="text-compact text-app-text">{description}</div>}
       <div className="flex flex-wrap items-center gap-2 text-mini text-app-text-muted">
         {armato && (
-          // An armed Monitor waits on events, not on you: the pending tone and loader.
-          <span className={`inline-flex items-center gap-1.5 ${STATUS_INK.pending}`}>
+          <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
             {isRunning
-              ? <SparkLoader state="pending" className="flex-shrink-0" />
-              : <span className={`inline-block w-1.5 h-1.5 rounded-full ${STATUS_DOT.pending}`} />}
+              ? <SparkLoader state="waiting" className="flex-shrink-0" />
+              : <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />}
             {tr('monitor.armed')}
           </span>
         )}
