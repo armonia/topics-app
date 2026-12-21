@@ -188,3 +188,11 @@ function bootApp(container: HTMLElement): void {
     );
   });
 }
+
+// PROBE ONLY (never merged): 16 ms burned inside EVERY animation frame, to prove the fluidity budgets go red.
+const probeBurn = () => {
+  const end = performance.now() + 16;
+  while (performance.now() < end) { /* burn */ }
+  requestAnimationFrame(probeBurn);
+};
+requestAnimationFrame(probeBurn);
