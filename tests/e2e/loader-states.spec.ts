@@ -73,7 +73,8 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const review = await createCard(page, `E2E-Review-${STAMP}`, "review");
     const atWork = await createCard(page, `E2E-AlLavoro-${STAMP}`, "in_progress");
     const checks = await createCard(page, `E2E-Controlli-${STAMP}`, "in_progress");
-    cards.push(review, atWork, checks);
+    const deferred = await createCard(page, `E2E-Rinviata-${STAMP}`, "todo");
+    cards.push(review, atWork, checks, deferred);
 
     // The feed as the server sends it, with the dispatch and checks of the two
     // cards in progress set as the server writes them.
@@ -83,6 +84,8 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
       body.tasks = body.tasks.map((t) => {
         if (t.id === atWork.id) return { ...t, dispatchState: "working" };
         if (t.id === checks.id) return { ...t, dispatchState: null, checksState: "running" };
+        // Deferred on a condition, with no queue reason so its own chip is drawn.
+        if (t.id === deferred.id) return { ...t, dispatchState: "waiting", queueReason: null };
         return t;
       });
       await route.fulfill({ response: res, json: body });
@@ -165,13 +168,28 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await expect(awaitingRow.locator("canvas")).toHaveCount(1);
     await expect(strip.filter({ hasText: "Migrazione" })).toHaveAttribute("data-loader-state", "waiting");
 
-    await page.screenshot({ path: test.info().outputPath("loader-states-1440.png") });
     await boardTab.screenshot({ path: test.info().outputPath("loader-states-board-tab-1440.png") });
+    // The frame at the four widths of the visual proof (D20): 1440 first, as it is now.
+    for (const [width, height] of [[1440, 900], [3440, 1440], [768, 1024], [375, 812]] as const) {
+      await page.setViewportSize({ width, height });
+      // The layout redraws: one of the three loaders is on screen again before the frame.
+      await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
+      await page.screenshot({ path: test.info().outputPath(`loader-states-${width}.jpg`), type: "jpeg", quality: 80 });
+    }
 
-    await page.setViewportSize({ width: 375, height: 812 });
-    // The phone layout redraws: one of the three loaders is on screen again before the frame.
-    await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
-    await page.screenshot({ path: test.info().outputPath("loader-states-375.png") });
+    // The board itself: the deferred card's chip and the card waiting on its checks wear the pending loader.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await boardTab.click();
+    const board = page.getByTestId("kanban-board").first();
+    await expect(board).toBeVisible({ timeout: 15_000 });
+    const deferredCard = board.locator("[data-task-card]", { hasText: `E2E-Rinviata-${STAMP}` });
+    await expect(deferredCard.locator('[data-testid="dispatch-chip"][data-state="waiting"]')).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
+    await expect(board.locator("[data-task-card]", { hasText: `E2E-Controlli-${STAMP}` }).getByTestId("card-checks-running")).toHaveAttribute("data-loader-state", "pending");
+    for (const [width, height] of [[1440, 900], [3440, 1440], [768, 1024], [375, 812]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
+      await page.screenshot({ path: test.info().outputPath(`loader-states-board-${width}.jpg`), type: "jpeg", quality: 80 });
+    }
   } finally {
     for (const c of cards) await page.request.delete(`${E2E_BASE}/api/boards/_none/tasks/${c.id}`).catch(() => {});
     for (const id of ids) await deleteTopic(page.request, id).catch(() => {});

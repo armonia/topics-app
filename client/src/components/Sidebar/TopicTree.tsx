@@ -2206,12 +2206,12 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            {/* The counts hang off the glyph's right side, out of the flow: in
+            {/* The counts hang off the glyph's sides, out of the flow: in
                 the flow they pushed the glyph off the tile's centre, away from
                 the other two (card 76c69af7). */}
             <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><BoardTileCounts /></span>
+              <BoardTileCounts />
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             <BoardBrakeTag />

@@ -17,7 +17,19 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 export function BoardTileCounts() {
   const rows = useAttentionRows();
   const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
-  return <WorkCountChips counts={useBoardWorkCounts(undefined, lit)} />;
+  const counts = useBoardWorkCounts(undefined, lit);
+  // Three numbers do not fit on one side of a glyph centred in a third of the
+  // column (about 48px a side at 1440): what needs you hangs on its left, what
+  // works and what waits on its right, both out of the flow so the glyph stays
+  // centred like its siblings'.
+  const left = counts.filter((c) => c.kind === 'needsYou');
+  const right = counts.filter((c) => c.kind !== 'needsYou');
+  return (
+    <>
+      {left.length > 0 && <span className="absolute right-full top-1/2 mr-1 -translate-y-1/2"><WorkCountChips counts={left} testIdPrefix="board" /></span>}
+      {right.length > 0 && <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><WorkCountChips counts={right} testIdPrefix="board" /></span>}
+    </>
+  );
 }
 
 /**
