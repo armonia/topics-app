@@ -1,3 +1,7 @@
+/**
+ * The ejection evidence reads the merge group of a removed pull request across run pages.
+ * @covers LAND-23
+ */
 import { describe, expect, test } from "bun:test";
 import { ghEjectionEvidence } from "./merge-queue-ejection";
 

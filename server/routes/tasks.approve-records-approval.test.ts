@@ -1,5 +1,5 @@
 /**
- * @covers LAND-16
+ * @covers LAND-23
  * The review route's approve writes the `approved` mark that `lastApprovalAt` reads:
  * the clock that tells a queue removal older than the approval from a newer one.
  */
