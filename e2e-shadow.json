@@ -23796,6 +23796,42 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50781085035",
       "shard": "1",
       "at": "2026-12-21T10:50:54.045Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"a5b92249-18fc-414e-910c-9a37fb75e541\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797849679968\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "a7d9a08ee4b66e06dc4c25b3b45bdff2152c119b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50781089612",
+      "shard": "3",
+      "at": "2026-12-21T10:48:58.591Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "a7d9a08ee4b66e06dc4c25b3b45bdff2152c119b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50781089612",
+      "shard": "5",
+      "at": "2026-12-21T10:50:03.691Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "a7d9a08ee4b66e06dc4c25b3b45bdff2152c119b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50781089612",
+      "shard": "1",
+      "at": "2026-12-21T10:48:44.627Z"
     }
   ]
 }
