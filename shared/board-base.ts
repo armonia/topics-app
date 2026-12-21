@@ -341,10 +341,20 @@ export const VERSION_BUMP_RULE =
   "A VERSION BUMP IS ONE COMMAND, never the files by hand: the name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, `bun run bump sync` to realign). ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing.";
 
 /**
- * spec-flow D24 (KANBAN-WORK-REF-01): work enters from a requirement. The CI `gates` job runs
- * `spec-flow check-work-ref` on every pull request and merge group, so this line only says what
- * that check wants; the check itself is the rule. Kept short: the kickoff has a byte ceiling.
+ * Working rule of the Topics repository: Topics is a product for anybody, so no single
+ * person's data is hard-coded. Part of TOPICS_APP_KICKOFF_RULES: on a personal board it
+ * would be wrong. `docs/board-protocol.md` carries the human copy.
  */
+export const GENERIC_PRODUCT_RULE =
+  "Topics is a product for ANYONE: never write one person's names, paths, IPs, accounts or servers into the code. " +
+  "What varies between users lives in settings, in the machines table or in a configurable adapter. " +
+  "Does a personal value look needed? It goes into configuration, with an empty default that works.";
+
+/** A kickoffRules value as kickoff lines: blank lines dropped, indented lines kept as continuations, every other line made a bullet. */
+export function formatKickoffRules(rules: string): string[] {
+  return rules.split("\n").filter((l) => l.trim()).map((l) => (/^\s/.test(l) || l.startsWith("- ") ? l : `- ${l}`));
+}
+
 export const GENERIC_GATES_RULE =
   "BEFORE YOU DELIVER, run the project's own checks (typecheck, lint, tests) for the code you changed: read their names in `package.json` or the project's docs, prefer targeted tests over the full suite, and fix every red you leave. A board with declared checks re-runs them at delivery and refuses the review on red.";
 
@@ -357,16 +367,23 @@ const PUBLIC_REPO_RULE =
  * protocol doc). They used to ride in every kickoff of every board; now they are
  * the value this repo's own board stores in `kickoffRules`, and any other board
  * starts with that setting empty.
- * @knipignore read by tests and the seed migration (SQL copy), not by the production graph
  */
 export const TOPICS_APP_KICKOFF_RULES = [
+  GENERIC_PRODUCT_RULE,
   PUBLIC_REPO_RULE,
   CODE_GATES_RULE,
   VERSION_BUMP_RULE,
   "PRE-DELIVERY GATES of this repo: `bun run gates:deliver`.",
+  "UNIT TESTS of this repo: do not run `bun run test:unit` on this machine; `bun run test:touched` picks the tests of your diff by itself (the changed tests plus every test that imports what you changed, the whole suite on config) and is how you check your change before delivering; do not choose the files by hand.",
+  "E2E and unit results of this repo come from its public CI: the repo is public, so your commits become public when the board pushes the branch.",
   "Details of the board protocol: docs/board-protocol.md (mail and Google tools: section 5-ter).",
 ].map((r) => `- ${r}`).join("\n");
 
+/**
+ * spec-flow D24 (KANBAN-WORK-REF-01): work enters from a requirement. The CI `gates` job runs
+ * `spec-flow check-work-ref` on every pull request and merge group, so this line only says what
+ * that check wants; the check itself is the rule. Kept short: the kickoff has a byte ceiling.
+ */
 export const WORK_REF_RULE =
   "WITH `openspec/`, end every commit message with `Req: <ID>` (a `### Requirement:`) or `Change: <name>` (an `openspec/changes/` folder): CI refuses work without one. None fits: write the requirement first.";
 

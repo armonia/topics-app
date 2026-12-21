@@ -5,11 +5,11 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE } from "../../shared/board";
+import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
-import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
+import { longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { lessonsBlock } from "./kickoff-lessons";
 
@@ -145,7 +145,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   const E2E_CI_KICKOFF_LINE =
     "- E2E RUNS ON GITHUB CI, NEVER HERE: once the gates above are green the board (not you) pushes the commit it measured to your branch, " +
     "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min; `update_task` stays open, do not call it again). " +
-    "The repo is public: your commits become public at that moment. The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
+    "The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
     "no verdict for that commit (cancelled, superseded, timed out, GitHub unreachable) is NOT MEASURED: not your red, and the card still stays out of review.";
 
   // The unit rule of a board that declares UNIT_CI_CHECK: the full suite is read
@@ -153,7 +153,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   const UNIT_CI_KICKOFF_LINE =
     "- UNIT TESTS RUN ON GITHUB CI, NEVER HERE: the full unit suite of your delivery is read from the step `Unit + integration tests` of the `check` job, " +
     "in the pull request CI run of the exact commit the board measured, after the same push and draft pull request (one push and one wait serve the e2e row too). " +
-    "Do not run `bun run test:unit` on this machine; `bun run test:touched` picks the tests of your diff by itself (the changed tests plus every test that imports what you changed, the whole suite on config) and is how you check your change before delivering; do not choose the files by hand. " +
+    "Do not run the full unit suite on this machine: run only the tests of your diff. " +
     "A red step comes back with `gh run view --job <id> --log-failed`; a step skipped, cancelled or never reached is NOT MEASURED, never green.";
 
   // The same question on a board WITHOUT that row: nobody pushes, nobody reads a
@@ -196,7 +196,6 @@ export function createKickoff(ctx: DispatcherCtx) {
             ]
           : []),
         "- Comments SHORT and useful: 1-2 sentences at the milestones (what is done / what is blocking). Never logs, diffs or code dumps in the thread (the server rejects long comments).",
-        GENERIC_PRODUCT_RULE,
         "- On macOS use `sed -i ''`, never `sed -i -e`: BSD sed reads `-e` as the backup suffix and leaves a `<file>-e` copy that lands in the delivery.",
         "- Lean context (keep the turns light): Grep to find, then Read in slices (offset/limit) on files over ~400 lines — never read whole files 'to be safe'.",
         `- ${longCommandsRule()}`,
@@ -260,12 +259,12 @@ export function createKickoff(ctx: DispatcherCtx) {
         // solo dentro il ramo `checks.length` qui sotto, cioè: nessuna board
         // dichiarava comandi → nessun kickoff nominava un cancello → tre card
         // in un pomeriggio hanno lasciato main con `check:deadcode` rosso.
-        `- ${GENERIC_GATES_RULE}`,
+        ...(kickoffRules.trim() ? [] : [`- ${GENERIC_GATES_RULE}`]),
         // Stessa forma, stessa cura: il bump di versione è un gesto solo. Due
         // card in una notte l'hanno fatto a mano dimenticando il lockfile, e
         // il cancello che le ha prese non nominava il rimedio.
         `- ${WORK_REF_RULE}`,
-        ...(kickoffRules.trim() ? [kickoffRules.trim().split("\n").map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n")] : []),
+        ...formatKickoffRules(kickoffRules),
         // Mail and Google: same shape as the other two shared rules. An agent
         // that does not see them named here does not know it may use them, and
         // hands back a mail it could have sent itself.
@@ -349,9 +348,9 @@ export function createKickoff(ctx: DispatcherCtx) {
         // Stessa costante del kickoff normale: un tentativo che lascia il ramo
         // con un cancello rosso parte svantaggiato al confronto, e il tentativo
         // SCELTO è quello che poi finisce su main.
-        `- ${GENERIC_GATES_RULE}`,
+        ...(kickoffRules.trim() ? [] : [`- ${GENERIC_GATES_RULE}`]),
         `- ${WORK_REF_RULE}`,
-        ...(kickoffRules.trim() ? [kickoffRules.trim().split("\n").map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n")] : []),
+        ...formatKickoffRules(kickoffRules),
         ...(checks.length
           ? [
               `- Before you finish, run ${checks.length === 1 ? "this command" : "these commands"} — ${checks.map((c) => `\`${c.cmd}\``).join(", ")}: the server re-runs them on the chosen attempt, and a red attempt starts at a disadvantage.`,

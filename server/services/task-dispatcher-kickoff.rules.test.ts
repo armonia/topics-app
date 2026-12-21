@@ -7,7 +7,7 @@
 import { describe, test, expect } from "bun:test";
 import { createTaskService } from "./tasks";
 import { freshDb, PID } from "./tasks-test-db";
-import { TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
+import { TOPICS_APP_KICKOFF_RULES, formatKickoffRules } from "../../shared/board";
 import { createKickoff } from "./task-dispatcher-kickoff";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 
@@ -49,26 +49,40 @@ describe("kickoffRules", () => {
 });
 
 describe("kickoffRules seed migration", () => {
-  test("seeds the topics-app board with TOPICS_APP_KICKOFF_RULES, and leaves other boards empty", async () => {
-    const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  test("seeds the board keyed by the project PATH (not projects.id), skips set values and other projects", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
     const { initDatabase, closeDatabase } = await import("../db");
+    const { seedTopicsAppKickoffRules } = await import("../db/migration-steps");
+    const { projectIdForPath } = await import("../../shared/board");
     const dir = mkdtempSync(join(tmpdir(), "kickoff-rules-"));
     try {
       const db = initDatabase(dir);
       const now = "2026-01-01T00:00:00Z";
-      for (const [id, slug] of [["p-app", "topics-app"], ["p-other", "other"]]) {
-        db.run("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, ?, ?, '/x', ?, ?)", [id, slug, slug, now, now]);
+      for (const [id, slug, path] of [["p-app", "topics-app", "/work/topics-app"], ["p-other", "other", "/work/other"]]) {
+        db.run("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [id, slug, slug, path, now, now]);
       }
-      const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261221180945-board-kickoff-rules.sql"), "utf8");
-      db.exec(sql.slice(sql.indexOf("INSERT OR IGNORE")));
+      const boardId = projectIdForPath("/work/topics-app");
+      expect(boardId).not.toBe("p-app");
+      db.run("INSERT INTO board_aliases (old_id, new_id, created_at) VALUES ('old-app', ?, 1)", [boardId]);
+      db.run("INSERT INTO board_settings (project_id, kickoff_rules) VALUES ('old-app', 'mine')");
+      db.run("UPDATE board_settings SET kickoff_rules = NULL WHERE project_id = ?", [boardId]);
+      seedTopicsAppKickoffRules(db);
       const row = (id: string) => db.query("SELECT kickoff_rules AS r FROM board_settings WHERE project_id = ?").get(id) as { r: string | null } | null;
-      expect(row("p-app")?.r).toBe(TOPICS_APP_KICKOFF_RULES);
-      expect(row("p-other")).toBeNull();
+      expect(row(boardId)?.r).toBe(TOPICS_APP_KICKOFF_RULES);
+      expect(row("old-app")?.r).toBe("mine");
+      expect(row("p-app")).toBeNull();
+      expect(row(projectIdForPath("/work/other"))).toBeNull();
     } finally {
       closeDatabase();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("formatKickoffRules", () => {
+  test("drops blank lines and keeps indented continuations", () => {
+    expect(formatKickoffRules("a\n\n  b\n- c")).toEqual(["- a", "  b", "- c"]);
   });
 });
