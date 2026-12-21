@@ -1330,7 +1330,10 @@ export function createAppContext(baseDir: string): AppContext {
       xls: "application/vnd.ms-excel",
       xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     };
-    return types[ext] || "application/octet-stream";
+    const type = types[ext] || "application/octet-stream";
+    // WebKit reads a text type without a charset as Latin-1 and garbles accents.
+    // `normalizeMime` strips parameters, so the active-content lists still match.
+    return /^text\/|^application\/(json|javascript)$/.test(type) ? `${type}; charset=utf-8` : type;
   }
 
   function isPathAllowed(filepath: string): boolean {
