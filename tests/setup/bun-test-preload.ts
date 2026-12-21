@@ -98,8 +98,8 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
  * chose none; a test that needs a home of its own still sets one.
  */
 process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`);
-// A test never reads the real macOS keychain for the person's key (lib/person-key-store.ts): the file store, under the isolated home.
-process.env.TOPICS_PERSON_KEY_STORE ||= "file";
+// The root-owned anchor is for the real macOS install; tests use the file in their own home unless they say otherwise.
+(globalThis as Record<string, unknown>).__topicsTestNoRootAnchor = true;
 
 /**
  * The server's GitHub queue (server/services/github-gate.ts) paces every `gh`

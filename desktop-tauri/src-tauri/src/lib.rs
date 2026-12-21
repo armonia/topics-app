@@ -26,6 +26,8 @@ mod shortcuts_generated;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod chords;
 mod person_key;
+#[cfg(target_os = "macos")]
+mod person_key_se;
 mod browser_network_js;
 mod tray_agents;
 mod tray_loader_frames;
@@ -528,6 +530,7 @@ pub fn run() {
             perf_metrics::perf_metrics,
             person_key::person_public_key,
             person_key::person_sign,
+            person_key::person_sign_enroll,
             person_key::person_key_status,
             person_key::person_key_replace,
             window_focus::window_focus_state,

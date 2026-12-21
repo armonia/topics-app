@@ -242,6 +242,7 @@ describe('outbound registry contract', () => {
       'open-questions:updated',
       'pane:focus-suggest',
       'person-key:changed',
+      'person-key:enroll-requested',
       'pong',
       'presence:windows',
       'primary:hold',
@@ -469,8 +470,10 @@ describe('outbound registry contract', () => {
   // topic goes back to the main window (card 92de2897). Sender
   // `server/routes/browser-login-request.ts`, listener `usePanelLifecycle`.
   // 115 -> 116: `open-questions:updated`, the list of questions an agent pinned above a chat.
-  test('all 116 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(116);
+  // 116 -> 117: `person-key:enroll-requested`, a new signing key waits for the paired phone to
+  // approve its fingerprint (card b08e24b5). Sender `server/routes/person-key.ts`, listener `personKeyAlarm.ts`.
+  test('all 117 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(117);
   });
 });
 

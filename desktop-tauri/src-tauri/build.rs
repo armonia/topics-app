@@ -20,6 +20,7 @@ const SIDECARS: &[&str] = &["topics-server", "pty-bridge", "webrtc-bridge"];
 
 fn main() {
     emit_sidecar_fingerprints();
+    build_person_key_helper();
     tauri_build::build()
 }
 
@@ -64,4 +65,26 @@ fn emit_sidecar_fingerprints() {
         "cargo:rustc-env=TOPICS_SIDECAR_FINGERPRINTS={}",
         sidecar_fingerprint::render_manifest(&entries)
     );
+}
+
+/// Compiles the Swift helper that keeps the person's key in the Secure Enclave (card b08e24b5) into
+/// `$OUT_DIR/person-key-helper`. Only a macOS target has one: elsewhere the file is empty and unused.
+fn build_person_key_helper() {
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("person-key-helper");
+    let source = "swift/person-key-helper.swift";
+    println!("cargo:rerun-if-changed={source}");
+    let target = std::env::var("TARGET").unwrap_or_default();
+    if !target.contains("apple-darwin") {
+        std::fs::write(&out, b"").expect("write empty helper");
+        return;
+    }
+    let arch = if target.starts_with("aarch64") { "arm64" } else { "x86_64" };
+    let status = std::process::Command::new("swiftc")
+        .args(["-O", "-target", &format!("{arch}-apple-macosx11.0"), source, "-o"])
+        .arg(&out)
+        .status()
+        .expect("swiftc is needed to build the Secure Enclave helper on macOS");
+    assert!(status.success(), "swiftc failed on {source}");
+    // An ad-hoc signature: the linker adds one on arm64, this covers x86_64 too.
+    let _ = std::process::Command::new("codesign").args(["-s", "-", "--force"]).arg(&out).status();
 }
