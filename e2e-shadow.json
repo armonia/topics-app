@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "popup-opener-keeps-opener.spec.ts",
-      "title": "window.close() in the popup closes it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
-      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
-      "shard": "6",
-      "at": "2026-12-19T08:23:25.026Z"
-    },
-    {
-      "file": "window-chrome-inset.spec.ts",
-      "title": "the content's top bar never crosses the lights while the sidebar slides",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: collapse: a frame was dropped at the end (gap 67ms), and the final step 7.4 is larger than the one before it 6.6: that is a snap, not an ease; frames: 262.0@0ms 262.0@17ms 262.0@33ms 262.0@50ms 262.0@67ms 262.0@83ms 262.0@100ms 262.0@117ms 221.0@150ms 154.8@183ms 99.5@233ms 90.0@250ms 83.4@267ms 76.0@333ms 76.0@383ms 76.0@400ms 76.0@450ms 76.0@467ms 76.0@517ms 76.0@533ms 76.0@550ms 76.0@567ms 76.0@583ms 76.0@600ms 76.0@617ms 76.0@633ms 76.0@650ms 76.0@667ms 76.0@683ms 76.0@700ms 76.0@717ms 76.0@733ms 76.0@750ms 76.0@767ms 76.0@783ms 76.0@800ms 76.0@817ms 76.0@833ms 76.0@850ms 76.0@867ms…",
-      "sha": "31b6f2baac6a2344cbb71a2f1dbf956866dc8539",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50463197554",
-      "shard": "7",
-      "at": "2026-12-19T08:24:39.259Z"
-    },
-    {
-      "file": "board-columns-scroll-edges.spec.ts",
-      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
-      "sha": "d9eac84fd88b8f47e8c8bc9939cf95efaf588702",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50464737096",
-      "shard": "2",
-      "at": "2026-12-19T08:40:54.409Z"
-    },
-    {
-      "file": "project-row-hub.spec.ts",
-      "title": "a long name keeps its letters before the hint keeps its words",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TypeError: Cannot read properties of null (reading 'x')",
-      "sha": "d9eac84fd88b8f47e8c8bc9939cf95efaf588702",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50464737096",
-      "shard": "2",
-      "at": "2026-12-19T08:40:54.409Z"
-    },
-    {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a turn with work enough to fold (twotool) does not fold under the eyes of the window that sent it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: sender: 558 frames, row 304.97 px, text 304.97 px, meta 304.97 px, above 304.97 px, scroll 305.00 px\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 304.96875",
-      "sha": "d9eac84fd88b8f47e8c8bc9939cf95efaf588702",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50464737096",
-      "shard": "2",
-      "at": "2026-12-19T08:40:54.409Z"
-    },
-    {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
-      "sha": "d9eac84fd88b8f47e8c8bc9939cf95efaf588702",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50464737096",
-      "shard": "2",
-      "at": "2026-12-19T08:40:54.409Z"
-    },
-    {
-      "file": "board-mobile-phone.spec.ts",
-      "title": "KANBAN-MOBILE-04: in fondo alla colonna l'ultima card ha spazio sotto, anche quando la banda cresce",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
-      "sha": "d9eac84fd88b8f47e8c8bc9939cf95efaf588702",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50464737096",
-      "shard": "3",
-      "at": "2026-12-19T08:38:15.971Z"
-    },
-    {
       "file": "browser-native-host-sync.spec.ts",
       "title": "the web viewer rebuilds the Mac's page, and its click reaches the Mac once",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50799046713",
       "shard": "1",
       "at": "2026-12-21T12:35:40.679Z"
+    },
+    {
+      "file": "window-chrome-inset.spec.ts",
+      "title": "the content's top bar never crosses the lights while the sidebar slides",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: reopen: a frame was dropped at the end (gap 400ms), and the final step 141.2 is larger than the one before it 10.8: that is a snap, not an ease; frames: 76.0@0ms 76.0@17ms 110.0@33ms 120.8@50ms 262.0@450ms 262.0@467ms 262.0@483ms 262.0@500ms 262.0@517ms 262.0@533ms 262.0@550ms 262.0@567ms 262.0@583ms 262.0@600ms 262.0@617ms 262.0@633ms 262.0@650ms 262.0@667ms 262.0@683ms 262.0@700ms 262.0@717ms 262.0@733ms 262.0@750ms 262.0@767ms 262.0@783ms 262.0@800ms 262.0@817ms 262.0@833ms 262.0@850ms 262.0@867ms 262.0@883ms 262.0@900ms 262.0@917ms 262.0@933ms 262.0@950ms 262.0@967ms 262.0@983ms 262…",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "2",
+      "at": "2026-12-21T13:17:04.534Z"
+    },
+    {
+      "file": "seen-on-any-focus.spec.ts",
+      "title": "SEEN-ANY-FOCUS-01: a visible but unfocused pane keeps its mark; a click inside it clears tab, row and inbox",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the inbox still counts the focused chat\n\nthe inbox still counts the focused chat\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: \"agree\"\nReceived: \"inbox 2, server lit [\\\"topic:ddd2cf79-73fb-40c4-8b28-1692e0cb06f5\\\",\\\"terminal:a74cee12-3e22-4fe2-b881-741d672931d2\\\",\\\"topic:eb61cefe-3f1a-46ff-91a2-2ae996a36268\\\"]\"\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "2",
+      "at": "2026-12-21T13:17:04.534Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "4",
+      "at": "2026-12-21T13:17:52.329Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/polite-sigil` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/polite-sigil` (il ramo è intatto).\", \"createdAt\": \"2026-12-21T13:05:50.972Z\", \"id\": \"48e8edc2-bce8-4381-aff8-f6159986eb4c\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"b18e81a0-a38e-439c-94…",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "5",
+      "at": "2026-12-21T13:20:13.574Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "6",
+      "at": "2026-12-21T13:18:37.563Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"e918b729-e4d9-40c6-b4e8-1e409a6c7f60\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797858671442\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "6",
+      "at": "2026-12-21T13:18:37.563Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "84045bd1a275ee36af2fd85a26f0b014244f5f45",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50805821426",
+      "shard": "7",
+      "at": "2026-12-21T13:17:24.102Z"
     }
   ]
 }
