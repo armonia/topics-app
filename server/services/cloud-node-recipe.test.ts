@@ -31,7 +31,7 @@ describe("cloud node recipe", () => {
 
   test("installs the Chromium OS libs and binary next to WebKit (MACHINE-19)", () => {
     expect(recipe).toContain('install-deps webkit chromium');
-    expect(recipe).toContain('"playwright@1.59.1" install webkit chromium');
+    expect(recipe).toContain('"playwright@1.60.0" install webkit chromium');
   });
 
   test("gives the server its own memory ceiling in the systemd unit (MACHINE-19)", () => {

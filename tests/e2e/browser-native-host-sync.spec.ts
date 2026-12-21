@@ -56,6 +56,17 @@ function tallPage(stamp: number, inside: unknown[] = []): unknown[] {
   ];
 }
 
+/**
+ * A pane with no known address focuses its address bar and opens the menu over
+ * the page. The hosted address arrives a moment later, so on a slow runner the
+ * menu is left covering the mirror: close it before touching the page.
+ */
+async function closeAddressMenu(page: Page): Promise<void> {
+  const menu = page.getByText("https://example.com/hosted").first();
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached", timeout: 2_000 }).catch(() => {});
+}
+
 /** Open the fake host on `ctx` in `hostPage` and wait for the server's ack. */
 async function startFakeHost(hostPage: Page, ctx: string, events: unknown[] = RRWEB_EVENTS): Promise<void> {
   // Cut the way the native pane cuts them, so a large page takes the same road as on the Mac.
@@ -164,6 +175,7 @@ test.describe("Native pane as the mirror host", () => {
     await expect(dom.frameLocator("iframe").locator("#hi")).toHaveText("DOM COBROWSE OK", { timeout: 10_000 });
     await expect.poll(async () => (await request.get(`${E2E_BASE}/api/browsers/${ctx}`)).json()).toMatchObject({ url: HOST_URL });
 
+    await closeAddressMenu(page);
     const overlay = page.locator('[data-testid="browser-dom-input-overlay"]').first();
     const box = await overlay.boundingBox();
     expect(box).not.toBeNull();
@@ -310,6 +322,7 @@ test.describe("Native pane as the mirror host", () => {
     await goToApp(page);
     const tall = page.locator('[data-testid="browser-dom-cobrowse"]').first().frameLocator("iframe").locator("#tall");
     await expect(tall).toContainText("TALL", { timeout: 10_000 });
+    await closeAddressMenu(page);
 
     // Frames the page asks for over `ms`, counted in the page.
     const framesAsked = (ms: number) => page.evaluate((ms) => new Promise<number>((resolve) => {
