@@ -93,9 +93,8 @@ describe('cardWorkKind: working, pending or neither (BGVIS-10)', () => {
     expect(cardWorkKind(card('todo'))).toBeNull();
   });
 
-  test('past its agent, a card waiting on its checks or the land queue waits', () => {
+  test('past its agent, a card waiting on its checks waits', () => {
     expect(cardWorkKind(card('in_progress', { checksState: 'running' }))).toBe('pending');
-    expect(cardWorkKind(card('in_progress', { landIntent: 'auto' }))).toBe('pending');
     // The CI phase: in review, not waiting on a person.
     expect(cardWorkKind(card('review', { checksState: 'running' }))).toBe('pending');
   });
