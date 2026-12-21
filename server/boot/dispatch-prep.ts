@@ -236,6 +236,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     db: ctx.db, now: scheduleNow, read: ghPrReader(),
     wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
     chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    // The chat shows «waiting» while a wait is open: its external waits are read again.
+    onChanged: () => noteExternalWaitChanged(),
   });
   late.prWaits = prWaits;
   if (!quietSkip("pull request waits")) prWaits.start();
