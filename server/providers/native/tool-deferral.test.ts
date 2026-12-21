@@ -228,3 +228,39 @@ describe("in the agent loop", () => {
     expect(results[0]!.content).toEqual([{ type: "tool_reference", tool_name: WEATHER.name }]);
   });
 });
+
+describe("Topics tools deferred (CTX-FIRST-01)", () => {
+  /** @covers CTX-FIRST-01 */
+  test("rare Topics tools travel deferred, essential ones loaded, and tool_search names them", async () => {
+    const { topicsToolSpecs } = await import("./topics-tools");
+    const { CODING_TOOLS } = await import("./tools");
+    const fleet = [...CODING_TOOLS, ...topicsToolSpecs(undefined, { hasProject: true })];
+    const offered = withDeferredMcp(fleet, []);
+    const byName = new Map(offered.map((t) => [t.name, t]));
+    expect(byName.get("spawn_agent")?.defer_loading).toBeUndefined();
+    expect(byName.get("bash")?.defer_loading).toBeUndefined();
+    expect(byName.get("browser_observe")?.defer_loading).toBe(true);
+    expect(byName.get(TOOL_SEARCH_NAME)?.description).toContain("browser_observe");
+    // The loaded part of the prefix is a fraction of the fleet.
+    const size = (ts: OfferedTool[]) => JSON.stringify(ts).length;
+    expect(size(offered.filter((t) => !t.defer_loading))).toBeLessThan(size(fleet) / 2);
+  });
+
+  /** @covers CTX-FIRST-01 */
+  test("a deferred Topics tool already called, whose reference is gone, comes back loaded", async () => {
+    const { topicsToolSpecs } = await import("./topics-tools");
+    const fleet = topicsToolSpecs(undefined, { hasProject: true });
+    const history: AgentMessage[] = [
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "browser_observe", input: {} }] },
+    ];
+    const offered = withDeferredMcp(fleet, history);
+    expect(offered.find((t) => t.name === "browser_observe")?.defer_loading).toBeUndefined();
+  });
+
+  /** @covers CTX-FIRST-01 */
+  test("the coordinator's five board tools are never deferred", async () => {
+    const { topicsToolSpecs } = await import("./topics-tools");
+    const fleet = topicsToolSpecs("global-orchestrator");
+    expect(withDeferredMcp(fleet, [])).toEqual(fleet);
+  });
+});

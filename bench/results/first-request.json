@@ -1,0 +1,62 @@
+{
+  "schema": "topics.bench.first-request/1",
+  "measured_at": "2026-12-21T17:38:33.991Z",
+  "machine": "Apple M2 Max, 12 cores, 32 GB, darwin arm64",
+  "method": "estimated",
+  "method_note": "chars / 3.5 over the text and the JSON of the loaded tools; no API key, so nothing was counted by the API",
+  "project": "brassy-snow",
+  "native": {
+    "total": 17837,
+    "tools": 7519,
+    "system": 408,
+    "context": 9910,
+    "tools_loaded": 23,
+    "tools_deferred": 55,
+    "perBlock": [
+      {
+        "id": "user:CLAUDE.md",
+        "tokens": 6750
+      },
+      {
+        "id": "synthetic:skills",
+        "tokens": 1876
+      },
+      {
+        "id": "synthetic:project-markers",
+        "tokens": 381
+      },
+      {
+        "id": "synthetic:topic-switch-directory",
+        "tokens": 291
+      },
+      {
+        "id": "synthetic:browser-instruction",
+        "tokens": 219
+      },
+      {
+        "id": "user:MEMORY.md",
+        "tokens": 79
+      },
+      {
+        "id": "synthetic:output-language",
+        "tokens": 70
+      },
+      {
+        "id": "synthetic:goal-hint",
+        "tokens": 43
+      },
+      {
+        "id": "template:project-awareness",
+        "tokens": 30
+      }
+    ]
+  },
+  "references": {
+    "claude_code_empty_folder": 44800,
+    "jcode_user_config": 34600,
+    "jcode_clean": 12800,
+    "codex_median_38_sessions": 34100,
+    "topics_native_before": 60600,
+    "source": "median first request, recorded 2026-12-21 from session logs with the internal report's method"
+  }
+}

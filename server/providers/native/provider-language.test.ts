@@ -69,6 +69,13 @@ describe("the native runtime's system prompt carries the language", () => {
     for (const system of sent) expect(system).toContain(languageDirective());
   });
 
+  /** @covers CTX-STABLE-01 */
+  test("the system prompt is byte for byte the same on two turns of one session", async () => {
+    const sent = await systemsSent("topic:stable-system", ["primo turno", "secondo turno, qualche minuto dopo"]);
+    expect(sent.length).toBe(2);
+    expect(sent[1]).toBe(sent[0]!);
+  });
+
   test("the person's message ends with the language reminder, an English notice included", async () => {
     const lasts: unknown[] = [];
     globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {

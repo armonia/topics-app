@@ -344,34 +344,47 @@ osservato differisce da quello memorizzato.
 - **AND** l'utente invia di nuovo un messaggio
 - **THEN** il preambolo contiene tutti gli slot abilitati
 
-### Requirement: CTX-README-01 — Il README del progetto arriva con un tetto
+### Requirement: CTX-README-01 — Il README del progetto non entra nel contesto
 
-Il blocco `template:README.md` SHALL portare al massimo i primi 20.000 caratteri del
-README, tagliati a fine riga, seguiti da una nota che dice quanti caratteri restano fuori
-e il percorso del file intero. Un taglio dentro un blocco di codice SHALL chiudere il
-blocco prima della nota, e un taglio SHALL NOT separare le due metà di una coppia
-surrogata. CLAUDE.md e AGENTS.md sono istruzioni e SHALL arrivare interi. Il conteggio
-dei token del blocco SHALL essere quello del testo inviato.
+Il contesto di una chat SHALL NOT portare il blocco `template:README.md`: il README è scritto
+per chi scarica l'app, non per l'agente, e su topics-app costava ~3,3k token nella prima
+richiesta di ogni chat. Resta a un Read di distanza (l'elenco dei file in radice lo nomina).
+CLAUDE.md e AGENTS.md sono istruzioni e SHALL arrivare interi.
 
-#### Scenario: Un README da 136k caratteri
+#### Scenario: Un progetto con un README
 
-- **GIVEN** un progetto con un README.md di 136.000 caratteri
+- **GIVEN** un progetto con un README.md e un AGENTS.md
 - **WHEN** si compone il contesto di una chat su quel progetto
-- **THEN** il blocco porta la testa del README e non la coda
-- **AND** la nota nomina il percorso del file e la sua lunghezza
+- **THEN** nessun blocco `template:README.md` è presente
+- **AND** il blocco di AGENTS.md arriva intero
 
-#### Scenario: Il taglio cade dentro un blocco di codice
+### Requirement: CTX-FIRST-01 — I tool rari di Topics viaggiano differiti
 
-- **GIVEN** un README con un blocco ``` aperto prima del taglio e chiuso dopo
-- **AND** un AGENTS.md nello stesso progetto
-- **WHEN** si compone il contesto
-- **THEN** il blocco del README chiude la recinzione prima della nota
-- **AND** nel testo inviato AGENTS.md sta fuori da ogni blocco di codice
+Il motore nativo SHALL mandare con lo schema completo solo i tool di Topics essenziali
+(delega, domande, processi, lettura della board); ogni altro tool di Topics SHALL viaggiare
+con `defer_loading` e nominato in `tool_search`, come i tool MCP. Un tool differito già
+chiamato nella storia e non più referenziato SHALL tornare caricato.
 
-#### Scenario: Un README sotto il tetto
+#### Scenario: Una chat nuova
 
-- **GIVEN** un progetto con un README.md di 8.000 caratteri
-- **THEN** il blocco porta il README intero, senza nota
+- **GIVEN** la flotta ordinaria di tool (coding più 68 tool di Topics)
+- **WHEN** si compone la prima richiesta
+- **THEN** `spawn_agent` è caricato e `browser_observe` ha `defer_loading`
+- **AND** `tool_search` elenca `browser_observe` fra i tool differiti
+
+### Requirement: CTX-STABLE-01 — Il prompt di sistema non cambia fra due turni
+
+Il prompt di sistema del motore nativo SHALL essere identico byte per byte fra due turni della
+stessa sessione. Un valore che varia col tempo (come l'età del grafo del codice) SHALL NOT
+entrare nel testo finché non cambia ciò che l'agente deve fare: l'età compare solo in giorni
+interi e solo da grafo vecchio.
+
+#### Scenario: Due turni dello stesso topic
+
+- **GIVEN** un progetto con un grafo del codice
+- **WHEN** il contesto si compone due volte a distanza di minuti
+- **THEN** il blocco project-awareness è identico
+- **AND** il prompt di sistema nativo è identico
 
 ### Requirement: CTX-DEDUP-03 — Uno slot ritirato viene dichiarato
 
