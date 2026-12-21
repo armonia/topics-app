@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// Also imported by the server daily check (server/services/topics-check-perf.ts): keep it free of top-level side effects.
 /**
  * WHICH PROFILE COSTS THE MOST LOOP TIME: the `[LAG]` ms of a server log,
  * summed per profile.
