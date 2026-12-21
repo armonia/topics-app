@@ -14,7 +14,10 @@
 // una sottostringa nel sorgente: `getMimeType` mappa davvero `svg` su
 // `image/svg+xml`, e quel valore entra qui dalla stessa porta da cui entra in
 // produzione.
-import { test, expect, describe } from "bun:test";
+import { test, expect, describe, beforeAll } from "bun:test";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   ACTIVE_CONTENT_MIMES,
   isActiveContent,
@@ -88,5 +91,35 @@ describe("cio' che si guarda in chat continua a guardarsi", () => {
   test("il nome non esce dalle virgolette", () => {
     const h = upload("application/zip", 'a".evil\r\n.zip');
     expect(h["Content-Disposition"]).toBe('attachment; filename="a_.evil__.zip"');
+  });
+});
+
+describe("getMimeType vero: charset sui tipi testuali", () => {
+  let mimeOf: (p: string) => string;
+
+  beforeAll(async () => {
+    const base = mkdtempSync(join(tmpdir(), "served-mime-ctx-"));
+    const migDir = join(base, "server", "db", "migrations");
+    mkdirSync(migDir, { recursive: true });
+    const realMigDir = join(import.meta.dir, "..", "..", "server", "db", "migrations");
+    for (const f of readdirSync(realMigDir)) {
+      if (f.endsWith(".sql")) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
+    }
+    process.env.DATA_DIR = join(base, "data");
+    const { createAppContext } = await import("../../server/utils");
+    mimeOf = createAppContext(base).getMimeType;
+  });
+
+  test("md, txt e json dichiarano utf-8", () => {
+    expect(mimeOf("a.md")).toBe("text/markdown; charset=utf-8");
+    expect(mimeOf("a.txt")).toBe("text/plain; charset=utf-8");
+    expect(mimeOf("a.json")).toBe("application/json; charset=utf-8");
+  });
+
+  test("un .svg resta contenuto attivo e i binari non prendono il charset", () => {
+    expect(isActiveContent(mimeOf("a.svg"))).toBe(true);
+    expect(isActiveContent(mimeOf("a.html"))).toBe(true);
+    expect(isActiveContent(mimeOf("a.js"))).toBe(true);
+    expect(mimeOf("a.png")).toBe("image/png");
   });
 });

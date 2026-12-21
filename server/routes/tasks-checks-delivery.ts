@@ -6,7 +6,7 @@ import { isCiEvidenceCheck, NOT_MEASURED_EXIT } from "../../shared/board";
 import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { type Task } from "../services/tasks"; import { type RealignOutcome } from "../services/task-automerge";
-import { readQueueMode } from "../services/land-merge-queue"; import { FAST_GATES_CHECK, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, hasFastGates, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
+import { readQueueMode } from "../services/land-merge-queue"; import { ownReviewChecks, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
@@ -560,7 +560,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // one heavy enough to thrash swap on its own, so it waits its turn behind
     // whatever CI evidence this board declares (see `touchedCheck` below)
     // instead of running up front with the cheap ones.
-    const own = [...(hasFastGates(ref.cwd) ? [FAST_GATES_CHECK] : [])];
+    const own = ownReviewChecks(ref.cwd);
     const touchedCheck = hasTouchedTests(ref.cwd) ? TOUCHED_TESTS_CHECK : null;
     if (own.length) checks = [...own, ...checks.filter((c) => !own.some((o) => o.cmd === c.cmd))];
     if (touchedCheck && !checks.some((c) => c.cmd === touchedCheck.cmd)) checks = [...checks, touchedCheck];
