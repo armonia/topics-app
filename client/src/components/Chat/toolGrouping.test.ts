@@ -243,6 +243,7 @@ describe('formatters', () => {
 
   test('formatDurationMs tiers', () => {
     expect(formatDurationMs(840)).toBe('0.8s');
+    expect(formatDurationMs(840, 'it')).toBe('0,8s');
     expect(formatDurationMs(9_400)).toBe('9.4s');
     expect(formatDurationMs(41_000)).toBe('41s');
     expect(formatDurationMs(65_000)).toBe('1m 05s');
@@ -252,8 +253,10 @@ describe('formatters', () => {
     expect(formatDurationMs(-5)).toBe('');
   });
 
-  test('formatCostCents: 4 decimali sotto $1, 2 sopra, vuoto per zero', () => {
-    expect(formatCostCents(0.12)).toBe('$0.0012');
+  test('formatCostCents: at most two decimals, locale currency, "<" under a cent, empty for zero', () => {
+    expect(formatCostCents(0.12)).toBe('<$0.01');
+    expect(formatCostCents(41)).toBe('$0.41');
+    expect(formatCostCents(41, 'it')).toBe('0,41\u00a0$');
     expect(formatCostCents(150)).toBe('$1.50');
     expect(formatCostCents(0)).toBe('');
     expect(formatCostCents(-3)).toBe('');

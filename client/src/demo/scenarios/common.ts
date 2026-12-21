@@ -50,7 +50,7 @@ export function boardSettings(projectId: string): BoardSettings {
     dispatchAutoMerge: false, delegateSightOk: false, deployCommand: "", dispatchTimeoutMin: 0, dispatchIdleMin: 0,
     dispatchMcp: "bridge-only", dispatchModel: "auto", dispatchTopicsRouting: null,
     dispatchMachineId: null, dispatchOverflow: false, dispatchStayLocal: false, dispatchPlacement: "cloud_first", dispatchFallbackOrder: null, dispatchClientBoard: false, backlogTriage: false, language: "inherit",
-    dispatchFanOut: 1, dispatchRetryCap: 0, dispatchRetryBackoffS: 0, requireApprovalForDone: false,
+    dispatchFanOut: 1, dispatchRetryCap: 0, dispatchRetryBackoffS: 0, kickoffRules: "", requireApprovalForDone: false,
     requireReviewBeforeDone: false, reviewChecks: [], dispatchPaused: false, nightMode: false,
     nightModeUntil: "", nightModeStartedAt: null,
   };
