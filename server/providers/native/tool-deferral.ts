@@ -38,10 +38,33 @@
  * the CLI path.
  */
 import { isMcpTool } from "./mcp-fleet";
+import { isTopicsTool } from "./topics-tools";
 import type { AgentMessage } from "./agent-loop";
 import type { ToolResult, ToolSpec } from "./tools";
 
 export const TOOL_SEARCH_NAME = "tool_search";
+
+/**
+ * The Topics tools that stay loaded in every request: delegation, the question
+ * panel, process control and the board reads. Every OTHER Topics tool (browser,
+ * mail, goals, scheduler, housekeeping...) is used rarely and travels deferred
+ * like an MCP tool: about 50 of 68 schemas, ~20k tokens out of the first
+ * request of a chat. The coordinator's five board tools are listed too, so a
+ * profile that has nothing else loses nothing.
+ */
+export const ESSENTIAL_TOPICS_TOOLS: ReadonlySet<string> = new Set([
+  "spawn_agent", "send_to_agent", "read_agent", "stop_agent", "list_agents",
+  "ask_user_question", "run_command", "run_script", "read_process_output", "wait_for_process",
+  "list_tasks", "get_task", "comment_task", "create_task", "update_task", "wait_for_condition",
+  // Named by the board card's kickoff: a deferred tool the prompt tells the agent to call is a search for nothing.
+  "open_browser_pane", "request_login", "browser_read_screen", "browser_save_state", "list_processes",
+  "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
+]);
+
+/** A tool whose schema travels deferred: any MCP tool, and a Topics tool outside the essential set. */
+export function isDeferrableTool(name: string): boolean {
+  return isMcpTool(name) || (isTopicsTool(name) && !ESSENTIAL_TOPICS_TOOLS.has(name));
+}
 
 /** A tool as it goes in the request body. */
 export type OfferedTool = ToolSpec & { defer_loading?: true };
@@ -68,12 +91,12 @@ export function referencedTools(history: AgentMessage[]): Set<string> {
   return names;
 }
 
-/** MCP tools the history has called. */
+/** Deferrable tools the history has called. */
 export function calledMcpTools(history: AgentMessage[]): Set<string> {
   const names = new Set<string>();
   for (const m of history) {
     if (m.role !== "assistant" || typeof m.content === "string") continue;
-    for (const b of m.content) if (b.type === "tool_use" && b.name && isMcpTool(b.name)) names.add(b.name);
+    for (const b of m.content) if (b.type === "tool_use" && b.name && isDeferrableTool(b.name)) names.add(b.name);
   }
   return names;
 }
@@ -93,14 +116,14 @@ export function withDeferredMcp(tools: ToolSpec[], history: AgentMessage[]): Off
 
 function deferMcp(tools: ToolSpec[], history: AgentMessage[], referenced: Set<string>): OfferedTool[] {
   if (!toolSearchEnabled()) return tools;
-  const mcp = tools.filter((t) => isMcpTool(t.name));
+  const mcp = tools.filter((t) => isDeferrableTool(t.name));
   if (mcp.length === 0) return tools;
   const called = calledMcpTools(history);
   const pinned = mcp.filter((t) => called.has(t.name) && !referenced.has(t.name));
   const deferred = mcp.filter((t) => !pinned.includes(t));
   if (deferred.length === 0) return tools;
   return [
-    ...tools.filter((t) => !isMcpTool(t.name)),
+    ...tools.filter((t) => !isDeferrableTool(t.name)),
     ...pinned,
     toolSearchSpec(deferred),
     ...deferred.map((t) => ({ ...t, defer_loading: true as const })),
