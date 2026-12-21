@@ -12,6 +12,8 @@ import { RangeSelector } from './RangeSelector';
 import { BarChart3, Coins } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Spinner } from '../Shared/Spinner';
+import { lazyWarm } from '../../lib/lazyWarm';
+import { loadPeopleUsageBox, loadProjectUsagePanel } from '../../state/pane/panePreload';
 
 // The hub's half of «Consumi» and the usage per project: chunks of their own,
 // fetched only where they are drawn (HUBBR-12).
@@ -19,14 +21,8 @@ const HubUsageSection = lazy(async () => {
   const { HubUsageSection: Section } = await import('./HubUsageSection');
   return { default: Section };
 });
-const ProjectUsagePanel = lazy(async () => {
-  const { ProjectUsagePanel: Panel } = await import('../Sidebar/ProjectUsagePanel');
-  return { default: Panel };
-});
-const PeopleUsageBox = lazy(async () => {
-  const { PeopleUsageBox: Box } = await import('./PeopleUsageBox');
-  return { default: Box };
-});
+const ProjectUsagePanel = lazyWarm(loadProjectUsagePanel, (m) => m.ProjectUsagePanel);
+const PeopleUsageBox = lazyWarm(loadPeopleUsageBox, (m) => m.PeopleUsageBox);
 
 // The pane's strings travel with its chunk, before its first render.
 addCatalogue('it', DASHBOARD_IT);
