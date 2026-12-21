@@ -80,9 +80,9 @@ describe("PR in conflitto con main", () => {
       landViaPullRequest: async (): Promise<LandViaPrResult> => {
         const other = join(dir, "other");
         git(dir, "clone", "-q", join(dir, "origin.git"), other);
-        git(other, "config", "user.name", "Other"); git(other, "config", "user.email", "o@example.invalid");
+        git(other, "config", "user.name", "Other"); git(other, "config", "commit.gpgsign", "false"); git(other, "config", "user.email", "o@example.invalid");
         writeFileSync(join(other, "a.txt"), "main moved\n");
-        git(other, "commit", "-qam", "main moved"); git(other, "push", "-q", "origin", "main");
+        git(other, "add", "."); git(other, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "main moved"); git(other, "push", "-q", "origin", "main");
         return { status: "failed", reason: "conflitto", noLocalMerge: true, conflict: true };
       },
     });
