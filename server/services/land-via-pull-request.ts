@@ -390,15 +390,16 @@ async function requeueDequeued(
   if (state.mergeable !== "MERGEABLE") return fail(`non unibile: ${state.mergeable}`);
   const group = await port.mergeGroupRun(input.cwd, repo, pr);
   if (!group.ok) return { status: "queue-unknown", reason: `PR #${pr} uscita dalla merge queue, job del gruppo illeggibili su GitHub (${group.error.slice(0, 160)}): il land riprova al giro successivo` };
-  if (!group.value) return fail("nessun run merge_group trovato per la PR: tolta a mano o motivo ignoto");
-  const verdict = classifyMergeGroup(group.value.jobs);
+  // No readable group (out of the runs window, or the PR was taken out by hand): the head is MERGEABLE
+  // and green, so the queue gets it back rather than the card spinning (21/12, card bab67915).
+  const verdict: ReturnType<typeof classifyMergeGroup> = group.value ? classifyMergeGroup(group.value.jobs) : { kind: "infra" as const, why: "nessun gruppo merge_group leggibile" };
   if (verdict.kind === "unknown") return fail(verdict.why);
-  if (verdict.kind === "own") {
+  if (verdict.kind === "own" && group.value) {
     const first = verdict.failed[0]!.job;
     const tail = port.jobLogTail ? await port.jobLogTail(input.cwd, repo, first.id) : null;
     return { status: "failed", reason: groupRedReport(pr, group.value, verdict.failed, tail?.ok ? tail.value : null), ownRed: true };
   }
   const enqueued = await port.enqueuePullRequest(input.cwd, state.id, input.expectedHead);
   if (!enqueued.ok) return fail(`rimessa in coda rifiutata da GitHub: ${enqueued.error.slice(0, 200)}`);
-  return { status: "queued", pr, requeued: { attempt: dequeues, max: MAX_REQUEUES_PER_HEAD, why: verdict.why } };
+  return { status: "queued", pr, requeued: { attempt: dequeues, max: MAX_REQUEUES_PER_HEAD, why: verdict.kind === "infra" ? verdict.why : undefined } };
 }
