@@ -481,20 +481,20 @@ const IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
 const OVERHEAD = IDENTITY.length + JSON.stringify(FILE_TOOLS).length;
 const LONG_MODEL_WINDOW = 1_000_000;
 
-const use = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool_use", id, name, input });
+const toolUse = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool_use", id, name, input });
 const result = (id: string, content: string) => ({ type: "tool_result", tool_use_id: id, content });
 
 /** Heavy old results in the middle, a light recent tail: the agent's ceiling fires. */
 function cappedHistory(): AgentMessage[] {
   return [
     { role: "user", content: "Original request: tidy the files" },
-    { role: "assistant", content: [use("r1", "read_file", { path: "a.txt" })] },
+    { role: "assistant", content: [toolUse("r1", "read_file", { path: "a.txt" })] },
     { role: "user", content: [result("r1", "A".repeat(6_000))] },
-    { role: "assistant", content: [use("w1", "write_file", { path: "b.txt", content: "B".repeat(3_000) })] },
+    { role: "assistant", content: [toolUse("w1", "write_file", { path: "b.txt", content: "B".repeat(3_000) })] },
     { role: "user", content: [result("w1", "scritto b.txt")] },
-    { role: "assistant", content: [use("r2", "read_file", { path: "c.txt" })] },
+    { role: "assistant", content: [toolUse("r2", "read_file", { path: "c.txt" })] },
     { role: "user", content: [result("r2", "C".repeat(6_000))] },
-    { role: "assistant", content: [use("r3", "read_file", { path: "d.txt" })] },
+    { role: "assistant", content: [toolUse("r3", "read_file", { path: "d.txt" })] },
     { role: "user", content: [result("r3", "D".repeat(2_000))] },
     { role: "assistant", content: [{ type: "text", text: "noted" }] },
     { role: "user", content: "and one more thing" },
@@ -507,15 +507,15 @@ function cappedHistory(): AgentMessage[] {
 function fullHistory(scen: string): AgentMessage[] {
   return [
     { role: "user", content: "Original request: write the report" },
-    { role: "assistant", content: [use("t1", "read_file", { path: "r.txt" })] },
+    { role: "assistant", content: [toolUse("t1", "read_file", { path: "r.txt" })] },
     { role: "user", content: [result("t1", "R".repeat(20_000))] },
     { role: "assistant", content: [{ type: "text", text: "noted" }] },
     { role: "user", content: `please also consider ${"y".repeat(50_000)}` },
-    { role: "assistant", content: [use("t2", "write_file", { path: "w.txt", content: "W".repeat(30_000) })] },
+    { role: "assistant", content: [toolUse("t2", "write_file", { path: "w.txt", content: "W".repeat(30_000) })] },
     { role: "user", content: [result("t2", "scritto w.txt")] },
     { role: "assistant", content: [{ type: "text", text: "half done" }] },
     { role: "user", content: "z".repeat(50_000) },
-    { role: "assistant", content: [use("t3", "read_file", { path: "s.txt" })] },
+    { role: "assistant", content: [toolUse("t3", "read_file", { path: "s.txt" })] },
     { role: "user", content: [result("t3", "S".repeat(25_000))] },
     { role: "assistant", content: [{ type: "text", text: "ok" }] },
     { role: "user", content: `SCEN:${scen}` },
@@ -567,9 +567,9 @@ describe("turn host pool protocol, compaction", () => {
 
     const ev = await run({ sessionKey: "topic:compact01", history, compactAtTokens: cap, calibration: { charsPerToken: 4, calibrated: false } });
     const names = ev.map((e) => e.e as string);
-    const comp = ev.filter((e) => e.e === "compaction");
-    expect(comp.length).toBe(1);
-    expect(comp[0]!.m).toEqual({ trigger: "auto", preTokens: want.before, postTokens: want.after });
+    const compactions = ev.filter((e) => e.e === "compaction");
+    expect(compactions.length).toBe(1);
+    expect(compactions[0]!.m).toEqual({ trigger: "auto", preTokens: want.before, postTokens: want.after });
     expect(names.indexOf("compaction")).toBeLessThan(names.indexOf("req"));
     // The request carried the compacted conversation, not the one in the spec.
     const req = fake.requests.filter((r) => r.scen === "compact-cap").at(-1)!;
@@ -651,10 +651,10 @@ describe("turn host pool protocol, renewing the access", () => {
   });
   afterAll(async () => { await fake.close(); });
 
-  const credPath = (home: string) => join(home, ".claude", ".credentials.json");
-  const writeCreds = (home: string, oauth: Record<string, unknown>) => {
+  const credentialPath = (home: string) => join(home, ".claude", ".credentials.json");
+  const writeCredentials = (home: string, oauth: Record<string, unknown>) => {
     mkdirSync(join(home, ".claude"), { recursive: true });
-    writeFileSync(credPath(home), JSON.stringify({ claudeAiOauth: { scopes: ["user:inference"], subscriptionType: "max", ...oauth }, otherApp: { keep: true } }));
+    writeFileSync(credentialPath(home), JSON.stringify({ claudeAiOauth: { scopes: ["user:inference"], subscriptionType: "max", ...oauth }, otherApp: { keep: true } }));
   };
   const reset = () => { fake.tokenRequests.length = 0; fake.oauth.status = 200; fake.oauth.body = null; fake.oauth.delayMs = 0; };
   const env = () => ({ OAUTH_TOKEN_URL_OVERRIDE: fake.tokenUrl });
@@ -668,7 +668,7 @@ describe("turn host pool protocol, renewing the access", () => {
 
   test("a token past its margin is renewed before the first request, and the rotated pair is saved 0600 with the rest of the file kept", async () => {
     reset();
-    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCreds(home, { accessToken: "a-old", refreshToken: "r-old", expiresAt: Date.now() + 60_000 }) });
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCredentials(home, { accessToken: "a-old", refreshToken: "r-old", expiresAt: Date.now() + 60_000 }) });
     const t0 = Date.now();
     h.send(`t1\t${liveSpec("topic:auth01", "auth-expired")}`);
     const ev = await finish(h);
@@ -677,20 +677,20 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(String(fake.tokenRequests[0]!.headers["anthropic-beta"])).toContain("oauth-2025-04-20");
     const req = fake.requests.filter((r) => r.scen === "auth-expired").at(-1)!;
     expect(req.authorization).toBe("Bearer fake-renewed-1");
-    const doc = JSON.parse(readFileSync(credPath(h.home), "utf8"));
+    const doc = JSON.parse(readFileSync(credentialPath(h.home), "utf8"));
     expect(doc.claudeAiOauth).toMatchObject({ accessToken: "fake-renewed-1", refreshToken: "fake-refresh-1", subscriptionType: "max" });
     expect(doc.claudeAiOauth.expiresAt).toBeGreaterThanOrEqual(t0 + 28_800_000);
     expect(doc.claudeAiOauth.expiresAt).toBeLessThan(Date.now() + 28_800_000 + 1_000);
     expect(doc.otherApp).toEqual({ keep: true });
-    expect(statSync(credPath(h.home)).mode & 0o777).toBe(0o600);
-    expect(existsSync(`${credPath(h.home)}.lock`)).toBe(false);
+    expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
+    expect(existsSync(`${credentialPath(h.home)}.lock`)).toBe(false);
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
 
   test("a 401 in the middle of a turn renews the token once, announces it, and retries the round with the new one", async () => {
     reset();
     const ws = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-ws-")));
-    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCreds(home, { accessToken: "a-stale", refreshToken: "r-live", expiresAt: Date.now() + 3_600_000 }) });
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCredentials(home, { accessToken: "a-stale", refreshToken: "r-live", expiresAt: Date.now() + 3_600_000 }) });
     h.send(`t1\t${toolSpec("topic:auth02", "auth-401", ws)}`);
     const ev = await finish(h);
     const reqs = fake.requests.filter((r) => r.scen === "auth-401");
@@ -698,7 +698,7 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(fake.tokenRequests.length).toBe(1);
     expect(fake.tokenRequests[0]!.body.refresh_token).toBe("r-live");
     expect(ev.filter((e) => e.e === "retry").map((e) => e.info)).toEqual([{ attempt: 1, maxAttempts: 28, delayMs: 0, reason: "API 401" }]);
-    expect(JSON.parse(readFileSync(credPath(h.home), "utf8")).claudeAiOauth.accessToken).toBe("fake-renewed-1");
+    expect(JSON.parse(readFileSync(credentialPath(h.home), "utf8")).claudeAiOauth.accessToken).toBe("fake-renewed-1");
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("after the renewal");
   }, 40_000);
 
@@ -706,14 +706,14 @@ describe("turn host pool protocol, renewing the access", () => {
     reset();
     fake.oauth.status = 400;
     fake.oauth.body = { error: "invalid_grant", error_description: "refresh token revoked" };
-    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCreds(home, { accessToken: "a-old", refreshToken: "r-dead", expiresAt: Date.now() - 1_000 }) });
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCredentials(home, { accessToken: "a-old", refreshToken: "r-dead", expiresAt: Date.now() - 1_000 }) });
     h.send(`t1\t${liveSpec("topic:auth03", "auth-dead")}`);
     const ev = await finish(h);
     const err = String(ev.find((e) => e.e === "error")!.msg);
     expect(err).toContain("sessione Claude scaduta");
     expect(err).toContain("/login");
     expect(fake.requests.filter((r) => r.scen === "auth-dead")).toEqual([]);
-    expect(JSON.parse(readFileSync(credPath(h.home), "utf8")).claudeAiOauth.refreshToken).toBe("r-dead");
+    expect(JSON.parse(readFileSync(credentialPath(h.home), "utf8")).claudeAiOauth.refreshToken).toBe("r-dead");
   }, 40_000);
 
   test("while another process holds the lock, the host waits, re-reads, and uses the pair that process saved without renewing again", async () => {
@@ -721,14 +721,14 @@ describe("turn host pool protocol, renewing the access", () => {
     let home = "";
     const h = startHost({ fakeApi: fake, env: env(), prepare: (dir) => {
       home = dir;
-      writeCreds(dir, { accessToken: "a-old", refreshToken: "r-old", expiresAt: Date.now() - 1_000 });
-      writeFileSync(`${credPath(dir)}.lock`, JSON.stringify({ pid: 999_999, at: Date.now() }));
+      writeCredentials(dir, { accessToken: "a-old", refreshToken: "r-old", expiresAt: Date.now() - 1_000 });
+      writeFileSync(`${credentialPath(dir)}.lock`, JSON.stringify({ pid: 999_999, at: Date.now() }));
     } });
     h.send(`t1\t${liveSpec("topic:auth04", "auth-lock")}`);
     await new Promise((r) => setTimeout(r, 600));
     expect(fake.requests.filter((r) => r.scen === "auth-lock")).toEqual([]);
-    writeCreds(home, { accessToken: "a-disk", refreshToken: "r-disk", expiresAt: Date.now() + 3_600_000 });
-    unlinkSync(`${credPath(home)}.lock`);
+    writeCredentials(home, { accessToken: "a-disk", refreshToken: "r-disk", expiresAt: Date.now() + 3_600_000 });
+    unlinkSync(`${credentialPath(home)}.lock`);
     const ev = await finish(h);
     expect(fake.tokenRequests.length).toBe(0);
     expect(fake.requests.filter((r) => r.scen === "auth-lock").at(-1)!.authorization).toBe("Bearer a-disk");
