@@ -60,6 +60,8 @@ const SPEC = "tests/e2e/ink-latency.spec.ts";
 const SCALE_SPEC = "tests/e2e/ink-scale.spec.ts";
 /** Third measurement, the everyday gestures (menus, panes, board); merges into the same result file. */
 const GESTURES_SPEC = "tests/e2e/ink-merge-gestures.spec.ts";
+/** Fourth measurement, seeded projects: the project switch and the drop target of a pane drag; merges into the same result file. */
+const PROJECT_SPEC = "tests/e2e/ink-project-drag.spec.ts";
 const BUDGET_PATH = join(REPO_ROOT, "tests/e2e/ink-budget.json");
 const RESULT_PATH = join(REPO_ROOT, "test-results/ink-latency.json");
 
@@ -75,6 +77,8 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "menu-open", label: "open the add-pane menu", answer: "the menu rows" },
   { key: "pane-open", label: "open a new pane from the menu", answer: "the new pane" },
   { key: "board-open", label: "open the board tab", answer: "a card's title on the board" },
+  { key: "project-switch", label: "switch to another project", answer: "that project's window" },
+  { key: "pane-drag", label: "drag a pane tab over a pane", answer: "the drop target, painted" },
 ];
 
 /** Over budget, or invoked wrong: the run stops. */
@@ -147,7 +151,7 @@ function main(): number {
         ? `Measuring with a ${stallMs}ms main-thread stall on every gesture…`
         : "Measuring…",
     );
-    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, GESTURES_SPEC, "--workers=1", "--reporter=dot"], {
+    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, GESTURES_SPEC, PROJECT_SPEC, "--workers=1", "--reporter=dot"], {
       cwd: REPO_ROOT,
       env,
       stdio: ["ignore", "inherit", "inherit"],

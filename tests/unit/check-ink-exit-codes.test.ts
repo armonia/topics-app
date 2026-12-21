@@ -118,6 +118,8 @@ function measurement(
           "menu-open": gesture(20),
           "pane-open": gesture(30),
           "board-open": gesture(25),
+          "project-switch": gesture(40),
+          "pane-drag": gesture(15),
         }
       : {};
   writeFileSync(
