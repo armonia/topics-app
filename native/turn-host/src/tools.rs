@@ -4,8 +4,9 @@
 //! (`permissions.ts`). Messages are byte for byte the Bun host's: the model
 //! reads them, and the contract compares them.
 //!
-//! Not ported here: `grep`, `glob`, `web_fetch` and the Topics tools (`bash` is
-//! `bash.rs`, an image read hands its bytes to `images.rs`), and the extra write
+//! Elsewhere: `bash` (`bash.rs`), `grep` and `glob` (`search.rs`), `web_fetch`
+//! (`web.rs`); an image read hands its bytes to `images.rs`. Not ported: the
+//! Topics tools, `todo_write`, `skill`, and the extra write
 //! roots of `native-write-roots.json` (a write outside the workspace and the
 //! OS scratch directory is refused here). `hostChoice` sends a turn here only
 //! when every tool it carries is in `SUPPORTED`.
@@ -39,9 +40,12 @@ fn err(content: impl Into<String>) -> ToolOut {
     ToolOut::new(content.into(), true)
 }
 
+/// The tools `ask` mode lets through (`READ_ONLY` of `permissions.ts`, those this host runs).
+const READ_ONLY: &[&str] = &["read_file", "grep", "glob", "web_fetch"];
+
 /// The verdict of `decide` for the tools this host runs: `ask` mode lets a read through and refuses the rest.
 pub fn denied_by_autonomy(tool: &str, autonomy: &str) -> Option<&'static str> {
-    if tool == "read_file" || autonomy != "ask" {
+    if READ_ONLY.contains(&tool) || autonomy != "ask" {
         return None;
     }
     Some("Questa conversazione è in modalità «chiedi prima»: puoi leggere e cercare, ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'utente.")

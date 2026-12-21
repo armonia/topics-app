@@ -53,8 +53,8 @@ pub struct Outcome {
     pub is_error: bool,
 }
 
-/// The agent's environment: the allowlist that passes the blocklist, the session key, the browser preload.
-fn agent_env(session: &str, home: &Path) -> Vec<(String, String)> {
+/// The agent's environment: the allowlist that passes the blocklist, the browser preload, and the session key when there is one.
+pub(crate) fn agent_env(session: Option<&str>, home: &Path) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = Vec::new();
     for key in ENV_ALLOWLIST {
         let Ok(value) = std::env::var(key) else { continue };
@@ -73,7 +73,9 @@ fn agent_env(session: &str, home: &Path) -> Vec<(String, String)> {
             env.push(("NODE_OPTIONS".into(), format!("--require={}", preload.to_string_lossy())));
         }
     }
-    env.push(("TOPICS_SESSION_KEY".into(), session.to_string()));
+    if let Some(session) = session {
+        env.push(("TOPICS_SESSION_KEY".into(), session.to_string()));
+    }
     env
 }
 
@@ -179,7 +181,7 @@ fn utf16_len(s: &str) -> usize {
 }
 
 /// `truncate` of `tools.ts`: the first `max` units and a count of the rest.
-fn truncate(s: &str, max: usize) -> String {
+pub(crate) fn truncate(s: &str, max: usize) -> String {
     let total = utf16_len(s);
     if total <= max {
         return s.to_string();
@@ -243,7 +245,7 @@ fn kill_group(pid: u32) {
 }
 
 /// The argv of the command at agent priority (`lowPriorityArgv`).
-fn priority_argv(argv: Vec<String>) -> Vec<String> {
+pub(crate) fn priority_argv(argv: Vec<String>) -> Vec<String> {
     let mut out = argv;
     if Path::new("/usr/bin/nice").exists() {
         out = [vec!["/usr/bin/nice".into(), "-n".into(), "15".into()], out].concat();
@@ -254,23 +256,32 @@ fn priority_argv(argv: Vec<String>) -> Vec<String> {
     out
 }
 
-struct Ran {
-    out: String,
-    code: Option<i32>,
-    cancelled: bool,
+pub(crate) struct Ran {
+    pub out: String,
+    pub code: Option<i32>,
+    pub cancelled: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_command(
-    command: &str,
-    cwd: &Path,
-    timeout: u64,
-    session: &str,
-    home: &Path,
+/// One process run by `run_command`: what `runCommand` of `tools.ts` takes.
+pub(crate) struct Job<'a> {
+    /// The argv as it is spawned (priority wrapper already applied).
+    pub argv: Vec<String>,
+    pub cwd: &'a Path,
+    pub timeout: u64,
+    pub env: Vec<(String, String)>,
+    /// The command line announced on the journal (`cmd_start`/`cmd_end`); none for a search the server runs.
+    pub announce: Option<&'a str>,
+    /// The line added after the kill notice when the deadline expires.
+    pub kill_note: Option<&'a str>,
+}
+
+pub(crate) async fn run_command(
+    job: Job<'_>,
     mut abort: watch::Receiver<Option<String>>,
     mut ctl: mpsc::UnboundedReceiver<CmdControl>,
     emit: &mut (dyn FnMut(Value) + Send),
 ) -> Ran {
+    let Job { argv, cwd, timeout, env, announce, kill_note } = job;
     if abort.borrow().is_some() {
         return Ran { out: CANCELLED.into(), code: None, cancelled: true };
     }
@@ -286,16 +297,17 @@ async fn run_command(
             }
         }
     }
-    let argv = priority_argv(vec!["/bin/bash".into(), "-lc".into(), guarded_command(command, cwd)]);
     let mut cmd = tokio::process::Command::new(&argv[0]);
-    cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(agent_env(session, home));
+    cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return Ran { out: e.to_string(), code: None, cancelled: false },
     };
     let pid = child.id().unwrap_or(0);
-    emit(json!({"e":"cmd_start","pid":pid,"command":command,"at":crate::turn::now_ms()}));
+    if let Some(command) = announce {
+        emit(json!({"e":"cmd_start","pid":pid,"command":command,"at":crate::turn::now_ms()}));
+    }
 
     // Both pipes feed one channel, so the output keeps its arrival order.
     let (tx, mut rx) = mpsc::unbounded_channel::<(bool, Vec<u8>)>();
@@ -379,7 +391,7 @@ async fn run_command(
             _ = wait_deadline, if deadline.is_some() => {
                 deadline = None;
                 kill_group(pid);
-                collected.append(&format!("\n[comando ucciso dopo {timeout}ms]\n{TIMEOUT_HINT}"));
+                collected.append(&format!("\n[comando ucciso dopo {timeout}ms]{}", kill_note.map(|n| format!("\n{n}")).unwrap_or_default()));
                 finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
             }
             changed = abort.changed(), if abort_open => {
@@ -419,7 +431,9 @@ async fn run_command(
         kill_group(pid);
         let _ = tokio::time::timeout(Duration::from_millis(500), child.wait()).await;
     }
-    emit(json!({"e":"cmd_end","pid":pid}));
+    if announce.is_some() {
+        emit(json!({"e":"cmd_end","pid":pid}));
+    }
     Ran { out: collected.text(), code, cancelled }
 }
 
@@ -442,7 +456,15 @@ pub async fn run(
         None => crate::tools::normalized(workspace),
     };
     let command = input["command"].as_str().unwrap_or("");
-    let ran = run_command(command, &cwd, timeout_ms(&input["timeout"]), session, home, abort, ctl, emit).await;
+    let job = Job {
+        argv: priority_argv(vec!["/bin/bash".into(), "-lc".into(), guarded_command(command, &cwd)]),
+        cwd: &cwd,
+        timeout: timeout_ms(&input["timeout"]),
+        env: agent_env(Some(session), home),
+        announce: Some(command),
+        kill_note: Some(TIMEOUT_HINT),
+    };
+    let ran = run_command(job, abort, ctl, emit).await;
     let trimmed = ran.out.trim();
     let body = truncate(if trimmed.is_empty() { "(nessun output)" } else { trimmed }, MAX_OUTPUT_CHARS);
     // A cancelled command did not fail: `[exit null]` would send the model looking for a fault that never was.

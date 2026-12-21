@@ -62,14 +62,14 @@ export function hostPool(env: Record<string, string | undefined> = process.env, 
  * The tools the Rust host runs (`native/turn-host/src/tools.rs`). A turn that
  * carries any other goes to Bun: the host cannot hand a turn over mid-way.
  */
-export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file", "bash"]);
+export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file", "bash", "grep", "glob", "web_fetch"]);
 
 /**
  * WHICH HOST RUNS A TURN (cards 735db2e7, 7e654d95). The Rust host is the
  * default (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
  * release build next to the sources. `TOPICS_NATIVE_HOST=bun` selects the Bun
- * host again, kept as the way back. Rust runs text turns, the file tools and
- * `bash`, images, MCP calls through the server, the sub-agent tool profile,
+ * host again, kept as the way back. Rust runs text turns, the file tools,
+ * `bash`, `grep`, `glob` and `web_fetch`, images, MCP calls through the server, the sub-agent tool profile,
  * lifecycle hooks, compaction and the OAuth renewal (Keychain included).
  * Still on Bun: a turn that carries a tool outside `RUST_TOOLS`, the Topics
  * tools or a delegation counter, and no binary on disk. The Rust hosts pool
