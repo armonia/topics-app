@@ -21,7 +21,7 @@
     "worst_gap_ms": 18,
     "longtask_ms": 0,
     "median_gap_ms": 8.8,
-    "calibration_gap_ms": 8.3
+    "calibration_gap_ms": 16.7
   },
   "budget": {
     "_": "La soglia che fa uscire non-zero. Ogni numero ha accanto il perche' in `budget_why`, e sotto c'e' la misura con la lentezza INIETTATA che l'ha vista diventare rossa: una soglia mai vista fallire non e' una soglia.",
@@ -68,5 +68,5 @@
     },
     "limit": "Sotto gli 8 ms di costo aggiunto per frame la misura non si muove: il frame budget e' 8,3 ms e c'e' abbastanza margine perche' quel costo ci stia dentro. Questo cancello prende il RADDOPPIO, non il rincaro del dieci per cento. Chi cerca il secondo ha bisogno di un'altra sonda, non di una soglia piu' stretta."
   },
-  "ci_profile_why": "Profilo CI a piena velocita': il runner dipinge a 60 Hz mentre la baseline di sviluppo e' a 120 Hz, quindi con quei numeri il cancello usciva 2 su ogni run ed era stato tolto dal workflow. Qui la calibrazione e il budget sono a 60 Hz. Valori PROVVISORI finche' l'artifact `budget-measures` di una run non li conferma (--update-baseline con TOPICS_BUDGET_PROFILE=ci)."
+  "ci_profile_why": "Profilo CI a piena velocita': il runner dipinge a 60 Hz mentre la baseline di sviluppo e' a 120 Hz, quindi con quei numeri il cancello usciva 2 su ogni run ed era stato tolto dal workflow. Qui la calibrazione e il budget sono a 60 Hz. Registrata dalla run CI 50702959147: cadenza 16,7 ms, 0% frame persi, buco 16,8 ms, 0 long task."
 }

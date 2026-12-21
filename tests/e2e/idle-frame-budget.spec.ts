@@ -58,7 +58,7 @@ const WINDOW_MS = 3000;
 const MAX_RAF = 90;
 /** Main-thread CPU at rest: window and ceiling, percent of one core. */
 const IDLE_CPU_WINDOW_MS = 10_000;
-const MAX_IDLE_CPU_PCT = process.env.TOPICS_BUDGET_PROFILE === "limited" ? 10 : 5;
+const MAX_IDLE_CPU_PCT = process.env.TOPICS_BUDGET_PROFILE === "limited" ? 4 : 2;
 /** Un observer che si assesta ne emette pochi; a frame pieno sono centinaia. */
 const MAX_RESIZE_NOTIFICATIONS = 60;
 

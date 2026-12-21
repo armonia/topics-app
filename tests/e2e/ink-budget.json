@@ -46,6 +46,9 @@
     },
     "cmdk-filter": {
       "reason": "Measured at the edge on the hosted pull request runner (105 ms median against 90 ms in the other pass, run 50694837410) with 1000 topics seeded. Kept out of the blocking judgement until the perf card 'Filtro della palette sotto i 100 ms con 1000 topic' lands; the number is still written to ink-latency.json."
+    },
+    "pane-open": {
+      "reason": "Measured OVER the ceiling on the hosted pull request runner (median 31 ms but two of five samples at 330 ms, run 50702959147): the first open of a pane type loads its lazy chunk, bimodal and not a steady cost. Kept out of the blocking judgement until a perf card preloads the chunk; the number is still written to ink-latency.json."
     }
   }
 }

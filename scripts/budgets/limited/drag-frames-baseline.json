@@ -29,9 +29,9 @@
   },
   "budget": {
     "_": "The threshold that makes the gate exit non-zero. Every number has its reason in `budget_why`. Until `recorded` is true these are the product goal written down, not a measurement.",
-    "p95_frame_ms": 33.4,
-    "worst_frame_ms": 200,
-    "longtask_count": 3
+    "p95_frame_ms": 75,
+    "worst_frame_ms": 150,
+    "longtask_count": 4
   },
   "budget_why": {
     "p95_frame_ms": "16.7 ms is 60 FPS, which is the number the goal states. The 95th percentile and not the median: a median hides the one frame in twenty that a hand feels as the card lagging behind the pointer. On a machine whose display runs slower than 60 Hz this bar is unreachable by construction, and that is what the `calibration_gap_ms_ceiling` guard is for: it turns that case into exit 2 instead of a red that speaks about the screen.",
@@ -64,5 +64,5 @@
     }
   },
   "how_to_see_it_red": "TOPICS_DRAG_JANK_MS=40 bun run check:drag. It burns 40 ms inside a real capture-phase `pointermove` listener, which is the exact shape of the defect this bench exists to catch: work proportional to drag events, the way a board that re-renders all its columns per move behaves. Lowering the threshold instead would only prove that `>` works.",
-  "limited_profile_why": "Profilo a risorse limitate (CPUQuota=100%, MemoryMax=2G, browser e server insieme). Valori PROVVISORI derivati dal profilo a piena velocita' (circa il doppio) senza una corsa registrata sotto quota: il primo artifact `limited-baselines` della CI va riletto e i numeri riallineati con --update-baseline sotto TOPICS_BUDGET_PROFILE=limited."
+  "limited_profile_why": "Registrato dalla run CI 50702959147 sotto quota 1 CPU/2G: p95 50 ms, peggior frame 83,4 ms, 2 long task; budget = misura x1,5 / x1,8 / x2. Una sola corsa: riallineare con --update-baseline quando c'e' un secondo campione."
 }

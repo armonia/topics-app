@@ -2007,6 +2007,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           TOPICS_BUDGET_PROFILE: ci
+          # Streaming ratios measured on this runner (run 50702959147): cost 2.79x and 2.58x, busy 1.73x; limit = measure x1.4.
+          TOPICS_STREAM_COST_RATIO_MAX: "4"
+          TOPICS_STREAM_BUSY_RATIO_MAX: "2.5"
         run: |
           rc=0
           bun run check:scroll-fluidity || rc=1
@@ -2023,6 +2026,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           TOPICS_BUDGET_PROFILE: limited
+          # Under the quota (run 50702959147): cost 2.53x and 1.73x, busy 2.13x; limit = measure x1.4.
+          TOPICS_STREAM_COST_RATIO_MAX: "3.6"
+          TOPICS_STREAM_BUSY_RATIO_MAX: "3"
         run: |
           rc=0
           scripts/in-quota.sh bun run check:scroll-fluidity || rc=1
