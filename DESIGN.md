@@ -188,6 +188,10 @@ barra dei menu.
 
 ## Feedback di Attilio
 
+- 21/12 «avevamo messo lo strumento per fare domande e poi ne abbiamo messo uno che fa restare le
+  domande assieme.. è grave che l'hai fatto invece di aggiornare e fare meglio l'esistente»
+  (7843a323) → si migliora il componente che c'è, mai uno nuovo accanto: le domande (aperte e
+  bloccanti) stanno in un solo mazzo sopra il composer, card una sull'altra, una sola intera.
 - 04/08 «così come tutto, deve avere interfaccia di gestione / abilitazione ad hoc con ottima
   UI/UX» → interruttore più stato, calcolato dallo stesso codice del comportamento.
 - 23/10 «se questo è il criterio con cui migliora c'è da preoccuparsi» (rifatta la barra della

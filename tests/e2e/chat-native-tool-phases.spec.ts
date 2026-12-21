@@ -362,7 +362,7 @@ test.describe("native runtime: a call that has not started is not shown running"
       if (status !== "waiting_for_input") return `went back to ${status}`;
       return Date.now() - heldFrom >= 3_000 ? "held" : "holding";
     }, { timeout: 8_000, intervals: [200] }).toBe("held");
-    const form = question.locator('[data-testid^="tool-input-form-"]');
+    const form = page.locator('[data-testid^="tool-input-form-"]');
     await expect(form).toBeVisible();
     await expect(question.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(chatPage.messageInput).toHaveAttribute("placeholder", /Rispondi alla domanda|Answer the question/);
@@ -399,7 +399,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     expect(bornAt!, await timeline(page)).toBeGreaterThan(askedAt!);
     expect(wire.some((e) => e.via === "sse" && e.what.some((w) => w.includes("+form"))), await timeline(page)).toBe(false);
 
-    const form = question.locator('[data-testid^="tool-input-form-"]');
+    const form = page.locator('[data-testid^="tool-input-form-"]');
     await expect(form).toBeVisible();
     await expect(question.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(chatPage.messageInput).toHaveAttribute("placeholder", /Rispondi alla domanda|Answer the question/);
@@ -427,7 +427,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     await expect(viewerQuestion).toHaveAttribute("data-status", "waiting_for_input", { timeout: 20_000 });
     // Nothing reached the sender's rows yet: its SSE is held.
     await expect(page.locator('[data-testid^="tool-call-row-"]')).toHaveCount(0);
-    const viewerForm = viewerQuestion.locator('[data-testid^="tool-input-form-"]');
+    const viewerForm = viewer.locator('[data-testid^="tool-input-form-"]');
     await viewerForm.locator('input[type="radio"][value="One"]').check();
     await viewerForm.getByTestId("ask-submit").click();
 
@@ -435,7 +435,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     const question = page.locator('[data-testid^="tool-call-row-"]').nth(1);
     await expect(question).toHaveAttribute("data-status", "running", { timeout: RESULT_HELD_MS })
       .catch(async (err: Error) => { throw new Error(`${err.message}\n\nsender timeline:\n${await timeline(page)}`); });
-    await expect(question.locator('[data-testid^="tool-input-form-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="tool-input-form-"]')).toHaveCount(0);
 
     await expect(page.getByText("FINE-askq").first()).toBeVisible({ timeout: 30_000 });
     // The text can come before the held result: the row closes when the result does.
