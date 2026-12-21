@@ -21336,6 +21336,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50740474654",
       "shard": "1",
       "at": "2026-12-21T06:26:09.745Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"bb622627-645d-4e20-8b5c-802ae90b5e78\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797834315598\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "02874727070260d7d1f595316626a4280fbc0b63",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50740468639",
+      "shard": "3",
+      "at": "2026-12-21T06:29:26.181Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "02874727070260d7d1f595316626a4280fbc0b63",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50740468639",
+      "shard": "1",
+      "at": "2026-12-21T06:23:28.265Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"b383ea8a-0c18-4a11-9ca0-7e3e425bcf32\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"b383ea8a-0c18-4a11-9ca0-7e3e425bcf32\"]')",
+      "sha": "02874727070260d7d1f595316626a4280fbc0b63",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50740468639",
+      "shard": "5",
+      "at": "2026-12-21T06:26:10.047Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/constant-harbor` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/constant-harbor` (il ramo è intatto).\", \"createdAt\": \"2026-12-21T06:13:45.286Z\", \"id\": \"3c578c04-4eb1-46a4-8588-626df3f0e778\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"9e120755-b5cf-4…",
+      "sha": "02874727070260d7d1f595316626a4280fbc0b63",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50740468639",
+      "shard": "5",
+      "at": "2026-12-21T06:26:10.047Z"
+    },
+    {
+      "file": "tab-sheet.spec.ts",
+      "title": "a level carries out its command: Layout splits a browser tab, Tab renames a chat",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-layout-menu').getByTestId('tab-sheet-split-right')\n    - locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-sheet-split-right\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py-1.5 text-compact coarse:py-3 coarse:text-body-lg  \">…</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - do…",
+      "sha": "02874727070260d7d1f595316626a4280fbc0b63",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50740468639",
+      "shard": "6",
+      "at": "2026-12-21T06:28:16.738Z"
     }
   ]
 }
