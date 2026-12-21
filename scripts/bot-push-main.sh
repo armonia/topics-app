@@ -116,7 +116,8 @@ abort_pr() {
 # is opened with a token whose events start runs (a GITHUB_TOKEN PR gets no CI, so the
 # required check `verdict` never appears and the queue would wait for it for ever, or a
 # group nobody builds would block every card for the 180 minutes of check_response_timeout).
-# So within BOT_PUSH_GUARD_MIN (15) the PR must show a `verdict` check, and once in the queue
+# So within BOT_PUSH_GUARD_MIN (15) the PR commit must have a pull_request workflow run (any
+# status: `verdict` is the LAST job of ci.yml and appears only when the CI ends, 20-40 min later), and once in the queue
 # its group must show a merge_group run: otherwise the PR is taken out, closed, exit 4.
 enqueue_and_wait() {
   local subject branch pr state sha deadline now head sha_head seen_verdict=0 queued_at="" guard_s start
@@ -158,10 +159,10 @@ enqueue_and_wait() {
     now="$(date +%s)"
     if [ "$seen_verdict" = 0 ]; then
       sha_head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
-      if [ -n "$sha_head" ] && [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/$sha_head/check-runs" --jq '[.check_runs[] | select(.name == "verdict")] | length' 2>/dev/null || echo 0)" -gt 0 ]; then
+      if [ -n "$sha_head" ] && [ "$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=$sha_head&event=pull_request" --jq "[.workflow_runs[] | select(.head_sha == \"$sha_head\" and .event == \"pull_request\")] | length" 2>/dev/null || echo 0)" -gt 0 ]; then
         seen_verdict=1
       elif [ "$now" -ge $(( start + guard_s )) ]; then
-        abort_pr "$pr" "$branch" "no verdict check on the PR after ${BOT_PUSH_GUARD_MIN:-15} min (the token's events start no CI?)."
+        abort_pr "$pr" "$branch" "no CI run on the PR commit after ${BOT_PUSH_GUARD_MIN:-15} min (the token's events start no CI?)."
         return 4
       fi
     fi
