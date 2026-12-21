@@ -2,7 +2,8 @@
 # Probe of the token the release bump uses to open its PR (auto-bump-probe.yml, by hand).
 # A PR opened with the GITHUB_TOKEN starts no pull_request CI, so the required check
 # `verdict` never appears and the bump PR could never enter the merge queue. This opens a
-# throwaway PR with GH_TOKEN, waits for the `verdict` check-run to show up on its head,
+# throwaway PR with GH_TOKEN, waits for a pull_request workflow run to exist on its head (any status: `verdict` is the
+# last job and shows only when the CI ends),
 # then closes the PR and drops the branch. It never queues anything and never touches main.
 # Exit 0 = the token's events start the CI, 1 = they do not (or the PR could not be opened).
 set -uo pipefail
@@ -21,9 +22,9 @@ pr="$(gh pr create --base main --head "$branch" --title "chore(release): token p
 head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
 end=$(( $(date +%s) + timeout_s ))
 while [ "$(date +%s)" -lt "$end" ]; do
-  n="$(gh api "repos/${GITHUB_REPOSITORY}/commits/$head/check-runs" --jq '[.check_runs[] | select(.name == "verdict")] | length' 2>/dev/null || echo 0)"
-  if [ "${n:-0}" -gt 0 ]; then echo "verdict check present on PR #$pr: the token's events start the CI."; exit 0; fi
+  n="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=$head&event=pull_request" --jq "[.workflow_runs[] | select(.head_sha == \"$head\" and .event == \"pull_request\")] | length" 2>/dev/null || echo 0)"
+  if [ "${n:-0}" -gt 0 ]; then echo "a CI run exists on PR #$pr: the token's events start the CI."; exit 0; fi
   sleep 20
 done
-echo "::error::no verdict check on PR #$pr after ${PROBE_TIMEOUT_MIN:-10} min: the token's events start no CI, the bump PR would never enter the queue."
+echo "::error::no CI run on PR #$pr after ${PROBE_TIMEOUT_MIN:-10} min: the token's events start no CI, the bump PR would never enter the queue."
 exit 1
