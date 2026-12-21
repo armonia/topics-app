@@ -120,7 +120,7 @@ export function createProjectStore(db: Database): ProjectStore {
     ),
     listAll: db.prepare<ProjectRow, []>(`SELECT * FROM projects ORDER BY updated_at DESC`),
     update: db.prepare(`
-      UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode, channel_chat = $channel_chat,
+      UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode,
                           org_id = $org_id, updated_at = $updated_at WHERE id = $id
     `),
     setArchived: db.prepare(
@@ -205,6 +205,8 @@ export function createProjectStore(db: Database): ProjectStore {
       return rowToProject(row);
     },
     get(id) {
+      // Its own statement, run only when asked: databases built before the column keep every other patch working.
+      if (patch.channelChat !== undefined) db.run("UPDATE projects SET channel_chat = ? WHERE id = ?", [patch.channelChat, id]);
       const row = stmts.getById.get(id);
       return row ? rowToProject(row) : null;
     },
@@ -234,7 +236,6 @@ export function createProjectStore(db: Database): ProjectStore {
         $icon: patch.icon !== undefined ? patch.icon : existing.icon,
         $incognito: patch.incognito !== undefined ? (patch.incognito ? 1 : 0) : existing.incognito,
         $publish_mode: patch.publishMode ?? existing.publish_mode ?? "github",
-        $channel_chat: patch.channelChat !== undefined ? patch.channelChat : existing.channel_chat ?? null,
         $org_id: patch.orgId !== undefined ? patch.orgId : existing.org_id,
         $updated_at: now,
       });
