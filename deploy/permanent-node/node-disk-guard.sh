@@ -24,6 +24,7 @@ DRY=${NODE_DISK_DRY:-}
 OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
 CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/cargo}
 TMP_ROOT=${NODE_DISK_TMP:-/tmp}
+SRV=${NODE_DISK_SRV:-/srv}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -67,7 +68,7 @@ preview_copies() {  # giorni
     drop anteprime "$k"; [ -z "$DRY" ] && rm -f "$k.sid" "$k.install.log" "$f"
   done
 }
-runner_dirs() { ls -d /srv/*runner* /srv/runner-* 2>/dev/null | sort -u; }
+runner_dirs() { ls -d "$SRV"/*runner* "$SRV"/runner-* 2>/dev/null | sort -u; }
 # 07/12: tenere solo l'ultima revisione toglieva i browser di Playwright 1.64.1 (chromium-1248, webkit-2370) mentre le copie
 # offload di Zeno li usavano: 1.65 ne ha di piu' nuovi, e i test di zeno-api fallivano con «Executable doesn't exist» 15 minuti
 # dopo l'install. Qui la stessa regola del GC di Playwright: una revisione resta finche' un pacchetto installato (link vivo in
@@ -159,6 +160,47 @@ docker_basin() {
   return 0
 }
 
+# Diagnostic logs of the GitHub runners (_diag: Runner_*.log, Worker_*.log, pages/, blocks/): the runner never prunes
+# them. 20/12: 9.7 GB over 14 runners, ~100 MB a day each, the base that kept the disk near the threshold so every CI
+# wave crossed it. The job logs are already on GitHub; a file nobody wrote for DIAG_DAYS days (3) goes.
+runner_diag() {
+  local r n mb
+  for r in $(runner_dirs); do [ -d "$r/_diag" ] || continue
+    n=$(find "$r/_diag" -type f -mtime +"${DIAG_DAYS:-3}" 2>/dev/null | wc -l); [ "$n" -gt 0 ] || continue
+    mb=$(find "$r/_diag" -type f -mtime +"${DIAG_DAYS:-3}" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1048576}')
+    BASIN[runner-diag]=$(( ${BASIN[runner-diag]:-0} + mb )); FREED=$((FREED + mb))
+    if [ -n "$DRY" ]; then log "toglierei runner-diag ${mb}M $r/_diag ($n file)"
+    else log "tolgo runner-diag ${mb}M $r/_diag ($n file)"; find "$r/_diag" -type f -mtime +"${DIAG_DAYS:-3}" -delete 2>/dev/null; fi
+  done
+}
+
+# Every runner user carries its own copy of the same Playwright browsers, runner externals (node20/24), Rust
+# toolchains and setup-* tool cache. 20/12: 28 GB of identical files over 39 runner folders, so the disk sat at 73%
+# and a CI wave of 15-20 GB crossed the threshold, the guard dropped the CI caches and they came back (the churn the
+# rate alarm read as a new basin). Once a day identical files of at least 1 MB (same content and mode) become hard
+# links; the shared inode goes to root and read-only, so no runner user can change what another one runs. A user can
+# still delete or replace its own copy (the folder is its own), and a new download simply gets linked the next day.
+DEDUP_STAMP=${STATE%/*}/dedup.stamp
+runner_dedup() {
+  [ -n "$DRY" ] || [ -z "$(find "$DEDUP_STAMP" -mmin -1380 2>/dev/null)" ] || return 0
+  command -v hardlink >/dev/null 2>&1 || return 0
+  local dirs=() d before after n
+  for d in "$SRV"/*/.cache/ms-playwright "$SRV"/*/externals "$SRV"/*/.rustup/toolchains "$SRV"/*/_work/_tool; do
+    [ -d "$d" ] && dirs+=("$d"); done
+  [ ${#dirs[@]} -gt 1 ] || return 0
+  if [ -n "$DRY" ]; then
+    n=$(hardlink -n -o -t -s 1M "${dirs[@]}" 2>/dev/null | awk '/^Linked:/{print $2}')
+    log "unirei ${n:-0} file uguali fra i runner"; return 0
+  fi
+  before=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  n=$(hardlink -o -t -s 1M "${dirs[@]}" 2>/dev/null | awk '/^Linked:/{print $2}')
+  find "${dirs[@]}" -type f -links +1 -size +1023k ! -user root -exec chown root:root {} + -exec chmod a-w {} + 2>/dev/null
+  after=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  [ "$after" -gt "$before" ] && { BASIN[dedup]=$(( after - before )); FREED=$((FREED + after - before)); }
+  log "uniti ${n:-0} file uguali fra i runner, liberati $(( after - before )) MB"
+  touch "$DEDUP_STAMP"
+}
+
 BEFORE=$(free_pct)
 # --- sempre ---
 docker_basin
@@ -171,6 +213,8 @@ playwright_old
 caches "${CACHE_CAP_GB:-4}"
 cargo_targets "${TARGET_CAP_GB:-10}" $(( ${TARGET_IDLE_H:-24} * 60 ))
 test_scratch
+runner_diag
+runner_dedup
 
 # --- sotto soglia: fino all'obiettivo, dal meno costoso ---
 PRESSURE=0
