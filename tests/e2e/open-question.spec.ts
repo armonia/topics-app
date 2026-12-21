@@ -160,13 +160,18 @@ test.describe("Open question pinned in chat", () => {
   /** @covers OPENQ-07 */
   test("after the click the sidebar preview reads question and choice, not the raw answer text", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-07" });
-    await stubChat(page);
+    const sent = await stubChat(page);
     expect((await pose(request, "Ship it today?")).status()).toBe(201);
     await openChat(page, chatPage);
     const question = page.getByTestId("open-question");
     await expect(question).toHaveCount(1, { timeout: 10_000 });
     await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
     await expect(question).toHaveCount(0, { timeout: 2_000 });
+    // The stubbed chat stores nothing: persist the exact text the click sent, as the server would.
+    await expect.poll(() => sent.length).toBe(1);
+    await seedMessage(request, { sessionKey, role: "user", content: sent[0] });
+    await page.reload();
+    await page.keyboard.press("Escape");
     const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
     await expect(row).toContainText("Ship it today? → Yes", { timeout: 10_000 });
     await expect(row).not.toContainText("Answer to open question");
