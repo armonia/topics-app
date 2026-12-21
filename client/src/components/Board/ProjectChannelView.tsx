@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useChannelTitles } from '../../state/agentGroups';
 import { apiFetch } from '../../lib/shell/net';
+import { Select } from '../Shared/Select';
 import { setProjectChannel } from '../../lib/projectFamilyApi';
 import type { Project } from '../../types';
 
@@ -40,17 +41,14 @@ export function ProjectChannelView({ project, onChanged }: { project: Project; o
 
   return (
     <div className="flex flex-col gap-1.5" data-testid="project-channel">
-      <select
-        disabled={busy}
+      <Select
         value={chat}
-        onChange={(e) => { void choose(e.target.value); }}
-        aria-label={tr('projectChannel.section')}
-        className="w-full rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-compact text-app-text outline-none coarse:min-h-11"
-        data-testid="project-channel-select"
-      >
-        <option value="">{tr('projectChannel.none')}</option>
-        {chats.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-      </select>
+        onChange={(v) => { void choose(v); }}
+        ariaLabel={tr('projectChannel.section')}
+        disabled={busy}
+        testId="project-channel-select"
+        options={[{ value: '', label: tr('projectChannel.none') }, ...chats.map(([key, title]) => ({ value: key, label: title }))]}
+      />
       {chat && messages && messages.length === 0 && <p className="text-mini text-app-text-muted" data-testid="project-channel-empty">{tr('projectChannel.empty')}</p>}
       {chat && messages && messages.length > 0 && (
         <ul className="max-h-72 space-y-1 overflow-y-auto" data-testid="project-channel-messages">

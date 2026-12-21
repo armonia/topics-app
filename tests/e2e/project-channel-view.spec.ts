@@ -106,10 +106,11 @@ test.describe("Project channel view", () => {
     await openChannel(page);
     const select = page.getByTestId("project-channel-select");
     await expect(select).toBeVisible({ timeout: 15000 });
-    await expect(select).toHaveValue("");
+    await expect(select).toContainText("Nessun canale");
     await expect(page.getByTestId("project-channel-messages")).toHaveCount(0);
 
-    await select.selectOption("900");
+    await select.click();
+    await page.getByRole("option", { name: "#team-alpha" }).click();
     const list = page.getByTestId("project-channel-messages");
     await expect(list).toContainText("Release notes are ready for review");
     await expect(list).toContainText("Can someone check the staging deploy?");
@@ -123,7 +124,7 @@ test.describe("Project channel view", () => {
     await page.reload();
     await openBoard(page);
     await gear(page).click();
-    await expect(page.getByTestId("project-channel-select")).toHaveValue("900");
+    await expect(page.getByTestId("project-channel-select")).toContainText("#team-alpha");
     await expect(page.getByTestId("project-channel-messages")).toContainText("Bob");
   });
 });
