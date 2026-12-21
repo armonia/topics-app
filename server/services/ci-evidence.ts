@@ -453,8 +453,37 @@ export function readGenericJobEvidence(
   return { kind: "notMeasured", run, reason: `the job "${jobName}" concluded ${job.conclusion ?? "without a conclusion"}` };
 }
 
+/** The workflow of the visual screens: its jobs are not in ci.yml, so the e2e row reads them from here. */
+export const VISUAL_WORKFLOW = "visual.yml";
+
+/**
+ * The visual workflow of `sha` as a verdict on the e2e row. A pull request whose
+ * `screens` job is red, or whose `regenerate` could not redo the baselines
+ * ("a person looks"), is a red delivery: reading only ci.yml called it green and
+ * woke a reviewer on it (card b5ee95ea, run 50779036948). No visual run at all
+ * is no opinion, never a red.
+ */
+export function readVisualEvidence(sha: string, runs: GithubRun[], jobsOfRun: Map<number, GithubJob[]>): CiEvidence | null {
+  const run = latestCiRun(sha, runs, VISUAL_WORKFLOW);
+  if (!run) return null;
+  const jobs = jobsOfRun.get(run.id) ?? [];
+  const screens = jobs.find((j) => j.name === "screens");
+  const regenerate = jobs.find((j) => j.name === "regenerate");
+  if (!screens) return run.status === "completed" ? null : { kind: "pending", run };
+  if (screens.status !== "completed" || (regenerate && regenerate.status !== "completed")) return { kind: "pending", run };
+  if (regenerate?.conclusion === "failure") return { kind: "fail", run, jobs: [screens, regenerate], failed: [regenerate] };
+  if (screens.conclusion === "failure" && regenerate?.conclusion !== "success") return { kind: "fail", run, jobs: [screens], failed: [screens] };
+  return null;
+}
+
 /** The outcome a declared CI row reads from the same run. */
 export function readCiEvidence(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
+  const base = readCiEvidenceOfCi(check, sha, runs, jobs, jobsOfRun);
+  if (check.cmd.trim() !== E2E_CI_CHECK.cmd || (base.kind !== "pass" && base.kind !== "deferred")) return base;
+  return readVisualEvidence(sha, runs, jobsOfRun ?? new Map()) ?? base;
+}
+
+function readCiEvidenceOfCi(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
   if (isUnitRow(check)) return readUnitEvidence(sha, runs, jobs);
   if (isGatesRow(check)) return readGatesEvidence(sha, runs, jobs);
   const genericJob = check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
@@ -1059,7 +1088,8 @@ export async function awaitCiEvidence(
       // Rows that name another workflow file read the jobs of THAT run.
       const extra = new Map<number, GithubJob[]>();
       let extraError: string | null = null;
-      for (const file of new Set(checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f))) {
+      const visual = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd) ? [VISUAL_WORKFLOW] : [];
+      for (const file of new Set([...checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f), ...visual])) {
         const other = latestCiRun(sha, runs.value, file);
         if (!other) continue;
         const got = await port.jobs(repo.value, other.id);
