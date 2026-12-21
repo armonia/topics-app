@@ -25,6 +25,7 @@ import {
   Monitor, Moon, Pause, Play, Plug, ScrollText, Server, Square, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useScripts } from '../../hooks/useScripts';
 import { useHubEverRead, useHubLive, refreshHubLive } from '../../state/hubLive';
 import { startVisibleInterval } from '../../state/documentVisibility';
@@ -524,7 +525,13 @@ function ServiceRowView({ s, log }: { s: ServiceRow; log: { open: boolean; toggl
       data-state={s.state}
       title={s.what ?? undefined}
     >
-      <span className={`h-1.75 w-1.75 flex-none rounded-full ${dot}`} />
+      {/* A running process is the working loader, one waiting to start the
+          pending one (`loaderState.ts`); a problem, a stop or off stay a dot. */}
+      {s.state === 'vivo' && !s.problem // allow-italian: the hub's wire value
+        ? <SparkLoader size={10} activity="tool" className="flex-none" />
+        : s.state === 'in attesa' && !s.problem // allow-italian: the hub's wire value
+          ? <SparkLoader size={10} state="pending" className="flex-none" />
+          : <span className={`h-1.75 w-1.75 flex-none rounded-full ${dot}`} />}
       <div className="min-w-0 flex-1">
         <div className="truncate text-compact text-app-text @max-3xl:text-prose">
           {s.url

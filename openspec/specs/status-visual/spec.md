@@ -25,19 +25,21 @@ column colour and SHALL NOT express any state.
 - **THEN** "awaiting you" is amber with `CircleAlert`, "working" is sky blue and "failed" is red on every one of them
 - **AND** no state is drawn in rose
 
-### Requirement: STATUS-VISUAL-01a — Four states, one token per surface
+### Requirement: STATUS-VISUAL-01a — Five states, one token per surface
 
-The table SHALL hold exactly the four states `wait`, `working`, `danger` and `ok` in
-`STATUS_DOT`, `STATUS_INK`, `STATUS_CHIP` and `STATUS_ICON`. Each class of a token
-SHALL belong to its state's own family (amber, sky, red, emerald), each chip SHALL use
-the `-500/15` veil of that family, and `STATUS_ICON.wait` SHALL be `CircleAlert`.
+The table SHALL hold exactly the five states `wait`, `working`, `pending`, `danger` and
+`ok` in `STATUS_DOT`, `STATUS_INK`, `STATUS_CHIP` and `STATUS_ICON`. Each class of a token
+SHALL belong to its state's own family (amber, sky, indigo, red, emerald), each chip SHALL
+use the `-500/15` veil of that family, `STATUS_ICON.wait` SHALL be `CircleAlert` and
+`STATUS_ICON.pending` SHALL be `Hourglass` (it waits on something that is not the person:
+time passes by itself, BGVIS-10).
 `STATUS_ICON` SHALL be declared `as const satisfies Record<StatusTone, LucideIcon>`,
 so a misspelled key does not compile.
 
 #### Scenario: the table is complete and in its own families
 - **GIVEN** the exports of `lib/statusVisual.ts`
 - **WHEN** their keys and classes are read
-- **THEN** each table has the four states and each class names the state's family
+- **THEN** each table has the five states and each class names the state's family
 - **AND** no token contains rose or pink
 
 ### Requirement: STATUS-VISUAL-01b — Every token clears WCAG on the real grounds

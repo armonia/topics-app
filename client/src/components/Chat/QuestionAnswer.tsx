@@ -54,7 +54,7 @@ function rawAnswer(response: ToolUserResponse, tr: Translate): string | null {
  * instead. The question gives way: one line with an ellipsis, and when the
  * value does not fit beside it, the value goes under it at full width.
  */
-function RecapLine({ question, answer, testId }: { question?: string; answer: string; testId: string }) {
+export function RecapLine({ question, answer, testId }: { question?: string; answer: string; testId: string }) {
   const tr = useT();
   // A question can span lines (context under its title): the closed row needs
   // only the first.

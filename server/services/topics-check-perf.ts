@@ -5,6 +5,7 @@
  * a stable key; the cures open (or reopen) ONE card per key.
  *
  *   - lag:<profile>   real loop stalls (> 1 s at load1 < 24), summed per profile
+ *   - load:overload  stalls the lag voice leaves out (load1 >= 24), too many in a day
  *   - clicks:shell    click peaks reported by the desktop shell
  *   - memory:footprint  the footprint grew over the day
  *
@@ -13,7 +14,7 @@
  */
 import { closeSync, existsSync, openSync, readSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseLagLog, summarize } from "../../scripts/lag-by-profile";
+import { isSleep, parseLagLog, summarize } from "../../scripts/lag-by-profile";
 import { parseSummaryLines, poolReports } from "../../scripts/check-inp-shell";
 
 export interface PerfFinding {
@@ -36,10 +37,12 @@ export interface PerfThresholds {
   memoryGrowthMB: number;
   /** ...and the growth as a ratio of the first reading. */
   memoryGrowthRatio: number;
+  /** Stalls above 1 s left out of the lag voice because load1 was high: this many in the window make the machine itself red. */
+  overloadStalls: number;
 }
 
 export const PERF_THRESHOLDS: PerfThresholds = {
-  lagTotalMs: 10_000, clickPeakMs: 3000, clickP95Ms: 200, clickMinSamples: 50, memoryGrowthMB: 1000, memoryGrowthRatio: 1.5,
+  lagTotalMs: 10_000, clickPeakMs: 3000, clickP95Ms: 200, clickMinSamples: 50, memoryGrowthMB: 1000, memoryGrowthRatio: 1.5, overloadStalls: 20,
 };
 
 export interface PerfInput {
@@ -65,6 +68,20 @@ export function lagFindings(log: string, now: number, t: PerfThresholds = PERF_T
     title: `Il server si blocca: ${p.profile}`, // allow-italian: board card title
     body: `Nelle ultime 24 ore ${p.count} blocchi del loop sopra 1 s (load1 sotto 24), ${Math.round(p.totalMs / 1000)} s in totale, il più lungo ${p.maxMs} ms, nel profilo «${p.profile}». Fonte: [LAG] e [LAG-PROFILE] del log del server (scripts/lag-by-profile.ts).`, // allow-italian: board card body
   }));
+}
+
+/** The machine, not the server, was the bottleneck: the stalls the lag voice excludes by construction. */
+export function overloadFindings(log: string, now: number, t: PerfThresholds = PERF_THRESHOLDS): PerfFinding[] {
+  const since = now - 24 * 3_600_000;
+  const over = parseLagLog(log).filter((e) => Date.parse(e.at) >= since && e.lagMs > 1000 && e.load1 >= 24 && !isSleep(e));
+  if (over.length < t.overloadStalls) return [];
+  const peak = over.reduce((a, e) => (e.load1 > a.load1 ? e : a));
+  const culprit = summarize(over, { maxLoad: Infinity, minMs: 1000 }).byProfile.find((p) => !p.profile.startsWith("("));
+  return [{
+    key: "load:overload",
+    title: "Il Mac è sovraccarico", // allow-italian: board card title
+    body: `Nelle ultime 24 ore ${over.length} blocchi del loop sopra 1 s sono avvenuti con load1 sopra 24 (picco ${peak.load1} alle ${peak.at}), esclusi dal controllo dei blocchi. ${culprit ? `Profilo più presente nei blocchi: «${culprit.profile}» (${culprit.count}).` : "Nessun profilo del server spiega i blocchi: il carico viene da fuori, guarda processi, job e build in quella finestra."} Fonte: [LAG] del log del server.`, // allow-italian: board card body
+  }];
 }
 
 export function clickFindings(log: string, now: number, t: PerfThresholds = PERF_THRESHOLDS): PerfFinding[] {
@@ -101,12 +118,31 @@ export function memoryFindings(log: string, now: number, t: PerfThresholds = PER
   }];
 }
 
+/** The `[LOAD-TOP]` lines of the window (process groups taken while load1 was above the daily check's threshold). */
+export function loadFindings(log: string, now: number): PerfFinding[] {
+  const since = now - 24 * 3_600_000;
+  const lines = log.split("\n").filter((l) => {
+    if (!l.includes("[LOAD-TOP]")) return false;
+    const at = Date.parse(l.slice(0, 24));
+    return Number.isFinite(at) && at >= since;
+  });
+  if (!lines.length) return [];
+  return [{
+    key: "load:overload",
+    title: "Il Mac è sovraccarico", // allow-italian: board card title
+    body: `Nelle ultime 24 ore ${lines.length} fotografie dei processi con load1 sopra 24 (gruppi: comando x quanti : CPU : chi li ha avviati). Fonte: [LOAD-TOP] del log del server.\n\n${lines.slice(-20).join("\n")}`, // allow-italian: board card body
+  }];
+}
+
 export function perfFindings(input: PerfInput, t: PerfThresholds = PERF_THRESHOLDS): PerfFinding[] {
-  return [...lagFindings(input.serverLog, input.now, t), ...clickFindings(input.serverLog, input.now, t), ...memoryFindings(input.memoryLog, input.now, t)];
+  // One card per key: the [LOAD-TOP] snapshot names the culprits, the stall count is the fallback without it.
+  const top = loadFindings(input.serverLog, input.now);
+  const over = top.length ? [] : overloadFindings(input.serverLog, input.now, t);
+  return [...top, ...over, ...lagFindings(input.serverLog, input.now, t), ...clickFindings(input.serverLog, input.now, t), ...memoryFindings(input.memoryLog, input.now, t)];
 }
 
 /** The lines the voices need: everything else of a log of hundreds of MB is never parsed. */
-const WANTED = /\[LAG(?:-PROFILE)?\]|inp-summary/;
+const WANTED = /\[LAG(?:-PROFILE)?\]|\[LOAD-TOP\]|inp-summary/;
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 const CHUNK = 4 * 1024 * 1024;
 /** How far back one file is read at most: a day of a busy server is far below this. */

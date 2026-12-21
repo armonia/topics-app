@@ -37,6 +37,7 @@ import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedPr
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { join } from "path";
+import { chooseInTabSheet } from "./helpers/tab-sheet";
 import { mockChatStream, unmockChatStream } from "./helpers/sse-helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { VIDEO_ON } from "./video-evidence";
@@ -275,6 +276,30 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
     await hostTab.click();
     await expect(projectComposer(page)).toHaveCount(0, { timeout: 5_000 });
     await expect.poll(async () => (await liveNewChats(request)).length, { timeout: 10_000 }).toBe(0);
+  });
+
+  test("(j) split di una pane sola, compagna lasciata vuota: cambio tab, il server ha un topic vuoto in meno", async ({ page, request }) => {
+    // The project window holds NO other chat: the new chat is a lone pane.
+    await seedProjectInnerChats(request, PROJECT_DIR, []);
+    const otherName = `Other Chat ${Date.now()}`;
+    const otherId = (await createTopic(request, otherName)).id;
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await clickProjectRowNewChat(page);
+    await expect(projectComposer(page)).toBeVisible({ timeout: 10_000 });
+    const otherTab = page.getByText(otherName).first();
+    const projectWindow = page.getByTestId("project-window");
+    const cells = projectWindow.locator("[data-split-surface] [data-split-leaf]");
+    const tabs = projectWindow.locator('[data-testid="panel-tab-bar"] [draggable="true"]');
+    await chooseInTabSheet(page, tabs.last(), "Dividi a destra");
+    await expect.poll(() => cells.count(), { timeout: 15_000 }).toBe(2);
+    await expect.poll(async () => (await liveNewChats(request)).length, { timeout: 10_000 }).toBe(2);
+    // Split on screen for longer than the bounce guard: the companion must survive it.
+    await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 1500)));
+    expect((await liveNewChats(request)).length).toBe(2);
+    await otherTab.click();
+    await expect.poll(async () => (await liveNewChats(request)).length, { timeout: 10_000 }).toBe(0);
+    await deleteTopic(request, otherId);
   });
 
   test("(i) un secondo clic mentre la creazione è in volo non crea un secondo topic", async ({ page, request }) => {

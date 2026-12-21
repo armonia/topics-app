@@ -394,6 +394,26 @@ describe("the performance voices", () => {
     expect(cards().length).toBe(1);
   });
 
+  test("[LOAD-TOP] lines in the log open the load:overload card with the groups inside", async () => {
+    const seen: { key: string; body: string }[] = [];
+    const top = `${iso(NOW - 60_000)} [LOAD-TOP] load1=300.00 git x40:900%:server bun x5:300%:session:abc`;
+    const h = harness("GREEN: ok", { perfInput: withLog(top), openCure: (_i, f) => { seen.push(f); return { outcome: "opened", cardId: "x" }; } });
+    await runDaily(d, h.deps);
+    expect(seen.map((f) => f.key)).toEqual(["load:overload"]);
+    expect(seen[0]!.body).toContain("git x40:900%:server");
+  });
+
+  test("20 stalls at load1=300 open one stable overload card in Todo", async () => {
+    const svc = createTaskService(d);
+    const cures = createCures({ db: d, svc, emit: () => {}, reassign: () => false });
+    const heavy = Array.from({ length: 20 }, (_, i) => `${iso(NOW - (i + 1) * 60_000)} [LAG] loop stopped 2000ms load1=300.0 cpu=+2000ms`).join("\n");
+    const h = harness("GREEN: ok", { perfInput: withLog(heavy), openCure: (inv, f) => cures.openPerf(inv, f) });
+    const v = await runDaily(d, h.deps);
+    expect(v?.perf?.map((p) => p.key)).toEqual(["load:overload"]);
+    const rows = d.query("SELECT status FROM tasks WHERE claude_task_id = 'topics-check:load:overload' OR fingerprint = 'topics-check:load:overload'").all() as { status: string }[];
+    expect(rows.map((c) => c.status)).toEqual(["todo"]);
+  });
+
   test("a log without stalls opens nothing", async () => {
     const opened: string[] = [];
     const h = harness("GREEN: ok", { perfInput: withLog(""), openCure: (_i, f) => { opened.push(f.key); return { outcome: "opened", cardId: "x" }; } });

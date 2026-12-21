@@ -43,6 +43,7 @@ import { chatApi } from '../../lib/api';
 import { sendAttentionSeenItems } from '../../state/attention';
 import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
 import { useActiveAgentRows } from '../../state/signals';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useOutsideAgents } from '../../state/atWork';
 import { useAttentionRows } from '../../state/attention';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
@@ -624,7 +625,6 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
       {open && busy && (
         <ul className="py-1 border-b border-app-border/60 max-h-48 overflow-y-auto">
           {working.map((q) => {
-            const Icon = KIND_ICON[q.kind];
             return (
               <WithObjectMenu
                 key={q.subject}
@@ -644,8 +644,12 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                   onClick={() => openSubject(q)}
                   className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
                   data-testid="inbox-quiet-row"
+                  data-loader-state={q.pending ? 'pending' : 'working'}
                 >
-                  <Icon size={13} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
+                  {/* What it is doing, not what it is: the kind is in its title and its menu. */}
+                  <span className="flex-shrink-0 inline-flex">
+                    {q.pending ? <SparkLoader size={12} state="pending" /> : <SparkLoader size={12} activity="tool" />}
+                  </span>
                   <span className="text-compact text-app-text truncate">{q.title}</span>
                   <ChildWorkMeter id={q.id} className="ml-2" />
                   <span className="text-compact text-app-text-muted truncate ml-auto flex-shrink min-w-0">

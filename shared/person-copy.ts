@@ -47,6 +47,13 @@ export function branchFromNodeNote(node: string, planted: boolean, reason?: stri
     : `Consegnato dal nodo «${node}», ma il ramo non è arrivato: ${reason ?? "motivo non dichiarato"}.`; // allow-italian: board comment text, Italian by design
 }
 
+export const NO_BRANCH_REQUEUE_NOTE = "Ramo non consegnato dal nodo"; // allow-italian: board comment text, Italian by design
+
+/** A card that came back from a node without its branch goes back in the queue, on another machine when there is one. */
+export function noBranchRequeueNote(node: string, reason?: string | null): string {
+  return `${NO_BRANCH_REQUEUE_NOTE} «${node}» (${reason ?? "motivo non dichiarato"}): la card torna in coda su un'altra macchina, e per questo repository il nodo resta escluso per un'ora.`; // allow-italian: board comment text, Italian by design
+}
+
 /** Starts with the CI-without-verdict prefix: the board replaces the older copy by that prefix. */
 export function ciNoVerdictNote(): string {
   return (
