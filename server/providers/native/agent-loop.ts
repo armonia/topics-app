@@ -49,7 +49,7 @@ import {
 import { normalizeImage } from "./image-normalize";
 import { isTopicsTool, executeTopicsTool, type TopicsToolContext } from "./topics-tools";
 import { isMcpTool, executeMcpTool } from "./mcp-fleet";
-import { runToolSearch, TOOL_SEARCH_NAME, withDeferredMcp } from "./tool-deferral";
+import { isDeferrableTool, runToolSearch, TOOL_SEARCH_NAME, withDeferredMcp } from "./tool-deferral";
 import type { AutonomyLevel } from "../../../shared/types";
 import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
@@ -1389,7 +1389,7 @@ export async function runAgentTurn(
         : hookVeto && !hookVeto.ok
           ? { content: hookVeto.reason, isError: true }
         : t.name === TOOL_SEARCH_NAME
-          ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isMcpTool(x.name)))
+          ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isDeferrableTool(x.name)))
         : isMcpTool(t.name!)
           ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>)
           : opts.topics && isTopicsTool(t.name!)
