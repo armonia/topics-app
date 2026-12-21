@@ -1,80 +1,53 @@
 /**
- * Where the person's PUBLIC signing key lives, and who may change it (card 023cba88).
+ * Where the person's PUBLIC signing key lives, and who may change it (cards 023cba88, b08e24b5).
  *
- * The trust anchor is the place the key is registered, not the signature check
- * on top of it. A key kept in a file the server's own user can write is a key
- * any process of that user can register first (a bare curl before the app, or a
- * copied file), so on macOS the server holds no registration door at all:
- * the app writes its public half into the system keychain and the server only
- * READS it back. Elsewhere there is no such store, and the key stays in a file
- * private to the owner, registered by the route (first key wins, a change needs
- * the current key's signature).
+ * The server keeps the public half only, in a file of its own home. On macOS the private half sits in the
+ * Secure Enclave (P-256, every signature asks for Touch ID or the Mac password), so a process of the same
+ * user cannot sign. It could still try to REPLACE the public key, so a change needs the current key's
+ * signature or a code sent on the owner's verified channel (`person-key-code.ts`). Elsewhere the key is
+ * Ed25519 and the app holds it in the system keychain.
  *
  * Every observed change of the key (none to one, one to another, one to none)
  * is logged and broadcast, so a registration nobody expected is on the person's
  * screen and not only in a file.
  */
 import { createHash, createPublicKey, type KeyObject } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { topicsHome } from "../services/daemon-state";
 
 const ED25519_KEY_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
-
-/** The service and account the app stores the public key under in the system keychain. */
-const KEYCHAIN_SERVICE = "io.armonia.topics";
-const KEYCHAIN_ACCOUNT = "person-public-key";
-const KEYCHAIN_TIMEOUT_MS = 3_000;
-/** How long a keychain read is reused: the `security` tool costs a process per call. */
-const KEYCHAIN_CACHE_MS = 5_000;
 
 export interface RegisteredKey { raw: string }
 
 export interface PublicKeyStore {
   /** The registered key, or null when there is none or it cannot be read (an error never means "enrolled"). */
   read(): Promise<RegisteredKey | null> | RegisteredKey | null;
-  /** Present only where the server may register a key itself (not on macOS). */
-  write?(raw: string, replace: boolean): void;
+  write(raw: string, replace: boolean): Promise<void> | void;
 }
 
 function personKeyPath(home: string = topicsHome()): string {
   return join(home, "person-key.pub");
 }
 
-/** The raw key as a verifying key, or null when it is not 32 bytes of base64. */
+const P256_KEY_PREFIX = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
+
+/**
+ * The raw key as a verifying key: 32 bytes are Ed25519, 64 bytes (x then y) are P-256 as the Secure
+ * Enclave exports them. Null for anything else.
+ */
 export function toPublicKey(rawBase64: string): KeyObject | null {
   try {
     const raw = Buffer.from(rawBase64.trim(), "base64");
-    if (raw.length !== 32) return null;
-    return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
+    if (raw.length === 32) return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
+    if (raw.length === 64) return createPublicKey({ key: Buffer.concat([P256_KEY_PREFIX, Buffer.from([4]), raw]), format: "der", type: "spki" });
+    return null;
   } catch { return null; }
 }
 
 /** The first 16 hex digits of the sha256 of the raw key: names a key without revealing it. */
 export function keyFingerprint(rawBase64: string): string {
   return createHash("sha256").update(Buffer.from(rawBase64.trim(), "base64")).digest("hex").slice(0, 16);
-}
-
-/**
- * The key this server has already trusted, kept in the owner's home. A key seen once is pinned: from then on
- * a keychain that reads empty or holds another key is a refusal, never the compat door (an agent can delete
- * or add a keychain item without a prompt, so "no key" must not mean "no check" once there was one).
- * Clearing the pin is the owner's gesture: remove this file and restart the server.
- */
-function pinPath(home: string): string {
-  return join(home, "person-key.pin");
-}
-
-export function readPinnedKey(home: string = topicsHome()): string | null {
-  try {
-    const raw = readFileSync(pinPath(home), "utf8").trim();
-    return toPublicKey(raw) ? raw : null;
-  } catch { return null; }
-}
-
-export function writePinnedKey(home: string, raw: string): void {
-  mkdirSync(home, { recursive: true });
-  writeFileSync(pinPath(home), `${raw.trim()}\n`, { mode: 0o600 });
 }
 
 function fileStore(home: string): PublicKeyStore {
@@ -96,43 +69,115 @@ function fileStore(home: string): PublicKeyStore {
   };
 }
 
-function keychainStore(bin: string): PublicKeyStore {
-  let cached: { at: number; value: RegisteredKey | null } | null = null;
+// --- Root anchor (card b08e24b5) ---
+//
+// A file in the user's home is writable by every process of the user, agents included: one that writes its
+// own key there would sign as the person. On macOS the public key therefore lives in a file only root can
+// write, installed behind the administrator prompt (Touch ID or the Mac password): a gesture an agent cannot
+// make. The server READS it only when the file and its folder belong to root and nobody else may write them.
+
+const MAC_ROOT_FILE = "/Library/Application Support/Topics/person-key.pub";
+
+let anchorOverride: string | null | undefined;
+/**
+ * The root-owned file that anchors the key, or null where this installation has none. On macOS it is always
+ * on and no environment switch turns it off: the server's environment is a file of the user, so a switch
+ * there is a switch an agent can flip.
+ */
+export function rootAnchorPath(): string | null {
+  if (anchorOverride !== undefined) return anchorOverride;
+  // The test preload sets this on the global object: it cannot come from an environment variable or a file.
+  if ((globalThis as Record<string, unknown>).__topicsTestNoRootAnchor === true) return null;
+  return process.platform === "darwin" ? MAC_ROOT_FILE : null;
+}
+
+/** @internal tests name another anchor path, or `null` for none; `undefined` restores the real rule. */
+export function setRootAnchorForTests(path: string | null | undefined): void { anchorOverride = path; }
+
+let trustedOwnerUid = 0;
+/** @internal tests cannot create a file owned by root: they name the uid they run as. */
+export function trustFileOwnerForTests(uid: number | null): void { trustedOwnerUid = uid ?? 0; }
+
+/** True when `path` is a plain entry of the trusted owner that no group or other user can write. */
+function ownedAndClosed(path: string, kind: "file" | "dir"): boolean {
+  try {
+    const st = lstatSync(path);
+    if (st.isSymbolicLink() || (kind === "file" ? !st.isFile() : !st.isDirectory())) return false;
+    return st.uid === trustedOwnerUid && (st.mode & 0o022) === 0;
+  } catch { return false; }
+}
+
+function rootStore(path: string, install: RootInstaller | null): PublicKeyStore {
   return {
-    async read() {
-      const now = Date.now();
-      if (cached && now - cached.at < KEYCHAIN_CACHE_MS) return cached.value;
-      let value: RegisteredKey | null = null;
+    read() {
+      if (!ownedAndClosed(path, "file") || !ownedAndClosed(dirname(path), "dir")) return null;
       try {
-        const proc = Bun.spawn({
-          cmd: [bin, "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"],
-          stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: KEYCHAIN_TIMEOUT_MS,
-        });
-        const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-        const raw = out.trim();
-        if (code === 0 && toPublicKey(raw)) value = { raw };
-      } catch { /* any failure reads as no key */ }
-      cached = { at: Date.now(), value };
-      return value;
+        const raw = readFileSync(path, "utf8").trim();
+        // Only the Secure Enclave curve is accepted here: a 32-byte Ed25519 key is a software key.
+        return Buffer.from(raw, "base64").length === 64 && toPublicKey(raw) ? { raw } : null;
+      } catch { return null; }
+    },
+    async write(raw) {
+      if (!install) throw new Error("no way to install the key behind an administrator prompt on this system");
+      await install(path, raw);
     },
   };
 }
 
-let keychain: { bin: string; store: PublicKeyStore } | null = null;
+/** Puts the key at `path` as a root-owned file; it resolves only if the person confirmed. */
+export type RootInstaller = (path: string, rawKey: string, prompt?: string) => Promise<void>;
 
 /**
- * The store this machine uses. macOS reads the keychain; every other platform
- * keeps the file. `TOPICS_PERSON_KEY_STORE` (`file` or `keychain`) and
- * `TOPICS_PERSON_KEY_SECURITY_BIN` exist so tests can exercise either one on any
- * machine without touching the real keychain.
+ * macOS: `osascript` asks for the administrator password (Touch ID or the Mac password) and installs the
+ * file as root. The key travels inside the command, never through a file the user owns, so a process of the
+ * user cannot swap it between the prompt and the install.
  */
+/** The text of the administrator prompt: it names the key, so the person sees which one they confirm. */
+export function adminPromptText(rawKey: string): string {
+  return `Topics: register the key that signs your actions. Key fingerprint ${keyFingerprint(rawKey)}`;
+}
+
+export const installBehindAdminPrompt: RootInstaller = async (path, rawKey, prompt) => {
+  if (process.platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
+  if (!/^[A-Za-z0-9+/=_:,.-]+$/.test(rawKey) || (prompt !== undefined && !/^[A-Za-z0-9 .,:()-]+$/.test(prompt)) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
+  const dir = dirname(path);
+  const tmp = `${dir}/.person-key.tmp`;
+  const shell = `mkdir -p "${dir}" && printf '%s\\n' '${rawKey}' > "${tmp}" && chown root:wheel "${tmp}" && chmod 644 "${tmp}" && chmod 755 "${dir}" && mv -f "${tmp}" "${path}"`;
+  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "${prompt ?? adminPromptText(rawKey)}" with administrator privileges`;
+  const proc = Bun.spawn({ cmd: ["/usr/bin/osascript", "-e", script], stdout: "ignore", stderr: "ignore", timeout: 120_000 });
+  if ((await proc.exited) !== 0) throw new Error("the administrator prompt was not confirmed");
+};
+
+let rootInstaller: RootInstaller | null = process.platform === "darwin" ? installBehindAdminPrompt : null;
+/** @internal tests stand in for the person who confirms the prompt (or does not). */
+export function setRootInstallerForTests(next: RootInstaller | null): void { rootInstaller = next; }
+
+/** The folder of the root-owned files, or null where no root anchor exists. */
+export function rootFolder(): string | null {
+  const anchor = rootAnchorPath();
+  return anchor ? dirname(anchor) : null;
+}
+
+/** The text of a root-owned file of the folder, only when file and folder are root-owned and closed. */
+export function readRootFile(name: string): string | null {
+  const dir = rootFolder();
+  if (!dir) return null;
+  const path = join(dir, name);
+  if (!ownedAndClosed(path, "file") || !ownedAndClosed(dir, "dir")) return null;
+  try { return readFileSync(path, "utf8").trim(); } catch { return null; }
+}
+
+/** Writes a root-owned file of the folder, behind the administrator prompt. Throws when the person does not confirm. */
+export async function writeRootFile(name: string, content: string, prompt: string): Promise<void> {
+  const dir = rootFolder();
+  if (!dir || !rootInstaller) throw new Error("no way to install a root-owned file on this system");
+  await rootInstaller(join(dir, name), content, prompt);
+}
+
+/** The store this server uses: the root-owned file where the anchor is on, else one file in the home. */
 export function personKeyStore(home: string = topicsHome()): PublicKeyStore {
-  const forced = process.env.TOPICS_PERSON_KEY_STORE;
-  const useKeychain = forced === "keychain" || (forced !== "file" && process.platform === "darwin");
-  if (!useKeychain) return fileStore(home);
-  const bin = process.env.TOPICS_PERSON_KEY_SECURITY_BIN || "security";
-  if (!keychain || keychain.bin !== bin) keychain = { bin, store: keychainStore(bin) };
-  return keychain.store;
+  const anchor = rootAnchorPath();
+  return anchor ? rootStore(anchor, rootInstaller) : fileStore(home);
 }
 
 // --- Change observation ---

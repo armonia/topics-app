@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/ui/primitives/Dialog.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Doc comment only (a dead-code annotation): the dialog renders exactly as before. Diagram in proof.svg."
+  },
+  {
+    "component": "client/src/components/Settings/PasskeyRegister.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Settings, Permissions: the passkey row sits under the grants list, built on the shared Button (outline, compact). Diagram in proof.svg."
+  },
+  {
+    "component": "client/src/components/Settings/PermissionsSection.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Settings, Permissions: the passkey row sits under the grants list, built on the shared Button (outline, compact). Diagram in proof.svg."
+  }
+]
