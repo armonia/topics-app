@@ -18,14 +18,15 @@ import { projectRow } from "./helpers/project-row";
 import { mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { hermetic } from "./fixtures/hermetic";
-import { removeTmpDir } from "./helpers/file-project";
+import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { E2E_BASE } from "./helpers/test-server";
 import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
 
 const STAMP = Date.now();
 const NAME = "chanview";
-const ROOT = `/tmp/e2e-${NAME}-${STAMP}`;
+const ROOT = `${canonicalTmpRoot()}/e2e-${NAME}-${STAMP}`;
 const DIR = `${ROOT}/${NAME}`;
 const SHOTS = join(process.cwd(), "test-results", "project-channel-view");
 const topicIds: string[] = [];
@@ -92,6 +93,8 @@ test.describe("Project channel view", () => {
     mkdirSync(SHOTS, { recursive: true });
     mkdirSync(DIR, { recursive: true });
     writeFileSync(`${DIR}/package.json`, JSON.stringify({ name: NAME }, null, 2));
+    const reg = await request.post(`${E2E_BASE}/api/projects`, { data: { name: NAME, slug: `${NAME}-${STAMP}`, path: DIR } });
+    expect(reg.ok(), await reg.text()).toBe(true);
     const topic = await createTopic(request, `${NAME}-${STAMP}`, { projectPath: DIR });
     topicIds.push(topic.id);
   });
