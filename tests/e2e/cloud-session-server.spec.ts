@@ -55,15 +55,9 @@ const BASE = E2E_BASE;
  * prima del probe, la rotta va spostata su `context.route`.
  */
 async function captureFrames(page: import("@playwright/test").Page) {
-  const probeUrl = `${BASE}/__e2e-ws-probe`;
-  await page.route(probeUrl, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "text/html",
-      body: "<!doctype html><title>ws probe</title>",
-    }),
-  );
-  await page.goto(probeUrl);
+  // A real same-origin document (no SPA, no service worker): a page fulfilled
+  // by page.route made the /ws handshake fail on newer Playwright builds.
+  await page.goto(`${BASE}/api/version`);
   await page.evaluate((base) => {
     (window as any).__frames = [];
     const ws = new WebSocket(base.replace(/^http/, "ws") + "/ws");
