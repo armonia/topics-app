@@ -122,6 +122,18 @@ export function changedFiles(base: string, cwd: string = process.cwd()): { commi
   return { committed, files: [...out].filter((f) => !IGNORED.test(f) && existsSync(join(cwd, f))) };
 }
 
+/** The spec files this branch adds against `base` (committed and in the worktree). */
+function addedSpecs(base: string): Set<string> {
+  const mergeBase = sh(["git", "merge-base", "HEAD", base]).trim();
+  const out = new Set<string>();
+  const lines = [
+    ...(mergeBase ? sh(["git", "diff", "--name-only", "--diff-filter=A", `${mergeBase}..HEAD`]).split("\n") : []),
+    ...sh(["git", "status", "--porcelain"]).split("\n").filter((l) => l.startsWith("A") || l.startsWith("??")).map((l) => l.slice(3)),
+  ];
+  for (const l of lines) if (l.trim().endsWith(".spec.ts")) out.add(l.trim());
+  return out;
+}
+
 /**
  * The testids a source file puts in the DOM, template literals included: for
  * `pane-add-menu-${type}` the usable part is the static prefix, because that is
@@ -403,6 +415,10 @@ function main(): number {
   // OVER BUDGET IT RUNS THE STRONGEST LINKS, it does not give up. Skipping
   // altogether is how a wide change gets no gate at all, which is the state
   // this script was written to leave.
+  // A spec ADDED by this branch runs first: it is the one nobody has measured yet,
+  // and the alphabetical tie-break cut it out of a wide change (card 2e4d42e3).
+  const added = addedSpecs(base);
+  picked.sort((a, b) => Number(added.has(b.file)) - Number(added.has(a.file)));
   const run = picked.slice(0, MAX_SPECS);
   const left = picked.slice(MAX_SPECS);
   console.log(`check:e2e-touched: ${picked.length} spec(s) related to ${changed.length} changed file(s).`);
