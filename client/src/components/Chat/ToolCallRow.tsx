@@ -698,9 +698,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       {/* An answer whose asker was gone, saved and waiting for the chat to be
           free: the panel is closed, and it says the answer is on its way. */}
       {isQuestionTool && toolCall.answerRelay === 'queued' && (
-        <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">
-          {tr('chat.question.answerQueued')}
-        </div>
+        <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">{tr('chat.question.answerQueued')}</div>
       )}
       <FindToolIdContext.Provider value={toolCall.id}>
       <DisclosureBody open={effectiveOpen} className="ml-5 pb-1.5" onMotion={onRowResize ?? undefined}>
@@ -728,9 +726,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             />
             </>
           ) : isWaiting && isDeckSchema(toolCall.userInputSchema) ? (
-            <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">
-              {tr('questionsDeck.inBox')}
-            </div>
+            <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">{tr('questionsDeck.inBox')}</div>
           ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
             <>
             {!askIsTheWholeCall && <ToolCardBody detail={detail} isError={isError} isRunning={false} sessionKey={sessionKey} summaryCut={summaryCut} />}
@@ -761,9 +757,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </ErrorBoundary>
             </>
           ) : isWaiting && !sessionKey ? (
-            <div className="text-mini text-amber-600 bg-amber-500/10 rounded px-2 py-1">
-              {tr('chat.tool.noSessionContext')}
-            </div>
+            <div className="text-mini text-amber-600 bg-amber-500/10 rounded px-2 py-1">{tr('chat.tool.noSessionContext')}</div>
           ) : answer && isQuestionTool ? (
             // An answered question: its options with the tick ARE the card. The
             // question card (the same options without the choice) and the tool
@@ -784,9 +778,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           )}
           <ToolDetailFetchStatus state={fetchState.state} error={fetchState.error} />
           {isWaiting && toolCall.askerGone && (
-            <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">
-              {tr('chat.question.askerGone')}
-            </div>
+            <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">{tr('chat.question.askerGone')}</div>
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}
