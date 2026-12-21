@@ -222,6 +222,8 @@ function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSec
 }
 
 const ORIGIN_RETRIES = 10;
+/** What a session writes when GitHub refuses its push. */
+const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
 
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
@@ -738,6 +740,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       });
       if (!branch && unreachable) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_origin_unreachable", comments, reason: `origin non risponde, e il ramo \`${run.branch}\` non si è potuto cercare`, ...EMPTY };
+      }
+      // The session says GitHub refused its push (403): the work stays in the VM and no branch name
+      // can fix it. The account cannot write to this repository, so remember it: the next launch
+      // rotates to another account, or leaves the cloud when none can push (21/12/2026, ~10 cards a day).
+      if (!branch && ambiguous.length === 0 && PUSH_DENIED.test(run.resultText)) {
+        const slug = await resolveGithubSlug(run.originUrl);
+        if (slug) repoRefusals.refuse(run.account ?? currentAccount, slug);
+        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account non può scrivere su questo repository`, ...EMPTY };
       }
       if (!branch) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_no_branch", comments, reason: ambiguous.length
