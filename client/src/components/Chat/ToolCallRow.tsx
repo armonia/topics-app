@@ -18,6 +18,7 @@ import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
 import { formatDurationMs, formatCostCents, formatTokensCompact } from './toolGrouping';
 import { chatApi } from '../../lib/api';
+import { isDeckSchema } from '../../state/pendingAsk';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -726,6 +727,10 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               onDecide={async (decision) => { await chatApi.permissionResponse(sessionKey, toolCall.id, decision); }}
             />
             </>
+          ) : isWaiting && isDeckSchema(toolCall.userInputSchema) ? (
+            <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">
+              {tr('questionsDeck.inBox')}
+            </div>
           ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
             <>
             {!askIsTheWholeCall && <ToolCardBody detail={detail} isError={isError} isRunning={false} sessionKey={sessionKey} summaryCut={summaryCut} />}

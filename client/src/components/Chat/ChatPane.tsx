@@ -11,7 +11,7 @@ import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarker } from '../../types';
 import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat';
-import { uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
+import { chatApi, uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
 import { composerMayTakeFocus } from './composerFocus';
 import { markDraftTouched, setDraftDirty } from '../../state/draftPane';
@@ -40,7 +40,8 @@ import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashComm
 import { TodoStrip } from './TodoStrip';
 import { GoalBar, GoalBarHiddenChip } from './GoalBar';
 import { useGoalBarPrefs } from './goalBarPrefs';
-import { OpenQuestionsBar } from './OpenQuestionsBar';
+import { QuestionsDeck } from './QuestionsDeck';
+import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
@@ -480,6 +481,7 @@ function ChatPaneComponent({
     stopLoop: stopGoalLoop,
   } = useGoal(isGlobalOrchestrator ? null : topic.id, onWSMessage);
   const { questions: openQuestions } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const deckAsk = useMemo(() => findDeckAsk(currentMessages), [currentMessages]);
   const currentMarkers = getCompactionMarkers?.(topic.sessionKey);
 
   // Subscribed to THIS session's flags: a turn starting or ending in another
@@ -1118,8 +1120,9 @@ function ChatPaneComponent({
         latestTodo && <TodoStrip snapshot={latestTodo} />
       )}
       {!isGlobalOrchestrator && (
-        <OpenQuestionsBar
+        <QuestionsDeck
           questions={openQuestions}
+          blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
             // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the question closes only once it went.
             const sent = await answerOpenQuestion(q, topic.sessionKey, answer, (v) => tr('openQuestion.answer', v), sendMessage);
