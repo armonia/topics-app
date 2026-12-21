@@ -20436,6 +20436,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50730730413",
       "shard": "8",
       "at": "2026-12-21T05:08:03.327Z"
+    },
+    {
+      "file": "command-palette.spec.ts",
+      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"0\"]')\nExpected: \"false\"\nReceived: \"true\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"0\"]')\n    14 × locator resolved to <button role=\"option\" data-cmd-idx=\"0\" aria-selected=\"true\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors bg-primary/10 text-primary dark:text-primary-dark\">…</button>\n       - unexpected value \"t…",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "2",
+      "at": "2026-12-21T05:08:17.240Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "8",
+      "at": "2026-12-21T05:07:04.315Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "7",
+      "at": "2026-12-21T05:09:01.676Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "3",
+      "at": "2026-12-21T05:06:54.651Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "1",
+      "at": "2026-12-21T05:11:45.196Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "1",
+      "at": "2026-12-21T05:11:45.196Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "5",
+      "at": "2026-12-21T05:08:30.417Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-07: il pavimento memoria dei check si scrive, torna dopo il ricarico, e a 0 dice che il freno e' spento",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator:  getByTestId('checks-floor-gb')\nExpected: visible\nReceived: hidden\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('checks-floor-gb')\n    14 × locator resolved to <input min=\"0\" max=\"16\" step=\"1\" value=\"3\" type=\"number\" data-testid=\"checks-floor-gb\" class=\"w-20 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none\"/>\n       - unexpected value \"hidden\"",
+      "sha": "d008772551e15dab6be163f537482990bb7207b4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50730737085",
+      "shard": "5",
+      "at": "2026-12-21T05:08:30.417Z"
     }
   ]
 }
