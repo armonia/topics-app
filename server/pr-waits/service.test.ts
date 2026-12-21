@@ -4,7 +4,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { createPrWaits, type PrSnapshot, type PrWakeTarget } from "./service";
 
-// @covers pr-waits: one wake at the outcome, no model turn while waiting
+// @covers PRWAIT-01
 const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261221182438-pr-waits.sql"), "utf8");
 const snap = (o: Partial<PrSnapshot>): PrSnapshot => ({ state: "OPEN", mergeCommit: null, inMergeQueue: false, queueState: null, queuePosition: null, ejectedReason: null, checks: "PENDING", ...o });
 
