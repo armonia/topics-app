@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "agents-navigation.spec.ts",
-      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TypeError: Cannot read properties of null (reading 'x')",
-      "sha": "0583fdd4a2894105328907137bc3335c6bfdcf92",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50541467662",
-      "shard": "1",
-      "at": "2026-12-19T21:37:44.016Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"0ce79888-5158-4882-af6b-84de32dd30cd\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797715908182\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "0583fdd4a2894105328907137bc3335c6bfdcf92",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50541467662",
-      "shard": "5",
-      "at": "2026-12-19T21:38:14.107Z"
-    },
-    {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "0583fdd4a2894105328907137bc3335c6bfdcf92",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50541467662",
-      "shard": "5",
-      "at": "2026-12-19T21:38:14.107Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "3a22682f1940c04dea893c2192a28ee034ca74e1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50543950643",
-      "shard": "2",
-      "at": "2026-12-19T22:04:01.441Z"
-    },
-    {
       "file": "board-column-volume.spec.ts",
       "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50892151694",
       "shard": "7",
       "at": "2026-12-21T20:54:28.627Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "6de4f53083b49b0ab8607df29ad6aeaafe902c9b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50892142103",
+      "shard": "4",
+      "at": "2026-12-21T20:49:37.755Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')\nExpected: \"3\"\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 20000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-mark').getByTestId('project-hub-working')",
+      "sha": "6de4f53083b49b0ab8607df29ad6aeaafe902c9b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50892142103",
+      "shard": "7",
+      "at": "2026-12-21T20:56:25.904Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "an MCP form answer reads field by field, named as the form named them, never as JSON",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "6de4f53083b49b0ab8607df29ad6aeaafe902c9b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50892142103",
+      "shard": "3",
+      "at": "2026-12-21T20:51:04.657Z"
+    },
+    {
+      "file": "grid-split.spec.ts",
+      "title": "no duplicate tabs in initial state",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.textContent: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[role=\"main\"] [data-testid=\"pane-tab-label\"]').nth(1)",
+      "sha": "6de4f53083b49b0ab8607df29ad6aeaafe902c9b",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50892142103",
+      "shard": "1",
+      "at": "2026-12-21T20:54:22.130Z"
     }
   ]
 }
