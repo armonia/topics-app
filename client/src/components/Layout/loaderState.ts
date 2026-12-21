@@ -17,7 +17,7 @@
  * rows; the chat that waits for them is `pending` on its row.
  */
 import { ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
-import { classifyToolAction, type AgentAction } from '../../../../shared/agent-action';
+import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../../shared/agent-action';
 import type { LoaderActivity } from './squareLoader';
 
 export type LoaderState = 'working' | 'pending' | 'waiting';
@@ -42,6 +42,37 @@ export function loaderStateFor({ inProgress, waiting, pending = false }: {
   if (!inProgress && !pending) return null;
   if (waiting) return 'waiting';
   return inProgress ? 'working' : 'pending';
+}
+
+/**
+ * THE LOADER STATE OF ONE SUBJECT (a chat, a terminal), from what is known of it:
+ *   - nothing open and nothing at work                    -> null (no glyph);
+ *   - the person's turn: attention `needs-you`, or a turn
+ *     open on a `wait` action (a question, a plan to
+ *     approve, a permission: `shared/agent-action.ts`)    -> waiting (amber);
+ *   - a turn open on a tool that waits on work, by NAME
+ *     (`wait_for_process`, `wait_for_agent`,
+ *     `wait_for_condition`: `isToolWaitName`)              -> pending (indigo);
+ *   - any other turn open                                 -> working;
+ *   - no turn open, at work, with background work KNOWN
+ *     (a task of its closed turn, agents under it)        -> pending;
+ *   - no turn open, at work, nothing known                -> working.
+ * The last line is the start of a turn: the server lights attention `working`
+ * before `stream:start`, and the stream registry is read again only ~400 ms
+ * later; a chat that has just been sent a message must not flash indigo.
+ */
+export function subjectLoaderState({ turnOpen, needsYou, action, tool, atWork, knownWork }: {
+  turnOpen: boolean;
+  needsYou: boolean;
+  action?: AgentAction;
+  tool?: string;
+  atWork: boolean;
+  knownWork: boolean;
+}): LoaderState | null {
+  if (!turnOpen && !atWork) return null;
+  if (needsYou || (turnOpen && action === 'wait')) return 'waiting';
+  if (turnOpen) return isToolWaitName(tool) ? 'pending' : 'working';
+  return knownWork ? 'pending' : 'working';
 }
 
 /** The movement of a state when the caller does not say: `pending` is always the slow orbit. */
