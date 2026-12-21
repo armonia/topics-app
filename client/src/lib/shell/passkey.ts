@@ -81,7 +81,7 @@ export async function registerPasskey(send: Send): Promise<PasskeyRegisterOutcom
     if (!publicKey) return 'failed';
     const res = await send('/api/person-passkey', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify({
         credentialId: toBase64url(credential.rawId),
         publicKey: toBase64url(publicKey),
@@ -134,7 +134,7 @@ export async function passkeyHeader(
   }
 }
 
-async function isPersonOnly(res: Response): Promise<boolean> {
+export async function isPersonOnly(res: Response): Promise<boolean> {
   if (res.status !== 403) return false;
   try {
     return ((await res.clone().json()) as { code?: unknown }).code === 'person_only';

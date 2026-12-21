@@ -51,12 +51,18 @@ async function loadKey() {
 let net: Awaited<ReturnType<typeof loadNet>>;
 let key: Awaited<ReturnType<typeof loadKey>>;
 
+let reserved = true;
 function makeSpy(): typeof globalThis.fetch {
   return ((input: unknown, init?: RequestInit) => {
     const isReq = typeof input === 'object' && input !== null && 'url' in (input as object);
     const url = typeof input === 'string' ? input : String((input as { url?: string }).url ?? input);
     const headers = new Headers((init?.headers as HeadersInit | undefined) ?? (isReq ? (input as Request).headers : undefined));
     calls.push({ url, headers, method: init?.method ?? (isReq ? (input as Request).method : undefined) });
+    const write = !['GET', 'HEAD', undefined].includes((init?.method ?? (isReq ? (input as Request).method : undefined))?.toUpperCase());
+    // The server reserves the write to the person: it refuses it until the signature arrives.
+    if (write && reserved && !headers.get('X-Topics-Person-Signature')) {
+      return Promise.resolve(new Response(JSON.stringify({ code: 'person_only' }), { status: 403 }));
+    }
     return Promise.resolve(new Response('{}', { status: 200 }));
   }) as unknown as typeof globalThis.fetch;
 }
@@ -112,19 +118,21 @@ const wrappedFetch = () => w.window!.fetch as typeof fetch;
 
 /** installNetShim also enrolls the person key under Tauri: let that finish, then start the record clean. */
 async function install() {
+  reserved = false; // the key enrolment the shim starts on its own is not under test here
   net.installNetShim();
   await new Promise((r) => setTimeout(r, 0));
   calls = [];
   invokes = [];
+  reserved = true;
 }
 
 describe('the person signature on writes (Tauri)', () => {
   test('a POST with a body is signed on method, path with query and the sha256 of the body', async () => {
     await install();
     await wrappedFetch()('/api/tasks?x=1', { method: 'post', body: '{"a":"è"}', headers: { 'X-Client-Id': 'tab-1' } });
-    expect(calls[0]!.url).toBe(`${PROXY}/api/tasks?x=1`);
-    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
-    expect(calls[0]!.headers.get('X-Client-Id')).toBe('tab-1');
+    expect(calls[1]!.url).toBe(`${PROXY}/api/tasks?x=1`);
+    expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    expect(calls[1]!.headers.get('X-Client-Id')).toBe('tab-1');
     expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'POST', path: '/api/tasks?x=1', bodyHash: sha('{"a":"è"}'), reason: 'Topics: approve POST /api/tasks' } }]);
   });
 
@@ -155,11 +163,20 @@ describe('the person signature on writes (Tauri)', () => {
     await install();
     const request = new Request(`${PROXY}/api/items?z=9`, { method: 'PATCH', body: 'hello', headers: { 'X-Client-Id': 'tab-2' } });
     await wrappedFetch()(request);
-    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
-    expect(calls[0]!.headers.get('X-Client-Id')).toBe('tab-2');
+    expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    expect(calls[1]!.headers.get('X-Client-Id')).toBe('tab-2');
     expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'PATCH', path: '/api/items?z=9', bodyHash: sha('hello'), reason: 'Topics: approve PATCH /api/items' } }]);
     // The shim read a clone: the request still carries its body.
     expect(await request.text()).toBe('hello');
+  });
+
+  test('a write the server does not reserve goes out once, unsigned, with no gesture', async () => {
+    await install();
+    reserved = false;
+    await wrappedFetch()('/api/cards/1/approve', { method: 'POST', body: '{}' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
+    expect(invokes).toEqual([]);
   });
 
   test('a GET and a HEAD are not signed and never ask the shell', async () => {
@@ -177,7 +194,7 @@ describe('the person signature on writes (Tauri)', () => {
     // In a browser `window` is the global; here the shimmed fetch is handed over by hand.
     w.fetch = w.window!.fetch;
     await net.apiFetch('/api/chat/tool-response', { method: 'POST', body: '{}' });
-    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
     expect(invokes[0]!.args!.bodyHash).toBe(sha('{}'));
   });
 
@@ -200,6 +217,7 @@ describe('the person signature on writes (Tauri)', () => {
 
 describe('enrollPersonKey', () => {
   test('installNetShim under Tauri sends the public key to the server', async () => {
+    reserved = false;
     net.installNetShim();
     await new Promise((r) => setTimeout(r, 0));
     expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(true);

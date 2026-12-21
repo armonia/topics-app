@@ -55,7 +55,7 @@ describe("PERSON-SIG-06: letting a session move chats concedes, taking it back d
     const router = routes(d);
     const mark = await enter(router, "PUT", PATH, { body: { granted: true } });
     expect(mark.status).toBe(403);
-    expect(((await mark.json()) as { code: string }).code).toBe("grant_forbidden");
+    expect(((await mark.json()) as { code: string }).code).toBe("person_only");
     expect((await enter(router, "PUT", PATH, { body: { granted: true }, headers: { ...INTERFACE_MARK, ...DAEMON_TOKEN }, signed: true })).status).toBe(403);
     expect(hasMoveGrant(d, "topic:coord")).toBe(false);
     expect((await enter(router, "PUT", PATH, { body: { granted: true }, signed: true })).status).toBe(200);
