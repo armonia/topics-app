@@ -5,12 +5,12 @@
  * @covers RT-03
  */
 import { describe, test, expect } from "bun:test";
-import { hostChoice, hostPool, historyHasImage } from "./detached-turn";
+import { hostChoice, hostPool, historyHasImage, keychainTurnNeedsBun } from "./detached-turn";
 
 const textOnly = { tools: [], mcpTools: [] };
 const present = () => true;
 const noHooks = () => false;
-const rust = { TOPICS_NATIVE_HOST: "rust" };
+const rust = { TOPICS_NATIVE_HOST: "rust", TOPICS_CREDENTIALS_KEYCHAIN: "0" };
 const tool = (name: string) => ({ name }) as never;
 
 describe("which turn host runs a turn", () => {
@@ -19,7 +19,7 @@ describe("which turn host runs a turn", () => {
   });
 
   test("the flag sends a text-only turn to the Rust binary, in its own pool", () => {
-    const h = hostChoice(textOnly, { TOPICS_NATIVE_HOST: "rust", TOPICS_NATIVE_HOST_BIN: "/x/turn-host" }, present, noHooks);
+    const h = hostChoice(textOnly, { ...rust, TOPICS_NATIVE_HOST_BIN: "/x/turn-host" }, present, noHooks);
     expect(h).toEqual({ cliPath: "/x/turn-host", args: [], poolKey: "native-turn-rust" });
   });
 
@@ -58,8 +58,20 @@ describe("which turn host runs a turn", () => {
     expect(hostChoice({ tools: [tool("read_file")], mcpTools: [], history: shot }, rust, present, noHooks).poolKey).toBe("native-turn");
   });
 
+  test("on a Mac whose Keychain may own the token, a credential that would need renewing keeps the turn on Bun", () => {
+    const now = 1_000_000_000;
+    const file = (expiresAt: number) => () => JSON.stringify({ claudeAiOauth: { accessToken: "a", expiresAt } });
+    const mac = { HOME: "/h" };
+    expect(keychainTurnNeedsBun(mac, "darwin", file(now + 3_600_000), now)).toBe(false);
+    expect(keychainTurnNeedsBun(mac, "darwin", file(now + 60_000), now)).toBe(true);
+    expect(keychainTurnNeedsBun(mac, "darwin", () => { throw new Error("ENOENT"); }, now)).toBe(true);
+    expect(keychainTurnNeedsBun({ ...mac, TOPICS_CREDENTIALS_KEYCHAIN: "0" }, "darwin", file(now - 1), now)).toBe(false);
+    expect(keychainTurnNeedsBun(mac, "linux", file(now - 1), now)).toBe(false);
+    expect(hostChoice(textOnly, { TOPICS_NATIVE_HOST: "rust" }, present, noHooks, () => true).poolKey).toBe("native-turn");
+  });
+
   test("no binary on disk falls back to Bun", () => {
-    expect(hostChoice(textOnly, { TOPICS_NATIVE_HOST: "rust" }, () => false, noHooks).poolKey).toBe("native-turn");
+    expect(hostChoice(textOnly, rust, () => false, noHooks).poolKey).toBe("native-turn");
   });
 
   test("the pool key reaches the broker's pool options", () => {

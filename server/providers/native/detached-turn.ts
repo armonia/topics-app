@@ -16,7 +16,8 @@
  * would be a second copy of all that to keep honest.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
@@ -87,6 +88,32 @@ export function historyHasImage(history: readonly AgentMessage[] | undefined): b
   return false;
 }
 
+/** `REFRESH_MARGIN_MS` of `auth.ts`: a token this close to its expiry is renewed before the turn. */
+const RENEW_MARGIN_MS = 5 * 60_000;
+
+/**
+ * Would the Rust host have to renew a token the Keychain may own? On macOS the
+ * CLI keeps the live pair in the Keychain, which the Rust host does not read
+ * (and therefore does not renew there: rotating a mirrored file copy would log
+ * the CLI out). A turn whose file credential is missing or near its expiry goes
+ * to Bun, which reads the Keychain first. Off the Mac, or with
+ * `TOPICS_CREDENTIALS_KEYCHAIN=0`, the file is the store and Rust renews it.
+ */
+export function keychainTurnNeedsBun(
+  env: Record<string, string | undefined>,
+  platform: string = process.platform,
+  readFile: (path: string) => string = (p) => readFileSync(p, "utf8"),
+  now: number = Date.now(),
+): boolean {
+  if (platform !== "darwin" || env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return false;
+  try {
+    const doc = JSON.parse(readFile(join(env.HOME || homedir(), ".claude", ".credentials.json"))) as { claudeAiOauth?: { expiresAt?: unknown } };
+    return !(Number(doc.claudeAiOauth?.expiresAt) - now > RENEW_MARGIN_MS);
+  } catch {
+    return true;
+  }
+}
+
 /**
  * WHICH HOST RUNS A TURN (card 735db2e7). `TOPICS_NATIVE_HOST=rust` opts in to
  * the Rust host (`native/turn-host`), whose binary is `TOPICS_NATIVE_HOST_BIN`
@@ -96,8 +123,8 @@ export function historyHasImage(history: readonly AgentMessage[] | undefined): b
  * image in the history. Compaction, the full-context recovery and the OAuth
  * renewal are ported (card 4c25b5b8), so a long conversation or an expiring
  * token no longer keeps a turn on Bun. Still on Bun: the prompt-cache marks,
- * `bash` and the other tools, images, the Keychain-only credential, and no
- * binary on disk. The Rust hosts pool under their own key, so the two kinds
+ * `bash` and the other tools, images, a Mac turn whose file credential would
+ * need renewing (`keychainTurnNeedsBun`), and no binary on disk. The Rust hosts pool under their own key, so the two kinds
  * never share a process.
  */
 export function hostChoice(
@@ -105,6 +132,7 @@ export function hostChoice(
   env: Record<string, string | undefined> = process.env,
   exists: (path: string) => boolean = existsSync,
   hooks: (env: Record<string, string | undefined>) => boolean = hooksDeclared,
+  keychain: (env: Record<string, string | undefined>) => boolean = keychainTurnNeedsBun,
 ): { cliPath: string; args: string[]; poolKey: string } {
   const bun = { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
   if (env.TOPICS_NATIVE_HOST !== "rust") return bun;
@@ -113,6 +141,7 @@ export function hostChoice(
   if (spec.policy || spec.topics || spec.delegation) return bun;
   if (historyHasImage(spec.history)) return bun;
   if (hooks(env)) return bun;
+  if (keychain(env)) return bun;
   const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
   return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;
 }

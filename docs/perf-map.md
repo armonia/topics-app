@@ -1197,7 +1197,8 @@ turn on Bun.
 - `native/turn-host/src/auth.rs`: both credential files (Claude Code, jcode),
   the five-minute margin, `<file>.lock` with O_EXCL, 30 s stale, 20 s wait, the
   re-read after the lock, atomic write 0600, the unsaved-pair memory.
-- `hostChoice` keeps on Bun only a history that carries an image, besides what
+- `hostChoice` keeps on Bun a history that carries an image and, on a Mac with
+  the Keychain in use, a turn whose file token would need renewing, besides what
   it already kept there. 43 unit tests, clippy clean with `-D warnings`.
 
 **Measure on macOS, 200 agents alive, each after a tool round.**
@@ -1223,6 +1224,8 @@ served by `turn-host`.
 **Still not ported (a turn that needs any of these stays on Bun).** `bash`,
 `grep`, `glob`, `web_fetch` and the Topics tools; images (budget, per-image
 count, strip after a 413); the prompt-cache marks; history repair; lifecycle
-hooks; the MCP fleet; the Keychain read (a Keychain-only credential is not seen;
-a renewal from the file copy can rotate a pair the CLI keeps in the Keychain);
+hooks; the MCP fleet; the Keychain read (so on macOS the Rust host renews only
+with `TOPICS_CREDENTIALS_KEYCHAIN=0`, and `keychainTurnNeedsBun` sends a Mac turn
+whose file token is missing or near expiry to Bun: rotating a file copy that
+mirrors the Keychain would log the CLI out);
 resuming a round cut by `max_tokens`; account switching on a spent plan.
