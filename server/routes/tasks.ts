@@ -18,6 +18,7 @@
  * tasks on the project it named/owns (no cross-project IDOR).
  */
 import { existsSync } from "node:fs";
+import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
 import { basename } from "node:path";
 import { homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
@@ -102,6 +103,7 @@ import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support"; import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { WaitRefused } from "../mail/waits/store";
 import { parseRequires } from "../services/machine-capabilities";
+import { mapLimit } from "../lib/map-limit";
 
 /** The mirror-card sign is reserved: only the node-run handoff may mint it, never a caller-chosen key. */
 function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { error: string; code: string } | null {
@@ -167,6 +169,8 @@ const AGENT_COMMENT_MAX_CHARS = 600;
 
 /** `/api/all-boards/publish-status` answers from here for a short while; a publish empties it. */
 const PUBLISH_STATUS_TTL_MS = 30_000;
+/** Projects whose git state is read at once: each one spawns up to twenty git processes. */
+const PUBLISH_STATUS_CONCURRENCY = 3;
 let publishStatusCache: { key: string; until: number; body: { projects: unknown[] } } | null = null;
 
 
@@ -580,7 +584,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const cacheKey = dirs.join("\n");
       const hit = publishStatusCache;
       if (hit && hit.key === cacheKey && hit.until > Date.now()) return json(hit.body);
-      const projects = (await Promise.all(dirs.map(async (path) => {
+      const projects = (await mapLimit(dirs, PUBLISH_STATUS_CONCURRENCY, async (path) => {
         const branch = (await runGitCap(path, ["symbolic-ref", "--short", "HEAD"])).out.trim();
         const remotes = (await runGitCap(path, ["remote"])).out.trim();
         if (!branch || !remotes) return null; // detached HEAD or no remote → not publishable
@@ -601,7 +605,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           });
         }
         return { projectId: projectIdForPath(path), name: basename(path), branch, ahead: Number.isFinite(ahead) ? ahead : 0, commits };
-      }))).filter((p): p is NonNullable<typeof p> => !!p);
+      })).filter((p): p is NonNullable<typeof p> => !!p);
       publishStatusCache = { key: cacheKey, until: Date.now() + PUBLISH_STATUS_TTL_MS, body: { projects } };
       return json({ projects });
     }
@@ -1512,8 +1516,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         return json({ error: "'reason' (string) is required", code: "invalid_input" }, 400);
       }
       // Same project guard as every other agent write: only defer a task on this session's board.
-      const owned = svc.get(deferRoute.taskId, { projectId: sess.projectId })?.task;
+      const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
+      const owned = ownedRow?.task;
       if (!owned) return json({ error: "task not found", code: "not_found" }, 404);
+      if (isMergeWaitAfterFailedLand(ownedRow.comments ?? [], body.reason)) {
+        return json({ error: MERGE_WAIT_REFUSED, code: "merge_wait_after_failed_land" }, 409);
+      }
       const minutes = typeof body?.minutes === "number" && Number.isFinite(body.minutes) ? body.minutes : undefined;
       // Only the explicit field makes a block on another card; free text in `reason` never does.
       const untilTaskId = typeof body?.until_task_id === "string" && body.until_task_id.trim() ? body.until_task_id.trim() : undefined;

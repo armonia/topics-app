@@ -287,7 +287,11 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
    */
   function startWatch(intervalMs = 5_000): () => void {
     const timer = setInterval(() => {
-      for (const row of runningSubagents(getDatabase())) {
+      // A tick that lands while the database is closed (shutdown, or a test that
+      // closed it) has nothing to settle: skip it instead of throwing from a timer.
+      let rows: ReturnType<typeof runningSubagents>;
+      try { rows = runningSubagents(getDatabase()); } catch { return; }
+      for (const row of rows) {
         if (row.remoteMachineId && row.remoteRunId) settleIfDone(row).catch(() => {});
       }
     }, intervalMs);

@@ -6,15 +6,15 @@
  * acting alone would skip a review or grant itself a permission, the desktop
  * app signs the request with an Ed25519 private key that lives in the system
  * keychain and that only the app reads. The server keeps the PUBLIC half only
- * (`person-key-store.ts` says where, and why macOS has no registration door).
+ * (`person-key-store.ts` says where).
  *
  * A request is the person's when it carries no agent credential AND comes
  * through one of the channels an agent does not hold:
  *   - the server itself (`internalRequest`: the digest replies, the board's own calls);
  *   - a paired device of the owner (its cookie, not a screen, a node or a guest);
  *   - the app, with a valid signature;
- *   - anyone, while no key was ever registered (compat; once one was seen it is pinned and its loss refuses), unless
- *     `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
+ *   - anyone, while no key is registered, but only off macOS and unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`
+ *     (`noKeyRefuses` says why macOS has no such regime).
  *
  * Signature v2 covers method, path with query, the body's digest, a time and a
  * nonce usable once, so a header copied off one request signs nothing else.
@@ -25,7 +25,11 @@ import { topicsHome } from "../services/daemon-state";
 import { isInternalRequest } from "./abort-cause";
 import { readSessionCookie } from "./device-auth";
 import { resolveIdentity } from "./identity";
-import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, readPinnedKey, toPublicKey, writePinnedKey } from "./person-key-store";
+import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
+import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
+import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
+import { PASSKEY_HEADER, passkeyAssertionIsValid } from "./person-passkey";
+import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -44,7 +48,11 @@ function signedPayload(method: string, target: string, bodyDigest: string, ts: s
 const sha256Hex = (bytes: ArrayBuffer | Uint8Array): string => createHash("sha256").update(new Uint8Array(bytes as ArrayBuffer)).digest("hex");
 
 function checkSignature(key: KeyObject, payload: string, signatureBase64: string): boolean {
-  try { return verify(null, Buffer.from(payload), key, Buffer.from(signatureBase64, "base64")); } catch { return false; }
+  try {
+    // P-256 (Secure Enclave) signs the SHA-256 of the payload, DER encoded; Ed25519 signs the payload itself.
+    const algorithm = key.asymmetricKeyType === "ec" ? "sha256" : null;
+    return verify(algorithm, Buffer.from(payload), key, Buffer.from(signatureBase64, "base64"));
+  } catch { return false; }
 }
 
 /**
@@ -63,6 +71,14 @@ export function rememberRequestBody(req: Request): Promise<string | null> {
   return digest;
 }
 
+/** Records a nonce as used, with no await before the write; false when it was already seen. */
+function consumeNonce(nonce: string, now: number): boolean {
+  if (usedNonces.has(nonce)) return false;
+  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
+  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
+  return true;
+}
+
 async function signatureIsValid(req: Request, key: KeyObject, now: number): Promise<boolean> {
   const header = req.headers.get(PERSON_SIGNATURE_HEADER)?.trim();
   if (!header) return false;
@@ -77,14 +93,11 @@ async function signatureIsValid(req: Request, key: KeyObject, now: number): Prom
   const url = new URL(req.url);
   if (!checkSignature(key, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), signature)) return false;
   // Consumed only by a VALID signature, and with no await between the check and the write.
-  if (usedNonces.has(nonce)) return false;
-  for (const [seen, until] of usedNonces) if (until <= now) usedNonces.delete(seen);
-  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
-  return true;
+  return consumeNonce(nonce, now);
 }
 
 /** A request from a device the owner paired: its cookie names a live device that is not a screen, a node or a guest. */
-function isPairedOwnerDevice(req: Request, db: Database | null | undefined): boolean {
+export function isPairedOwnerDevice(req: Request, db: Database | null | undefined): boolean {
   if (!db || !readSessionCookie(req.headers.get("cookie"))) return false;
   try {
     const identity = resolveIdentity(db, req.headers.get("cookie"), false);
@@ -92,16 +105,38 @@ function isPairedOwnerDevice(req: Request, db: Database | null | undefined): boo
   } catch { return false; }
 }
 
+/** A passkey assertion on this request (the PWA on a phone): same payload, same nonce store as the Mac key. */
+async function passkeyIsValid(req: Request, now: number): Promise<boolean> {
+  const header = req.headers.get(PASSKEY_HEADER)?.trim();
+  if (!header) return false;
+  const [tsText, nonce] = header.split(".");
+  if (!tsText || !nonce || !/^\d{1,16}$/.test(tsText) || !NONCE_SHAPE.test(nonce)) return false;
+  const digest = await rememberRequestBody(req);
+  if (digest === null) return false;
+  const url = new URL(req.url);
+  const verdict = passkeyAssertionIsValid(header, signedPayload(req.method, url.pathname + url.search, digest, tsText, nonce), Number(tsText), now);
+  return verdict !== null && consumeNonce(nonce, now);
+}
+
 async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {
   if (resolveRequestSigner(req, db, home).kind !== "human") return false;
-  if (isInternalRequest(req) || isPairedOwnerDevice(req, db)) return true;
+  // Behind the root anchor a cookie proves nothing (the devices table is the user's to write): the phone signs.
+  if (isInternalRequest(req) || (rootAnchorPath() === null && isPairedOwnerDevice(req, db))) return true;
+  if (await passkeyIsValid(req, now)) return true;
   const registered = await currentPersonKey(home);
-  // Fail closed once a key was trusted: an emptied or swapped keychain item is not the compat door.
-  const pinned = readPinnedKey(home);
-  if (!registered) return !pinned && process.env.TOPICS_REQUIRE_PERSON_SIGNATURE !== "1";
-  if (pinned && pinned !== registered.raw) return false;
-  if (!pinned) writePinnedKey(home, registered.raw);
+  if (!registered) return !noKeyRefuses();
   return signatureIsValid(req, registered.key, now);
+}
+
+/**
+ * Without a registered key, are the reserved actions refused? Always behind the root anchor (macOS): there
+ * "no key" is either a fresh install (the app registers one) or a deleted file (an attack), and neither may
+ * open the door, whatever the environment says. Elsewhere the old compat door stays unless
+ * `TOPICS_REQUIRE_PERSON_SIGNATURE=1`.
+ */
+function noKeyRefuses(): boolean {
+  if (rootAnchorPath() !== null) return true;
+  return process.env.TOPICS_REQUIRE_PERSON_SIGNATURE === "1";
 }
 
 /** One verdict per request: a second look would find the nonce already spent. */
@@ -120,52 +155,80 @@ export function isVerifiedPerson(req: Request, db: Database | null | undefined, 
   return verdict;
 }
 
+/**
+ * Is this request the person's by the interface alone (no agent credential, no signature)? For the oks on
+ * cards: the board closes them under its own name and an ok from the person's screens asks for nothing more
+ * (card b08e24b5). Actions that widen the agents' permissions never use this: they use `isVerifiedPerson`.
+ */
+export function isPersonByInterface(req: Request, db: Database | null | undefined, home: string = topicsHome()): boolean {
+  return resolveRequestSigner(req, db, home).kind === "human";
+}
+
 /** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
 const PERSON_ONLY_CODE = "person_only";
-export function personOnlyBody(what: string): { error: string; code: string } {
-  return { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+export function personOnlyBody(what: string): { error: string; code: string; link?: string } {
+  // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the relay's
+  // address when the installation has one, nothing otherwise (no address is ever written in the code).
+  const link = leggiRelayUrl(process.env) ?? undefined;
+  const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+  return link ? { ...body, error: `${body.error}. From a phone, open ${link} and approve it with the passkey`, link } : body;
 }
 
 export type EnrollOutcome = { ok: true; replaced: boolean } | { ok: false; status: number; error: string };
 
-/** Registers the app's public key where the server has a door at all: first one wins, a change needs the current key's signature. */
-export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
-  const store = personKeyStore(home);
-  if (!store.write) return adoptKeychainKey(home, publicKey, replaceSignature);
-  if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 raw bytes in base64" };
-  const next = publicKey.trim();
-  const current = await currentPersonKey(home);
-  if (current && current.raw === next) return { ok: true, replaced: false };
-  if (current) {
-    if (typeof replaceSignature !== "string" || !checkSignature(current.key, `enroll\n${next}`, replaceSignature)) {
-      return { ok: false, status: 403, error: "a key is already enrolled: replacing it needs a signature by the current one" };
-    }
-  }
-  try { store.write(next, !!current); } catch { return { ok: false, status: 409, error: "a key was registered a moment ago: retry" }; }
-  observePersonKey(next);
-  writePinnedKey(home, next);
-  return { ok: true, replaced: !!current };
+/** Signature of a replacement: `<ts>.<nonce>.<signature>` over `enroll\n<new key>\n<ts>\n<nonce>`, once and within the window. */
+function replaceSignatureIsValid(current: KeyObject, next: string, header: unknown, now: number): boolean {
+  if (typeof header !== "string") return false;
+  const parts = header.split(".");
+  if (parts.length !== 3) return false;
+  const [tsText, nonce, signature] = parts as [string, string, string];
+  if (!/^\d{1,16}$/.test(tsText) || !NONCE_SHAPE.test(nonce) || !signature) return false;
+  if (Math.abs(now - Number(tsText)) > SIGNATURE_WINDOW_MS || usedNonces.has(nonce)) return false;
+  if (!checkSignature(current, `enroll\n${next}\n${tsText}\n${nonce}`, signature)) return false;
+  usedNonces.set(nonce, now + 2 * SIGNATURE_WINDOW_MS);
+  return true;
 }
 
 /**
- * macOS: the app registers in the keychain, the server never writes it. The one thing it accepts is the
- * app asking to trust the key now in the keychain in place of the pinned one, proven by the pinned key's signature.
+ * Registers the app's public key. The same key again is a no-op. A different key needs the current key's
+ * signature over `enroll\n<new key>\n<ts>\n<nonce>` (a gesture, once) or the person's approval of its
+ * fingerprint: from the paired phone behind the root anchor (macOS, `person-key-approval.ts`), from a code on
+ * the owner's verified channel elsewhere. The first key needs the same, so a process that deleted the file
+ * cannot enrol its own. Behind the anchor, with no approval, the phone is told and the answer is 403.
  */
-async function adoptKeychainKey(home: string, publicKey: unknown, replaceSignature: unknown): Promise<EnrollOutcome> {
-  const refuse: EnrollOutcome = { ok: false, status: 409, error: "on macOS the app registers its key in the system keychain" };
-  const pinned = readPinnedKey(home);
-  const pinnedKey = pinned ? toPublicKey(pinned) : null;
-  if (!pinned || !pinnedKey || typeof publicKey !== "string" || typeof replaceSignature !== "string") return refuse;
+export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown, code?: unknown, now: number = Date.now()): Promise<EnrollOutcome> {
+  if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 (Ed25519) or 64 (P-256) raw bytes in base64" };
   const next = publicKey.trim();
+  const anchored = rootAnchorPath() !== null;
+  // Behind the root anchor only the Secure Enclave curve counts: a 32-byte Ed25519 key is a software key.
+  if (anchored && Buffer.from(next, "base64").length !== 64) return { ok: false, status: 400, error: "on this system the key must be a P-256 key (64 raw bytes) from the Secure Enclave" };
   const current = await currentPersonKey(home);
-  if (!current || current.raw !== next || next === pinned) return refuse;
-  if (!checkSignature(pinnedKey, `enroll\n${next}`, replaceSignature)) return { ok: false, status: 403, error: "replacing the trusted key needs a signature by the current one" };
-  writePinnedKey(home, next);
-  return { ok: true, replaced: true };
+  if (current && current.raw === next) return { ok: true, replaced: false };
+  const signed = !!current && replaceSignatureIsValid(current.key, next, replaceSignature, now);
+  if (!signed) {
+    if (anchored) {
+      const fingerprint = keyFingerprint(next);
+      if (!consumePersonKeyApproval(fingerprint, now)) {
+        if (mayAnnounceEnrollRequest(now)) announceEnrollRequest(fingerprint);
+        return { ok: false, status: 403, error: `the key ${fingerprint} needs the approval of the person on the paired phone` };
+      }
+    } else {
+      const needsCode = !!current || codeChannelConfigured();
+      if (needsCode && !consumePersonKeyCode(code)) {
+        return { ok: false, status: 403, error: current
+          ? "a key is already enrolled: replacing it needs a signature by the current one or a code from the verified channel"
+          : "enrolling a key needs the code sent on the verified channel" };
+      }
+    }
+  }
+  // The root anchor writes only if the person confirms the administrator prompt: an agent cannot.
+  try { await personKeyStore(home).write(next, !!current); } catch { return { ok: false, status: anchored ? 403 : 409, error: anchored ? "the key was not installed: it needs the person at the administrator prompt" : "a key was registered a moment ago: retry" }; }
+  observePersonKey(next);
+  return { ok: true, replaced: !!current };
 }
 
 /** What the app may know about the registered key: whether there is one and its fingerprint, never the key. */
-export async function personKeyStatus(home: string): Promise<{ enrolled: boolean; fingerprint: string | null }> {
+export async function personKeyStatus(home: string): Promise<{ enrolled: boolean; fingerprint: string | null; codeChannel: boolean }> {
   const current = await currentPersonKey(home);
-  return { enrolled: !!current, fingerprint: current ? keyFingerprint(current.raw) : null };
+  return { enrolled: !!current, fingerprint: current ? keyFingerprint(current.raw) : null, codeChannel: codeChannelConfigured() };
 }

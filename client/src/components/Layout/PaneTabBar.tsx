@@ -1,4 +1,3 @@
-import { markDraftTouched } from '../../state/draftPane';
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
@@ -74,6 +73,12 @@ const TAB_W_BROWSER = 200;
 /** ...and the width of the ACTIVE browser tab, the one that is showing the
  *  address. The extra 100px are the address bar this pane no longer draws. */
 const TAB_W_BROWSER_ACTIVE = 300;
+/** ...and the width of a BOARD tab: its slot holds up to three numbers (needs
+ *  you, working, pending: `WorkCountChips`), about 68px, which the 150px tab
+ *  only fits by clipping the third. Fixed by type, never by content, for the
+ *  same reason as the others. */
+const TAB_W_BOARD = 190;
+const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanban';
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
@@ -82,7 +87,7 @@ const DENSE_TAB_MENU_MIN_WIDTH = 96;
  *  than the row (25/11, the owner: "the tab in the top bar should be bigger,
  *  now it is tiny"). */
 function titleTabStyle(type: string): React.CSSProperties {
-  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : TAB_W;
+  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : isBoardTab(type) ? TAB_W_BOARD : TAB_W;
   // `width` and not `minWidth`: the width is the bar's content, so the bar
   // asks the row for it, and in a cell narrower than that the bar (min-w-0)
   // gets less, the 100% cap becomes definite and the tab shrinks and
@@ -506,7 +511,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : TAB_W,
+      : isBoardTab(pane.type) ? TAB_W_BOARD : TAB_W,
     active: pane.id === activePaneId,
   })), [panes, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
@@ -1470,7 +1475,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // that buys is `resolveEntryScope`'s answer, upstream.
             onDoubleClick={(e) => {
               if (!fromThisTab(e)) return;
-              markDraftTouched(pane.id);
               if (pane.preview) { onPinPane?.(pane.id); return; }
               if (zoomAvailableFor(pane.id)) onToggleZoom?.(pane.id, e.altKey ? 'cell' : 'derived');
             }}

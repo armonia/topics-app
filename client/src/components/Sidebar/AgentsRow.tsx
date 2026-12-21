@@ -19,7 +19,7 @@ export function AgentsRow({ open, focused = false, onClose }: { open: boolean; f
   const tr = useT();
   const groups = useAgentGroups();
   if (groups.length === 0) return null;
-  const { working, waiting } = agentTotals(groups);
+  const { working, pending, waiting } = agentTotals(groups);
   return (
     <DoorRow
       paneId="__agents__"
@@ -38,7 +38,10 @@ export function AgentsRow({ open, focused = false, onClose }: { open: boolean; f
       {/* The state in words, as the row said it on main: under the name in a tile. */}
       <span data-testid="sidebar-agents-tail" className={`${NAV_TILE_DETAIL} text-mini tabular-nums`}>
         {working > 0 ? <span className={STATUS_INK.working}>{tr('agents.working', { n: working })}</span> : null}
-        {working > 0 && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
+        {working > 0 && pending > 0 ? <span className="text-app-text-muted"> · </span> : null}
+        {/* The ones that wait on their own work: their own words, in indigo. */}
+        {pending > 0 ? <span className={STATUS_INK.pending}>{tr('agents.pending', { n: pending })}</span> : null}
+        {(working > 0 || pending > 0) && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
         {waiting > 0 ? (
           <span className={`inline-flex items-center gap-1 ${STATUS_INK.wait}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT.wait}`} aria-hidden="true" />

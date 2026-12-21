@@ -11,10 +11,10 @@ import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { requestHistoryCompletion } from '../../state/historyCompleteness';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarker } from '../../types';
 import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat';
-import { uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
+import { chatApi, uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
 import { composerMayTakeFocus } from './composerFocus';
-import { markDraftTouched, setDraftDirty } from '../../state/draftPane';
+import { forgetProjectNewChat, isProjectNewChat, setDraftDirty } from '../../state/draftPane';
 import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
 import { takePendingFirstSend } from '../../state/pendingFirstSend';
@@ -38,8 +38,11 @@ import { useComposerPicks } from './useComposerPicks';
 import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
-import { GoalBar } from './GoalBar';
-import { OpenQuestionsBar } from './OpenQuestionsBar';
+import { GoalBar, GoalBarHiddenChip } from './GoalBar';
+import { useGoalBarPrefs } from './goalBarPrefs';
+import { QuestionsDeck } from './QuestionsDeck';
+import { DeckAskContext } from './deckAskContext';
+import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
@@ -297,7 +300,7 @@ function ChatPaneComponent({
   // salvato, cioè su una bozza con un'immagine incollata dentro e nient'altro
   // che sembrerebbe vuota. Il registro lo svuota chi chiude o promuove.
   useEffect(() => {
-    if (!topic.id.startsWith('draft:')) return;
+    if (!topic.id.startsWith('draft:') && !isProjectNewChat(topic.id)) return;
     setDraftDirty(
       topic.id,
       message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0 || mentionedFiles.length > 0,
@@ -461,9 +464,16 @@ function ChatPaneComponent({
   // non si sveglia piu' — ed e' il punto — quindi l'aggiornamento deve arrivare
   // qui per iscrizione, o la chat resterebbe ferma.
   const currentMessages = useSessionMessages(topic.sessionKey, getSessionMessages);
+  // The first message makes a project's new chat a real chat: from here on it
+  // is no longer subject to the "one empty new chat" rule (`state/draftPane.ts`).
+  useEffect(() => {
+    if (currentMessages.length > 0 && isProjectNewChat(topic.id)) forgetProjectNewChat(topic.id);
+  }, [topic.id, currentMessages.length]);
   // Sticky current-todo strip (CHAT-TODO-01): mirror the latest TodoWrite above
   // the composer so the plan stays visible while typing.
   const latestTodo = useMemo(() => selectLatestTodo(currentMessages), [currentMessages]);
+  // Hidden strip and open steps, remembered per topic on this device.
+  const goalBarPrefs = useGoalBarPrefs(topic.id);
   // 3.4 — l'obiettivo della topic. Quando c'è, è LUI la superficie del piano:
   // vedi l'intestazione di GoalBar per il perché non convivono.
   // The registry-backed coordinator intentionally has no per-topic goal or
@@ -477,6 +487,7 @@ function ChatPaneComponent({
     stopLoop: stopGoalLoop,
   } = useGoal(isGlobalOrchestrator ? null : topic.id, onWSMessage);
   const { questions: openQuestions } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const deckAsk = useMemo(() => findDeckAsk(currentMessages), [currentMessages]);
   const currentMarkers = getCompactionMarkers?.(topic.sessionKey);
 
   // Subscribed to THIS session's flags: a turn starting or ending in another
@@ -1097,9 +1108,14 @@ function ChatPaneComponent({
    */
   const strips = (
     <>
-      {!isGlobalOrchestrator && goal ? (
+      {!isGlobalOrchestrator && goal && goalBarPrefs.hidden ? (
+        <GoalBarHiddenChip onShow={() => goalBarPrefs.setHidden(false)} />
+      ) : !isGlobalOrchestrator && goal ? (
         <GoalBar
           goal={goal}
+          expanded={goalBarPrefs.expanded}
+          onExpandedChange={goalBarPrefs.setExpanded}
+          onHide={() => goalBarPrefs.setHidden(true)}
           fallback={latestTodo ?? undefined}
           onClose={(status) => { void handleGoalClose(status); }}
           onEdit={handleGoalEdit}
@@ -1110,11 +1126,12 @@ function ChatPaneComponent({
         latestTodo && <TodoStrip snapshot={latestTodo} />
       )}
       {!isGlobalOrchestrator && (
-        <OpenQuestionsBar
+        <QuestionsDeck
           questions={openQuestions}
+          blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
             // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the question closes only once it went.
-            const sent = await answerOpenQuestion(q, topic.sessionKey, answer, (v) => tr('openQuestion.answer', v), sendMessage);
+            const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
             if (!sent) {
               toast.error(tr('openQuestion.failed'));
               throw new Error('not sent');
@@ -1152,11 +1169,6 @@ function ChatPaneComponent({
       className={`relative flex flex-col min-w-0 min-h-0 chrome-passthrough-y flex-1 w-full max-w-full${swapFreeze ? ' swap-ice-ring' : ''}`}
       data-swap-frozen={swapFreeze ? 'true' : undefined}
       style={browserInset ? { paddingRight: `${browserInset}px` } : undefined}
-      // Un clic QUALUNQUE dentro la pane la rende tua: da lì in poi una chat
-      // nuova non si richiude più da sola. In cattura, perché deve valere anche
-      // per i clic che un figlio si tiene per sé. Vedi `state/draftPane.ts`.
-      onPointerDownCapture={() => markDraftTouched(topic.id)}
-      onKeyDownCapture={() => markDraftTouched(topic.id)}
     >
       {ownsBrowserWindow && hasTopicBrowserWindow(browserWindow) && (
         <Suspense fallback={null}>
@@ -1229,7 +1241,9 @@ function ChatPaneComponent({
       />
       <TaskWorkFoldContext.Provider value={foldTaskWork}>
       <ChatTopicContext.Provider value={topic.id}>
+      <DeckAskContext.Provider value={deckAsk?.toolCallId ?? null}>
       <MessageList isMobile={isMobile} topic={topic} currentMessages={currentMessages} compactionMarkers={currentMarkers} currentLoading={currentLoading} currentStreaming={currentStreaming} copiedMsgId={copiedMsgId} fileDragOver={fileDragOver} chatContainerRef={chatContainerRef} messagesEndRef={messagesEndRef} onReply={setReplyingTo} onCopy={handleCopyMessage} onTogglePin={handleTogglePin} onFileDragOver={handleFileDragOver} onFileDragLeave={handleFileDragLeave} onFileDrop={handleFileDrop} onPlanDecision={handlePlanDecision} onRemember={isGlobalOrchestrator ? undefined : handleRememberMessage} onEdit={!isGlobalOrchestrator && editMessage ? handleEditMessage : undefined} onRegenerate={!isGlobalOrchestrator && regenerateMessage && !currentStreaming ? handleRegenerateMessage : undefined} onFork={canFork ? handleFork : undefined} onDeleteMessage={!isGlobalOrchestrator && deleteMessage && !currentStreaming ? handleDeleteMessage : undefined} onSwitchBranch={!isGlobalOrchestrator && switchBranch ? handleSwitchBranch : undefined} onMessage={onWSMessage} onRetry={handleRetry} inputAreaHeight={inputAreaHeight} composerResizeRef={composerResizeRef} composerCentered={composerCentered} bornFromDraft={bornFromDraft} initialScrollOffset={initialScrollOffset} onScrollOffsetChange={handleScrollOffsetChange} queuedTurns={messageQueue} onUpdateQueued={handleUpdateQueueItem} onRemoveQueued={handleRemoveQueueItem} onClearQueue={handleClearQueue} onSendQueueNow={handleSendQueueNow} queueBusy={currentStreaming} footerStrips={stripsInTranscript ? strips : null} />
+      </DeckAskContext.Provider>
       </ChatTopicContext.Provider>
       </TaskWorkFoldContext.Provider>
       {/* The composer docks at the bottom with only its natural margin — no

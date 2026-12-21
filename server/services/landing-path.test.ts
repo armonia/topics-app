@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { findStalledCards, landingPathReport, rank } from "./landing-path";
+import { findStalledCards, landingPathReport, lastApprovalAt, rank } from "./landing-path";
 
 const T0 = Date.parse("2026-12-10T10:00:00Z");
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -56,5 +56,21 @@ describe("findStalledCards", () => {
     db.run("INSERT INTO tasks (id, project_id, stage, land_intent, land_intent_at, human_ask) VALUES ('r', 'p', 'ci', 'auto', ?, 'x')", [at(0)]);
     db.run("INSERT INTO tasks (id, project_id, stage, land_intent, land_intent_at) VALUES ('n', 'p', NULL, 'auto', ?)", [at(0)]);
     expect(findStalledCards(db, T0 + 600 * 60_000, () => true)).toEqual([]);
+  });
+});
+
+describe("lastApprovalAt", () => {
+  test("no event is null, the newest approval wins, an entered mark does not count", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE activity_log (id TEXT, timestamp TEXT, category TEXT, title TEXT, entity_type TEXT, entity_id TEXT)");
+    const put = (id: string, title: string, min: number) =>
+      db.run("INSERT INTO activity_log VALUES (?, ?, 'landing-path', ?, 'task', ?)", [crypto.randomUUID(), at(min), title, id]);
+    expect(lastApprovalAt(db, "a")).toBeNull();
+    put("a", "entered", 30);
+    expect(lastApprovalAt(db, "a")).toBeNull();
+    put("a", "approved", 5);
+    put("a", "approved", 12);
+    put("b", "approved", 99);
+    expect(lastApprovalAt(db, "a")).toBe(at(12));
   });
 });

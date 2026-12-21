@@ -106,7 +106,7 @@ export async function callSpawnAgent(
 
 export async function callSendToAgent(
   args: ParsedArgs,
-  toolArgs: { agent_id?: unknown; input?: unknown },
+  toolArgs: { agent_id?: unknown; input?: unknown; raise_cap?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.agent_id !== "string" || !toolArgs.agent_id) {
@@ -116,7 +116,7 @@ export async function callSendToAgent(
     throw new Error("send_to_agent: 'input' (string) is required");
   }
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/agents/${encodeURIComponent(toolArgs.agent_id)}/send`;
-  const res = await httpJson<{ ok?: boolean; dropped?: boolean; resumed?: boolean; wakes?: string; held?: boolean }>(args, "POST", path, { input: toolArgs.input }, fetchImpl);
+  const res = await httpJson<{ ok?: boolean; dropped?: boolean; resumed?: boolean; wakes?: string; held?: boolean }>(args, "POST", path, { input: toolArgs.input, ...(toolArgs.raise_cap === true ? { raiseCap: true } : {}) }, fetchImpl);
   // The project is paused (quota brake): the server keeps the message and sends it on "Continua".
   if (res?.held === true) {
     return `held for ${toolArgs.agent_id}: the project is paused, so the message is held in memory and goes out by itself when it is resumed, as long as the server stays up. If it did not go out after the resume, send it again`;

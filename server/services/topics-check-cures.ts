@@ -339,8 +339,25 @@ export function createCures(deps: CureDeps) {
     return { outcome: "opened", cardId: card.id };
   }
 
+  /**
+   * The cure card of a red performance voice: one card per key, straight into Todo (it touches the product in use).
+   * The fingerprint is the key, so a voice that comes back reopens its card; the day's cap counts it like any other.
+   */
+  function openPerf(inv: InvestigationSettings, f: { key: string; title: string; body: string }): { outcome: "opened" | "capped" | "off"; cardId: string | null } {
+    if (!inv.boardId) return { outcome: "off", cardId: null };
+    const day = today();
+    const fingerprint = `${INVESTIGATION_KEY}${f.key}`;
+    const gate = gateAutomationCard(svc, { projectId: inv.boardId, text: f.title, description: f.body, createdBy: INVESTIGATION_CREATOR, fingerprint });
+    if (gate.kind === "merged") return { outcome: "opened", cardId: gate.task.id };
+    if (openedToday(inv.boardId, day) >= inv.perDay) return { outcome: "capped", cardId: null };
+    const card = svc.create({ projectId: inv.boardId, status: "todo", idempotencyKey: `${INVESTIGATION_KEY}${day}:${f.key}`, text: f.title, description: f.body, createdBy: INVESTIGATION_CREATOR, fingerprint });
+    deps.emit(card);
+    return { outcome: "opened", cardId: card.id };
+  }
+
   return {
     openDaily,
+    openPerf,
     /** One round over the last sample. A failure on one problem never stops the others. */
     run(sample: Sample, t: Thresholds, inv: InvestigationSettings): CureReport[] {
       // First the silent machines leave the chosen ones: the per-card cures below then see the board as it is now.

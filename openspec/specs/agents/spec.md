@@ -268,7 +268,7 @@ of it:
 
 - **While the parent's turn is in flight** (409), the result SHALL wait for
   that turn to end.
-- **Results arriving within 2 s** of one another SHALL wake the parent once.
+- **Completed results** SHALL wait for a quiet stretch of 3 minutes without a new one (never more than 15 minutes after the first) and wake the parent once. A failed or unfinished result, or one that ends with a question, goes after 2 s and takes the waiting ones with it. A calm result that names a card whose outcome the chat is about to receive (still queued, or delivered less than 3 minutes ago) SHALL add no turn of its own: it lands as a row.
 - **The child's text is untrusted data.** It SHALL be wrapped in a
   `<subagent-result agent="…" status="…">` envelope with control tags
   neutralised (`<` becomes `<\`).
@@ -291,9 +291,9 @@ is dropped.
 - **THEN** no second turn SHALL start while the first is open
 - **AND** the result SHALL be sent when that turn ends
 
-#### Scenario: two children finishing together wake the parent once
-- **GIVEN** two children of one idle parent whose turns end 1 s apart
-- **THEN** one wake SHALL carry both results
+#### Scenario: children finishing close together wake the parent once
+- **GIVEN** five children of one idle parent whose turns end 60 s apart
+- **THEN** one wake SHALL carry all the results
 
 #### Scenario: a board card that ended its turn on a working child waits for it
 - **GIVEN** a dispatched card whose agent ended its turn while a `spawn_agent` child of its session still works
@@ -1164,7 +1164,7 @@ Reserved to the person is ONLY the direction that concedes or approves, where an
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
 
-With no key registered (web, headless, fresh install) the interface mark alone passes, unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`. A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
+With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
 
 #### Scenario: The interface mark is not enough once a key is registered
 - **GIVEN** a key is registered
@@ -1194,23 +1194,33 @@ A device paired by the owner (pairing token, no agent credential) and the server
 - **WHEN** it sends a reserved action
 - **THEN** it passes; the same with an agent credential answers 403
 
-### Requirement: PERSON-SIG-04 — Registering the key off macOS
+### Requirement: PERSON-SIG-04 — Registering the key
 
-Off macOS the first public key registered wins, a different one needs the current key's signature, the file is the owner's alone, and every change is broadcast to the person.
+The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
 
 #### Scenario: Agent tries to register
 - **GIVEN** no key
 - **WHEN** a request with an agent credential posts a key
 - **THEN** it is refused
 
-### Requirement: PERSON-SIG-05 — On macOS the key lives in the Keychain, written by the app only
+### Requirement: PERSON-SIG-05 — On macOS the key lives in the Secure Enclave and replacing it needs the person
 
-On macOS the server SHALL only read the public key from the Keychain (cached 5 s); `POST /api/person-key` answers 409. A failing Keychain reads as no key (old mark rule) only until a key was first seen: that key is pinned in the owner's home and from then on an empty or different Keychain item refuses (fail closed), cleared only by the owner removing the pin file; the app shows an alarm when the registered key is not its own. The pin does not hold against an agent that rewrites it (and the Keychain item) as the same OS user: that gap is closed by card b08e24b5, not here.
+On macOS the person's private key SHALL be a P-256 key in the Secure Enclave whose every signature asks for Touch ID or the Mac password; the server verifies ECDSA SHA-256 against the raw public key (64 bytes). With no key registered the reserved actions are refused (off macOS the opt-out `TOPICS_PERSON_COMPAT=1` exists, and on macOS it is ignored by PERSON-SIG-11), so deleting the key file reopens nothing. Replacing the key needs the current key's signature or a code sent through the command in `TOPICS_PERSON_KEY_CODE_COMMAND` (the code on its stdin, valid 10 minutes, once, 5 tries, one send per 30 s, never returned by the API); with a channel configured the first key needs the code too. With no channel no code can be valid. Where the root anchor is on (PERSON-SIG-11) none of this applies: the phone approves and the replace signature carries a nonce.
 
-#### Scenario: Keychain read fails
-- **GIVEN** the keychain tool fails
-- **WHEN** a reserved action arrives with the mark
-- **THEN** compat applies, no half-enrolled state
+#### Scenario: A process of the same user without the gesture
+- **GIVEN** a registered key and an agent holding its own key pair
+- **WHEN** it posts its public key with no signature, a signature of its own key, or a guessed code
+- **THEN** every attempt is refused, and a request signed with its own key is not the person's
+
+#### Scenario: Key file deleted
+- **GIVEN** a registered key on macOS
+- **WHEN** the key file is removed and a reserved action arrives with the mark
+- **THEN** it answers 403
+
+#### Scenario: Lost key
+- **GIVEN** a channel is configured
+- **WHEN** the person asks for a code and sends it back with the new key
+- **THEN** the key is replaced once, and the same code does not work again
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
