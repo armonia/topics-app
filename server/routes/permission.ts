@@ -441,8 +441,9 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
           if (reviewed.verdict === "deny") {
             return json({ cancelled: true, reason: `permission for ${toolName} refused by the reviewer: ${reviewed.reason}` });
           }
-          const nobodyToAsk = ctx.isStreaming?.(sk)?.unattended === true || readDispatchBinding(ctx.db as never, sk).dispatched;
-          if (nobodyToAsk) {
+          // An automatic wake falls through to the unattended refusal below.
+          const wokenTurn = ctx.isStreaming?.(sk)?.unattended === true;
+          if (!wokenTurn && readDispatchBinding(ctx.db as never, sk).dispatched) {
             return json({
               cancelled: true,
               reason: `permission for ${toolName} was flagged by the reviewer and nobody can approve it here: ${reviewed.reason}. Do it another way, or say in your reply what you need and why`,
