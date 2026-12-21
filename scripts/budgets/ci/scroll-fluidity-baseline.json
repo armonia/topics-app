@@ -25,7 +25,7 @@
   },
   "budget": {
     "_": "La soglia che fa uscire non-zero. Ogni numero ha accanto il perche' in `budget_why`, e sotto c'e' la misura con la lentezza INIETTATA che l'ha vista diventare rossa: una soglia mai vista fallire non e' una soglia.",
-    "dropped_pct": 60,
+    "dropped_pct": 30,
     "worst_gap_ms": 150,
     "longtask_ms": 50
   },
