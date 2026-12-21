@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { getDatabase, isDatabaseOpen } from "../db";
+import { getDatabase } from "../db";
 import type { AppContext } from "../types";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { isGitRepo, runGit } from "../services/turn-checkpoints";
@@ -287,9 +287,11 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
    */
   function startWatch(intervalMs = 5_000): () => void {
     const timer = setInterval(() => {
-      // The timer outlives a closed database (a test between two databases, a shutdown): nothing to settle then.
-      if (!isDatabaseOpen()) return;
-      for (const row of runningSubagents(getDatabase())) {
+      // A tick that lands while the database is closed (shutdown, or a test that
+      // closed it) has nothing to settle: skip it instead of throwing from a timer.
+      let rows: ReturnType<typeof runningSubagents>;
+      try { rows = runningSubagents(getDatabase()); } catch { return; }
+      for (const row of rows) {
         if (row.remoteMachineId && row.remoteRunId) settleIfDone(row).catch(() => {});
       }
     }, intervalMs);
