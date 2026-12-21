@@ -17568,6 +17568,102 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50698111234",
       "shard": "5",
       "at": "2026-12-21T00:19:24.563Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"2dc5189c-fa7d-47ff-a0a0-f7b225380176\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797812043081\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "3",
+      "at": "2026-12-21T00:18:30.263Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "5",
+      "at": "2026-12-21T00:23:53.270Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-03: le colonne di LAVORO tengono un bersaglio per ogni card, e la card in fondo si trascina",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"backlog\"\nReceived: \"todo\"\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "5",
+      "at": "2026-12-21T00:23:53.270Z"
+    },
+    {
+      "file": "chat-running-action-no-jump.spec.ts",
+      "title": "does not move the view at 784px with the reader at the middle",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "1",
+      "at": "2026-12-21T00:18:19.565Z"
+    },
+    {
+      "file": "chat-infinite-scroll.spec.ts",
+      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    Infinity",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "1",
+      "at": "2026-12-21T00:18:19.565Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "1",
+      "at": "2026-12-21T00:18:19.565Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "8",
+      "at": "2026-12-21T00:21:12.866Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "the divider is not conversation: neither the export nor the history carry it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[aria-label=\"Topics sidebar\"]')",
+      "sha": "7eb3ea57b2a915d32fb426c881d2a6c07029d18d",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50698101234",
+      "shard": "8",
+      "at": "2026-12-21T00:21:12.866Z"
     }
   ]
 }
