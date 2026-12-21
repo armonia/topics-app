@@ -1081,7 +1081,7 @@ function App() {
           onPanelInitialTabConsumed={(topicId) => setPanelInitialTab((prev: typeof panelInitialTab) => { const n = { ...prev }; delete n[topicId]; return n; })}
           pendingProjectPane={pendingProjectPane}
           onPendingProjectPaneConsumed={() => setPendingProjectPane(null)}
-          onNewChatInProject={(projectPath, groupId) => handleQuickCreateTopic(projectPath, groupId)}
+          onNewChatInProject={(projectPath, groupId, opts) => handleQuickCreateTopic(projectPath, groupId, opts)}
           onNewChat={() => handleQuickCreateTopic()}
           pendingProjectFocus={pendingProjectFocus}
           onPendingProjectFocusConsumed={() => setPendingProjectFocus(null)}

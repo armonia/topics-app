@@ -338,7 +338,7 @@ export interface UsePanelLifecycleReturn {
     handleTopicContextMenu: (e: React.MouseEvent, topic: Topic) => void;
     // Returns the created Topic (project-level) or the new DRAFT pane id
     // (app-level, string) so split-cell "+ New Chat" can re-target the pane.
-    handleQuickCreateTopic: (projectPath?: string, targetGroupId?: string) => Promise<Topic | string | null>;
+    handleQuickCreateTopic: (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }) => Promise<Topic | string | null>;
     handleCreateTopic: (data: CreateTopicRequest) => Promise<Topic | null>;
     promoteDraft: (draftId: string, firstMessage: string, options?: SendMessageOptions) => Promise<void>;
     handleQuickCreateTerminal: (termType?: TerminalAgentType, skipPermissions?: boolean, opts?: QuickTerminalOptions) => Promise<string | null>;
@@ -2262,7 +2262,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // App-level quick-create returns the new DRAFT pane id (string) so the
   // caller — e.g. a split cell's "+ New Chat" — can re-target the pane into
   // its own cell; project-level returns the created Topic.
-  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string): Promise<Topic | string | null> => {
+  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }): Promise<Topic | string | null> => {
     // Chiedere una chat nuova è dire dove si vuole stare: nessun intento
     // rimasto in giro deve poter riportare la scena altrove mentre la chat
     // nasce (la creazione muta lo store, e ogni mutazione risveglia Effect A).
@@ -2275,6 +2275,15 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // At most one empty new chat in the whole app. One already waiting in
       // THIS project takes the focus; any other empty one (another project, a
       // standalone draft) closes and the new chat is born where it was asked.
+      // A split of a lone pane asks for a COMPANION: a second, real chat that
+      // must not reuse (or archive) the empty one being split. Both become
+      // ordinary chats, so the registry lets go of this project's empty ones.
+      if (opts?.companion) {
+        for (const id of projectNewChatIds()) if (projectNewChatPath(id) === projectPath) forgetProjectNewChat(id);
+        const companion = await createTopic({ name: 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
+        if (companion) setPendingProjectFocus({ projectPath, topicId: companion.id, targetGroupId: targetGroupId || undefined });
+        return companion;
+      }
       const waiting = projectNewChatIds().find(id => {
         const t = topicsRef.current[id];
         return projectNewChatPath(id) === projectPath && !!t && !t.archived && isProjectNewChatEmpty(id);
