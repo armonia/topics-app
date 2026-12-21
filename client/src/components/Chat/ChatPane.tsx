@@ -14,7 +14,7 @@ import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat
 import { uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
 import { composerMayTakeFocus } from './composerFocus';
-import { markDraftTouched, setDraftDirty } from '../../state/draftPane';
+import { forgetProjectNewChat, isProjectNewChat, setDraftDirty } from '../../state/draftPane';
 import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
 import { takePendingFirstSend } from '../../state/pendingFirstSend';
@@ -38,7 +38,8 @@ import { useComposerPicks } from './useComposerPicks';
 import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { TodoStrip } from './TodoStrip';
-import { GoalBar } from './GoalBar';
+import { GoalBar, GoalBarHiddenChip } from './GoalBar';
+import { useGoalBarPrefs } from './goalBarPrefs';
 import { OpenQuestionsBar } from './OpenQuestionsBar';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
@@ -297,7 +298,7 @@ function ChatPaneComponent({
   // salvato, cioè su una bozza con un'immagine incollata dentro e nient'altro
   // che sembrerebbe vuota. Il registro lo svuota chi chiude o promuove.
   useEffect(() => {
-    if (!topic.id.startsWith('draft:')) return;
+    if (!topic.id.startsWith('draft:') && !isProjectNewChat(topic.id)) return;
     setDraftDirty(
       topic.id,
       message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0 || mentionedFiles.length > 0,
@@ -461,9 +462,16 @@ function ChatPaneComponent({
   // non si sveglia piu' — ed e' il punto — quindi l'aggiornamento deve arrivare
   // qui per iscrizione, o la chat resterebbe ferma.
   const currentMessages = useSessionMessages(topic.sessionKey, getSessionMessages);
+  // The first message makes a project's new chat a real chat: from here on it
+  // is no longer subject to the "one empty new chat" rule (`state/draftPane.ts`).
+  useEffect(() => {
+    if (currentMessages.length > 0 && isProjectNewChat(topic.id)) forgetProjectNewChat(topic.id);
+  }, [topic.id, currentMessages.length]);
   // Sticky current-todo strip (CHAT-TODO-01): mirror the latest TodoWrite above
   // the composer so the plan stays visible while typing.
   const latestTodo = useMemo(() => selectLatestTodo(currentMessages), [currentMessages]);
+  // Hidden strip and open steps, remembered per topic on this device.
+  const goalBarPrefs = useGoalBarPrefs(topic.id);
   // 3.4 — l'obiettivo della topic. Quando c'è, è LUI la superficie del piano:
   // vedi l'intestazione di GoalBar per il perché non convivono.
   // The registry-backed coordinator intentionally has no per-topic goal or
@@ -1097,9 +1105,14 @@ function ChatPaneComponent({
    */
   const strips = (
     <>
-      {!isGlobalOrchestrator && goal ? (
+      {!isGlobalOrchestrator && goal && goalBarPrefs.hidden ? (
+        <GoalBarHiddenChip onShow={() => goalBarPrefs.setHidden(false)} />
+      ) : !isGlobalOrchestrator && goal ? (
         <GoalBar
           goal={goal}
+          expanded={goalBarPrefs.expanded}
+          onExpandedChange={goalBarPrefs.setExpanded}
+          onHide={() => goalBarPrefs.setHidden(true)}
           fallback={latestTodo ?? undefined}
           onClose={(status) => { void handleGoalClose(status); }}
           onEdit={handleGoalEdit}
@@ -1152,11 +1165,6 @@ function ChatPaneComponent({
       className={`relative flex flex-col min-w-0 min-h-0 chrome-passthrough-y flex-1 w-full max-w-full${swapFreeze ? ' swap-ice-ring' : ''}`}
       data-swap-frozen={swapFreeze ? 'true' : undefined}
       style={browserInset ? { paddingRight: `${browserInset}px` } : undefined}
-      // Un clic QUALUNQUE dentro la pane la rende tua: da lì in poi una chat
-      // nuova non si richiude più da sola. In cattura, perché deve valere anche
-      // per i clic che un figlio si tiene per sé. Vedi `state/draftPane.ts`.
-      onPointerDownCapture={() => markDraftTouched(topic.id)}
-      onKeyDownCapture={() => markDraftTouched(topic.id)}
     >
       {ownsBrowserWindow && hasTopicBrowserWindow(browserWindow) && (
         <Suspense fallback={null}>

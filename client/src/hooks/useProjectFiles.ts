@@ -45,6 +45,18 @@ const POLL_WITH_WS = 120_000;
 /** Il primo ritentativo dopo un errore: corto, perché di solito passa da solo. */
 const POLL_ERROR_FIRST = 2_000;
 const POLL_ERROR_MAX = 120_000;
+/**
+ * Minimum gap between two reads of the tree caused by the watcher push. The
+ * push fires on EVERY filesystem change and each answer is a ~1 MB listing
+ * parsed into fresh strings: with agents writing all day that was about one
+ * read per second, each leaving large JS-heap allocations behind.
+ */
+export const WATCH_RELOAD_GAP_MS = 10_000;
+
+/** How long to wait before a push-driven read: 0 = now, else the trailing delay. */
+export function watchReloadDelayMs(now: number, lastStartedAt: number, gap = WATCH_RELOAD_GAP_MS): number {
+  return Math.max(0, lastStartedAt + gap - now);
+}
 /** Profondità della lettura iniziale: la stessa che il pannello chiedeva. */
 export const ROOT_DEPTH = 3;
 const CACHE_KEY = 'project-files-cache';
@@ -71,6 +83,9 @@ type Store = {
   queuedExplicit: boolean;
   wsChannels: number;
   errorStreak: number;
+  /** Start time of the last push-driven read, and the pending trailing one. */
+  lastWatchLoadAt: number;
+  watchTimer: ReturnType<typeof setTimeout> | null;
   /** Annulla la fetch in volo quando ne parte una esplicita. */
   abort: AbortController | null;
 };
@@ -99,7 +114,7 @@ const filesCache = {
 
 const stores = new Map<string, Store>();
 
-function getStore(path: string): Store {
+export function getStore(path: string): Store {
   let s = stores.get(path);
   if (!s) {
     const cached = filesCache.get(path);
@@ -122,6 +137,8 @@ function getStore(path: string): Store {
       queuedExplicit: false,
       wsChannels: 0,
       errorStreak: 0,
+      lastWatchLoadAt: 0,
+      watchTimer: null,
       abort: null,
     };
     stores.set(path, s);
@@ -282,13 +299,23 @@ function shareNode(old: FileNode, n: FileNode): FileNode {
  * macchina, con gli agenti che scrivono di continuo, parecchio. Chiuso si segna
  * `stale` e si revalida al ritorno.
  */
-function applyWSMessage(msg: WSMessage) {
+export function applyWSMessage(msg: WSMessage) {
   if (msg.type !== 'files:changed' || !msg.projectPath) return;
   const path = msg.projectPath as string;
   const store = stores.get(path);
   if (!store) return;
   if (store.subscribers === 0) { patch(store, { stale: true }); return; }
-  void load(path);
+  // Coalesce bursts: one read now if the gap has passed, else a single
+  // trailing read when it does; further pushes meanwhile add nothing.
+  if (store.watchTimer) return;
+  const delay = watchReloadDelayMs(Date.now(), store.lastWatchLoadAt);
+  const run = () => {
+    store.watchTimer = null;
+    store.lastWatchLoadAt = Date.now();
+    void load(path);
+  };
+  if (delay === 0) run();
+  else store.watchTimer = setTimeout(run, delay);
 }
 
 interface UseProjectFilesOptions {

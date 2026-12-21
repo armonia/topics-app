@@ -196,8 +196,15 @@ export function resolveSubagentLaunch(input: {
     model = MECHANICAL_DEFAULT_MODEL;
     modelSource = "role";
   } else if (parent.model && isClaudeModel(parent.model)) {
-    model = parent.model;
+    // A profile that names no model follows the parent, but never onto the
+    // long-window Opus: that variant is the costliest read of cache there is.
+    model = /opus/i.test(parent.model) ? parent.model.replace(/\[1m\]$/i, "") : parent.model;
     modelSource = "parent";
+  } else if (!parent.model) {
+    // A parent whose model is not recorded (a chat on the engine's own default)
+    // must not hand its child that default, which can be Opus: cheap instead.
+    model = PLAIN_SUBAGENT_MODEL;
+    modelSource = "plain";
   } else {
     modelNote = parent.model
       ? `default (parent model ${parent.model} is not a Claude model)`

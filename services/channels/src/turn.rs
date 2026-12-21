@@ -100,6 +100,10 @@ pub struct Meta {
     /// che chi ha scritto non ha avuto nessun ❌ per questo messaggio.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_since: Option<i64>,
+    /// Il turno nasce da un messaggio in arrivo di una persona vera: Topics lo tratta da persona (`sender.kind`). Mai ereditato:
+    /// battiti, lavori, richiami, cron, giri di un bot e `jc agent` lo lasciano falso.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub person: bool,
     /// Il turno l'ha aperto il sistema (il richiamo a lavoro finito), non una persona: il suo testo non è una richiesta
     /// e nessuno riceve «non ho risposto a …» se resta senza quota.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1641,6 +1645,7 @@ impl TurnQueue {
                 walled: a.walled,
                 explicit_send_only: a.explicit_send_only,
                 owner: a.owner,
+                person: true,
                 sender_id: m.user.clone(),
                 sender_name: m.user_name.clone().unwrap_or_default(),
                 chat_title: m.chat_title.clone().unwrap_or_default(),
@@ -2238,6 +2243,8 @@ impl TurnQueue {
             return;
         }
         note(&self.db, "richiesta_a_jarvis", &format!("turno:{} {job}", r.id));
+        // the walled turn passed the work on: its own silence is a choice, the answer comes from the Jarvis turn
+        let _ = self.db.lock().unwrap().execute("UPDATE turns SET silence = 'voluto' WHERE id = ?1", [r.id]);
         self.queue_group_work(&r.key, &r.channel, &r.chat, r.thread.as_deref(), &r.chat_type, &text, &r.meta, false);
     }
 
@@ -2984,7 +2991,9 @@ impl TurnQueue {
                 if failed && !stopped {
                     let _ = tx.execute("UPDATE turns SET status = 'failed', error = ?1 WHERE id = ?2", (&why, r.id));
                 } else {
-                    let _ = tx.execute("UPDATE turns SET status = 'done', text = '' WHERE id = ?1", [r.id]);
+                    // chosen silence is written by the turn itself, so health can count every other quiet end as lost
+                    let chosen = matches!(crate::policy::decide(&text), crate::policy::Verdict::Cancel("no_reply"));
+                    let _ = tx.execute("UPDATE turns SET status = 'done', text = '', silence = CASE WHEN ?2 THEN 'voluto' ELSE silence END WHERE id = ?1", rusqlite::params![r.id, chosen]);
                 }
                 if !stopped || ask_again {
                     let _ = tx.execute(
