@@ -63,7 +63,7 @@ export interface PrWaitsOptions {
 }
 
 const MAX_WAIT_MS = 30 * 24 * 3_600_000;
-const flat = (v: string, max: number) => v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, max);
+const flat = (v: string, max: number) => Array.from(v, (ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 || c === 0x2028 || c === 0x2029 ? " " : ch; }).join("").trim().slice(0, max);
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 interface Row {
