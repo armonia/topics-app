@@ -16,6 +16,9 @@
  * no help from this row.
  */
 import type { Database } from "bun:sqlite";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { resolveAppDataDir } from "./data-dir";
 import type { StoredMessage } from "../types";
 
 /** Per child, in USD; `TOPICS_SUBAGENT_CAP_USD` overrides it, `0` turns the ceiling off. */
@@ -27,15 +30,54 @@ export const DEFAULT_CHAIN_CAP_USD = 40;
 export const DEFAULT_PARENT_CAP_USD = 50;
 export const PARENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-function capFrom(name: string, fallback: number): number {
+/**
+ * THE FILE WINS OVER THE ENVIRONMENT, AND IT IS READ LIVE. The server inherits
+ * its environment from the host process started at login, so a ceiling raised
+ * with `launchctl setenv` or in the plist only counted after restarting the
+ * whole app (21/12: the owner raised it and the children stayed blocked).
+ * `<app data dir>/subagent-caps.json` ({"child","chain","parent"}, USD, 0 = off)
+ * is re-read whenever its mtime changes, so editing it counts on the next
+ * check. A missing file, broken JSON or a bad field falls back to env/default:
+ * an error never turns a ceiling off.
+ */
+export type CapKey = "child" | "chain" | "parent";
+let capsCache: { path: string; mtimeMs: number; caps: Partial<Record<CapKey, number>> } | null = null;
+let warnedPath = "";
+
+export function capsFilePath(): string {
+  return process.env.TOPICS_SUBAGENT_CAPS_FILE || join(resolveAppDataDir(), "subagent-caps.json");
+}
+
+function fileCaps(): Partial<Record<CapKey, number>> {
+  const path = capsFilePath();
+  let mtimeMs: number;
+  try { mtimeMs = statSync(path).mtimeMs; } catch { capsCache = null; return {}; }
+  if (capsCache && capsCache.path === path && capsCache.mtimeMs === mtimeMs) return capsCache.caps;
+  const caps: Partial<Record<CapKey, number>> = {};
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    for (const k of ["child", "chain", "parent"] as const) {
+      const n = raw?.[k];
+      if (typeof n === "number" && Number.isFinite(n) && n >= 0) caps[k] = n;
+    }
+  } catch (err) {
+    if (warnedPath !== `${path}:${mtimeMs}`) { warnedPath = `${path}:${mtimeMs}`; console.warn(`[subagent-caps] ${path} ignored: ${(err as Error).message}`); }
+  }
+  capsCache = { path, mtimeMs, caps };
+  return caps;
+}
+
+function capFrom(key: CapKey, name: string, fallback: number): number {
+  const fromFile = fileCaps()[key];
+  if (fromFile !== undefined) return fromFile;
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === "") return fallback;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
-export const childCapUsd = (): number => capFrom("TOPICS_SUBAGENT_CAP_USD", DEFAULT_CHILD_CAP_USD);
-export const parentCapUsd = (): number => capFrom("TOPICS_SUBAGENT_PARENT_CAP_USD", DEFAULT_PARENT_CAP_USD);
-export const chainCapUsd = (): number => capFrom("TOPICS_SUBAGENT_CHAIN_CAP_USD", DEFAULT_CHAIN_CAP_USD);
+export const childCapUsd = (): number => capFrom("child", "TOPICS_SUBAGENT_CAP_USD", DEFAULT_CHILD_CAP_USD);
+export const parentCapUsd = (): number => capFrom("parent", "TOPICS_SUBAGENT_PARENT_CAP_USD", DEFAULT_PARENT_CAP_USD);
+export const chainCapUsd = (): number => capFrom("chain", "TOPICS_SUBAGENT_CHAIN_CAP_USD", DEFAULT_CHAIN_CAP_USD);
 
 /** One row in `usage_records` for the assistant rows of a finished turn. Returns whether it wrote. */
 export function recordChildTurnUsage(
