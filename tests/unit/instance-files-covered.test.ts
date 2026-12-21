@@ -43,6 +43,7 @@ const ROOT = join(import.meta.dir, "..", "..");
  */
 const NOT_CARRIED: Record<string, string> = {
   "data": "the folder of the DB: the DB travels as `topics.db`, the rest (usage meters) belongs to the machine",
+  "subagent-caps.json": "machine-local spending ceilings for native subagents; the new primary uses its own configuration",
   ".topics-secrets": "the secrets folder: only `installation-id` travels (it is on the list), provider keys reach a primary through its own store",
   "secrets.age": "the age-encrypted secret store file of a non-macOS machine: provider keys are never copied between machines, by design",
   "mcp-oauth.json": "OAuth grants issued to one machine's sign-in: the new primary signs in again, like for provider keys",
