@@ -88,6 +88,7 @@ test.describe("Questions deck", () => {
 
       // Answer the blocking ask: the next card comes up.
       await page.getByTestId("deck-blocking-ask").getByText("Postgres").first().click();
+      await page.getByTestId("deck-blocking-ask").getByTestId("ask-submit").click();
       await expect(page.getByTestId("open-question")).toHaveCount(1, { timeout: 15_000 });
       await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+3/);
       await fitsInHalfScreen(deck, width, height);
