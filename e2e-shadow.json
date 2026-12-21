@@ -22908,6 +22908,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50759294549",
       "shard": "8",
       "at": "2026-12-21T08:41:20.470Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"d7e7c45d-dd5d-4ae7-87fa-aee1f7ac5595\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"d7e7c45d-dd5d-4ae7-87fa-aee1f7ac5595\"]')",
+      "sha": "69181caa1e9b66a7400028e0d4d906c96fb817f4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50759290493",
+      "shard": "5",
+      "at": "2026-12-21T08:57:39.848Z"
+    },
+    {
+      "file": "sidebar-cards-chip.spec.ts",
+      "title": "a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: opening: no frame jumps more than half the way\n\nexpect(received).toBeLessThan(expected)\n\nExpected: < 44\nReceived:   60.5625",
+      "sha": "69181caa1e9b66a7400028e0d4d906c96fb817f4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50759290493",
+      "shard": "5",
+      "at": "2026-12-21T08:57:39.848Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "69181caa1e9b66a7400028e0d4d906c96fb817f4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50759290493",
+      "shard": "1",
+      "at": "2026-12-21T08:50:05.310Z"
+    },
+    {
+      "file": "connection-row-phone.spec.ts",
+      "title": "una caduta e il ritorno restano una riga sola, alta uguale in ogni fase",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  getByTestId('mobile-transport-band').getByTestId('ws-connection-status')\nExpected: \"reconnecting\"\nReceived: \"connecting\"\nTimeout:  20000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 20000ms\n  - waiting for getByTestId('mobile-transport-band').getByTestId('ws-connection-status')\n    13 × locator resolved to <div role=\"status\" aria-live=\"polite\" data-phase=\"connecting\" data-testid=\"ws-connection-status\" title=\"Stato connessione realtime al server Topics\" class=\"connection-row flex w-full min-w-0 flex-col gap-1 rounded-l…",
+      "sha": "69181caa1e9b66a7400028e0d4d906c96fb817f4",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50759290493",
+      "shard": "8",
+      "at": "2026-12-21T08:42:08.431Z"
     }
   ]
 }
