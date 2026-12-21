@@ -152,3 +152,7 @@ merge_group: gates step Lint client + relay worker + server (eslint) changed
 push: gates step Lint client + relay worker + server (eslint) changed
 merge_group: gates step Typecheck (client + server ratchet + e2e) changed
 push: gates step Typecheck (client + server ratchet + e2e) changed
+
+# The PR-only screens job hands the red-spec lookup its token and PR number; the queue and push do not run it.
+merge_group: pr-screens step touched changed
+push: pr-screens step touched changed

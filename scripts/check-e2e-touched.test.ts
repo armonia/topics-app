@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { areaTokens, changedFiles, childEnv, nodeIsRecentEnough, ownBundleDir, parseNodeVersion, pickNodeBin, refusesToRunSpecs, selectSpecs, testIdsOf } from "./check-e2e-touched.ts";
+import { areaTokens, changedFiles, childEnv, nodeIsRecentEnough, ownBundleDir, parseNodeVersion, pickNodeBin, refusesToRunSpecs, selectSpecs, specsInLog, testIdsOf } from "./check-e2e-touched.ts";
 
 const spec = (file: string, text: string) => ({ file: `tests/e2e/${file}`, text });
 
@@ -231,5 +231,29 @@ describe("changedFiles on the merge group checkout (run 34969697363: 32 files ch
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("specs red in the merge group", () => {
+  test("a red spec ranks first even with 64 other related specs outside the cap", () => {
+    const many = Array.from({ length: 64 }, (_, i) => spec(`sidebar-${i}.spec.ts`, ""));
+    const red = spec("question-panel-fit.spec.ts", "");
+    const picked = selectSpecs(
+      ["client/src/components/Sidebar/TopicItem.tsx"],
+      [...many, red],
+      () => "",
+      ["tests/e2e/question-panel-fit.spec.ts"],
+    );
+    expect(picked.length).toBe(65);
+    expect(picked[0]?.file).toBe("tests/e2e/question-panel-fit.spec.ts");
+  });
+
+  test("a log names only the red specs, not the passed ones", () => {
+    const log = "  ✓  1 [chromium] › tests/e2e/ok.spec.ts:3:1 › a\n  ✘  2 [chromium] › tests/e2e/bad.spec.ts:9:1 › b";
+    expect(specsInLog(log)).toEqual(["tests/e2e/bad.spec.ts"]);
+  });
+
+  test("names the specs found in a failed log", () => {
+    expect(specsInLog("✘ x tests/e2e/a.spec.ts:3 y tests/e2e/a.spec.ts")).toEqual(["tests/e2e/a.spec.ts"]);
   });
 });
