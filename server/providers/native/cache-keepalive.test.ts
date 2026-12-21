@@ -15,6 +15,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import * as auth from "./auth";
 import { NativeProvider } from "./provider";
+import { pingPromptCache, runAgentTurn, type AgentMessage } from "./agent-loop";
+import { CODING_TOOLS, type ToolSpec } from "./tools";
 import type { StreamHandler } from "../types";
 
 const REAL_HOME = process.env.HOME;
@@ -385,5 +387,20 @@ describe("the native prompt-cache keep-alive", () => {
     await advance(EVERY * 3);
     expect(pings.length).toBe(0);
     p.stop();
+  });
+
+  test("with MCP tools the ping sends the turn's deferred list, tool_search included, not the schemas loaded", async () => {
+    // The turn defers MCP schemas behind `tool_search`; a ping rebuilt from
+    // the offered list sent them loaded, another prefix: a write, never a read.
+    const mcp: ToolSpec = { name: "mcp__srv__echo", description: "Echo the text back.", input_schema: { type: "object", properties: { text: { type: "string" } } } };
+    const offered = () => [...CODING_TOOLS, mcp];
+    const history: AgentMessage[] = [{ role: "user", content: "first" }];
+    await runAgentTurn({ model: "claude-sonnet-5-5", history, tools: offered, toolContext: { workspace } }, quiet);
+    const token = await auth.getAccessToken();
+    await pingPromptCache({ model: "claude-sonnet-5-5", history, tools: offered }, token!);
+    const names = (b: Sent) => (b.tools as Array<{ name: string; defer_loading?: boolean }>).map((t) => [t.name, t.defer_loading === true]);
+    expect(names(turns[0]!)).toContainEqual(["tool_search", false]);
+    expect(names(turns[0]!)).toContainEqual(["mcp__srv__echo", true]);
+    expect(unmarked(pings[0]!.tools)).toEqual(unmarked(turns[0]!.tools));
   });
 });
