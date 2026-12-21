@@ -4,12 +4,12 @@
 //! references, then `tool_search`, then every other MCP tool with
 //! `defer_loading: true`, then a stub for each referenced tool the fleet no
 //! longer lists. `TOPICS_TOOL_SEARCH=off` in the host's environment sends
-//! every schema loaded, as the Bun host reads it in its own process.
+//! every schema loaded, as the server reads it in its own process.
 //!
 //! The list is a sequence of slots: a tool of the spec (`tools`, `mcpTools`)
 //! or one made for this round. The prompt-cache mark goes in place on a spec
-//! tool, as the Bun host marks its shared objects, and on a made one only in
-//! the body, since the Bun host makes those again every round.
+//! tool, as the server's loop marks its shared objects, and on a made one only in
+//! the body, since the server's loop makes those again every round.
 
 use serde_json::{json, Value};
 use std::collections::HashSet;

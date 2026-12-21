@@ -1,7 +1,7 @@
 //! The `bash` tool of the native runtime. Port of the `bash` arm of
 //! `executeTool` and of `runCommand` (`tools.ts`), with `bash-timeout.ts` and
 //! the signal guard (`signal-guard.ts`, whose scripts live in `src/shell/` and
-//! are compared with the Bun ones by `signal-guard-parity.test.ts`).
+//! are compared with the server's by `signal-guard-parity.test.ts`).
 //!
 //! The command runs in its own process group, so a timeout or a Stop kills the
 //! whole tree, not the shell alone. Output is merged in arrival order and kept

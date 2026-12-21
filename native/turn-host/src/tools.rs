@@ -1,7 +1,7 @@
 //! The file tools of the native runtime (`read_file`, `write_file`,
 //! `edit_file`), `todo_write`, and the permission gate in front of them. Port
 //! of the matching arms of `executeTool` (`tools.ts`) and of `decide`
-//! (`permissions.ts`). Messages are byte for byte the Bun host's: the model
+//! (`permissions.ts`). Messages are byte for byte those of `tools.ts`: the model
 //! reads them, and the contract compares them.
 //!
 //! Elsewhere: `bash` (`bash.rs`), `grep` and `glob` (`search.rs`), `web_fetch`

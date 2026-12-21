@@ -1068,13 +1068,14 @@ is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
 ## Turn host to Rust (card 735db2e7): status 2026-12-21
 
 Decided. First real slice done: the Rust host runs **text-only turns** for real
-behind a flag; the tool loop is not ported yet.
+in the Rust host; the tool loop was not ported yet at this point (history: the
+Bun host and its switch have since been removed, see the end of this section).
 
 **What exists.**
 - `server/providers/native/turn-host-contract.test.ts`: the pool protocol and a
   real text turn as an executable oracle (10 cases: framing, bad lines, kill,
   streamed answer, history back, abort mid-answer with `stoppedByPerson`). It
-  runs against the Bun host by default and against any other with
+  runs against the Rust binary by default and against any other command with
   `TOPICS_TURN_HOST_CMD='["native/turn-host/target/release/turn-host","--pool"]'`.
   The turn cases talk to the scripted API of the e2e (`fake-anthropic-api.ts`).
 - `native/turn-host/` (Rust, tokio current-thread + reqwest/rustls, 2.9 MB):
@@ -1082,12 +1083,12 @@ behind a flag; the tool loop is not ported yet.
   request body as `buildRoundRequest` builds it (identity, system, thinking per
   model generation), SSE folded into `text`/`think`/`usage`/`done`, abort, kill,
   steer-left, `end`. 10 unit tests, clippy clean with `-D warnings`.
-- The flag: `TOPICS_NATIVE_HOST=bun` selects the Bun host (default: Rust; binary: `TOPICS_NATIVE_HOST_BIN` or the
-  release build). `hostChoice` in `detached-turn.ts` sends a turn to Rust only
-  when it carries no tool and the binary exists; everything else stays on Bun.
-  The Rust hosts pool under their own key.
+- Selection today: `turnHostBinary(env)` in `detached-turn.ts` looks for
+  `TOPICS_TURN_HOST_BIN`, then the binary next to the packaged server
+  executable, then the development path. At this first slice only tool-less
+  turns went to Rust; that routing is gone, every detached turn runs there.
 
-**Measure, 200 agents alive** (`bun bench/turn-host-footprint.ts 200`, Linux
+**Measure, 200 agents alive, historical** (taken when the Bun host still existed, compared with the Rust one; the bench now measures Rust only) (`bun bench/turn-host-footprint.ts 200`, Linux
 PSS, same broker, pool share 5, same scripted API, all 200 turns confirmed
 still streaming at the sample; 2026-12-21, container):
 
@@ -1109,7 +1110,7 @@ refresh and the macOS Keychain read, the prompt-cache marks
 (`applyPromptCache`: a Rust turn pays the uncached prefix), freeze/thaw of
 commands. A tool-less turn that meets an expired token, or one whose stream asks
 for a tool, ends with an `error` naming it; real chats always carry tools, so
-today they all stay on Bun.
+at that time they could not use it yet.
 
 **Next, in order** (each with the same pipeline: a cheap model ports the module,
 `cargo build` plus the contract are the oracle, the costly model only on red
@@ -1117,8 +1118,7 @@ modules and on the idiomatic pass, one before/after number per step):
 1) contract cases with a tool round, steer, freeze/thaw and the MCP not-sent
 retry, written first; 2) `retry`, `history-repair`, `context-window`, then
 `tools` and `mcp-fleet`, then `compaction` and the cache marks; 3) the OAuth
-refresh; 4) re-run the 200-agent measure with tools loaded and widen
-`hostChoice`; 5) then providers and the server, same order of work.
+refresh; 4) re-run the 200-agent measure with tools loaded and route real chats to Rust; 5) then providers and the server, same order of work.
 
 ## Shell at rest: the public-dir watcher (card 1bc4902a, 2026-12-20)
 
@@ -1151,16 +1151,13 @@ go to it.
   once-only, unknown tool, workspace escape, `ask` mode denial, two calls in one
   round, steer at the round boundary and steer left over, 529 retried with
   `retry` events, 400 not retried, Stop during the backoff). **23/23 green on
-  the Bun host and on the Rust host** (`TOPICS_TURN_HOST_CMD=...`). The fake API
+  the Rust host** (`TOPICS_TURN_HOST_CMD=...` swaps in another command). The fake API
   can now fail a round (`failFirst`).
 - `native/turn-host/src/`: `retry.rs` (policy and backoff of `retry.ts`, pure,
   9 unit tests), `tools.rs` (`read_file`, `write_file`, `edit_file`, the `ask`
   gate, result clipping; 9 tests), `sse.rs` (blocks, tool calls, `forApi`),
   `turn.rs` (the round loop of `runAgentTurn`). 33 unit tests, clippy clean with
   `-D warnings`.
-- `hostChoice` sends a turn to Rust when every tool it carries is in
-  `RUST_TOOLS`, with no MCP tools, sub-agent policy, Topics tools, delegation
-  counter or declared lifecycle hooks.
 
 **Measure, 200 agents alive, each after a tool round** (`bun
 bench/turn-host-footprint.ts 200 tools`, Linux PSS, container, 2026-12-21; 400
@@ -1175,7 +1172,7 @@ API requests served on both sides):
 the tool loop cost the Rust host about 0.3 MB per host process. **NOT measured:**
 the macOS `footprint` figure on 200 real sessions (needs the user's Mac).
 
-**Still not ported (a turn that needs any of these stays on Bun).** `bash`,
+**Still not ported (historical: at that point a turn needing any of these could not use Rust yet).** `bash`,
 `grep`, `glob`, `web_fetch` and the Topics tools (so a real chat, which carries
 them, does not go to Rust yet); compaction and the full-context recovery; the
 prompt-cache marks (a Rust round pays the uncached prefix); history repair;
@@ -1186,15 +1183,15 @@ only re-reads the credential file); image reads; resuming a round cut by
 `retry-after`. The default flip needs the first four to land.
 
 **Next.** `bash` (command registry, freeze/thaw, rm guard) and `grep`/`glob`,
-then compaction with the cache marks, then the OAuth refresh; flip the default
-only when a real chat's tool set is inside `RUST_TOOLS`, and re-measure with
+then compaction with the cache marks, then the OAuth refresh; make Rust the
+only host once a real chat's tool set is covered, and re-measure with
 `footprint` on the Mac.
 
 ### Compaction and access renewal (card 4c25b5b8): status 2026-12-21
 
 Third slice. The Rust host now **compacts the context** and **renews the OAuth
-access**, so a long conversation or a token near its expiry no longer keeps a
-turn on Bun.
+access**, so a long conversation or a token near its expiry no longer
+blocks a turn from the Rust host.
 
 **Done.**
 - Contract first: 7 new cases in `turn-host-contract.test.ts`. Compaction at the
@@ -1216,9 +1213,7 @@ turn on Bun.
 - `native/turn-host/src/auth.rs`: both credential files (Claude Code, jcode),
   the five-minute margin, `<file>.lock` with O_EXCL, 30 s stale, 20 s wait, the
   re-read after the lock, atomic write 0600, the unsaved-pair memory.
-- `hostChoice` keeps on Bun a history that carries an image and, on a Mac with
-  the Keychain in use, a turn whose file token would need renewing, besides what
-  it already kept there. 43 unit tests, clippy clean with `-D warnings`.
+- 43 unit tests, clippy clean with `-D warnings`.
 
 **Measure on macOS, 200 agents alive, each after a tool round.**
 
@@ -1240,9 +1235,8 @@ which ignores HOME on macOS, so the machine's own `hooks.json` kept every turn
 on Bun. The bench now sets `TOPICS_HOME` and warns when the Rust run is not
 served by `turn-host`.
 
-**Default flipped to Rust (card 7e654d95).** `hostChoice` now picks the Rust
-host unless `TOPICS_NATIVE_HOST=bun` (the way back, kept for a week). Measure
-redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
+**Rust became the default (card 7e654d95).** Measure redone then, with the Bun
+host still available for comparison, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
 2026-12-21:
 
 | host | processes | total | each | CPU (sum) |
@@ -1251,9 +1245,21 @@ redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
 | Rust | 40 | 137.7 MB | 3.4 MB | 0.45 s |
 
 9.3x less (89%). `turn-host-contract.test.ts` (63 cases, with images, bash,
-MCP calls and hooks) is green on the Bun host and on the Rust binary through
-`TOPICS_TURN_HOST_CMD`.
+MCP calls and hooks) runs on the Rust binary by default (`TOPICS_TURN_HOST_CMD` swaps in another
+command).
 
-**Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
-or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
+**Bun host removed.** Detached native turns run only in the Rust host
+(`native/turn-host`). `turnHostBinary(env)` in `detached-turn.ts` looks for
+`TOPICS_TURN_HOST_BIN`, then the binary next to the packaged server executable,
+then the development path. A missing binary, or an active broker that cannot
+start the Rust process, ends the turn with a visible chat error
+(`TurnHostStartError`), never a fallback. Only with the broker unreachable or
+off does the turn run inside the server (`runAgentTurn`). `start-prod.sh` calls
+`ensure-turn-host.sh` (builds it if missing or older than the sources),
+`release.sh` builds it, and the desktop release ships it as the `turn-host`
+sidecar on macOS, Windows and Linux. The pool variables are
+`TOPICS_TURN_HOST_BIN`/`_POOL`/`_POOL_MAX`/`_POOL_LIFETIME`/`_MCP_WAIT_MS`.
+
+**Not yet ported at that point (historical).** `grep`, `glob`, `web_fetch`, the Topics tools
+and the delegation counter. Not ported inside Rust: the prompt-cache marks, history
 repair, resuming a round cut by `max_tokens`, account switching on a spent plan.

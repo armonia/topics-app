@@ -4,10 +4,10 @@
 //! calls never leave the server). Three marks, all `{"type":"ephemeral","ttl":"1h"}`:
 //! the last loaded tool, the last system block, the last message.
 //!
-//! The marks are set IN PLACE, as the Bun host does: on the spec's tool
+//! The marks are set IN PLACE, as the server's loop (`agent-loop.ts`) does: on the spec's tool
 //! entries (the tools the deferral of MCP schemas makes for a round carry
 //! theirs only in the body, `deferral.rs`) and on the turn's history. So `end` (history, `warm.tools`) carries
-//! them as the Bun host's does, and the next round's overhead estimate counts
+//! them as the server's loop does, and the next round's overhead estimate counts
 //! the tool mark the previous round left, as `overheadCharsFor` does there.
 
 use serde_json::{json, Value};
@@ -38,7 +38,7 @@ pub fn mark_list(tools: &mut [Value]) {
     }
 }
 
-/// The same marks kept on the spec's tools, as the Bun host leaves them on its
+/// The same marks kept on the spec's tools, as the server's loop leaves them on its
 /// shared tool objects: the spec tools this round offers lose their mark, and
 /// the last loaded one gets it back when it is a spec tool and not one the
 /// deferral made for the round (`tool_search`, a deferred copy, a stub).

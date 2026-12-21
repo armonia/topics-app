@@ -1,16 +1,15 @@
 //! Keeping a turn inside the model's window (port of `compaction.ts`,
 //! `compaction-user-words.ts` and the policy of `context-window.ts`).
 //!
-//! The decisions are the Bun ones, number for number: the contract test
+//! The decisions are those of `compaction.ts`, number for number: the contract test
 //! computes the expected history and token counts with `compaction.ts` and
 //! checks this host against them. Lengths are counted in UTF-16 units, as
 //! JavaScript's `.length` counts them, so both hosts cut at the same place.
 //!
 //! NOT ported: images. `enforceImageHistoryBudget`, the per-image token count
 //! (`imageShapeFromBuffer`) and the image placeholders of the lightening have
-//! nothing to act on here: this host's `read_file` refuses images, and the
-//! server sends a turn whose history carries an image to the Bun host
-//! (`hostChoice` in `detached-turn.ts`).
+//! no counterpart here yet: a history that carries an image is compacted
+//! without them (a known gap, see the module comment of `turn.rs`).
 
 use serde_json::{json, Value};
 

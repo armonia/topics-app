@@ -3,7 +3,7 @@
 //! (`lib/html-to-markdown.ts`), with the same limits: only http and https, a
 //! 30 s deadline for the whole exchange, the body read with a cap of four
 //! times the answer while it arrives, the content type deciding how it is
-//! read. Messages are the Bun host's; the text of a network failure is the
+//! read. Messages are those of `tools.ts`; the text of a network failure is the
 //! client library's own, as it is in Bun.
 //!
 //! The Bun regexes that use a back-reference (`<\/\1>`) are walked by hand
@@ -306,7 +306,7 @@ fn replace_paired(s: &str, open: &Regex, f: &mut dyn FnMut(&str, &str) -> String
     out
 }
 
-/// `htmlToMarkdown`: the steps in the order the Bun host runs them.
+/// `htmlToMarkdown`: the steps in the order `html-to-markdown.ts` runs them.
 pub fn html_to_markdown(html: &str, base_url: Option<&str>) -> Page {
     let title = re!(r"(?is)<title[^>]*>(.*?)</title>").captures(html).map(|c| plain(&c[1])).filter(|t| !t.is_empty());
 

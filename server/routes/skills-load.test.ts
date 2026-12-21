@@ -1,6 +1,6 @@
 /**
  * `POST /api/skills/load` through the real MCP router: the `skill` tool's body
- * for the Rust turn host, read with the Bun host's own `loadSkill` from a
+ * for the Rust turn host, read with the server's own `loadSkill` from a
  * scratch home (never the user's skills).
  *
  * @covers CCLI-04
@@ -62,7 +62,7 @@ describe("POST /api/skills/load", () => {
     expect(await (await post({ name: "demo" })).json()).toEqual({ result: { content: "body of demo\n" } });
   });
 
-  test("an unknown or malformed name is the Bun host's own refusal, missing included", async () => {
+  test("an unknown or malformed name is the server's own refusal, missing included", async () => {
     for (const name of ["nope", "../etc/passwd", undefined]) {
       const answer = await (await post(name === undefined ? {} : { name })).json();
       expect(answer).toEqual({ result: loadSkill(name, { home }) });

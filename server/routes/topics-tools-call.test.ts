@@ -90,7 +90,7 @@ describe("POST /api/topics-tools/call", () => {
     expect(call.daemonToken).toBe(TOKEN);
   });
 
-  test("a name outside the table, or outside the profile, is an error result as on the Bun host", async () => {
+  test("a name outside the table, or outside the profile, is an error result as in the server's loop", async () => {
     expect(await (await post({ name: "nope", sessionKey: "topic:a" })).json() as Answer).toEqual({ result: { content: "tool sconosciuto: nope", isError: true } });
     expect(await (await post({ name: "get_goal", sessionKey: "topic:a", profile: "global-orchestrator" })).json() as Answer)
       .toEqual({ result: { content: "tool not available in this session profile: get_goal", isError: true } });
