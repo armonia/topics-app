@@ -249,6 +249,13 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
  * time limit, so the exit code of a command that ended in milliseconds is never
  * written (64 of 300 wrappers on a loaded Linux machine). `$!` is set by the
  * fork itself, so there is no window.
+ *
+ * A second window remains, and it is the one that made this test flaky twice:
+ * a `sleep` that has forked but not yet exec'd still runs the shell's own code
+ * with the subshell's TERM handler inherited (dash), so a TERM sent to it is
+ * only recorded and then discarded by the `exec`, and a single `kill "$!"` can
+ * hit the right pid and kill nothing. The handler therefore repeats the TERM
+ * until `kill -0` finds the `sleep` gone (after `jobs` has reaped it), for at most 3 seconds so a recycled pid cannot hold it forever.
  */
 /** Seconds between two reads of the wall clock by the watchdog: the most a sleeping machine can overshoot the deadline once it wakes. */
 export const WATCHDOG_TICK_SEC = 5;
@@ -266,10 +273,17 @@ export const WATCHDOG_TICK_SEC = 5;
  * before its own trap simply ends it.
  */
 
-export const WATCHDOG_TERM_HANDLER = 'kill "$!" 2>/dev/null; exit 0';
+/**
+ * Repeats the TERM until the sleep is gone: a just-forked dash child still runs shell code with the inherited
+ * handler and discards a TERM that lands before its `exec`. No external command is used to look (`ps` can be
+ * missing or hang): `kill -0` after `jobs`, which reaps a dead child so it no longer counts as alive. The TERM
+ * goes first, and the whole loop is capped at 3 seconds of wall clock, against a hung host, a recycled pid or a
+ * sleep that ignores TERM.
+ */
+export const WATCHDOG_TERM_HANDLER = '_topics_end=$(( $(date +%s) + 3 )); while :; do kill "$!" 2>/dev/null || break; jobs >/dev/null 2>&1; kill -0 "$!" 2>/dev/null || break; [ "$(date +%s)" -ge "$_topics_end" ] && break; done; exit 0';
 
 /**
- * The wrapper of a scheduled command (R11, R13): argv instead of a shell line,
+ * The wrapper of a scheduled command (CMDRUN-07): argv instead of a shell line,
  * the exit code written beside the log, and a time limit the wrapper enforces
  * itself, so it holds with the server stopped. At the limit it marks the
  * timeout file and sends TERM to its own group; the command ends and the
