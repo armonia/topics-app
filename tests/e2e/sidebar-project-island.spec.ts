@@ -295,7 +295,11 @@ test.describe("sidebar: an open project is one card", () => {
         };
         const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
         const files = document.querySelector<HTMLElement>('[data-testid="project-sidebar-files"]');
+        const isl = toggle?.closest<HTMLElement>("[data-project-island]");
+        const ics = isl ? getComputedStyle(isl) : null;
+        const outer = ics ? [ics.marginTop, ics.marginRight, ics.marginBottom, ics.marginLeft].map((v) => parseFloat(v)) : null;
         return {
+          outer,
           parent: read(toggle?.closest<HTMLElement>("[data-tab-state]"), toggle?.closest<HTMLElement>("[data-project-island]")),
           section: read(files, files?.closest<HTMLElement>("[data-section-island]")),
         };
@@ -347,6 +351,9 @@ test.describe("sidebar: an open project is one card", () => {
       test.info().annotations.push({ type: "tiles", description: JSON.stringify(tiles) });
       const parent = flush.parent;
       expect(parent, "open project header measured").not.toBeNull();
+      // The card itself keeps its air around it: 6px at the sides, 3px above and below.
+      expect(flush.outer, "card outer margin measured").not.toBeNull();
+      expect(flush.outer!.map(Math.round), `card keeps its outer spacing: ${JSON.stringify(flush.outer)}`).toEqual([3, 6, 3, 6]);
       expect(Math.max(...parent!.margin.map(Math.abs)), `parent header has no margin: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(0.5);
       expect(Math.max(Math.abs(parent!.left), Math.abs(parent!.right), Math.abs(parent!.top)), `parent header flush with its card: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(1);
       if (!vp.touch) expect(flush.section, "project sidebar Files header drawn on desktop").not.toBeNull();
