@@ -532,6 +532,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             dispatchPaused: typeof body?.dispatchPaused === "boolean" ? body.dispatchPaused : undefined,
             dispatchRetryCap: typeof body?.dispatchRetryCap === "number" ? body.dispatchRetryCap : undefined,
             dispatchRetryBackoffS: typeof body?.dispatchRetryBackoffS === "number" ? body.dispatchRetryBackoffS : undefined,
+            kickoffRules: typeof body?.kickoffRules === "string" ? body.kickoffRules : undefined,
             language: typeof body?.language === "string" ? body.language : undefined,
             nightMode: typeof body?.nightMode === "boolean" ? body.nightMode : undefined,
             nightModeUntil: typeof body?.nightModeUntil === "string" ? body.nightModeUntil : undefined,

@@ -36,7 +36,7 @@ describe("PREVIEW_RULE nell'envelope dell'agente", () => {
     // Il modo piu' diretto e' cercare il letterale subito dopo l'import check.
     // The kickoff carries a one-line pointer (D23 level 3): the full rule stays in the
     // `preview_image` tool description and in the resume.
-    expect(dispatcher).toContain("CODE_GATES_RULE");
+    expect(dispatcher).toContain("GENERIC_GATES_RULE");
     expect(dispatcher).toContain("PREVIEW_KICKOFF_LINE");
     // Verifica che appaia all'interno della funzione buildKickoff (tra la firma
     // e la chiusura della funzione successiva), non solo nell'import.

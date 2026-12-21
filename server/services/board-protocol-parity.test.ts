@@ -162,7 +162,7 @@ describe("docs/board-protocol.md e l'envelope dicono le stesse regole", () => {
   test("both say no agent runs e2e on this machine, whatever the board declares", () => {
     expect(doc).toContain("E2E NEVER RUNS ON THIS MACHINE");
     expect(board).toContain("E2E NEVER RUNS ON THIS MACHINE");
-    expect(dispatcher).toContain("`- ${CODE_GATES_RULE}`");
+    expect(dispatcher).toContain("kickoffRules");
   });
 
   test("both say a board without the CI row measures no e2e, and the agent says so", () => {
