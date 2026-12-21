@@ -157,6 +157,16 @@ test.describe("Open question pinned in chat", () => {
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
+  /** The chat body carries the messages list: the answer is the last user text in it. */
+  const answerText = (body: string): string => {
+    try {
+      const messages = JSON.parse(body)?.messages as { content: string }[] | undefined;
+      return messages?.at(-1)?.content ?? body;
+    } catch {
+      return body;
+    }
+  };
+
   /** @covers OPENQ-07 */
   test("after the click the sidebar preview reads question and choice, not the raw answer text", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-07" });
@@ -169,7 +179,7 @@ test.describe("Open question pinned in chat", () => {
     await expect(question).toHaveCount(0, { timeout: 2_000 });
     // The stubbed chat stores nothing: persist the exact text the click sent, as the server would.
     await expect.poll(() => sent.length).toBe(1);
-    await seedMessage(request, { sessionKey, role: "user", content: sent[0] });
+    await seedMessage(request, { sessionKey, role: "user", content: answerText(sent[0]) });
     await page.reload();
     await page.keyboard.press("Escape");
     const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
