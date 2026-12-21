@@ -4,13 +4,18 @@
 //! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts,
 //! compaction before each round with the calibrated ratio and the recovery
 //! from "prompt is too long" (`compaction.rs`), and the OAuth renewal before
-//! the turn and after a 401 (`auth.rs`).
-//! NOT ported: images (pruning, the per-image count, stripping them after a
-//! 413), the prompt-cache marks (`applyPromptCache`: a Rust round pays the
-//! uncached prefix), history repair, lifecycle hooks, the MCP fleet, sub-agent
-//! policy, the Keychain, resuming a round cut by `max_tokens`, and the
-//! throttled partial `tool_args`. The server routes here only a turn none of
-//! that can touch (`hostChoice` in `detached-turn.ts`).
+//! the turn and after a 401 (`auth.rs`), `bash` (`bash.rs`, `guards.rs`), the
+//! lifecycle hooks (`hooks.rs`), MCP calls through the server and the
+//! sub-agent tool profile (`mcp.rs`), and images (`images.rs`: read_file,
+//! the history budget, the strip after a 413).
+//! NOT ported: the prompt-cache marks (`applyPromptCache`: a Rust round pays
+//! the uncached prefix), history repair, the image share of the token
+//! estimate, `tool_search` and the deferral of MCP schemas, the rm guard's
+//! shell parser (only its floor), the live-checkout branch guard, the other
+//! Topics tools, `grep`, `glob`, `web_fetch`, the Keychain, resuming a round
+//! cut by `max_tokens`, and the throttled partial `tool_args`. The server
+//! routes here only a turn none of that can touch (`hostChoice` in
+//! `detached-turn.ts`).
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};

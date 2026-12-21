@@ -4,8 +4,8 @@
 //! (`permissions.ts`). Messages are byte for byte the Bun host's: the model
 //! reads them, and the contract compares them.
 //!
-//! Not ported: `bash`, `grep`, `glob`, `web_fetch`, the Topics tools, image
-//! reads (an image path answers with an error saying so), and the extra write
+//! Not ported here: `grep`, `glob`, `web_fetch` and the Topics tools (`bash` is
+//! `bash.rs`, an image read hands its bytes to `images.rs`), and the extra write
 //! roots of `native-write-roots.json` (a write outside the workspace and the
 //! OS scratch directory is refused here). `hostChoice` sends a turn here only
 //! when every tool it carries is in `SUPPORTED`.
