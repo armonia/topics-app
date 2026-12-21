@@ -3338,6 +3338,8 @@ const EN = {
   'permission.decision.allow.hint': 'This time only.',
   'permission.decision.allow_always.label': 'Always allow',
   'permission.decision.allow_always.hint': "Stop asking for this tool. You can revoke it from Tools, in the composer's «+».",
+  'permission.decision.allow_always_project.label': 'Always allow in this project',
+  'permission.decision.allow_always_project.hint': 'Stop asking for this tool, in this project only.',
   'permission.decision.deny.label': 'Deny',
   'permission.decision.deny.hint': 'The agent gets a no and carries on without it.',
   'permission.decision.allow_free.label': 'Switch to free mode',

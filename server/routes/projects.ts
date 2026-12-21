@@ -24,7 +24,8 @@
 import type { AppContext, RouteHandler } from "../types";
 import { SlugConflictError, ProjectInUseError, ParentRefusedError } from "../services/project-store";
 import { isMergeMode, type MergeMode } from "../../shared/project-family";
-import type { PublishMode } from "../../shared/types";
+import type { PermissionPolicy, PublishMode } from "../../shared/types";
+import { MAX_PERMISSION_RULES_CHARS, isPermissionPolicy } from "../lib/permission-policy";
 import { unwatchGitDir } from "../git-watcher";
 import { unwatchProjectFiles } from "../file-watcher";
 import { existsSync, statSync, readFileSync, realpathSync } from "node:fs";
@@ -577,12 +578,28 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode } = {};
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
           if (body.publishMode !== undefined) {
             if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
               return errorResponse(400, "publishMode must be github, publish-script or none");
             }
             patch.publishMode = body.publishMode;
+          }
+          // The reviewer's rules and the default belong to the person: an agent must not rewrite its own judge.
+          if ((body.permissionPolicy !== undefined || body.permissionRules !== undefined) && !(await isVerifiedPerson(req, ctx.db as never))) {
+            return json(personOnlyBody("changing the permission policy of a project"), 403);
+          }
+          if (body.permissionPolicy !== undefined) {
+            if (body.permissionPolicy !== null && !isPermissionPolicy(body.permissionPolicy)) {
+              return errorResponse(400, "permissionPolicy must be null, review, ask, auto-apply or yolo");
+            }
+            patch.permissionPolicy = body.permissionPolicy;
+          }
+          if (body.permissionRules !== undefined) {
+            if (body.permissionRules !== null && typeof body.permissionRules !== "string") return errorResponse(400, "permissionRules must be text or null");
+            const rules = typeof body.permissionRules === "string" ? body.permissionRules.trim() : "";
+            if (rules.length > MAX_PERMISSION_RULES_CHARS) return errorResponse(400, `permissionRules too long (max ${MAX_PERMISSION_RULES_CHARS})`);
+            patch.permissionRules = rules || null;
           }
           // L'interruttore incognito. Booleano stretto: un `"true"` di stringa o
           // un `1` NON valgono, perché un cast permissivo su una leva di

@@ -3684,6 +3684,8 @@ const IT: Dict = {
   'permission.decision.allow.hint': 'Solo per questa volta.',
   'permission.decision.allow_always.label': 'Consenti sempre',
   'permission.decision.allow_always.hint': 'Non chiedere più per questo strumento. Si revoca da Strumenti, nel «+» del composer.',
+  'permission.decision.allow_always_project.label': 'Consenti sempre in questo progetto',
+  'permission.decision.allow_always_project.hint': 'Non chiedere più per questo strumento, solo in questo progetto.',
   'permission.decision.deny.label': 'Nega',
   'permission.decision.deny.hint': "L'agente riceve un no e prosegue senza.",
   'permission.decision.allow_free.label': 'Passa a libero',
