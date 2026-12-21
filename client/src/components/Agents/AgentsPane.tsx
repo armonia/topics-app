@@ -37,6 +37,8 @@ addCatalogue('en', AGENTS_EN);
 // at work is not done (`lib/statusVisual.ts`).
 /** The state glyph of an agent: the same family as the cards (spinning half pie at work, amber alert when it waits on you). */
 function AgentStateGlyph({ state, action }: { state: AgentSessionState; action?: AgentAction }) {
+  // At work on a wait tool (`wait_for_agent`, `wait_for_process`): it waits on something that is not you.
+  if (state === 'working' && action === 'wait') return <SparkLoader size={10} state="pending" className="flex-shrink-0" />;
   if (state === 'working') return <SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'} className="flex-shrink-0" />;
   if (state === 'waiting') return <STATUS_ICON.wait size={10} aria-hidden="true" className={`flex-shrink-0 ${STATUS_INK.wait}`} />;
   return <span className="h-2 w-2 flex-shrink-0 rounded-full bg-app-border-light" aria-hidden="true" />;

@@ -12,11 +12,14 @@ import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { rollupAction, subjectActionFrom, useAgentActionStore, type ActionEntry } from './agentActions';
 import { useTaskTopicId } from './taskSessions';
 import { useTopicAtWork } from './childWork';
+import { loaderStateFor, type LoaderState } from '../components/Layout/loaderState';
 import {
   terminalBelongsToProject,
   useProjectAwaitingInput,
   useProjectLoading,
+  useProjectWork,
   useSignalsStore,
+  useTerminalWork,
   useTerminalBackgroundTasks,
   useTerminalLoading,
   useTopicAwaitingInput,
@@ -136,4 +139,46 @@ export function useDominantAction(): AgentAction | undefined {
     }
     return rollupAction(working, { waitWins: false });
   }, [actions, live, hydrated, phaseActive]);
+}
+
+// ---- Loader states -----------------------------------------------------------
+//
+// WHICH GLYPH a subject draws (`loaderState.ts`): working, pending or waiting.
+// A turn open whose running tool is a wait (`wait_for_process`,
+// `wait_for_agent`: `classifyToolAction` says `wait`) waits on something that
+// is not you, like a closed turn waiting on its work: both are `pending`. The
+// amber `waiting` is only the person's turn (attention `needs-you`).
+
+/** The loader state of a chat: its turn, the work its closed turn waits on, its agents. */
+export function useTopicLoaderState(topicId: string | undefined): LoaderState | null {
+  const streaming = useTopicLoading(topicId);
+  const waiting = useTopicAwaitingInput(topicId);
+  const { atWork } = useTopicAtWork(topicId);
+  const action = useTopicAction(topicId);
+  const toolWait = streaming && !waiting && action === 'wait';
+  return loaderStateFor({ inProgress: streaming && !toolWait, waiting, pending: (atWork && !streaming) || toolWait });
+}
+
+/** The loader state of a terminal: its pty or phase produces, or its closed turn waits on its tasks. */
+export function useTerminalLoaderState(sessionId: string | undefined): LoaderState | null {
+  const { producing, pending } = useTerminalWork(sessionId);
+  const action = useTerminalAction(sessionId);
+  const toolWait = producing && action === 'wait';
+  return loaderStateFor({ inProgress: producing && !toolWait, waiting: false, pending: pending || toolWait });
+}
+
+/**
+ * The loader state of a project folder, the rollup of its children: one that
+ * waits for you makes it wait for you; else one that produces makes it work
+ * (a child parked on a wait tool does not produce); else one that waits on its
+ * work makes it pending.
+ */
+export function useProjectLoaderState(projectPath: string | undefined): LoaderState | null {
+  const { producing, pending } = useProjectWork(projectPath);
+  const waiting = useProjectAwaitingInput(projectPath);
+  const anyProduces = useAgentActionStore(useCallback((s: { actions: ReadonlyMap<string, ActionEntry> }) => {
+    if (!producing) return false;
+    return producing.split('\n').some((key) => s.actions.get(key)?.action !== 'wait');
+  }, [producing]));
+  return loaderStateFor({ inProgress: anyProduces, waiting, pending: pending || (producing !== '' && !anyProduces) });
 }
