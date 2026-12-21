@@ -18,6 +18,7 @@
  * tasks on the project it named/owns (no cross-project IDOR).
  */
 import { existsSync } from "node:fs";
+import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
 import { basename } from "node:path";
 import { homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
@@ -1515,8 +1516,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         return json({ error: "'reason' (string) is required", code: "invalid_input" }, 400);
       }
       // Same project guard as every other agent write: only defer a task on this session's board.
-      const owned = svc.get(deferRoute.taskId, { projectId: sess.projectId })?.task;
+      const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
+      const owned = ownedRow?.task;
       if (!owned) return json({ error: "task not found", code: "not_found" }, 404);
+      if (isMergeWaitAfterFailedLand(ownedRow.comments ?? [], body.reason)) {
+        return json({ error: MERGE_WAIT_REFUSED, code: "merge_wait_after_failed_land" }, 409);
+      }
       const minutes = typeof body?.minutes === "number" && Number.isFinite(body.minutes) ? body.minutes : undefined;
       // Only the explicit field makes a block on another card; free text in `reason` never does.
       const untilTaskId = typeof body?.until_task_id === "string" && body.until_task_id.trim() ? body.until_task_id.trim() : undefined;
