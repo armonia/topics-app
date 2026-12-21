@@ -279,13 +279,14 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
   });
 
   test("(j) split di una pane sola, compagna lasciata vuota: cambio tab, il server ha un topic vuoto in meno", async ({ page, request }) => {
-    await openProject(page);
-    const hostTab = page.getByText(new RegExp(hostName)).first();
-    await hostTab.click();
-    const projectWindow = page.getByTestId("project-window");
-    await projectWindow.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-new-chat").first().click();
+    // The project window holds NO other chat: the new chat is a lone pane.
+    await seedProjectInnerChats(request, PROJECT_DIR, []);
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await clickProjectRowNewChat(page);
     await expect(projectComposer(page)).toBeVisible({ timeout: 10_000 });
+    const hostTab = page.getByText(new RegExp(hostName)).first();
+    const projectWindow = page.getByTestId("project-window");
     const cells = projectWindow.locator("[data-split-surface] [data-split-leaf]");
     const tabs = projectWindow.locator('[data-testid="panel-tab-bar"] [draggable="true"]');
     await chooseInTabSheet(page, tabs.last(), "Dividi a destra");
