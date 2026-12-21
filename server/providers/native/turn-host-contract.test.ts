@@ -9,7 +9,8 @@
  *
  * @covers CCLI-04
  */
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,8 +27,9 @@ function spec(key: string): string {
   });
 }
 
-function startHost() {
+function startHost(opts: { fakeApi?: FakeAnthropic } = {}) {
   const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));
+  if (opts.fakeApi) installFakeAnthropic(home, opts.fakeApi.baseUrl);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && !/^(ANTHROPIC_|CLAUDE_)/.test(k)) env[k] = v;
@@ -128,4 +130,90 @@ describe("turn host pool protocol", () => {
     h.close();
     expect(await h.child.exited).toBe(0);
   }, 20_000);
+});
+
+/** A turn that needs no credential of its own: the fake API answers by the `SCEN:` tag of the prompt. */
+function liveSpec(key: string, scen: string): string {
+  return JSON.stringify({
+    v: 1, sessionKey: key, model: "claude-sonnet-5-5",
+    history: [{ role: "user", content: `SCEN:${scen}` }], tools: [], mcpTools: [],
+    workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
+  });
+}
+
+describe("turn host pool protocol, a real text turn against a scripted API", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      stream: [{ textPieces: 3, pieceMs: 30 }],
+      slow: [{ textPieces: 80, pieceMs: 100 }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const textOf = (ev: Array<Record<string, unknown>>) => ev.filter((e) => e.e === "text").map((e) => e.d as string).join("");
+
+  test("the answer streams in order and the turn ends done, then end, then the exit frame", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:live01", "stream")}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const ev = events(h.of("t1"));
+    const names = ev.map((e) => e.e as string);
+    expect(names[0]).toBe("start");
+    expect(names.indexOf("req")).toBeGreaterThan(0);
+    expect(textOf(ev)).toBe("«1» «2» «3» ");
+    expect(names.indexOf("usage")).toBeGreaterThan(-1);
+    expect(names.at(-2)).toBe("done");
+    expect(names.at(-1)).toBe("end");
+    expect(names.filter((n) => n === "done" || n === "error" || n === "aborted")).toEqual(["done"]);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("«1» «2» «3» ");
+    h.close();
+    expect(await h.child.exited).toBe(0);
+  }, 40_000);
+
+  test("the history comes back with the assistant's answer appended", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:live02", "stream")}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const end = events(h.of("t1")).at(-1)!;
+    const history = end.history as Array<{ role: string; content: unknown }>;
+    expect(history.length).toBe(2);
+    expect(history[1]!.role).toBe("assistant");
+    expect(JSON.stringify(history[1]!.content)).toContain("«3»");
+    h.close();
+    await h.child.exited;
+  }, 40_000);
+
+  test("an abort mid-answer ends the turn aborted, with what was said, and marks a person's Stop", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${liveSpec("topic:live03", "slow")}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"text"')));
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const ev = events(h.of("t1"));
+    const names = ev.map((e) => e.e as string);
+    expect(names).toContain("aborted");
+    expect(names).not.toContain("done");
+    expect(names.at(-1)).toBe("end");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+    expect(textOf(ev).length).toBeLessThan(80 * 4);
+    h.close();
+    await h.child.exited;
+  }, 40_000);
+
+  test("a kill frame silences that turn and leaves the other one alone", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`a\t${liveSpec("topic:live04a", "slow")}`);
+    h.send(`b\t${liveSpec("topic:live04b", "stream")}`);
+    await h.until(() => h.of("a").some((l) => l.includes('"e":"text"')));
+    h.send("a\t\x01kill");
+    await h.until(() => h.of("b").includes("\x01exit 0"));
+    const seen = h.of("a").length;
+    await new Promise((r) => setTimeout(r, 600));
+    expect(h.of("a").length).toBe(seen);
+    expect(h.of("a")).not.toContain("\x01exit 0");
+    expect(events(h.of("b")).at(-1)!.e).toBe("end");
+    h.close();
+    await h.child.exited;
+  }, 40_000);
 });
