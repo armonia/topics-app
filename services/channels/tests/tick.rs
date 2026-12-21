@@ -1931,9 +1931,12 @@ async fn a_lost_job_whose_agent_stays_silent_is_announced_in_its_chat_once() {
     h.done();
 }
 
-/// One relaunch in the messages of the topic, as the agent makes it in the round: `run_command` with `retry_of`.
+/// One relaunch in the messages of the topic, as the agent makes it in the round: `run_command` with `retry_of`, in the
+/// shape `GET /messages` really serves (outcome in `detail.output`, no `toolCall.result`).
 fn relaunch_msgs(new: &str, of: &str) -> Value {
-    json!({"messages": [{"id": "m1", "role": "assistant", "blocks": [{"kind": "tool", "toolCall": {"name": "run_command", "args": {"command": "x", "retry_of": of}, "result": format!("started · processId={new} · pid=7")}}]}]})
+    json!({"messages": [{"id": "m1", "role": "assistant", "blocks": [{"kind": "tool", "toolCall": {"id": "tc1", "name": "run_command", "status": "success",
+        "args": {"command": "x", "description": "relaunch", "retry_of": of},
+        "detail": {"type": "shell", "command": "x", "description": "relaunch", "output": format!("started · processId={new} · pid=7 · this topic gets a message with the outcome when it ends")}}}]}]})
 }
 
 /// The lines the code wrote about a lost job (`bg:<id>:perso_detto`).
@@ -2014,6 +2017,60 @@ async fn a_lost_relaunch_gets_the_final_notice_and_no_other_relaunch() {
     assert_eq!(h.calls().len(), 1, "no round for the lost relaunch");
     assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 2, "no third launch");
     assert_eq!(lost_lines(&h, id).len(), 1);
+    h.done();
+}
+
+/// Marks a job lost at `ended`, as the tick leaves it (`notified` 1 = round still owed, 2 = handled).
+fn make_lost(h: &Harness, id: i64, ended: i64, notified: i64) {
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'lost', ended = ?2, notified = ?3 WHERE id = ?1", rusqlite::params![id, ended, notified]).unwrap();
+}
+
+/// A lost agent: `spawn_agent` takes no `retry_of`, so the round does not ask for it, and the one agent born in the answer
+/// is the relaunch (same chain, attempt 2), told as «l'ho rilanciato».
+#[tokio::test]
+async fn a_lost_agent_is_relaunched_with_spawn_agent_and_linked_without_retry_of() {
+    let h = Harness::new("lost-agent", "printf RILANCIATO");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca fornitori", day());
+    make_lost(&h, id, day() + 360 * MIN, 1);
+    h.probe.set_live(vec![json!({"kind": "agent", "id": "a2", "name": "ricerca fornitori", "state": "running", "startedAt": iso(store::now_ms() + 5_000)})]);
+    *h.probe.msgs.lock().unwrap() = Some(json!({"messages": []}));
+    h.tick(day() + 361 * MIN).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "one round: {calls:?}");
+    assert!(calls[0].contains("spawn_agent") && !calls[0].contains("retry_of") && calls[0].contains("list_agents"), "{}", calls[0]);
+    let chain: Vec<(String, i64, i64)> = {
+        let c = h.db.lock().unwrap();
+        let mut q = c.prepare("SELECT ref, attempt, COALESCE(root_job_id, id) FROM bg_jobs ORDER BY id").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(chain, [("a1".to_string(), 1, id), ("a2".to_string(), 2, id)]);
+    assert_eq!(lost_lines(&h, id), ["⚠️ «ricerca fornitori» si era perso dalle 17:00: l'ho rilanciato."]);
+    h.done();
+}
+
+/// Lost jobs the code before the self-relaunch already handled (`notified` 2) get no line and no round on the first
+/// start of the new code; a job lost after it gets its line as usual.
+#[tokio::test]
+async fn lost_jobs_handled_before_the_install_are_not_announced_again() {
+    let h = Harness::new("lost-before-install", "printf mai");
+    let old = h.owner_job("p-old", "copia vecchia", day());
+    let pending = h.owner_job("p-pend", "copia in attesa", day());
+    make_lost(&h, old, day() + 5 * MIN, 2);
+    make_lost(&h, pending, day() + 5 * MIN, 1);
+    // the database as it was before this version: no marker, so the next open runs the backfill
+    h.db.lock().unwrap().execute("DELETE FROM once_done", []).unwrap();
+    h.db.lock().unwrap().execute("DELETE FROM bg_notes WHERE mark = 'lost_told'", []).unwrap();
+    drop(store::open(h.dir.join("channels.sqlite").to_str().unwrap()).unwrap());
+    let fresh = h.owner_job("p-new", "copia nuova", day());
+    make_lost(&h, fresh, day() + 5 * MIN, 2);
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    h.tick(day() + 40 * MIN).await;
+    h.tick(day() + 41 * MIN).await;
+    assert!(lost_lines(&h, old).is_empty(), "{:?}", h.lines());
+    assert_eq!(lost_lines(&h, fresh), ["⚠️ «copia nuova» si era perso dalle 11:05: non sono riuscito a rilanciarlo."]);
+    // the one still owed a round keeps the new flow: its round and its line
+    assert_eq!(lost_lines(&h, pending).len(), 1, "{:?}", h.lines());
+    assert!(h.calls().iter().all(|c| !c.contains("copia vecchia")), "no round for the old one");
     h.done();
 }
 

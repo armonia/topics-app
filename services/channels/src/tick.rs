@@ -540,7 +540,8 @@ pub(crate) fn failure_text(j: &Job) -> String {
     }
 }
 
-/// Note mark of a lost job whose line the code already wrote (`tell_lost`).
+/// Note mark of a lost job whose line the code already wrote (`tell_lost`). Set once on the lost jobs the code before
+/// the self-relaunch had already handled (`store::open`, `lost_told_backfill`).
 const LOST_TOLD: &str = "lost_told";
 /// Safety net: how long after the loss the round may stay unwritten before the code writes the line by itself.
 const LOST_GRACE_MS: i64 = 30 * 60_000;
@@ -595,20 +596,29 @@ pub(crate) fn lost_outcome(db: &Db, j: &Job, answer: Option<&str>) -> LostOutcom
     }
 }
 
-/// The round on a lost job: the agent checks whether the job already had its effect and, if not, relaunches it once with
-/// `retry_of`. It writes nothing in the chat: the code does, from what happened (`lost_outcome`).
+/// The round on a lost job: the agent checks whether the job already had its effect and, if not, relaunches it once: a
+/// command with `retry_of`, an agent with a single `spawn_agent`. It writes nothing in the chat: the code does, from what happened (`lost_outcome`).
 fn lost_prompt(db: &Db, j: &Job) -> String {
     let head = format!("Del lavoro «{}» che avevi lanciato non ho più notizie dalle {}: {}.", j.label, lost_at(j.ended), failure_text(j));
     if relaunch_of(db, j).is_some() {
         return format!("{head} L'hai già rilanciato: non rilanciarlo di nuovo e non scrivere in chat. Rispondi esattamente RILANCIATO.");
     }
+    // `spawn_agent` has no `retry_of`: an agent is linked as the only new agent of this answer (`launch::attach_lone_agent`)
+    let (how, running) = if j.kind == "agent" {
+        (
+            "rilancialo ora, una volta sola, con un solo spawn_agent con lo stesso incarico (il sistema lo lega a questo lavoro: non lanciare \
+             altri agenti in questa risposta)"
+                .to_string(),
+            "list_agents",
+        )
+    } else {
+        (format!("rilancialo ora, una volta sola, con run_command passando `retry_of={}` (l'id del lavoro perso: lega il rilancio a questo lavoro)", j.reference), "list_processes")
+    };
     format!(
         "{head} Guarda se ha già avuto effetto (il suo log, il risultato visibile: file, pagina, commit, messaggio). Se sì, rispondi con una \
-         riga che comincia con FATTO: e dice cosa hai visto. Se no, rilancialo ora, una volta sola, con run_command o spawn_agent passando \
-         `retry_of={}` (l'id del lavoro perso: lega il rilancio a questo lavoro), poi rispondi esattamente RILANCIATO. Prima controlla con \
-         list_processes che non giri ancora: in quel caso non rilanciarlo e rispondi FATTO: gira ancora. Non scrivere in chat: la riga per chi \
-         l'ha chiesto la scrive il sistema.",
-        j.reference
+         riga che comincia con FATTO: e dice cosa hai visto. Se no, {how}, poi rispondi esattamente RILANCIATO. Prima controlla con \
+         {running} che non giri ancora: in quel caso non rilanciarlo e rispondi FATTO: gira ancora. Non scrivere in chat: la riga per chi \
+         l'ha chiesto la scrive il sistema."
     )
 }
 
