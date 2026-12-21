@@ -33,4 +33,9 @@ describe("the e2e row reads visual.yml", () => {
   test("screens still running: pending", () => {
     expect(read([job("screens", null, { status: "in_progress" })]).kind).toBe("pending");
   });
+  test("a newer labeled run with screens skipped does not hide the red one", () => {
+    const labeled = run({ id: 99, path: ".github/workflows/visual.yml" });
+    const jobs = new Map([[77, [job("screens", "failure"), job("regenerate", "skipped")]], [99, [job("screens", "skipped")]]]);
+    expect(readCiEvidence(E2E_CI_CHECK, SHA, [run(), visualRun, labeled], green, jobs).kind).toBe("fail");
+  });
 });

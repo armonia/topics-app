@@ -456,6 +456,13 @@ export function readGenericJobEvidence(
 /** The workflow of the visual screens: its jobs are not in ci.yml, so the e2e row reads them from here. */
 export const VISUAL_WORKFLOW = "visual.yml";
 
+/** Every pull request run of the visual workflow for `sha`, newest first. */
+export function visualRuns(sha: string, runs: GithubRun[]): GithubRun[] {
+  const config = `.github/workflows/${VISUAL_WORKFLOW}`;
+  return runs.filter((r) => r.head_sha === sha && r.event === "pull_request" && (r.path === config || r.path.startsWith(`${config}@`)))
+    .sort((a, b) => b.id - a.id);
+}
+
 /**
  * The visual workflow of `sha` as a verdict on the e2e row. A pull request whose
  * `screens` job is red, or whose `regenerate` could not redo the baselines
@@ -464,7 +471,12 @@ export const VISUAL_WORKFLOW = "visual.yml";
  * is no opinion, never a red.
  */
 export function readVisualEvidence(sha: string, runs: GithubRun[], jobsOfRun: Map<number, GithubJob[]>): CiEvidence | null {
-  const run = latestCiRun(sha, runs, VISUAL_WORKFLOW);
+  // A `labeled` event makes a newer run with `screens` skipped: it must not hide the real one.
+  const candidates = visualRuns(sha, runs);
+  const run = candidates.find((r) => {
+    const s = (jobsOfRun.get(r.id) ?? []).find((j) => j.name === "screens");
+    return s && s.conclusion !== "skipped";
+  }) ?? candidates[0];
   if (!run) return null;
   const jobs = jobsOfRun.get(run.id) ?? [];
   const screens = jobs.find((j) => j.name === "screens");
@@ -1095,11 +1107,12 @@ export async function awaitCiEvidence(
       let extraError: string | null = null;
       const visual = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd) ? [VISUAL_WORKFLOW] : [];
       for (const file of new Set([...checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f), ...visual])) {
-        const other = latestCiRun(sha, runs.value, file);
-        if (!other) continue;
-        const got = await port.jobs(repo.value, other.id);
-        if (got.ok) extra.set(other.id, got.value);
-        else extraError = got.error;
+        const others = file === VISUAL_WORKFLOW ? visualRuns(sha, runs.value) : [latestCiRun(sha, runs.value, file)].filter((r): r is GithubRun => !!r);
+        for (const other of others) {
+          const got = await port.jobs(repo.value, other.id);
+          if (got.ok) extra.set(other.id, got.value);
+          else extraError = got.error;
+        }
       }
       if (jobs.ok && !extraError) {
         errors = 0;
