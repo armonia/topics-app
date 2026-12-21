@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  archivedNoteEmail, attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth,
+  archivedNoteEmail, attributionVerdict, boardAccountFor, loginBroken, orphanBoardAccounts, paymentFailed, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth,
   subscriptionEnded,
 } from './accountInsights';
 
@@ -74,6 +74,12 @@ describe('HUBBR-10: accounts and quotas past the bars', () => {
     expect(list[1]!.dial).toBeNull();
     expect(loginBroken(list[1]!)).toBe(true);
     expect(loginBroken(a)).toBe(false);
+    // a past-due subscription (hub state «pagamento»): blocked like a dead login, and the link is the invoice
+    const [unpaid] = readBoardAccounts({ accounts: [{ provider: 'claude', email: 'claude2@example.com', gauge: { needle: null }, state: { tone: 'bad', text: 'pagamento fallito' },
+      access: { state: 'pagamento', say: 'Pagamento fallito.', link: 'https://claude.ai/settings/billing/o?action=pay_overdue_invoice' } }] });
+    expect(loginBroken(unpaid!)).toBe(true);
+    expect(paymentFailed(unpaid!)).toBe(true);
+    expect(paymentFailed(list[1]!)).toBe(false);
     expect(boardAccountFor(list, 'claude', 'LAVORO@example.com', 'p1')).toBe(a);
     expect(boardAccountFor(list, 'codex', 'lavoro@example.com')).toBeNull();
     expect(orphanBoardAccounts(list, [{ provider: 'claude', names: ['lavoro@example.com'] }]).map((b) => b.account)).toEqual(['vecchio@example.com']);
