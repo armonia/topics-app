@@ -16,6 +16,9 @@
  *   - chat C is parked on a question: `waiting`;
  *   - the Board tab says three numbers with no zeros: needs you, working, pending.
  *
+ * The same frame shows B's background-work line (indigo: its turn is closed)
+ * and the System row's counts, where B is its own indigo digit beside A.
+ *
  * Two more surfaces, each with one subject at work and one that waits:
  *   - the Agents pane: an agent session reading (`working`) and one sitting on
  *     its wait tool (`pending`), from the server's `stream:action` frame;
@@ -38,6 +41,7 @@ import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedPr
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
+import { openProfileMenu } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
 
 hermetic(test);
@@ -84,6 +88,9 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const pending = await createTopic(page.request, NAME.pending);
     const waiting = await createTopic(page.request, NAME.waiting);
     ids.push(working.id, pending.id, waiting.id);
+    // One message in B: the background-work line is the tail of its transcript, an empty chat has none.
+    const seeded = await page.request.post(`${E2E_BASE}/api/topics/${pending.id}/system-message`, { data: { content: "Avvio la build e un sottoagente che verifica il render." } });
+    expect(seeded.ok(), await seeded.text()).toBe(true);
     const keys = {
       working: await sessionKeyOf(page, working.id),
       pending: await sessionKeyOf(page, pending.id),
@@ -146,7 +153,11 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await stageAttention(ws, attentionUpdated(`topic:${working.id}`, { state: "working" }));
     await stageAttention(ws, attentionUpdated(`topic:${pending.id}`, {
       state: "working",
-      background: [{ id: "sub-1", kind: "subagent", label: "Verifica render", startedAt: since }],
+      // A sub-agent and a build its closed turn left running: the build is the background-work line's.
+      background: [
+        { id: "sub-1", kind: "subagent", label: "Verifica render", startedAt: since },
+        { id: "bash-1", kind: "bash", label: "bun run build", startedAt: since },
+      ],
     }));
     await stageAttention(ws, attentionUpdated(`topic:${waiting.id}`, { state: "needs-you", reason: "question", detail: "Procedo con la migrazione?" }));
     await stageAttention(ws, attentionUpdated(`task:${review.id}`, { state: "needs-you", reason: "review" }));
@@ -189,6 +200,9 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     await expect(awaitingRow.locator("canvas")).toHaveCount(1);
     await expect(strip.filter({ hasText: "Migrazione" })).toHaveAttribute("data-loader-state", "waiting");
 
+    // The line of the work B's closed turn left running: the turn is closed, so it waits (indigo).
+    await expect(page.getByTestId("background-work-line").locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
+
     await boardTab.screenshot({ path: test.info().outputPath("loader-states-board-tab-1440.png") });
     // The active tab, once the pointer leaves it, draws its loader like its sidebar row, not the close ring.
     await page.mouse.move(900, 896);
@@ -213,6 +227,21 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
       await page.setViewportSize({ width, height });
       await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
       await shoot(page, width, height, `loader-states-board-${width}.jpg`);
+    }
+
+    // The System row's counts: A works (blue), B waits on its work (its own indigo digit), C is yours.
+    for (const [width, height] of WIDTHS) {
+      await page.setViewportSize({ width, height });
+      await page.keyboard.press("Escape");
+      await openProfileMenu(page);
+      await page.getByTestId("sidebar-system-menu").getByTestId("menu-system-status").click();
+      // The phone's menu has no counts tail (it opens as the Profile pane): its frame shows the menu as it is.
+      if (width >= 768) {
+        const counts = page.getByTestId("sidebar-system-menu").getByTestId("presence-summary").first();
+        await expect(counts.locator('[data-signal="pending"][data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
+        await expect(counts.locator('[data-signal="working"][data-loader-state="working"]')).toBeVisible();
+      }
+      await shoot(page, width, height, `loader-states-signals-${width}.jpg`);
     }
   } finally {
     for (const c of cards) await page.request.delete(`${E2E_BASE}/api/boards/_none/tasks/${c.id}`).catch(() => {});

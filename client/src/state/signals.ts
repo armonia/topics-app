@@ -9,7 +9,7 @@
  * project row) reads the SAME facade, so they can't drift.
  *
  * Two concerns, one model:
- *   - loading   — "this pane is active output / working right now"
+ *   - loading   — "this pane is producing output / working right now"
  *   - attention — "this pane needs you": NOT here any more. It is the server's
  *     attention state (`state/attention.ts`, notifications-redesign), and the
  *     rollups below read it from there.
@@ -236,7 +236,7 @@ export interface SessionActivitySignal {
   phase: ClaudeSessionPhase;
   /** null = neither working nor awaiting (idle/error handled by badge). */
   tier: PhaseTier | null;
-  /** running / tool-running — Claude is active work right now. */
+  /** running / tool-running — Claude is producing work right now. */
   working: boolean;
   /** The tool Claude is currently running (from lastTool), when working. */
   tool?: string;
@@ -667,13 +667,17 @@ export function terminalBelongsToProject(cwd: string, projectPath: string): bool
 /**
  * WHAT THE CHILDREN OF A PROJECT ARE DOING, split by the loader's states:
  *
- *   active  the subjects that produce right now: a chat with a turn open
+ *   active  the subjects that may produce right now: a chat with a turn open
  *              (live or hydrated), a non-shell terminal loading (phase-active,
- *              or pty-busy and not resting). Their ids, so the caller can read
- *              their action (a turn open on `wait_for_agent` waits, it does not
- *              produce: `useProjectLoaderState`).
- *   pending    a child whose turn is closed and waits on its work (attention
- *              `working` and not active): a sub-agent, a process, a job.
+ *              or pty-busy and not resting), and a child at work (attention
+ *              `working`) with no background work known: a turn just started,
+ *              before the stream registry says so. Their ids, so the caller can
+ *              read their action and tool (`useProjectLoaderState`): a turn open
+ *              on a wait tool (`wait_for_process`, `wait_for_agent`, by name)
+ *              waits, the `wait` action is the person's turn.
+ *   pending    a child whose turn is closed and waits on work it is KNOWN to
+ *              have (attention `working`, not active, with background tasks):
+ *              a sub-agent, a process, a job.
  *
  * Plain shells never roll up: their intermittent pty output is the user's own
  * background process (dev servers, watchers), not "a chat or a Claude Code
@@ -697,9 +701,14 @@ export function projectWorkFrom(
     if (terminalLoadingFrom(ts.id, sig.phaseActive, sig.term, sig.phaseResting)) active.push(ts.id);
   }
   // The waiting children: the same walk as the folder's fill (`projectChildSubjects`).
+  // At work with nothing known to wait on is the start of a turn: it works.
   const busy = new Set(active);
-  const pending = projectChildSubjects(projectPath, topics, terminalSessions)
-    .some((c) => !busy.has(c.id) && attentionOf(attention, c.subject).tier === 'working');
+  let pending = false;
+  for (const c of projectChildSubjects(projectPath, topics, terminalSessions)) {
+    if (busy.has(c.id) || attentionOf(attention, c.subject).tier !== 'working') continue;
+    if ((attention.get(c.subject)?.background?.length ?? 0) > 0) pending = true;
+    else active.push(c.id);
+  }
   return { active, pending };
 }
 
@@ -1070,8 +1079,13 @@ export function activeAgentRowsFrom(
     if (a.tier === 'needs-you') awaitingInput.push(row);
     else if (a.lit) finished.push(row);
     // A chat waiting on its job, no turn open: active like one that answers,
-    // and drawn as what it is, a wait (`pending`).
-    else if (a.tier === 'working' && !counted) working.push({ ...row, pending: true });
+    // and drawn as what it is, a wait (`pending`). Only with work KNOWN to
+    // wait on: `working` with no task is a turn that has just started, before
+    // the stream registry says so (`subjectLoaderState`).
+    else if (a.tier === 'working' && !counted) {
+      const known = (sig.attention.get(subject)?.background?.length ?? 0) > 0;
+      working.push(known ? { ...row, pending: true } : row);
+    }
   };
   for (const t of roster) {
     // The exclusion is THE SHELL, not "everything but the three I remember":
@@ -1106,6 +1120,11 @@ export function activeAgentCount(rows: Pick<ActiveAgentRows, 'working'>): number
   return rows.working.length;
 }
 
+/** Of those, the ones that wait on their own work (`pending`): the indigo digit beside the blue one. */
+export function pendingAgentCount(rows: Pick<ActiveAgentRows, 'working'>): number {
+  return rows.working.filter((r) => r.pending).length;
+}
+
 /** The rows behind the "Active agents" submenu and the card badge. See
  *  `activeAgentRowsFrom` for the rule. */
 export function useActiveAgentRows(
@@ -1120,7 +1139,7 @@ export function useActiveAgentRows(
  * Global live agent counts for the status bar, counted from the same rows the
  * menu lists (`activeAgentRowsFrom`), so the number cannot drift from what you
  * can see:
- *   - working       = sessions active output right now;
+ *   - working       = sessions producing output right now;
  *   - awaiting      = sessions lit for the person: waiting for an answer, or
  *                     finished and not seen;
  *   - awaitingInput = the LOUD subset of `awaiting` (`needs-you`).

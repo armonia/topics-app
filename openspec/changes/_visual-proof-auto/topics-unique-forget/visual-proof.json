@@ -68,5 +68,25 @@
       "3440": "loader-states-process-3440.jpg"
     },
     "reference": "loader-states-process-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/BackgroundWorkLine.tsx",
+    "widths": {
+      "375": "loader-states-375.jpg",
+      "768": "loader-states-768.jpg",
+      "1440": "loader-states-1440.jpg",
+      "3440": "loader-states-3440.jpg"
+    },
+    "reference": "loader-states-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentLines.tsx",
+    "widths": {
+      "375": "loader-states-signals-375.jpg",
+      "768": "loader-states-signals-768.jpg",
+      "1440": "loader-states-signals-1440.jpg",
+      "3440": "loader-states-signals-3440.jpg"
+    },
+    "reference": "loader-states-signals-1440.jpg"
   }
 ]

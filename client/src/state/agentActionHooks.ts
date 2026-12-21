@@ -7,12 +7,12 @@
  */
 import { useCallback, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { AgentAction } from '../../../shared/agent-action';
+import { isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { rollupAction, subjectActionFrom, useAgentActionStore, type ActionEntry } from './agentActions';
 import { useTaskTopicId } from './taskSessions';
 import { useTopicAtWork } from './childWork';
-import { loaderStateFor, type LoaderState } from '../components/Layout/loaderState';
+import { loaderStateFor, subjectLoaderState, type LoaderState } from '../components/Layout/loaderState';
 import {
   terminalBelongsToProject,
   useProjectAwaitingInput,
@@ -144,27 +144,38 @@ export function useDominantAction(): AgentAction | undefined {
 // ---- Loader states -----------------------------------------------------------
 //
 // WHICH GLYPH a subject draws (`loaderState.ts`): working, pending or waiting.
-// A turn open whose running tool is a wait (`wait_for_process`,
-// `wait_for_agent`: `classifyToolAction` says `wait`) waits on something that
-// is not you, like a closed turn waiting on its work: both are `pending`. The
-// amber `waiting` is only the person's turn (attention `needs-you`).
+// The rule is `subjectLoaderState`. The `wait` ACTION is the person's turn (a
+// question, a plan to approve, a permission): amber, never indigo. A turn open
+// on a tool that waits on work (`wait_for_process`, `wait_for_agent`,
+// `wait_for_condition`) is told by the tool's NAME, which the action does not
+// carry (`wait_for_process` is `run`): that one is `pending`, like a closed
+// turn waiting on work it is known to have.
+
+/** The name of the tool a subject runs: the chat's stream frame, else its hook phase. */
+function useSubjectTool(id: string | undefined): string | undefined {
+  const fromStream = useAgentActionStore((s) => (id ? s.tools.get(id) : undefined));
+  const fromPhase = useSignalsStore((s) => (id ? s.sessionActivity.get(id)?.tool : undefined));
+  return fromStream ?? fromPhase;
+}
 
 /** The loader state of a chat: its turn, the work its closed turn waits on, its agents. */
 export function useTopicLoaderState(topicId: string | undefined): LoaderState | null {
-  const streaming = useTopicLoading(topicId);
-  const waiting = useTopicAwaitingInput(topicId);
-  const { atWork } = useTopicAtWork(topicId);
+  const turnOpen = useTopicLoading(topicId);
+  const needsYou = useTopicAwaitingInput(topicId);
+  const { atWork, agents } = useTopicAtWork(topicId);
+  const tasks = useTopicBackgroundTasks(topicId);
   const action = useTopicAction(topicId);
-  const toolWait = streaming && !waiting && action === 'wait';
-  return loaderStateFor({ inProgress: streaming && !toolWait, waiting, pending: (atWork && !streaming) || toolWait });
+  const tool = useSubjectTool(topicId);
+  return subjectLoaderState({ turnOpen, needsYou, action, tool, atWork, knownWork: tasks.length > 0 || agents > 0 });
 }
 
 /** The loader state of a terminal: its pty or phase produces, or its closed turn waits on its tasks. */
 export function useTerminalLoaderState(sessionId: string | undefined): LoaderState | null {
   const { active, pending } = useTerminalWork(sessionId);
   const action = useTerminalAction(sessionId);
-  const toolWait = active && action === 'wait';
-  return loaderStateFor({ inProgress: active && !toolWait, waiting: false, pending: pending || toolWait });
+  const tool = useSubjectTool(sessionId);
+  // `pending` here is already work it is known to wait on (its closed turn's tasks).
+  return subjectLoaderState({ turnOpen: active, needsYou: false, action, tool, atWork: pending, knownWork: pending });
 }
 
 /**
@@ -176,9 +187,15 @@ export function useTerminalLoaderState(sessionId: string | undefined): LoaderSta
 export function useProjectLoaderState(projectPath: string | undefined): LoaderState | null {
   const { active, pending } = useProjectWork(projectPath);
   const waiting = useProjectAwaitingInput(projectPath);
-  const anyBusy = useAgentActionStore(useCallback((s: { actions: ReadonlyMap<string, ActionEntry> }) => {
-    if (!active) return false;
-    return active.split('\n').some((key) => s.actions.get(key)?.action !== 'wait');
-  }, [active]));
-  return loaderStateFor({ inProgress: anyBusy, waiting, pending: pending || (active !== '' && !anyBusy) });
+  const phaseTools = useSignalsStore((s) => s.sessionActivity);
+  const { anyBusy, personWait } = useAgentActionStore(useShallow(useCallback((s: { actions: ReadonlyMap<string, ActionEntry>; tools: ReadonlyMap<string, string> }) => {
+    let busy = false;
+    let person = false;
+    for (const key of active ? active.split('\n') : []) {
+      if (s.actions.get(key)?.action === 'wait') person = true;
+      else if (!isToolWaitName(s.tools.get(key) ?? phaseTools.get(key)?.tool)) busy = true;
+    }
+    return { anyBusy: busy, personWait: person };
+  }, [active, phaseTools])));
+  return loaderStateFor({ inProgress: anyBusy || personWait, waiting: waiting || personWait, pending: pending || active !== '' });
 }

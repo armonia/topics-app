@@ -13,7 +13,7 @@
  * @covers STATUSLINE-05, BGVIS-03, ATTN-01
  */
 import { describe, expect, test } from "bun:test";
-import { activeAgentCount, activeAgentRowsFrom, visibleTopicSignalIds } from "./signals";
+import { activeAgentCount, activeAgentRowsFrom, pendingAgentCount, visibleTopicSignalIds } from "./signals";
 import type { AttentionSnapshot, AttentionState } from "../../../shared/attention";
 import type { Topic } from "../types";
 
@@ -122,12 +122,20 @@ describe("activeAgentRowsFrom", () => {
     expect(rows.finished).toEqual([]);
   });
 
+  test("attention `working` with no task known is a turn just started: at work, not pending (no indigo flash)", () => {
+    const topics = { a: topic("a") };
+    const rows = activeAgentRowsFrom([], topics, { ...quiet, attention: attention({ "t:a": "working" }) });
+    expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }]);
+    expect(pendingAgentCount(rows)).toBe(0);
+  });
+
   test("a chat waiting on its job is an active agent drawn as pending, never also finished, and the badge counts it", () => {
     const topics = { a: topic("a") };
     const rows = activeAgentRowsFrom([], topics, { ...quiet, attention: attention({ "t:a": "job" }) });
     expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a", pending: true }]);
     expect(rows.finished).toEqual([]);
     expect(activeAgentCount(rows)).toBe(1);
+    expect(pendingAgentCount(rows)).toBe(1);
   });
 
   test("a terminal waiting on its job is at work too, with no active phase (its tasks are counted by id)", () => {

@@ -10,7 +10,7 @@
  * @covers BGVIS-01, BGVIS-10
  */
 import { describe, expect, test } from "bun:test";
-import { defaultLoaderActivity, loaderArcClass, loaderStateFor } from "./loaderState";
+import { defaultLoaderActivity, loaderArcClass, loaderStateFor, subjectLoaderState } from "./loaderState";
 import { ON_FILL_TEXT_SOFT } from "../../lib/selectionStyles";
 
 describe("loaderStateFor", () => {
@@ -72,5 +72,38 @@ describe("loaderArcClass", () => {
 
   test("the wait keeps its amber on a fill", () => {
     expect(loaderArcClass("waiting", true)).toContain("text-amber-500");
+  });
+});
+
+describe("subjectLoaderState (BGVIS-10)", () => {
+  const base = { turnOpen: false, needsYou: false, atWork: false, knownWork: false };
+
+  test("nothing open and nothing at work: no glyph", () => {
+    expect(subjectLoaderState(base)).toBeNull();
+  });
+
+  test("the `wait` action is the person's turn: amber, never indigo", () => {
+    // AskUserQuestion, ExitPlanMode, request_user_input and a permission all classify as `wait`.
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "wait" })).toBe("waiting");
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "wait", tool: "wait_for_process" })).toBe("waiting");
+    expect(subjectLoaderState({ ...base, turnOpen: true, needsYou: true, action: "write" })).toBe("waiting");
+  });
+
+  test("a turn open on a tool that waits on work is pending, told by the tool's NAME", () => {
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "run", tool: "mcp__topics__wait_for_process" })).toBe("pending");
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "tool", tool: "wait_for_agent" })).toBe("pending");
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "tool", tool: "mcp__topics__wait_for_condition" })).toBe("pending");
+    // Any other tool, or none: it works.
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "run", tool: "Bash" })).toBe("working");
+    expect(subjectLoaderState({ ...base, turnOpen: true, action: "think" })).toBe("working");
+  });
+
+  test("attention `working` before the stream registry says the turn opened: it works, no indigo flash", () => {
+    // The server lights `working` before `stream:start`; the registry is read again ~400 ms later.
+    expect(subjectLoaderState({ ...base, atWork: true, knownWork: false })).toBe("working");
+  });
+
+  test("a closed turn with background work known waits on it: pending", () => {
+    expect(subjectLoaderState({ ...base, atWork: true, knownWork: true })).toBe("pending");
   });
 });

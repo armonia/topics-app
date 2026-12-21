@@ -35,10 +35,10 @@ export function WorkSignals({ signals }: { signals: WorkSignal[] }) {
 
 function Signal({ kind, n, title }: { kind: SignalKind; n: number; title?: string }) {
   const tr = useT();
-  const { Icon, tint, label, alive } = SIGNALS[kind];
+  const { Icon, tint, label, loader } = SIGNALS[kind];
   return (
-    <span data-signal={kind} className={`flex items-center gap-0.5 ${tint}`} title={title ?? tr(label, { n })}>
-      {alive ? <SparkLoader size={11} activity="tool" /> : <Icon size={11} />}
+    <span data-signal={kind} data-loader-state={loader} className={`flex items-center gap-0.5 ${tint}`} title={title ?? tr(label, { n })}>
+      {loader ? <SparkLoader size={11} state={loader} activity={loader === 'working' ? 'tool' : undefined} /> : <Icon size={11} />}
       <span>{n}</span>
     </span>
   );
@@ -50,10 +50,11 @@ const SIGNALS: Record<SignalKind, {
   Icon: typeof Bot;
   tint: string;
   label: string;
-  alive?: boolean;
+  /** The loader drawn instead of the icon: something is happening while you look at it. */
+  loader?: 'working' | 'pending';
 }> = {
-  // The only pulsing one: it is the only one where something is happening
-  // while you look at it.
-  working: { Icon: Bot, tint: STATUS_INK.working, label: 'statusBar.signals.working', alive: true },
+  working: { Icon: Bot, tint: STATUS_INK.working, label: 'statusBar.signals.working', loader: 'working' },
+  // A chat whose turn is closed and that waits on its own work: the indigo orbit, as on the folder.
+  pending: { Icon: Bot, tint: STATUS_INK.pending, label: 'statusBar.signals.pending', loader: 'pending' },
   open: { Icon: MessagesSquare, tint: CHIP_INK_DIM, label: 'statusBar.signals.open' },
 };

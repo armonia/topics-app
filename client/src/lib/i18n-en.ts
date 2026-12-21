@@ -3160,6 +3160,7 @@ const EN = {
   'statusBar.reload': 'Reload',
   'statusBar.orgs.presence': '{n} of {tot} online now',
   'statusBar.signals.working': '{n} sessions working right now',
+  'statusBar.signals.pending': '{n} sessions waiting on their own work',
   'statusBar.signals.open': '{n} open sessions',
   // THE ACTIVE AGENTS ROW and the level it opens: who is working, who is
   // parked on a question, and the sentence for when nobody is.
