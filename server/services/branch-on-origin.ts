@@ -10,7 +10,7 @@
  * restarted from main without the three commits of its branch, and its delivery
  * conflicted with them on five files at the land.
  *
- * So the branch is pushed first, plainly (forced only by `publishRewrittenBranch`): a branch origin already
+ * So the branch is pushed first, plainly (forced only by `publishRedoneBranch`): a branch origin already
  * has at the same tip is a no-op, one this checkout is ahead on is
  * fast-forwarded, one origin is ahead on is already there (`originContains`),
  * one that diverged is refused, and the card stays here.
@@ -87,7 +87,7 @@ export async function ensureBranchOnOrigin(
   const push = await run(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
   if (push.code === 0) return { ok: true };
   if (await originContains(repoPath, branch, run)) return { ok: true };
-  if (await publishRewrittenBranch(repoPath, branch, run)) return { ok: true };
+  if (await publishRedoneBranch(repoPath, branch, run)) return { ok: true };
   const output = push.stderr || push.stdout;
   const guard = pushGuardFindings(output);
   return { ok: false, reason: `push rifiutato: ${pushRefusalReason(output, push.code)}`, ...(guard ? { guard } : {}) };
@@ -103,7 +103,7 @@ export async function ensureBranchOnOrigin(
  * `--force-with-lease` on the sha read just before, so a third party that moved
  * the branch in the meantime is never overwritten.
  */
-async function publishRewrittenBranch(repoPath: string, branch: string, run: GitRunner): Promise<boolean> {
+async function publishRedoneBranch(repoPath: string, branch: string, run: GitRunner): Promise<boolean> {
   if (!branch.startsWith("topics/")) return false;
   const listed = await run(repoPath, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]);
   const leased = listed.code === 0 ? (listed.stdout.trim().split(/\s+/)[0] ?? "") : "";
