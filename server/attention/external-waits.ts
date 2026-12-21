@@ -45,7 +45,7 @@ export interface CardWaitRow {
   since: string;
 }
 
-/** A readable reason: the wait key of a mail wait (`mail-wait:<id>`) says less than «in attesa di una mail». */
+/** A readable reason: the wait key of a mail wait (`mail-wait:<id>`) says less than the plain mail label below. */
 function waitLabel(reason: string | null): string {
   const r = reason?.trim();
   if (!r) return "in attesa";
@@ -55,14 +55,16 @@ function waitLabel(reason: string | null): string {
 
 /**
  * What a chat's card makes it wait on, or null. In order: parked on a
- * condition, then the pre-review checks (only when the live registry confirms
+ * condition (a card back in `todo` with the reason its agent declared: a
+ * `waiting` chip left on a card in review or backlog with no reason is an old
+ * chip, not a wait, cf. `shared-children.ts`), then the pre-review checks (only when the live registry confirms
  * them, never the row alone), then a land queued in the CI phase that the
  * merge has not confirmed (`land_intent` with `stage = 'ci'` on a card still in
  * review: the queue itself lives in memory, these columns survive it).
  */
 export function cardWaitTask(card: CardWaitRow): TaskInfo | null {
   if (card.status === "done") return null;
-  if (card.dispatchState === "waiting") return { kind: "card-wait", label: waitLabel(card.waitReason), startedAt: card.since };
+  if (card.dispatchState === "waiting" && card.status === "todo" && card.waitReason?.trim()) return { kind: "card-wait", label: waitLabel(card.waitReason), startedAt: card.since };
   if (card.checksState === "running" && card.checksLive) return { kind: "card-wait", label: "check pre-review", startedAt: card.since };
   if (card.status === "review" && card.landIntent && card.stage === "ci" && card.landingState !== "landed") {
     return { kind: "card-wait", label: "merge in coda", startedAt: card.since };
@@ -142,9 +144,21 @@ function add(out: Map<string, AttentionTaskMap>, sessionKey: string | null | und
   out.set(sessionKey, map);
 }
 
-/** Runs a read; a table this database does not have (an old copy, a test schema) contributes nothing. */
-function rows<T>(db: Database, sql: string, ...params: Array<string | number>): T[] {
-  try { return db.query(sql).all(...params) as T[]; } catch { return []; }
+/** The reads that already said why they failed: one line each, not one per announcement. */
+const warnedReads = new Set<string>();
+
+/**
+ * Runs a read; one that fails (a table an old copy lacks, a column renamed)
+ * contributes nothing, and says so once in the log instead of going silent.
+ */
+function rows<T>(db: Database, name: string, sql: string, ...params: Array<string | number>): T[] {
+  try { return db.query(sql).all(...params) as T[]; } catch (err) {
+    if (!warnedReads.has(name)) {
+      warnedReads.add(name);
+      console.warn(`[external-waits] the ${name} read failed, those waits are not shown:`, err instanceof Error ? err.message : err);
+    }
+    return [];
+  }
 }
 
 /**
@@ -159,12 +173,12 @@ export function readExternalWaits(db: Database, now: Date, deps: ExternalWaitsRe
   const cards = rows<{
     id: string; status: string; dispatch_state: string | null; wait_reason: string | null; checks_state: string | null;
     land_intent: string | null; stage: string | null; landing_state: string | null; since: string | null; updated_at: string; session_key: string | null;
-  }>(db, `SELECT t.id, t.status, t.dispatch_state, t.wait_reason, t.checks_state, t.land_intent, t.stage, t.landing_state,
+  }>(db, "cards", `SELECT t.id, t.status, t.dispatch_state, t.wait_reason, t.checks_state, t.land_intent, t.stage, t.landing_state,
             CASE WHEN t.dispatch_state = 'waiting' THEN t.wait_since WHEN t.checks_state = 'running' THEN t.checks_at ELSE t.land_intent_at END AS since,
             t.updated_at, tp.session_key
        FROM tasks t JOIN topics tp ON tp.id = COALESCE(t.assigned_topic_id, t.topic_id)
       WHERE t.archived = 0 AND t.status != 'done'
-        AND (t.dispatch_state = 'waiting' OR t.checks_state = 'running' OR (t.status = 'review' AND t.land_intent IS NOT NULL AND t.stage = 'ci'))`);
+        AND ((t.dispatch_state = 'waiting' AND t.status = 'todo' AND TRIM(COALESCE(t.wait_reason, '')) != '') OR t.checks_state = 'running' OR (t.status = 'review' AND t.land_intent IS NOT NULL AND t.stage = 'ci'))`);
   for (const c of cards) {
     let checksLive = false;
     if (c.checks_state === "running" && live) { try { checksLive = live(c.id); } catch { checksLive = false; } }
@@ -174,7 +188,7 @@ export function readExternalWaits(db: Database, now: Date, deps: ExternalWaitsRe
     }));
   }
 
-  const waits = rows<{ id: string; owner_kind: string; owner_id: string; from_match: string; created_at: string; session_key: string | null }>(db,
+  const waits = rows<{ id: string; owner_kind: string; owner_id: string; from_match: string; created_at: string; session_key: string | null }>(db, "mail waits",
     `SELECT w.id, w.owner_kind, w.owner_id, w.from_match, w.created_at,
             CASE WHEN w.owner_kind = 'chat' THEN w.owner_id ELSE tp.session_key END AS session_key
        FROM mail_waits w
@@ -186,7 +200,7 @@ export function readExternalWaits(db: Database, now: Date, deps: ExternalWaitsRe
   const jobs = rows<{
     id: string; name: string; enabled: number; awaiting_owner: number; next_run_at: string | null; schedule_json: string;
     created_at: string; running: number; session_key: string | null;
-  }>(db, `SELECT j.id, j.name, j.enabled, j.awaiting_owner, j.next_run_at, j.schedule_json, j.created_at,
+  }>(db, "scheduled jobs", `SELECT j.id, j.name, j.enabled, j.awaiting_owner, j.next_run_at, j.schedule_json, j.created_at,
             EXISTS (SELECT 1 FROM scheduled_job_runs r WHERE r.job_id = j.id AND r.status IN ('starting', 'running')) AS running,
             (SELECT r.process_ref FROM scheduled_job_runs r WHERE r.job_id = j.id AND r.process_ref IS NOT NULL ORDER BY r.created_at DESC LIMIT 1) AS session_key
        FROM scheduled_jobs j
@@ -226,6 +240,7 @@ const COALESCE_MS = 200;
 export function configureExternalWaits(next: ExternalWaitsConfig | null): void {
   config = next;
   current = new Map();
+  cardSignatures.clear();
   if (pending) clearTimeout(pending);
   pending = null;
 }
@@ -267,6 +282,31 @@ export function rebuildExternalWaits(now = new Date()): string[] {
   current = new Map();
   for (const key of persisted) current.set(key, { "boot:stale": { kind: "card-wait", label: "", startedAt: "" } });
   return refreshExternalWaits(now);
+}
+
+/** The fields of a card frame an external wait reads: a frame that moves none of them is no news here. */
+const CARD_FIELDS = ["status", "archived", "dispatchState", "waitReason", "checksState", "landIntent", "stage", "landingState", "assignedTopicId", "topicId"] as const;
+const cardSignatures = new Map<string, string>();
+/** Past this many cards the memory starts again: a forgotten card costs one extra reading, nothing more. */
+const CARD_SIGNATURES_KEEP = 5000;
+
+/**
+ * An outbound frame (`broadcastToAll`): a mail wait or a card whose wait
+ * fields moved asks for a reading. A card frame that moves none of them (a
+ * comment, the live usage every few seconds) does not: every reading is the
+ * three queries above.
+ */
+export function noteExternalWaitFrame(message: { type?: unknown; task?: unknown }): void {
+  if (!config || typeof message.type !== "string") return;
+  if (message.type === "mail-wait:changed") { noteExternalWaitChanged(); return; }
+  if (!message.type.startsWith("task:") || message.type === "task:usage-live") return;
+  const task = message.task as Record<string, unknown> | undefined;
+  if (!task || typeof task.id !== "string" || message.type === "task:deleted" || message.type === "task:created") { noteExternalWaitChanged(); return; }
+  const signature = JSON.stringify(CARD_FIELDS.map((f) => task[f] ?? null));
+  if (cardSignatures.get(task.id) === signature) return;
+  if (cardSignatures.size >= CARD_SIGNATURES_KEEP) cardSignatures.clear();
+  cardSignatures.set(task.id, signature);
+  noteExternalWaitChanged();
 }
 
 /**
