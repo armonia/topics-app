@@ -526,10 +526,11 @@ test.describe("Chat waiting on background work", () => {
     await armBackgroundStatus(page);
     await openBackgroundChat(page, chatPage);
 
-    // THE WORKING RING, on the sidebar row and on the tab: a job the chat
-    // waits for is work in progress, like a reply (one state since 2026-10-04).
+    // THE PENDING LOADER, on the sidebar row and on the tab: a chat whose turn
+    // is closed and waits on its jobs waits on something that is not you, it
+    // does not write (indigo, BGVIS-10; until then it was the blue working ring).
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const glyph = row.locator('[data-loader-state="working"]');
+    const glyph = row.locator('[data-loader-state="pending"]');
     await expect(glyph).toBeVisible({ timeout: 15_000 });
     await expect(row.locator('[data-loader-state="waiting"]')).toHaveCount(0);
     // The tooltip says how many jobs run and that the chat is free.
@@ -538,7 +539,8 @@ test.describe("Chat waiting on background work", () => {
     // motion: the body draws one still frame and never joins the shared clock.)
     await expect(glyph.locator("canvas")).toHaveCount(1);
     const tab = page.locator(`[data-pane-id="${bgTopicId}"]`).first();
-    await expect(tab.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    await expect(tab.locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 10_000 });
+    await expect(row.locator('[data-loader-state="working"]')).toHaveCount(0);
     // No turn is open, so the row offers no Stop: that one is the composer's.
     await row.hover();
     await expect(row.getByTestId("topic-row-stop")).toHaveCount(0);
