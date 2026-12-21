@@ -1158,25 +1158,28 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
               : `${prConflictLine}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`,
           });
         } else {
-          svc.update({
+          const sentBack = svc.update({
             taskId, actor: "human", by: "system", projectId,
             patch: { status: "in_progress" },
             statusReason: rc
               ? `riportare main nel ramo (indietro di ${rc.behind}) ha fatto conflitto`
               : "il land ha fatto conflitto con main",
           });
-          svc.addComment({
-            taskId, author: "system",
-            content: rc
-              ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${elenco}. Non ho landato niente. Rimando all'agent per riconciliare.`
-              : `${prConflictLine}Rimando all'agent per risolvere.`,
-          });
-          sendBackAfterLand(
-            projectId, taskId,
-            rc
-              ? `Il tuo ramo è indietro di ${rc.behind} commit su main e il land ha provato a riportare main dentro il ramo: ha fatto CONFLITTO su questi file: ${elenco}. Nel tuo worktree fai \`git fetch origin && git merge origin/main\` (su un nodo il \`main\` locale è vecchio e non mostra il conflitto), risolvi quei file (non ce ne sono altri: il merge è stato annullato, quindi riparti da zero), committa la fusione, poi rimetti in review con update_task(status="review"). Il commit di consegna resta un antenato del ramo, quindi il land ripartirà da solo dalla punta. Resta vietato toccare main: niente push, niente merge verso main.`
-              : `Il merge automatico del tuo branch su main è andato in conflitto${prFiles && prFiles.length > 0 ? ` su questi file: ${elenco}` : ""}. Rifai la BASE del tuo ramo sul main aggiornato (\`git rebase main\`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro \`origin/main\` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.`,
-          );
+          // The bounce cap can refuse the move: the card stays in review for the owner, and nobody resumes.
+          if (sentBack.status === "in_progress") {
+            svc.addComment({
+              taskId, author: "system",
+              content: rc
+                ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${elenco}. Non ho landato niente. Rimando all'agent per riconciliare.`
+                : `${prConflictLine}Rimando all'agent per risolvere.`,
+            });
+            sendBackAfterLand(
+              projectId, taskId,
+              rc
+                ? `Il tuo ramo è indietro di ${rc.behind} commit su main e il land ha provato a riportare main dentro il ramo: ha fatto CONFLITTO su questi file: ${elenco}. Nel tuo worktree fai \`git fetch origin && git merge origin/main\` (su un nodo il \`main\` locale è vecchio e non mostra il conflitto), risolvi quei file (non ce ne sono altri: il merge è stato annullato, quindi riparti da zero), committa la fusione, poi rimetti in review con update_task(status="review"). Il commit di consegna resta un antenato del ramo, quindi il land ripartirà da solo dalla punta. Resta vietato toccare main: niente push, niente merge verso main.`
+                : `Il merge automatico del tuo branch su main è andato in conflitto${prFiles && prFiles.length > 0 ? ` su questi file: ${elenco}` : ""}. Rifai la BASE del tuo ramo sul main aggiornato (\`git rebase main\`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro \`origin/main\` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.`,
+            );
+          }
         }
       } else if (res.status === "skipped" && res.code === "pull-request-waiting-ci") {
         // A land in progress, not a failure: no stage change, no human_ask. The next sweep resumes it.
@@ -1237,7 +1240,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
               statusReason: fall.reason,
             });
           } catch (err) { console.warn(`[land] impossibile spostare ${taskId} dopo il land fallito:`, err); }
-          if (fall.resume) {
+          if (fall.resume && svc.get(taskId, { projectId })?.task.status === fall.status) {
             sendBackAfterLand(projectId, taskId, res.code === "merge-group-red" ? `${fall.resume}\n\n${res.reason}` : fall.resume);
           }
         }
