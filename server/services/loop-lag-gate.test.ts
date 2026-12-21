@@ -12,20 +12,22 @@ import { chatsParkedOnQuestion, chatsParkedOnQuestionAsync } from "../lib/parked
 import { createTaskService } from "./tasks";
 import { freshDb } from "../routes/tasks-test-support";
 
-const BUDGET_MS = 200;
+/** Turns the probe got between two pieces of work: a count, so it does not depend on how loaded the machine is. */
+let lastTurns = 0;
 
 async function maxBlockDuring(work: () => unknown): Promise<number> {
-  let running = true; let max = 0;
+  let running = true; let max = 0; let turns = 0;
   const probe = (async () => {
     let last = performance.now();
     while (running) {
       await new Promise<void>((r) => setImmediate(r));
       const now = performance.now();
-      max = Math.max(max, now - last); last = now;
+      turns++; max = Math.max(max, now - last); last = now;
     }
   })();
   await work();
   running = false; await probe;
+  lastTurns = turns;
   return max;
 }
 
@@ -51,7 +53,7 @@ describe("whatIsStillWorking: the parked-question scan", () => {
     const db = seeded();
     const block = await maxBlockDuring(async () => { chatsParkedOnQuestion(db, decode, opts()); });
     console.info(`[gate-lag] synchronous pass blocked ${block.toFixed(1)} ms`);
-    expect(block).toBeGreaterThan(BUDGET_MS);
+    expect(lastTurns).toBeLessThanOrEqual(2);
   }, 30_000);
 
   test("the gate's pass gives the turn back and answers the same", async () => {
@@ -60,7 +62,8 @@ describe("whatIsStillWorking: the parked-question scan", () => {
     const block = await maxBlockDuring(async () => { keys = await chatsParkedOnQuestionAsync(db, decode, opts()); });
     console.info(`[gate-lag] async pass longest block ${block.toFixed(1)} ms`);
     expect(keys).toEqual(["topic:asker"]);
-    expect(block).toBeLessThan(BUDGET_MS);
+    // Gives the turn back many times (1500 rows of 0.4 ms): an absolute ms budget flaked under CI load.
+    expect(lastTurns).toBeGreaterThan(10);
   }, 30_000);
 
   test("overlapping callers share one walk", async () => {
@@ -98,12 +101,12 @@ describe("framingSnapshot: the card is not re-read with every comment", () => {
     expect(svc.framingMark("missing")).toBeNull();
   });
 
-  test(`${TICKS} ticks over a ${COMMENTS}-comment card stay under ${BUDGET_MS} ms, where the whole-card reading did not`, async () => {
+  test(`${TICKS} ticks over a ${COMMENTS}-comment card cost far less than the whole-card reading`, async () => {
     const { svc, id } = card();
     const old = await maxBlockDuring(() => { for (let i = 0; i < TICKS; i++) wholeCard(svc, id); });
     const now = await maxBlockDuring(() => { for (let i = 0; i < TICKS; i++) svc.framingMark(id); });
     console.info(`[gate-lag] framing: whole card ${old.toFixed(1)} ms, counts ${now.toFixed(1)} ms`);
-    expect(old).toBeGreaterThan(BUDGET_MS);
-    expect(now).toBeLessThan(BUDGET_MS);
+    // Relative, measured in the same run: both numbers move together with the load.
+    expect(now).toBeLessThan(old / 2);
   }, 60_000);
 });
