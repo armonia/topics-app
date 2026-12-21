@@ -1,14 +1,24 @@
-//! One text-only turn: request, stream, journal. The agent loop proper (tool
-//! rounds, compaction, hooks, retry) is NOT ported: a stream that asks for a
-//! tool ends the turn with an error, and the server only routes here a turn
-//! that carries no tools (`hostChoice` in `detached-turn.ts`).
+//! One turn: request, stream, tool rounds, retry, journal (port of
+//! `runAgentTurn` in `agent-loop.ts`). Ported: the round loop, the file tools
+//! (`tools.rs`), the permission gate for `ask` mode, steer at a round
+//! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts.
+//! NOT ported: compaction and the full-context recovery, the prompt-cache marks
+//! (`applyPromptCache`: a Rust round pays the uncached prefix), history repair,
+//! lifecycle hooks, the MCP fleet, sub-agent policy, the OAuth refresh (a 401
+//! re-reads the credential file), resuming a round cut by `max_tokens`, and
+//! the throttled partial `tool_args`. The server routes here only a turn
+//! none of that can touch (`hostChoice` in `detached-turn.ts`).
 
 use crate::auth::{self, Credential};
+use crate::retry::{self, Action, Attempts, Failure};
 use crate::sse::{Frames, Round, Step};
+use crate::tools;
 use crate::thinking;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::future::Future;
+use std::path::Path;
 use tokio::sync::{mpsc, watch};
 
 const API_VERSION: &str = "2023-06-01";
@@ -34,7 +44,7 @@ pub enum Control {
 pub type Emit<'a> = &'a mut (dyn FnMut(Value) + Send);
 
 /// The request body of one round (`buildRoundRequest`, without cache marks and tools).
-pub fn build_body(spec: &Value) -> (Value, bool) {
+pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
     let model = spec["model"].as_str().unwrap_or("");
     let (bare, long_window) = match model.strip_suffix(LONG_WINDOW_SUFFIX) {
         Some(b) => (b, true),
@@ -50,9 +60,13 @@ pub fn build_body(spec: &Value) -> (Value, bool) {
         "model": bare,
         "max_tokens": asked.max(cfg.min_max_tokens),
         "stream": true,
-        "messages": spec.get("history").cloned().unwrap_or_else(|| json!([])),
+        "messages": history,
         "system": system,
     });
+    let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
+    if !tools.is_empty() {
+        body["tools"] = Value::Array(tools);
+    }
     if let Some(t) = cfg.thinking {
         body["thinking"] = t;
     }
@@ -62,24 +76,34 @@ pub fn build_body(spec: &Value) -> (Value, bool) {
     (body, long_window)
 }
 
-enum Outcome {
-    Done { round: Round },
-    Aborted { text: String, cause: String },
-    Failed(String),
+
+/// Why a round did not produce a `Round`.
+enum RoundErr {
+    Aborted(String),
+    Failed(Failure),
 }
 
+/// `MAX_ITERATIONS`: the tool rounds one turn may take.
+fn max_iterations() -> usize {
+    std::env::var("TOPICS_MAX_TOOL_ROUNDS").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(300)
+}
+
+/// One request and its stream. Everything the stream says goes out through `emit`.
 async fn stream_round(
     client: &reqwest::Client,
     spec: &Value,
+    history: &[Value],
     token: &str,
     mut abort: watch::Receiver<Option<String>>,
     emit: Emit<'_>,
-) -> Outcome {
+) -> Result<Round, RoundErr> {
+    let aborted = |a: &watch::Receiver<Option<String>>| RoundErr::Aborted(a.borrow().clone().unwrap_or_default());
     let home = auth::home();
     let base = auth::base_url(&home);
-    let (body, long_window) = build_body(spec);
+    let url = format!("{base}/v1/messages");
+    let (body, long_window) = build_body(spec, history);
     let mut req = client
-        .post(format!("{base}/v1/messages"))
+        .post(&url)
         .header("content-type", "application/json")
         .header("authorization", format!("Bearer {token}"))
         .header("anthropic-version", API_VERSION)
@@ -91,62 +115,365 @@ async fn stream_round(
     }
     emit(json!({"e":"req","at":now_ms()}));
     let mut round = Round::default();
-    let send = req.send();
+    let started = std::time::Instant::now();
+    let send = tokio::time::timeout(retry::HEADERS_TIMEOUT, req.send());
     tokio::pin!(send);
     let res = tokio::select! {
         r = &mut send => r,
-        _ = abort.changed() => return Outcome::Aborted { text: String::new(), cause: abort.borrow().clone().unwrap_or_default() },
+        _ = abort.changed() => return Err(aborted(&abort)),
     };
     let res = match res {
-        Ok(r) => r,
-        Err(e) => return Outcome::Failed(format!("API request to {base} failed: {e}")),
+        Err(_) => {
+            return Err(RoundErr::Failed(Failure::Transport {
+                emitted: false,
+                headers_timeout: true,
+                message: format!("API did not answer at {url}: no response headers within {}s", started.elapsed().as_secs()),
+            }))
+        }
+        Ok(Err(e)) => {
+            return Err(RoundErr::Failed(Failure::Transport { emitted: false, headers_timeout: false, message: format!("API unreachable at {url}: {e}") }))
+        }
+        Ok(Ok(r)) => r,
     };
     if !res.status().is_success() {
-        let status = res.status();
-        let text = res.text().await.unwrap_or_default();
-        return Outcome::Failed(format!("API error {status}: {}", text.chars().take(500).collect::<String>()));
+        let status = res.status().as_u16();
+        let retry_after = retry::parse_retry_after(res.headers().get("retry-after").and_then(|v| v.to_str().ok()));
+        let detail = res.text().await.unwrap_or_default();
+        let shown: String = detail.chars().take(300).collect();
+        return Err(RoundErr::Failed(Failure::Http { status, retry_after_ms: retry_after, body: detail, message: format!("API {status}: {shown}") }));
     }
     let mut frames = Frames::default();
     let mut stream = res.bytes_stream();
     loop {
         tokio::select! {
-            _ = abort.changed() => {
-                return Outcome::Aborted { text: round.text.clone(), cause: abort.borrow().clone().unwrap_or_default() };
-            }
+            _ = abort.changed() => return Err(aborted(&abort)),
             chunk = stream.next() => {
                 let Some(chunk) = chunk else { break };
-                let chunk = match chunk { Ok(c) => c, Err(e) => return Outcome::Failed(format!("stream cut: {e}")) };
+                let chunk = match chunk {
+                    Ok(c) => c,
+                    Err(e) => return Err(RoundErr::Failed(Failure::Transport { emitted: round.emitted, headers_timeout: false, message: format!("stream dropped: {e}") })),
+                };
                 for ev in frames.push(&chunk) {
-                    match round.fold(&ev) {
-                        Step::Text(d) => emit(json!({"e":"text","d":d})),
-                        Step::Thinking(d) => emit(json!({"e":"think","d":d})),
-                        Step::ThinkingStart => emit(json!({"e":"think_start"})),
-                        Step::ThinkingEnd => emit(json!({"e":"think_end"})),
-                        Step::Unsupported(what) => return Outcome::Failed(format!("the Rust turn host does not run {what} yet")),
-                        Step::Error(m) => return Outcome::Failed(m),
-                        Step::Nothing => {}
+                    for step in round.fold(&ev) {
+                        match step {
+                            Step::Text(d) => emit(json!({"e":"text","d":d})),
+                            Step::Thinking(d) => emit(json!({"e":"think","d":d})),
+                            Step::ThinkingStart => emit(json!({"e":"think_start"})),
+                            Step::ThinkingEnd => emit(json!({"e":"think_end"})),
+                            Step::ToolStart { id, name } => emit(json!({"e":"tool_start","id":id,"name":name,"args":{}})),
+                            Step::ToolActivity(id) => emit(json!({"e":"tool_activity","id":id})),
+                            Step::ToolArgs { id, input } => emit(json!({"e":"tool_args","id":id,"args":input})),
+                            Step::Error { error_type, message } => {
+                                return Err(RoundErr::Failed(Failure::Stream { error_type, emitted: round.emitted, message }));
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    Outcome::Done { round }
+    let owed = round.pending_text();
+    if !owed.is_empty() {
+        emit(json!({"e":"text","d":owed}));
+    }
+    Ok(round)
+}
+
+/// The controls of a turn: a Stop and steered messages, folded as they arrive.
+struct Ctl {
+    rx: mpsc::UnboundedReceiver<Control>,
+    abort_tx: watch::Sender<Option<String>>,
+    abort_cause: Option<String>,
+    /// Steered messages waiting for a round boundary.
+    steer: Vec<Value>,
+}
+
+impl Ctl {
+    fn apply(&mut self, c: Control) {
+        match c {
+            Control::Abort(cause) => {
+                self.abort_cause.get_or_insert(cause.clone());
+                let _ = self.abort_tx.send(Some(cause));
+            }
+            Control::Steer(item) => self.steer.push(item),
+        }
+    }
+
+    /// Takes what is already queued, without waiting.
+    fn drain(&mut self) {
+        while let Ok(c) = self.rx.try_recv() {
+            self.apply(c);
+        }
+    }
+
+    fn aborted(&mut self) -> Option<String> {
+        self.drain();
+        self.abort_cause.clone()
+    }
+
+    /// Runs `fut` while still listening to the pipe.
+    async fn pumped<T>(&mut self, fut: impl Future<Output = T>) -> T {
+        tokio::pin!(fut);
+        loop {
+            tokio::select! {
+                out = &mut fut => return out,
+                Some(c) = self.rx.recv() => self.apply(c),
+            }
+        }
+    }
+}
+
+/// A wait a Stop can end: true when it ran to the end.
+async fn sleep_unless_aborted(ms: u64, mut abort: watch::Receiver<Option<String>>) -> bool {
+    if abort.borrow().is_some() {
+        return false;
+    }
+    tokio::select! {
+        _ = tokio::time::sleep(std::time::Duration::from_millis(ms)) => true,
+        _ = abort.changed() => false,
+    }
+}
+
+fn jitter() -> f64 {
+    0.75 + (now_ms() % 1000) as f64 / 1000.0 * 0.25
+}
+
+/// One round, tried again when the failure is the API's and not ours (`retryRound`).
+async fn round_with_retry(
+    client: &reqwest::Client,
+    spec: &Value,
+    history: &[Value],
+    token: &mut String,
+    ctl: &mut Ctl,
+    emit: Emit<'_>,
+) -> Result<Round, RoundErr> {
+    let started = std::time::Instant::now();
+    let mut attempts = Attempts::new();
+    loop {
+        let work = stream_round(client, spec, history, token, ctl.abort_tx.subscribe(), &mut *emit);
+        let failure = match ctl.pumped(work).await {
+            Ok(round) => return Ok(round),
+            Err(RoundErr::Aborted(c)) => return Err(RoundErr::Aborted(c)),
+            Err(RoundErr::Failed(f)) => f,
+        };
+        if let Some(cause) = ctl.aborted() {
+            return Err(RoundErr::Aborted(cause));
+        }
+        let max = retry::MAX_ATTEMPTS;
+        match attempts.on_failure(&failure, started.elapsed().as_millis() as u64, jitter()) {
+            Action::Fail { message } => return Err(RoundErr::Failed(with_message(failure, message))),
+            Action::Reauth { attempt, reason } => {
+                // The CLI may have rotated the token since: a different one on disk is the renewal.
+                match auth::credential(&auth::home(), now_ms()) {
+                    Credential::Token(fresh) if fresh != *token => {
+                        *token = fresh;
+                        emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
+                    }
+                    _ => {
+                        let m = format!("{}. The token could not be renewed either: run `claude` → /login once, then retry.", failure.message());
+                        return Err(RoundErr::Failed(with_message(failure, m)));
+                    }
+                }
+            }
+            Action::Wait { attempt, delay_ms, reason } => {
+                emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":delay_ms,"reason":reason}}));
+                if !ctl.pumped(sleep_unless_aborted(delay_ms, ctl.abort_tx.subscribe())).await {
+                    return Err(RoundErr::Aborted(ctl.aborted().unwrap_or_default()));
+                }
+            }
+        }
+    }
+}
+
+fn with_message(f: Failure, message: String) -> Failure {
+    match f {
+        Failure::Http { status, retry_after_ms, body, .. } => Failure::Http { status, retry_after_ms, body, message },
+        Failure::Stream { error_type, emitted, .. } => Failure::Stream { error_type, emitted, message },
+        Failure::Transport { emitted, headers_timeout, .. } => Failure::Transport { emitted, headers_timeout, message },
+    }
+}
+
+fn append_reminder(history: &mut [Value], text: &str) {
+    let Some(last) = history.last_mut().filter(|m| m["role"] == "user") else { return };
+    let block = json!({"type":"text","text":text});
+    last["content"] = match last["content"].take() {
+        Value::String(s) => json!([{"type":"text","text":s}, block]),
+        Value::Array(mut a) => {
+            a.push(block);
+            Value::Array(a)
+        }
+        other => other,
+    };
+}
+
+#[derive(Default)]
+struct Total(crate::sse::Usage);
+
+impl Total {
+    fn add(&mut self, u: &crate::sse::Usage) {
+        self.0.input += u.input;
+        self.0.output += u.output;
+        self.0.cache_read += u.cache_read;
+        self.0.cache_write += u.cache_write;
+        self.0.cache_write_1h += u.cache_write_1h;
+    }
+
+    fn provider_usage(&self) -> Value {
+        let u = &self.0;
+        json!({"inputTokens":u.input+u.cache_read+u.cache_write,"outputTokens":u.output,"cacheRead":u.cache_read,"cacheCreation":u.cache_write,"cacheCreation1h":u.cache_write_1h})
+    }
+}
+
+/// How a turn left the loop.
+enum Ending {
+    Done { text: String, end: Value },
+    Aborted { text: String, cause: String },
+    Failed(String),
+}
+
+/// `roundEnd`: how a round that asked for no tools ended.
+fn round_end(round: &Round, tool_uses: usize) -> Result<Value, String> {
+    let reason = round.stop_reason.as_deref();
+    if reason == Some("max_tokens") {
+        return Ok(json!({"end":"max_tokens"}));
+    }
+    if reason == Some("refusal") {
+        let d = &round.stop_details;
+        let explanation = d.as_ref().and_then(|d| d["explanation"].as_str()).map(str::trim).filter(|s| !s.is_empty());
+        let category = d.as_ref().and_then(|d| d["category"].as_str()).map(str::trim).filter(|s| !s.is_empty());
+        let detail = match (explanation, category) {
+            (Some(e), _) => e.to_string(),
+            (None, Some(c)) => format!("rifiuto dell'API ({c}), senza spiegazione"),
+            (None, None) => "rifiuto dell'API, senza spiegazione".to_string(),
+        };
+        return Ok(json!({"end":"refusal","cause":"refusal","detail":detail}));
+    }
+    if tool_uses > 0 {
+        return Err(format!(
+            "il giro portava {tool_uses} chiamata/e a strumenti ma si e' chiuso con stop_reason={}: lo stream si e' interrotto mentre il modello scriveva la chiamata, il turno non e' finito da solo",
+            reason.unwrap_or("null")
+        ));
+    }
+    if round.blocks().is_empty() && reason != Some("end_turn") {
+        return Err(format!("il giro si e' chiuso con stop_reason={} senza produrre nemmeno un blocco", reason.unwrap_or("null")));
+    }
+    Ok(json!({"end":"end_turn"}))
+}
+
+/// The loop: rounds until the model asks for no more tools.
+async fn agent_loop(
+    client: &reqwest::Client,
+    spec: &mut Value,
+    token: String,
+    ctl: &mut Ctl,
+    emit: Emit<'_>,
+) -> Ending {
+    let mut token = token;
+    let mut history: Vec<Value> = spec["history"].as_array().cloned().unwrap_or_default();
+    let reminder = spec["reminder"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    if let Some(r) = &reminder {
+        append_reminder(&mut history, r);
+    }
+    let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
+    let home = auth::home();
+    let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
+    let limit = max_iterations();
+    let mut total = Total::default();
+    let mut final_text = String::new();
+
+    let ending = 'turn: {
+        for i in 0..limit {
+            if let Some(cause) = ctl.aborted() {
+                break 'turn Ending::Aborted { text: final_text, cause };
+            }
+            let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
+                Ok(r) => r,
+                Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause },
+                Err(RoundErr::Failed(f)) => break 'turn Ending::Failed(f.message().to_string()),
+            };
+            total.add(&round.usage);
+            let u = round.usage;
+            emit(json!({"e":"api_ok","at":now_ms()}));
+            emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
+            history.push(json!({"role":"assistant","content":round.for_api()}));
+            let prose = round.text();
+            if !prose.trim().is_empty() {
+                final_text = prose.clone();
+            }
+            let tool_uses = round.tool_uses();
+            if round.stop_reason.as_deref() != Some("tool_use") || tool_uses.is_empty() {
+                final_text = prose;
+                break 'turn match round_end(&round, tool_uses.len()) {
+                    Ok(end) => Ending::Done { text: final_text, end },
+                    Err(detail) => Ending::Failed(detail),
+                };
+            }
+            if round.stop_reason.as_deref() == Some("max_tokens") {
+                break 'turn Ending::Failed("the Rust turn host does not resume a round cut by max_tokens yet".into());
+            }
+
+            let mut results: Vec<Value> = Vec::new();
+            for t in tool_uses {
+                let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
+                emit(json!({"e":"tool_exec","id":id}));
+                let out = match tools::denied_by_autonomy(name, &autonomy) {
+                    Some(reason) => tools::ToolOut { content: reason.to_string(), is_error: true },
+                    None => tools::execute(name, &t["input"], Path::new(&workspace), &home),
+                };
+                emit(if out.is_error {
+                    json!({"e":"tool_result","id":id,"r":out.content,"err":true})
+                } else {
+                    json!({"e":"tool_result","id":id,"r":out.content})
+                });
+                let mut block = json!({"type":"tool_result","tool_use_id":id,"content":tools::clip_result(&out.content)});
+                if out.is_error {
+                    block["is_error"] = json!(true);
+                }
+                results.push(block);
+                // The turn can be dead by now; what already ran is a fact a Stop does not undo.
+                if let Some(cause) = ctl.aborted() {
+                    history.push(json!({"role":"user","content":results}));
+                    break 'turn Ending::Aborted { text: final_text, cause };
+                }
+            }
+
+            // What the person wrote meanwhile goes in now, after the results the API wants first.
+            ctl.drain();
+            let mut content = results;
+            if i + 1 < limit && !ctl.steer.is_empty() {
+                let taken: Vec<Value> = std::mem::take(&mut ctl.steer);
+                emit(json!({"e":"steered","items":taken}));
+                content.extend(taken.iter().map(|m| json!({"type":"text","text":m["text"]})));
+            }
+            if let Some(r) = &reminder {
+                content.push(json!({"type":"text","text":r}));
+            }
+            history.push(json!({"role":"user","content":content}));
+        }
+        Ending::Failed(format!(
+            "il turno ha esaurito i {limit} giri di tool a disposizione (non è un guasto: il lavoro resta nella sessione e il server lo riprende da solo, una volta; se anche la ripresa esaurisce i giri si ferma e lo scrive qui). Se questo compito ne serve di più, alza TOPICS_MAX_TOOL_ROUNDS"
+        ))
+    };
+    spec["history"] = Value::Array(history);
+    if let Ending::Done { .. } = &ending {
+        // The usage of the whole turn rides on `done`.
+        spec["__usage"] = total.provider_usage();
+    }
+    ending
 }
 
 /// Runs the turn to its `end` line. Every line goes through `emit`.
 pub async fn run(
     client: &reqwest::Client,
     mut spec: Value,
-    mut controls: mpsc::UnboundedReceiver<Control>,
+    controls: mpsc::UnboundedReceiver<Control>,
     emit: Emit<'_>,
 ) {
     let model = spec.get("model").cloned().unwrap_or(Value::Null);
     emit(json!({"e":"start","v":1,"pid":std::process::id(),"at":now_ms(),"model":model}));
 
-    // Controls fold into one abort channel and the steer the turn never takes.
-    let (abort_tx, abort_rx) = watch::channel::<Option<String>>(None);
-    let mut steer_left: Vec<Value> = Vec::new();
-    let mut abort_cause: Option<String> = None;
+    let (abort_tx, _) = watch::channel::<Option<String>>(None);
+    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new() };
 
     let token = match auth::credential(&auth::home(), now_ms()) {
         Credential::Token(t) => Some(t),
@@ -161,60 +488,31 @@ pub async fn run(
     };
 
     if let Some(token) = token {
-        let outcome = {
-            let work = stream_round(client, &spec, &token, abort_rx, emit);
-            tokio::pin!(work);
-            loop {
-                tokio::select! {
-                    out = &mut work => break out,
-                    Some(c) = controls.recv() => match c {
-                        Control::Abort(cause) => { abort_cause.get_or_insert(cause.clone()); let _ = abort_tx.send(Some(cause)); }
-                        Control::Steer(item) => steer_left.push(item),
-                    },
-                }
+        match agent_loop(client, &mut spec, token, &mut ctl, emit).await {
+            Ending::Done { text, end } => {
+                let usage = spec["__usage"].take();
+                emit(json!({"e":"done","m":{"result":text,"turnEnd":end,"usage":usage}}));
             }
-        };
-        match outcome {
-            Outcome::Done { round } => {
-                emit(json!({"e":"api_ok","at":now_ms()}));
-                let u = round.usage;
-                emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
-                if let Some(history) = spec.get_mut("history").and_then(Value::as_array_mut) {
-                    history.push(json!({"role":"assistant","content":[{"type":"text","text":round.text}]}));
-                }
-                let end = match round.stop_reason.as_deref() {
-                    Some("max_tokens") => "max_tokens",
-                    _ => "end_turn",
-                };
-                emit(json!({"e":"done","m":{"result":round.text,"turnEnd":{"end":end},"usage":{
-                    "inputTokens":u.input+u.cache_read+u.cache_write,"outputTokens":u.output,
-                    "cacheRead":u.cache_read,"cacheCreation":u.cache_write,"cacheCreation1h":u.cache_write_1h}}}));
-            }
-            Outcome::Aborted { text, cause } => {
+            Ending::Aborted { text, cause } => {
                 emit(json!({"e":"aborted","m":{"result":text,"turnEnd":{"end":"cancelled","cause":cause}}}));
             }
-            Outcome::Failed(msg) => emit(json!({"e":"error","msg":msg})),
+            // A cut or empty round is a failure with a cause the server reads; the others carry the message alone.
+            Ending::Failed(msg) => emit(json!({"e":"error","msg":msg})),
         }
     }
     // A steer or abort that arrived while the last events were written.
-    while let Ok(c) = controls.try_recv() {
-        match c {
-            Control::Abort(cause) => {
-                abort_cause.get_or_insert(cause);
-            }
-            Control::Steer(item) => steer_left.push(item),
-        }
-    }
+    ctl.drain();
 
     let history = spec.get("history").cloned().unwrap_or_else(|| json!([]));
+    let tools = spec.get("tools").cloned().unwrap_or_else(|| json!([]));
     let mut end = json!({
         "e":"end","history":history,
-        "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":[]},
+        "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":tools},
     });
-    if !steer_left.is_empty() {
-        end["steerLeft"] = Value::Array(steer_left);
+    if !ctl.steer.is_empty() {
+        end["steerLeft"] = Value::Array(std::mem::take(&mut ctl.steer));
     }
-    if abort_cause.as_deref() == Some("user") {
+    if ctl.abort_cause.as_deref() == Some("user") {
         end["stoppedByPerson"] = json!(true);
     }
     emit(end);
@@ -227,7 +525,7 @@ mod tests {
     #[test]
     fn body_matches_the_bun_builder_for_a_5_family_model() {
         let spec = json!({"model":"claude-sonnet-5-5[1m]","effort":"high","system":"S","history":[{"role":"user","content":"hi"}]});
-        let (body, long) = build_body(&spec);
+        let (body, long) = build_body(&spec, spec["history"].as_array().unwrap());
         assert!(long);
         assert_eq!(body["model"], "claude-sonnet-5-5");
         assert_eq!(body["max_tokens"], 64_000);
@@ -239,7 +537,7 @@ mod tests {
 
     #[test]
     fn legacy_budget_lifts_a_small_cap() {
-        let (body, _) = build_body(&json!({"model":"claude-haiku-4-5","effort":"medium","maxTokens":2000,"history":[]}));
+        let (body, _) = build_body(&json!({"model":"claude-haiku-4-5","effort":"medium","maxTokens":2000}), &[]);
         assert_eq!(body["max_tokens"], 8_096);
     }
 }
