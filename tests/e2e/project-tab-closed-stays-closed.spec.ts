@@ -32,20 +32,18 @@ test.describe("@project-tab-closed project tab closed by the user", () => {
     mkdirSync(PROJECT_PATH, { recursive: true });
     const paneId = createPaneId("project", PROJECT_PATH);
 
-    // The user closed this project's tab: a durable tombstone, no pane.
-    await seedPaneStore(request, () => ({
-      panes: {},
-      groups: { "group:default": { id: "group:default", paneIds: [], splitRatio: 1, splitAxis: "horizontal" } },
-      projects: {},
-      groupOrder: ["group:default"],
-      closedStack: [],
-      tombstones: { [paneId]: Date.now() },
-    }));
-    await goToApp(page);
-
-    // An agent creates a chat in that project.
+    // An agent creates a chat in that project: the helper opens it in the store.
     const topic = await createTopic(request, `Agent-chat-${Date.now()}`, { projectPath: PROJECT_PATH });
     topicId = topic.id;
+
+    // The user had closed this project's tab: a durable tombstone, no pane.
+    await seedPaneStore(request, async () => {
+      const res = await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`, { ignoreHTTPSErrors: true });
+      const body = (await res.json()) as { value?: Record<string, unknown> };
+      const cur = (body.value ?? {}) as { tombstones?: Record<string, number> };
+      return { ...cur, tombstones: { ...(cur.tombstones ?? {}), [paneId]: Date.now() } };
+    });
+    await goToApp(page);
 
     // DELIBERATE FIXED WAIT: the assertion below is that no project pane appeared.
     await page.waitForTimeout(5000);
