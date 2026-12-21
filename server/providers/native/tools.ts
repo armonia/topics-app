@@ -42,6 +42,7 @@ import { insideAnyRoot, loadWriteRoots } from "./write-roots";
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
+import { headUnits, tailUnits } from "../../lib/code-points";
 /**
  * Who hears a command start and end, besides this process's registry. A turn
  * in its own process (`turn-host.ts`) journals them, so the server's swap
@@ -164,19 +165,20 @@ export function createHeadTail(headChars = COMMAND_HEAD_CHARS, tailChars = COMMA
     append(s: string): void {
       if (head.length < headChars) {
         const room = headChars - head.length;
-        head += s.slice(0, room);
-        s = s.slice(room);
+        const part = headUnits(s, room);
+        head += part;
+        s = s.slice(part.length);
       }
       tail += s;
       if (tail.length > tailChars * 2) {
         dropped += tail.length - tailChars;
-        tail = tail.slice(-tailChars);
+        tail = tailUnits(tail, tailChars);
       }
     },
     text(): string {
       let t = tail;
       let gone = dropped;
-      if (t.length > tailChars) { gone += t.length - tailChars; t = t.slice(-tailChars); }
+      if (t.length > tailChars) { gone += t.length - tailChars; t = tailUnits(t, tailChars); }
       return gone > 0 ? `${head}\n\n[...troncato: ${gone} caratteri nel mezzo, restano l'inizio e la fine]\n\n${t}` : head + t; // allow-italian: text the model reads
     },
   };
@@ -269,7 +271,7 @@ function resolveReadPath(ctx: ToolContext, raw: string): { path: string; outside
 function truncate(s: string, max = MAX_OUTPUT_CHARS): string {
   if (s.length <= max) return s;
   const cut = s.length - max;
-  return `${s.slice(0, max)}\n\n[...troncato: altri ${cut} caratteri]`;
+  return `${headUnits(s, max)}\n\n[...troncato: altri ${cut} caratteri]`;
 }
 
 export const CODING_TOOLS: ToolSpec[] = [
@@ -658,7 +660,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     if (!res.ok) {
       // The status alone sends the model guessing. The first lines of the body
       // are usually the API's own explanation of what it disliked.
-      const head = plainish(type, body, u).slice(0, 2_000);
+      const head = headUnits(plainish(type, body, u), 2_000);
       return { content: `[HTTP ${res.status} ${res.statusText}] ${u.toString()}\n${head}`, isError: true };
     }
     if (!isTextual(type)) {
