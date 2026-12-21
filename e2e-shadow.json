@@ -18888,6 +18888,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50707734433",
       "shard": "6",
       "at": "2026-12-21T01:44:45.488Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "2",
+      "at": "2026-12-21T03:03:03.949Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "4",
+      "at": "2026-12-21T03:01:51.901Z"
+    },
+    {
+      "file": "model-selector-revision.spec.ts",
+      "title": "holding the chat's name opens the chat settings, whose model trigger opens a sheet from the bottom, and Escape goes back to them (AC-39)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('model-selector-panel')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('model-selector-panel')\n    14 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "4",
+      "at": "2026-12-21T03:01:51.901Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "7",
+      "at": "2026-12-21T03:05:36.185Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"1e012e7a-8e7b-4d31-8d0f-9e39939dc9cf\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797822037955\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "3",
+      "at": "2026-12-21T03:04:37.011Z"
+    },
+    {
+      "file": "chat-native-tool-phases.spec.ts",
+      "title": "a question whose row reaches the sender after its form still opens the form there",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "5",
+      "at": "2026-12-21T03:05:18.416Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "56e3d9f42caca6ab6876843d7431474801653ca7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50716529332",
+      "shard": "5",
+      "at": "2026-12-21T03:05:18.416Z"
     }
   ]
 }
