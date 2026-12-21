@@ -15,7 +15,7 @@ import {
   resolvePolicyChain,
 } from "../../server/lib/permission-policy";
 import { autonomyForPermissionMode, permissionModeAsks, permissionModeForAutonomy } from "../../server/lib/autonomy-mode";
-import { insertProject, openPolicyTestDb, setGlobalPolicy, type TestDb } from "../../server/lib/permission-policy-test-support";
+import { insertProject, openPolicyTestDb, setGlobalPolicy, type TestDb } from "../helpers/permission-policy-db";
 
 let t: TestDb;
 beforeAll(() => {

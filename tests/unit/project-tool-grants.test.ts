@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { addProjectToolGrant, addToolGrant, decideGrantForToolInProject, listProjectGrantPatterns } from "../../server/lib/tool-grants";
-import { insertProject, openPolicyTestDb, type TestDb } from "../../server/lib/permission-policy-test-support";
+import { insertProject, openPolicyTestDb, type TestDb } from "../helpers/permission-policy-db";
 
 let t: TestDb;
 beforeAll(() => {

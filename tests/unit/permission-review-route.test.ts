@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createPermissionRouter } from "../../server/routes/permission";
 import { cancelPermission } from "../../server/lib/permission-bridge";
-import { insertCard, insertProject, insertTopic, openPolicyTestDb, type TestDb } from "../../server/lib/permission-policy-test-support";
+import { insertCard, insertProject, insertTopic, openPolicyTestDb, type TestDb } from "../helpers/permission-policy-db";
 
 let t: TestDb;
 let reviewerSays = "ALLOW";
