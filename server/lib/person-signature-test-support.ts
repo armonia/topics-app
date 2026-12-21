@@ -23,6 +23,12 @@ export function newKey(): TestKey {
   return { privateKey, raw: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64") };
 }
 
+/** A P-256 pair, standing in for the Secure Enclave key: the raw public key is x then y, 64 bytes. */
+export function newSecureEnclaveKey(): TestKey {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  return { privateKey, raw: publicKey.export({ format: "der", type: "spki" }).subarray(-64).toString("base64") };
+}
+
 /** Registers `key` as the person's, in the file store of the isolated test home. */
 export async function enrollTestKey(key: TestKey = newKey()): Promise<TestKey> {
   const outcome = await enrollPersonKey(topicsHome(), key.raw, undefined);
@@ -32,7 +38,14 @@ export async function enrollTestKey(key: TestKey = newKey()): Promise<TestKey> {
 
 export function clearTestKey(): void {
   rmSync(join(topicsHome(), "person-key.pub"), { force: true });
-  rmSync(join(topicsHome(), "person-key.pin"), { force: true });
+}
+
+/** The old key's proof that the person replaces it with `next`: `<ts>.<nonce>.<signature>`, as the app builds it. */
+export function replaceProof(oldKey: KeyObject, next: string, opts: { ts?: number; nonce?: string } = {}): string {
+  const ts = String(opts.ts ?? Date.now());
+  const nonce = opts.nonce ?? randomBytes(16).toString("hex");
+  const signature = sign(oldKey.asymmetricKeyType === "ec" ? "sha256" : null, Buffer.from(`enroll\n${next}\n${ts}\n${nonce}`), oldKey).toString("base64");
+  return `${ts}.${nonce}.${signature}`;
 }
 
 export interface SignOptions { ts?: number; nonce?: string; signedMethod?: string; signedTarget?: string; signedBody?: string }
@@ -43,7 +56,7 @@ export function signatureHeader(key: KeyObject, method: string, target: string, 
   const nonce = opts.nonce ?? randomBytes(16).toString("hex");
   const digest = createHash("sha256").update(opts.signedBody ?? bodyText).digest("hex");
   const payload = `v2\n${(opts.signedMethod ?? method).toUpperCase()}\n${opts.signedTarget ?? target}\n${digest}\n${ts}\n${nonce}`;
-  return { [PERSON_SIGNATURE_HEADER]: `${ts}.${nonce}.${sign(null, Buffer.from(payload), key).toString("base64")}` };
+  return { [PERSON_SIGNATURE_HEADER]: `${ts}.${nonce}.${sign(key.asymmetricKeyType === "ec" ? "sha256" : null, Buffer.from(payload), key).toString("base64")}` };
 }
 
 /** A request to `http://topics.test<target>`, signed when `key` is given, as the front door would see it. */

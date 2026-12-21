@@ -150,6 +150,14 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
         "CREATE TABLE IF NOT EXISTS chat_log (channel TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT, t INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS chat_log_chat ON chat_log(channel, chat, t);",
     );
+    // One-off data fixes, each run once per database: the row in `once_done` is the marker.
+    let _ = c.execute("CREATE TABLE IF NOT EXISTS once_done (name TEXT PRIMARY KEY, t INTEGER NOT NULL)", []);
+    // The lost jobs the code before the self-relaunch already handled (told, or closed in silence: `notified` other than 1)
+    // must not get the new one line: with no round in their past it would read a false «non sono riuscito a rilanciarlo».
+    // A lost job still waiting for its round (`notified = 1`) gets the new flow like any later loss.
+    if c.execute("INSERT OR IGNORE INTO once_done (name, t) VALUES ('lost_told_backfill', ?1)", [now_ms()]).unwrap_or(0) == 1 {
+        let _ = c.execute("INSERT OR IGNORE INTO bg_notes (job_id, mark) SELECT id, 'lost_told' FROM bg_jobs WHERE state = 'lost' AND COALESCE(notified, 0) <> 1", []);
+    }
     // i thread aperti per un discorso nuovo (threads.rs, 09/11)
     crate::threads::init(&c);
     // the owner's Discord mentions, read by local apps (mentions.rs)

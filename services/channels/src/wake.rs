@@ -846,10 +846,16 @@ impl TurnQueue {
 
     /// Come `chain`; `answered` sono i lavori a cui la risposta rispondeva (una sveglia può chiuderne più d'uno): un comando
     /// nuovo uguale a uno solo dei falliti fra loro, senza `retry_of`, è il suo rilancio (`launch::attach_same_command`).
+    /// An answer to one lost agent that spawns exactly one new agent relaunched it (`launch::attach_lone_agent`).
     /// Torna anche gli incarichi in più dati a uno degli agenti a cui la risposta rispondeva: la sua riga non è ancora chiusa
     /// e lo blocca, quindi entrano solo dopo la chiusura (`consume_wake`).
     async fn chain_from(&self, probe: &Arc<dyn Probe>, topic: &str, at: i64, until: i64, from: &Job, answered: &[&Job]) -> (Vec<i64>, Vec<launch::Launch>) {
-        let failed: Vec<String> = answered.iter().filter(|j| j.state == "failed" && j.kind == "command").map(|j| j.reference.clone()).collect();
+        let failed: Vec<String> = answered.iter().filter(|j| matches!(j.state.as_str(), "failed" | "lost") && j.kind == "command").map(|j| j.reference.clone()).collect();
+        // `spawn_agent` has no `retry_of`: the only agent born in the answer to a single lost agent is its relaunch
+        let lost_agent: Option<String> = match answered {
+            [only] if only.kind == "agent" && only.state == "lost" => Some(only.reference.clone()),
+            _ => None,
+        };
         let waiting: Vec<String> = answered.iter().filter(|j| j.kind == "agent" && j.state != "closed").map(|j| j.reference.clone()).collect();
         let (p, db, t, job) = (Arc::clone(probe), self.db.clone(), topic.to_string(), from.id);
         let done = tokio::task::spawn_blocking(move || {
@@ -862,6 +868,9 @@ impl TurnQueue {
             // nato; si leggono solo se servono
             errors.extend(launch::complete_from_messages(&mut found, live, at, Some(until), || p.messages(&t)));
             launch::attach_same_command(&mut found, scripts.as_ref().unwrap_or(&null), &failed);
+            if let Some(lost) = &lost_agent {
+                launch::attach_lone_agent(&mut found, lost);
+            }
             let (later, found): (Vec<launch::Launch>, Vec<launch::Launch>) = found.into_iter().partition(|l| l.kind == "agent" && waiting.contains(&l.reference));
             let fresh = Origin::from_job(&db, job).map(|origin| launch::register_ids(&db, &t, &origin, &found)).unwrap_or_default();
             (errors, fresh, later)

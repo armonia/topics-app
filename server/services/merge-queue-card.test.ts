@@ -217,4 +217,29 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const fixed = await board(ejected(tip), [demoRed]).realign("t-demo");
     expect(fixed).toMatchObject({ ok: true, commit: expect.any(String) });
   }, WITH_REAL_GIT);
+
+  test("(d) manual removal: approved AFTER it the board re-arms the PR once on the same head; approved BEFORE it nothing is called and the wait is said", async () => {
+    const { dir } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    // PR 4959 of 21/12: removed by hand at 02:32Z, head still the branch's tip.
+    const manual = JSON.stringify({
+      mergeCommit: null, mergeQueueEntry: null, mergedAt: null, number: 4959, state: "OPEN", headRefOid: tip,
+      timelineItems: { nodes: [{ __typename: "AddedToMergeQueueEvent" }, { __typename: "RemovedFromMergeQueueEvent", reason: "manual", createdAt: "2026-12-21T02:32:00Z" }] },
+    });
+    const calls: string[] = [];
+    const port = {
+      repo: async () => ({ ok: true as const, value: "o/r" }),
+      requeueState: async (_c: string, _r: string, pr: number) => { calls.push(`requeueState(${pr})`); return { ok: true as const, value: { id: "PR_4959", headRefOid: tip, mergeable: "MERGEABLE", requiredRed: [] } }; },
+      enqueuePullRequest: async (_c: string, id: string, head: string) => { calls.push(`enqueue(${id}, ${head})`); return { ok: true as const, value: "enqueued" as const }; },
+    } as unknown as GithubPort;
+    const board = (approvedAt: string) => landOn(dir, { cardPullRequest: github(manual), githubPort: () => port, approvedAt: () => approvedAt, staticGates: async () => null });
+
+    const before = await board("2026-12-21T02:00:00Z").tryMerge("t-demo", "Demo");
+    expect(before).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", reason: expect.stringContaining("uscita dalla merge queue") });
+    expect(calls).toEqual([]);
+
+    const after = await board("2026-12-21T07:00:00Z").tryMerge("t-demo", "Demo");
+    expect(after).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
+    expect(calls).toEqual(["requeueState(4959)", `enqueue(PR_4959, ${tip})`]);
+  }, WITH_REAL_GIT);
 });

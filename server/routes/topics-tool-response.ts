@@ -12,7 +12,7 @@ import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
 import { approvalComment, approvalsInAnswer, cleanApproveTaskIds, type CardApprovalOutcome } from "../lib/chat-card-approval";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { answersConfirm, isOutboundConfirmationTool, outboundHoldOfSession } from "../lib/outbound-gate";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
@@ -265,7 +265,7 @@ export function createToolResponseRoutes(
         // panel delivers the answer, never an approval. Best effort: the answer is delivered anyway.
         const approveNamedCards = async (): Promise<CardApprovalOutcome[]> => {
           const approve = ctx.approveCardAsPerson;
-          if (!asked || !approve || !(await isVerifiedPerson(req, db))) return [];
+          if (!asked || !approve || !isPersonByInterface(req, db)) return [];
           const outcomes: CardApprovalOutcome[] = [];
           for (const a of approvalsInAnswer(asked.args, answers)) {
             try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name), sessionKey })); }
