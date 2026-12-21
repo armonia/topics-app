@@ -320,12 +320,12 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     const end = (await finish(h)).at(-1)!;
     const hist = end.history as Array<{ role: string; content: Array<Record<string, unknown>> | string }>;
     expect(hist.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
-    const asst = hist[1]!.content as Array<Record<string, unknown>>;
-    expect(asst.map((b) => b.type)).toEqual(["text", "tool_use"]);
-    expect(asst[1]).toEqual({ type: "tool_use", id: expect.any(String), name: "write_file", input: { path: "sub/out.txt", content: "hello\nworld\n" } });
+    const assistant = hist[1]!.content as Array<Record<string, unknown>>;
+    expect(assistant.map((b) => b.type)).toEqual(["text", "tool_use"]);
+    expect(assistant[1]).toEqual({ type: "tool_use", id: expect.any(String), name: "write_file", input: { path: "sub/out.txt", content: "hello\nworld\n" } });
     const res = hist[2]!.content as Array<Record<string, unknown>>;
     expect(res[0]!.type).toBe("tool_result");
-    expect(res[0]!.tool_use_id).toBe(asst[1]!.id);
+    expect(res[0]!.tool_use_id).toBe(assistant[1]!.id);
     expect(typeof res[0]!.content).toBe("string");
     expect(res[0]!.is_error).toBeUndefined();
     expect(hist[3]!.content).toEqual([{ type: "text", text: "all written" }]);

@@ -2,7 +2,11 @@
  * Bun host against Rust host, N text-only agents alive at once (card 735db2e7).
  *
  *   cargo build --release --manifest-path native/turn-host/Cargo.toml
- *   bun bench/turn-host-footprint.ts [agents=200]
+ *   bun bench/turn-host-footprint.ts [agents=200] [tools]
+ *
+ * With `tools` each agent first runs a tool round (a `write_file`, which the
+ * Rust host runs for real) and only then streams its long answer, so the host
+ * has loaded the tool loop before it is sampled.
  *
  * Same broker, same pool share (`TOPICS_NATIVE_HOST_POOL_MAX`), same scripted
  * API and the same turns; only `TOPICS_NATIVE_HOST` changes. Sums the memory of
@@ -16,6 +20,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
 const N = Number(process.argv[2]) || 200;
+const WITH_TOOLS = process.argv.includes("tools");
 const dataDir = mkdtempSync(join(tmpdir(), "host-pool-bench-data-"));
 const home = mkdtempSync(join(tmpdir(), "host-pool-bench-home-"));
 process.env.TOPICS_AI_BRIDGE_SOCKET = join(tmpdir(), `host-pool-bench-${process.pid}.sock`);
@@ -38,7 +43,16 @@ function memoryKb(pid: number): number {
   return Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)]).toString().trim()) || 0;
 }
 
-const fake = await startFakeAnthropic({ long: [{ textPieces: 40, pieceMs: 500 }] });
+const { CODING_TOOLS } = await import("../server/providers/native/tools");
+const fileTools = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file"].includes(t.name));
+const workspace = mkdtempSync(join(tmpdir(), "host-pool-bench-ws-"));
+const fake = await startFakeAnthropic({
+  long: [{ textPieces: 40, pieceMs: 500 }],
+  longtools: [
+    { text: "writing", tools: [{ name: "write_file", input: { path: "bench.txt", content: "bench" } }] },
+    { textPieces: 40, pieceMs: 500 },
+  ],
+});
 const undo = installFakeAnthropic(home, fake.baseUrl);
 
 function cpuTicks(pid: number): number {
@@ -61,8 +75,8 @@ async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: numbe
   let settled = 0;
   const requestsBefore = fake.requests.length;
   const runs = keys.map((k) => runDetachedTurn({
-    v: 1, sessionKey: k, model: "claude-sonnet-5-5", history: [{ role: "user", content: "SCEN:long" }],
-    tools: [], mcpTools: [], workspace: "", server: { baseUrl: "https://127.0.0.1:1" },
+    v: 1, sessionKey: k, model: "claude-sonnet-5-5", history: [{ role: "user", content: `SCEN:${WITH_TOOLS ? "longtools" : "long"}` }],
+    tools: WITH_TOOLS ? fileTools : [], mcpTools: [], workspace: WITH_TOOLS ? workspace : "", server: { baseUrl: "https://127.0.0.1:1" },
   }, noop, {}).finally(() => { settled++; }));
   await new Promise((r) => setTimeout(r, 15_000)); // every turn is mid-answer, every host has loaded what it loads
   const list = await getAiBridgeClient().list();
@@ -79,7 +93,7 @@ async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: numbe
 try {
   const bun = await measure("bun");
   const rust = await measure("rust");
-  console.log(`agents alive: ${N}`);
+  console.log(`agents alive: ${N}${WITH_TOOLS ? " (each ran a tool round first)" : ""}`);
   console.log(`bun:  ${bun.hosts} hosts (${bun.kinds}), ${bun.mb.toFixed(1)} MB total, ${(bun.mb / bun.hosts).toFixed(1)} MB each, ${bun.cpuS.toFixed(2)} s CPU, ${bun.alive}/${N} turns still streaming, ${bun.served} API requests`);
   console.log(`rust: ${rust.hosts} hosts (${rust.kinds}), ${rust.mb.toFixed(1)} MB total, ${(rust.mb / rust.hosts).toFixed(1)} MB each, ${rust.cpuS.toFixed(2)} s CPU, ${rust.alive}/${N} turns still streaming, ${rust.served} API requests`);
   console.log(`reduction: ${(100 * (1 - rust.mb / bun.mb)).toFixed(0)}% memory (${(bun.mb / rust.mb).toFixed(1)}x)`);
@@ -88,6 +102,6 @@ try {
   await fake.close();
   __resetAiBridgeClientForTests();
   await stopOwnAiBridges();
-  for (const d of [dataDir, home]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* gone */ } }
+  for (const d of [dataDir, home, workspace]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* gone */ } }
   process.exit(0);
 }
