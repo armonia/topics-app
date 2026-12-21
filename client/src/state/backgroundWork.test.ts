@@ -144,6 +144,11 @@ describe("composerStopsTasks: the Stop on the attention state's tasks", () => {
     expect(composerStopsTasks([{ kind: "command" }])).toBe(false);
     expect(composerStopsTasks([])).toBe(false);
   });
+
+  test("a card, a mail or a scheduled job the chat waits on is no work of the CLI: no Stop (BGVIS-11)", () => {
+    expect(composerStopsTasks([{ kind: "card-wait" }, { kind: "mail" }, { kind: "scheduled" }])).toBe(false);
+    expect(composerStopsTasks([{ kind: "card-wait" }, { kind: "bash" }])).toBe(true);
+  });
 });
 
 describe("waitingOnOf: what a chat with no turn open waits for (BGVIS-10)", () => {
