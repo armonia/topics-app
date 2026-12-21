@@ -28,7 +28,7 @@ test.describe("@project-tab-closed project tab closed by the user", () => {
   });
 
   /** @covers PROJECT-TABS-CLOSED-01 */
-  test("PROJECT-TABS-CLOSED-01: an agent chat does not reopen a closed project tab", async ({ page, request }) => {
+  test("PROJECT-TABS-CLOSED-01: an agent chat does not reopen a closed project tab", async ({ page, request }, testInfo) => {
     mkdirSync(PROJECT_PATH, { recursive: true });
     const paneId = createPaneId("project", PROJECT_PATH);
 
@@ -64,7 +64,9 @@ test.describe("@project-tab-closed project tab closed by the user", () => {
     expect(await projectPaneIds(request)).toEqual([]);
     const row = sidebar.getByText(topic.name).first();
     await expect(row).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath("project-tab-closed-chat-in-sidebar.png") });
     await row.click();
     await expect.poll(() => projectPaneIds(request), { timeout: 10_000 }).toHaveLength(1);
+    await page.screenshot({ path: testInfo.outputPath("project-tab-reopened-after-click.png") });
   });
 });
