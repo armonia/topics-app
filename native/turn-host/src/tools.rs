@@ -4,8 +4,8 @@
 //! (`permissions.ts`). Messages are byte for byte the Bun host's: the model
 //! reads them, and the contract compares them.
 //!
-//! Not ported: `bash`, `grep`, `glob`, `web_fetch`, the Topics tools, image
-//! reads (an image path answers with an error saying so), and the extra write
+//! Not ported here: `grep`, `glob`, `web_fetch` and the Topics tools (`bash` is
+//! `bash.rs`, an image read hands its bytes to `images.rs`), and the extra write
 //! roots of `native-write-roots.json` (a write outside the workspace and the
 //! OS scratch directory is refused here). `hostChoice` sends a turn here only
 //! when every tool it carries is in `SUPPORTED`.
@@ -21,14 +21,22 @@ const RESULT_TAIL_CHARS: usize = 8_000;
 pub struct ToolOut {
     pub content: String,
     pub is_error: bool,
+    /// Images the tool surfaced; they are made safe and attached when the result goes to the model.
+    pub images: Vec<crate::images::RawImage>,
+}
+
+impl ToolOut {
+    pub fn new(content: String, is_error: bool) -> Self {
+        Self { content, is_error, images: Vec::new() }
+    }
 }
 
 fn ok(content: String) -> ToolOut {
-    ToolOut { content, is_error: false }
+    ToolOut::new(content, false)
 }
 
 fn err(content: impl Into<String>) -> ToolOut {
-    ToolOut { content: content.into(), is_error: true }
+    ToolOut::new(content.into(), true)
 }
 
 /// The verdict of `decide` for the tools this host runs: `ask` mode lets a read through and refuses the rest.
@@ -75,6 +83,20 @@ fn outside_error(p: &str) -> String {
     format!("percorso fuori dalla workspace: {p}")
 }
 
+/// `safePath` for the other tools of the host (bash's `cwd`).
+pub fn resolve_in_workspace(workspace: &Path, p: &str) -> Result<PathBuf, String> {
+    safe_path(workspace, p)
+}
+
+/// A path as the tools resolve it: absolute as is, else under the workspace, folded lexically.
+pub fn absolute_in(workspace: &Path, p: &str) -> PathBuf {
+    absolute(p, workspace)
+}
+
+pub fn normalized(p: &Path) -> PathBuf {
+    normalize(p)
+}
+
 fn safe_path(workspace: &Path, p: &str) -> Result<PathBuf, String> {
     let abs = absolute(p, workspace);
     if abs.starts_with(normalize(workspace)) {
@@ -106,13 +128,6 @@ fn js_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-fn is_image(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
-        || bytes.starts_with(b"GIF8")
-        || (bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
-}
-
 fn number(v: &Value) -> f64 {
     match v {
         Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
@@ -135,25 +150,35 @@ fn read_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
     let (path, outside) = match safe_path(workspace, &expanded) {
         Ok(p) => (p, false),
         Err(e) => {
+            // Outside the workspace only a raster image is readable, and only as an image.
             let abs = absolute(&expanded, workspace);
-            let raster = ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|x| abs.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)));
-            if !abs.exists() && raster {
-                return err(format!("file non trovato: {}", abs.display()));
+            let named_raster = ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|x| abs.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)));
+            if !abs.exists() {
+                if named_raster {
+                    return err(format!("file non trovato: {}", abs.display()));
+                }
+                return err(e);
             }
-            if abs.is_file() && std::fs::read(&abs).is_ok_and(|b| is_image(&b)) {
-                return err("the Rust turn host cannot read images yet: use the Bun host");
+            if abs.is_file() && std::fs::read(&abs).is_ok_and(|b| crate::images::shape_of(&b).is_some_and(|s| s.format.is_some())) {
+                (abs, true)
+            } else {
+                return err(e);
             }
-            return err(e);
         }
     };
-    let _ = outside;
-    let Ok(meta) = std::fs::metadata(&path) else { return err(format!("file non trovato: {shown}")) };
+    let Ok(meta) = std::fs::metadata(&path) else { return err(format!("file non trovato: {}", if outside { path.display().to_string() } else { shown.clone() })) };
     if meta.is_dir() {
         return err(format!("{shown} è una directory, non un file"));
     }
     let Ok(bytes) = std::fs::read(&path) else { return err(format!("file non trovato: {shown}")) };
-    if is_image(&bytes) {
-        return err("the Rust turn host cannot read images yet: use the Bun host");
+    // The format comes from the bytes, never from the extension.
+    if let Some(shape) = crate::images::shape_of(&bytes).filter(|s| s.format.is_some()) {
+        let mut out = ToolOut::new(crate::images::caption(&shown, &shape), false);
+        out.images.push(crate::images::RawImage { label: shown.clone(), bytes });
+        return out;
+    }
+    if outside {
+        return err(outside_error(&shown));
     }
     let raw = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = raw.split('\n').collect();

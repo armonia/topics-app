@@ -1082,7 +1082,7 @@ behind a flag; the tool loop is not ported yet.
   request body as `buildRoundRequest` builds it (identity, system, thinking per
   model generation), SSE folded into `text`/`think`/`usage`/`done`, abort, kill,
   steer-left, `end`. 10 unit tests, clippy clean with `-D warnings`.
-- The flag: `TOPICS_NATIVE_HOST=rust` (binary: `TOPICS_NATIVE_HOST_BIN` or the
+- The flag: `TOPICS_NATIVE_HOST=bun` selects the Bun host (default: Rust; binary: `TOPICS_NATIVE_HOST_BIN` or the
   release build). `hostChoice` in `detached-turn.ts` sends a turn to Rust only
   when it carries no tool and the binary exists; everything else stays on Bun.
   The Rust hosts pool under their own key.
@@ -1240,11 +1240,20 @@ which ignores HOME on macOS, so the machine's own `hooks.json` kept every turn
 on Bun. The bench now sets `TOPICS_HOME` and warns when the Rust run is not
 served by `turn-host`.
 
-**Still not ported (a turn that needs any of these stays on Bun).** `bash`,
-`grep`, `glob`, `web_fetch` and the Topics tools; images (budget, per-image
-count, strip after a 413); the prompt-cache marks; history repair; lifecycle
-hooks; the MCP fleet; the Keychain read (so on macOS the Rust host renews only
-with `TOPICS_CREDENTIALS_KEYCHAIN=0`, and `keychainTurnNeedsBun` sends a Mac turn
-whose file token is missing or near expiry to Bun: rotating a file copy that
-mirrors the Keychain would log the CLI out);
-resuming a round cut by `max_tokens`; account switching on a spent plan.
+**Default flipped to Rust (card 7e654d95).** `hostChoice` now picks the Rust
+host unless `TOPICS_NATIVE_HOST=bun` (the way back, kept for a week). Measure
+redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
+2026-12-21:
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1278.0 MB | 31.9 MB | 11.46 s |
+| Rust | 40 | 137.7 MB | 3.4 MB | 0.45 s |
+
+9.3x less (89%). `turn-host-contract.test.ts` (63 cases, with images, bash,
+MCP calls and hooks) is green on the Bun host and on the Rust binary through
+`TOPICS_TURN_HOST_CMD`.
+
+**Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
+or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
+repair, resuming a round cut by `max_tokens`, account switching on a spent plan.
