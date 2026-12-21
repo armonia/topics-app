@@ -60,10 +60,10 @@ function tailAt(n: number): string {
 test.describe("a running shell with a scrolling tail", () => {
   test.describe.configure({ timeout: 120_000 });
 
-  for (const width of [784, 430]) {
+  for (const width of [1408, 784, 430]) {
     for (const where of ["middle", "bottom"] as const) {
       test(`does not move the view at ${width}px with the reader at the ${where}`, async ({ page, request, chatPage }) => {
-        await page.setViewportSize({ width, height: 700 });
+        await page.setViewportSize({ width, height: 600 });
         const name = `live-tail-jump-${width}-${where}-${Date.now()}`;
         const topic = await createTopic(request, name);
         try {
@@ -100,6 +100,11 @@ test.describe("a running shell with a scrolling tail", () => {
           // Past the eight-line cut: the steady state of a long command.
           ws.send({ type: "stream:tool_update", sessionKey, topicId, toolCallId: "toolu_live", partialResult: tailAt(4) });
           await expect(tail).toContainText("Sopra c'è altro output");
+
+          // The report's footer also held a turn typed while the agent worked: it sits UNDER the working row.
+          await chatPage.messageInput.fill("the idea is to do as much as possible in the safest way");
+          await page.keyboard.press("Enter");
+          await expect(page.getByTestId("queued-bubble")).toBeVisible({ timeout: 10_000 });
 
           const scroller = page.locator("[data-virtuoso-scroller]").first();
           if (where === "middle") {
