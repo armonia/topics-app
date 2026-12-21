@@ -281,6 +281,19 @@ describe("nodo cloud", () => {
     expect(r.reason).toContain(cloud.branch());
   });
 
+  test("push rifiutato con 403: ramo col suffisso mai arrivato, l'account viene ricordato come rifiutato", async () => {
+    const cloud = fakeCloud();
+    const git: GitRun = async () => ({ code: 0, stdout: "", stderr: "" });
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, git });
+    const { runId } = await node.createRun({ body: { ...body, originUrl: "https://github.com/o/closed" } });
+    await node.readRun({ runId });
+    cloud.events.push({ type: "result", subtype: "success", uuid: "r403", result: `Il push dà 403 sul ramo ${cloud.branch()}-o4u4u3` });
+    const r = await node.readRun({ runId });
+    expect(r.deliveryBranch).toBeNull();
+    expect(r.dispatchError).toBe("cloud_push_denied");
+    expect(node.repoRefusal("o/closed")).not.toBeNull();
+  });
+
   test("sessione in errore anche dopo aver spinto: review senza ramo, col motivo", async () => {
     const cloud = fakeCloud();
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });

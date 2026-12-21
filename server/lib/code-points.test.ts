@@ -3,8 +3,8 @@
  * feed's preview must not move by a character for being cheaper.
  * @covers FEEDCOST-01
  */
-import { describe, expect, it } from "bun:test";
-import { sliceCodePoints } from "./code-points";
+import { describe, expect, it, test } from "bun:test";
+import { headUnits, sliceCodePoints, tailUnits } from "./code-points";
 
 const reference = (s: string, max: number): string => Array.from(s).slice(0, max).join("");
 
@@ -49,5 +49,23 @@ describe("sliceCodePoints", () => {
     expect(sliceCodePoints("abc", -1)).toBe("");
     expect(sliceCodePoints("abc", 240)).toBe("abc");
     expect(sliceCodePoints("", 5)).toBe("");
+  });
+});
+
+describe("headUnits / tailUnits (surrogate-safe cuts)", () => {
+  const text = "ab😀cd";
+  test("never leaves a lone surrogate at the cut, JSON stays valid", () => {
+    for (let n = 0; n <= text.length; n++) {
+      for (const out of [headUnits(text, n), tailUnits(text, n)]) {
+        expect(/[\ud800-\udfff]/.test(out.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ""))).toBe(false);
+        expect(() => JSON.parse(JSON.stringify({ v: out }))).not.toThrow();
+      }
+    }
+    expect(headUnits(text, 3)).toBe("ab");
+    expect(tailUnits(text, 3)).toBe("cd");
+  });
+  test("whole string when it fits", () => {
+    expect(headUnits(text, 99)).toBe(text);
+    expect(tailUnits(text, 99)).toBe(text);
   });
 });

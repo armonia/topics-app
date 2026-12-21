@@ -532,3 +532,4 @@ __pycache__/
 # Local run output that is not product (cards 2026-12 repo tidy)
 /proof/
 /tools/out/
+/native/turn-host/target/

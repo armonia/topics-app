@@ -431,7 +431,7 @@ export const TOOL_HANDLERS: Record<
     callSpawnAgent(a, t, fetch, {
       onProgress: ctx?.onProgress ? (leg) => ctx.onProgress?.(leg, "the sub-agent is working") : undefined,
     }),
-  send_to_agent: (a, t) => callSendToAgent(a, t as { agent_id?: unknown; input?: unknown }),
+  send_to_agent: (a, t) => callSendToAgent(a, t as { agent_id?: unknown; input?: unknown; raise_cap?: unknown }),
   read_agent: (a, t) => callReadAgent(a, t as { agent_id?: unknown; since?: unknown }),
   list_agents: (a, t) => callListAgents(a, t),
   stop_agent: (a, t) => callStopAgent(a, t as { agent_id?: unknown }),
