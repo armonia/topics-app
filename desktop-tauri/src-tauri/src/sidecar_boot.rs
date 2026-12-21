@@ -1466,39 +1466,28 @@ pub(crate) fn stamp_bundle_rev(html: &str, rev: &str) -> String {
     }
 }
 
-/// Recursively compute the newest mtime under `dir` (as nanos since epoch) and a
-/// crude entry count. A tuple change between polls = a write burst landed. Dir
-/// disappearance / permission errors collapse to `(0, 0)` — the watcher treats
+/// Cheap change signature of `dir`: newest mtime and count of its DIRECT entries
+/// (nanos since epoch). Every build rewrites `index.html` and adds or removes
+/// files in `assets/`, which bumps that directory's own mtime, so one level is
+/// enough. A recursive walk here cost half a core on a `public/` holding ~96k
+/// stale chunks, because the watcher runs it every second (card 1bc4902a).
+/// Dir disappearance / permission errors collapse to `(0, 0)`: the watcher treats
 /// that as "no change" and keeps polling (resilient, never panics).
 pub(crate) fn public_dir_signature(dir: &std::path::Path) -> (u128, u64) {
-    fn walk(dir: &std::path::Path, newest: &mut u128, count: &mut u64) {
-        let entries = match std::fs::read_dir(dir) {
-            Ok(e) => e,
-            Err(_) => return,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let meta = match entry.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            if meta.is_dir() {
-                walk(&path, newest, count);
-            } else {
-                *count += 1;
-                if let Ok(modified) = meta.modified() {
-                    if let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH) {
-                        let n = dur.as_nanos();
-                        if n > *newest {
-                            *newest = n;
-                        }
-                    }
-                }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return (0, 0),
+    };
+    let (mut newest, mut count) = (0u128, 0u64);
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        count += 1;
+        if let Ok(dur) = meta.modified().map(|m| m.duration_since(std::time::UNIX_EPOCH)) {
+            if let Ok(dur) = dur {
+                newest = newest.max(dur.as_nanos());
             }
         }
     }
-    let (mut newest, mut count) = (0u128, 0u64);
-    walk(dir, &mut newest, &mut count);
     (newest, count)
 }
 
@@ -3211,5 +3200,44 @@ Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
             assert!(status.success(), "the window did not come back by itself");
             eprintln!("[demo] clip in {out_dir}");
         });
+    }
+}
+
+#[cfg(test)]
+mod public_dir_signature_tests {
+    use super::public_dir_signature;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("topics-sig-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "<html></html>").unwrap();
+        dir
+    }
+
+    /// @covers IDLE-04: with no writes the signature is stable, so the watcher stays quiet.
+    #[test]
+    fn unchanged_tree_keeps_its_signature() {
+        let dir = scratch("same");
+        assert_eq!(public_dir_signature(&dir), public_dir_signature(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
+    #[test]
+    fn new_asset_changes_the_signature() {
+        let dir = scratch("new-asset");
+        let before = public_dir_signature(&dir);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("assets").join("chunk-1.js"), "x").unwrap();
+        assert_ne!(before, public_dir_signature(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A missing directory collapses to (0, 0), which the watcher treats as "no change".
+    #[test]
+    fn missing_dir_is_zero() {
+        let dir = std::env::temp_dir().join("topics-sig-does-not-exist-xyz");
+        assert_eq!(public_dir_signature(&dir), (0, 0));
     }
 }

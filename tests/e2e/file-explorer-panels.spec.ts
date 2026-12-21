@@ -301,8 +301,8 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     const devScript = scriptRunner.locator("span").filter({ hasText: "dev" }).first();
     await expect(devScript).toBeVisible();
 
-    // Verify running state: green pulse indicator
-    const runningIndicator = scriptRunner.locator('.animate-pulse');
+    // Verify running state: the working loader (a canvas), not a pulsing dot
+    const runningIndicator = scriptRunner.locator('canvas').first();
     await expect(runningIndicator).toBeVisible({ timeout: 5000 });
 
     // Click stop button

@@ -17,7 +17,7 @@
  * only its session, and closes the entry by that. `current()` hands the open
  * turns to a socket that connects mid-turn, since the feed says only changes.
  */
-import { streamFrameAction, type AgentAction, type StreamFrameLite } from "../../shared/agent-action";
+import { isToolWaitName, streamFrameAction, type AgentAction, type StreamFrameLite } from "../../shared/agent-action";
 
 /** The frame fields the feed reads; any outbound frame fits. */
 export interface ObservedFrame extends StreamFrameLite {
@@ -29,6 +29,10 @@ export interface StreamActionPayload {
   topicId: string;
   sessionKey: string;
   action: AgentAction;
+  /** The name of the tool running when it waits on work (`wait_for_process`,
+   *  `wait_for_agent`, `wait_for_condition`: `isToolWaitName`), which its action
+   *  does not say: the client draws that turn as `pending`. Absent otherwise. */
+  tool?: string;
 }
 
 interface TopicActionState {
@@ -38,6 +42,10 @@ interface TopicActionState {
   last?: AgentAction;
   /** The action of the last tool call: a granted permission resumes that tool. */
   lastTool?: AgentAction;
+  /** The name of the last tool call when it waits on work, resumed with it. */
+  lastToolName?: string;
+  /** The tool name last said with the action (undefined when the action is not a tool's). */
+  tool?: string;
 }
 
 export function createStreamActionFeed(emit: (payload: StreamActionPayload) => void) {
@@ -68,16 +76,26 @@ export function createStreamActionFeed(emit: (payload: StreamActionPayload) => v
         topics.delete(topicId);
         return;
       }
-      if (frame.type === "stream:tool_call") state.lastTool = action;
-      const changed = action !== state.last;
+      let tool: string | undefined;
+      if (frame.type === "stream:tool_call") {
+        state.lastTool = action;
+        // Only a wait on work is worth saying (`isToolWaitName`): the action already says the rest.
+        const name = frame.toolCall?.name;
+        state.lastToolName = isToolWaitName(name) ? name : undefined;
+        tool = state.lastToolName;
+      } else if (frame.type === "stream:tool_permission_resolved") {
+        tool = state.lastToolName;
+      }
+      const changed = action !== state.last || tool !== state.tool;
       if (action === "error") {
         // The turn failed: say it once, then forget the topic.
         topics.delete(topicId);
       } else {
         state.last = action;
+        state.tool = tool;
         topics.set(topicId, state);
       }
-      if (changed) emit({ topicId, sessionKey, action });
+      if (changed) emit({ topicId, sessionKey, action, ...(tool ? { tool } : {}) });
     },
 
     /**
@@ -88,7 +106,7 @@ export function createStreamActionFeed(emit: (payload: StreamActionPayload) => v
     current(): StreamActionPayload[] {
       const now: StreamActionPayload[] = [];
       for (const [topicId, state] of topics) {
-        if (state.last) now.push({ topicId, sessionKey: state.sessionKey, action: state.last });
+        if (state.last) now.push({ topicId, sessionKey: state.sessionKey, action: state.last, ...(state.tool ? { tool: state.tool } : {}) });
       }
       return now;
     },

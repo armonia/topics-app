@@ -1,11 +1,19 @@
 //! Rust turn host (card 735db2e7). Speaks the pool protocol of
 //! `server/providers/native/turn-host.ts`: tagged stdin/stdout lines,
-//! `\x01kill`, `\x01exit <code>`, the journal. Runs TEXT-ONLY turns for real
-//! (credential, streamed answer, tool rounds over the file tools, retry, abort,
-//! kill, steer); what the loop does not port is listed in `turn.rs`, and the
-//! server routes here only turns none of it can touch.
+//! `\x01kill`, `\x01exit <code>`, the journal. Runs turns for real (credential
+//! and its OAuth renewal, streamed answer, tool rounds over the file tools,
+//! compaction, retry, abort, kill, steer); what the loop does not port is
+//! listed in `turn.rs`, and the server routes here only turns none of it can
+//! touch.
 
 mod auth;
+mod bash;
+mod guards;
+mod hooks;
+mod images;
+mod compaction;
+mod keychain;
+mod mcp;
 mod retry;
 mod sse;
 mod thinking;
@@ -78,7 +86,13 @@ async fn main() {
                 Some("steer") if msg["item"]["id"].is_string() && msg["item"]["text"].is_string() => {
                     let _ = tx.send(Control::Steer(msg["item"].clone()));
                 }
-                _ => {} // freeze and thaw belong to commands, which this host has none of
+                Some("freeze") if msg["pid"].is_u64() => {
+                    let _ = tx.send(Control::Freeze(msg["pid"].as_u64().unwrap_or(0)));
+                }
+                Some("thaw") if msg["pid"].is_u64() => {
+                    let _ = tx.send(Control::Thaw(msg["pid"].as_u64().unwrap_or(0), msg["frozenMs"].as_f64().unwrap_or(0.0) as u64));
+                }
+                _ => {}
             }
             continue;
         }

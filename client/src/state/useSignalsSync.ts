@@ -53,6 +53,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
       const a = activity.get(ts.id);
       if (!a?.action) continue;
       agentActionActions.note(ts.id, a.action);
+      agentActionActions.noteTool(ts.id, a.tool);
       fed.add(ts.id);
     }
     for (const id of fedTerminals.current) if (!fed.has(id)) agentActionActions.clear(id);
@@ -167,8 +168,8 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const byCsid = new Map<string, TerminalPhaseLite>();
     for (const st of claudeSessions.values()) byCsid.set(st.claudeSessionId, { phase: st.phase });
-    const { active, resting } = derivePhaseTerminals(terminalSessions, byCsid);
-    signalsActions.setClaudePhaseTerminals(active, resting);
+    const { active, resting, watching } = derivePhaseTerminals(terminalSessions, byCsid);
+    signalsActions.setClaudePhaseTerminals(active, resting, watching);
   }, [terminalSessions, claudeSessions]);
 
   // Reconcile busy against the authoritative session roster. The

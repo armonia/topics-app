@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ciAbstentions, lagFindings, readLogTail, readPerfInput } from "./topics-check-perf";
+import { ciAbstentions, lagFindings, overloadFindings, readLogTail, readPerfInput } from "./topics-check-perf";
 
 const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -59,5 +59,17 @@ describe("the CI speed voice", () => {
     expect((await ciAbstentions("o/r", gh("Click-to-ink non misurato"))).map((f) => f.key)).toEqual(["ci:speed-abstained"]);
     expect(await ciAbstentions("o/r", gh("Altro avviso"))).toEqual([]);
     expect(await ciAbstentions("", gh("Click-to-ink non misurato"))).toEqual([]);
+  });
+});
+
+describe("the overloaded machine", () => {
+  const heavy = (n: number) => Array.from({ length: n }, (_, i) => `${iso(NOW - (i + 1) * 60_000)} [LAG] loop stopped 2000ms load1=300.0 cpu=+2000ms`).join("\n");
+  test("20 stalls at load1=300 open one stable card, 19 open nothing", () => {
+    const a = overloadFindings(heavy(20), NOW);
+    expect(a.map((f) => f.key)).toEqual(["load:overload"]);
+    expect(a[0]!.title).toBe("Il Mac è sovraccarico");
+    expect(overloadFindings(heavy(20), NOW + 1000)[0]!.key).toBe(a[0]!.key);
+    expect(overloadFindings(heavy(19), NOW)).toEqual([]);
+    expect(lagFindings(heavy(20), NOW)).toEqual([]);
   });
 });

@@ -83,6 +83,7 @@ import { channelChip } from './channelChip';
 import { ChannelChipView } from './ChannelChipView';
 import { POPOVER_DIVIDER, POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { BoardCommandHint } from './BoardCommandHint';
 import { getProvidersSnapshotState, subscribeProvidersSnapshot } from '../../lib/providersSnapshotStore';
 import { cardRunsThroughTopics } from '../../lib/topicsRoutingGate';
@@ -1556,10 +1557,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
                     done: task.checksProgress.done, total: task.checksProgress.total,
                   })
                 : tr('board.card.checksRunningTitle')}
-              className="flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-muted"
+              data-loader-state="pending"
+              // Checks running are a wait on something that is not you: the
+              // pending tone and loader (`loaderState.ts`), not a grey timer.
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${STATUS_CHIP.pending}`}
             >
-              <Timer className="h-3 w-3 shrink-0" />
-              {/* A CHE PUNTO E', non solo «in corso». Segnalato: «vedo che c'e'
+              <SparkLoader size={12} state="pending" className="shrink-0" />
+              {/* A CHE PUNTO E' non solo «in corso». Segnalato: «vedo che c'e'
                   qualcosa in corso, ma se c'e' qualcosa in corso dovrebbe
                   esserci un progress». Il dato c'era gia' — `runReviewChecks`
                   espone `onProgress` e i comandi girano uno per uno — e non lo

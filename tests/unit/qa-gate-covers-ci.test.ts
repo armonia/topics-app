@@ -48,6 +48,7 @@ const DELIBERATELY_OUT: Record<string, string> = {
   "check:demo": "needs the landing demo built (bun run build:landing) and a browser",
   "check:route-latency": "a TIME gate: on a loaded machine it measures the machine",
   "check:ink": "a TIME gate",
+  "check:inp-shell": "a TIME gate (WebKit interaction p95)",
   "check:drag": "a TIME gate",
   "check:growth": "a TIME gate",
   "check:scroll-fluidity": "a TIME gate",

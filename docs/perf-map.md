@@ -1082,7 +1082,7 @@ behind a flag; the tool loop is not ported yet.
   request body as `buildRoundRequest` builds it (identity, system, thinking per
   model generation), SSE folded into `text`/`think`/`usage`/`done`, abort, kill,
   steer-left, `end`. 10 unit tests, clippy clean with `-D warnings`.
-- The flag: `TOPICS_NATIVE_HOST=rust` (binary: `TOPICS_NATIVE_HOST_BIN` or the
+- The flag: `TOPICS_NATIVE_HOST=bun` selects the Bun host (default: Rust; binary: `TOPICS_NATIVE_HOST_BIN` or the
   release build). `hostChoice` in `detached-turn.ts` sends a turn to Rust only
   when it carries no tool and the binary exists; everything else stays on Bun.
   The Rust hosts pool under their own key.
@@ -1119,6 +1119,25 @@ retry, written first; 2) `retry`, `history-repair`, `context-window`, then
 `tools` and `mcp-fleet`, then `compaction` and the cache marks; 3) the OAuth
 refresh; 4) re-run the 200-agent measure with tools loaded and widen
 `hostChoice`; 5) then providers and the server, same order of work.
+
+## Shell at rest: the public-dir watcher (card 1bc4902a, 2026-12-20)
+
+`sample` on the live app shell (8 s, 2726 samples per thread) showed one
+unnamed thread, the dev hot-reload watcher, spending about half of each second
+in `fstatat` and `getdirentries64`. It walked the whole served `public/` tree
+every second to detect a new build, and that tree held ~96k stale chunks in
+`assets/`. All other shell threads were parked in `cvwait`, `kevent` or
+`mach_msg`; the main thread was ~5% active, mostly serving the custom URL
+scheme to the webview.
+
+Cure: `public_dir_signature` now reads only the direct entries of `public/`
+(newest mtime and count). A build rewrites `index.html` and touches `assets/`,
+so the change is still seen, at the cost of one `readdir` plus a few `stat`.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`) needs the rebuilt app, and the 1.3 GB renderer is a separate cause
+(the live renderer showed 2.5 GB RSS) that this change does not address. The
+stale `assets/` pile itself is dev-checkout debris, not product code.
 
 ### Tool turns (card 877dfde4): status 2026-12-21
 
@@ -1171,3 +1190,70 @@ then compaction with the cache marks, then the OAuth refresh; flip the default
 only when a real chat's tool set is inside `RUST_TOOLS`, and re-measure with
 `footprint` on the Mac.
 
+### Compaction and access renewal (card 4c25b5b8): status 2026-12-21
+
+Third slice. The Rust host now **compacts the context** and **renews the OAuth
+access**, so a long conversation or a token near its expiry no longer keeps a
+turn on Bun.
+
+**Done.**
+- Contract first: 7 new cases in `turn-host-contract.test.ts`. Compaction at the
+  agent's ceiling before the first request; recovery from a "prompt is too long"
+  400 (recalibrate, cut the oldest turns with the notice that quotes the
+  person's words, `compaction` and `retry` events, round redone); the readable
+  full-context error once compacting frees nothing. Renewal of a token past its
+  margin before the turn (file rewritten 0600, rest of the file kept, no lock
+  left); a 401 mid-turn renewed once and retried; a refused renewal; a lock held
+  by another process that renewed meanwhile (double-check, no second renewal).
+  The expected histories and token counts come from `compaction.ts` itself.
+  Red on the previous Rust build (23 pass, 7 fail), **30/30 green on the Bun
+  host and on the Rust host**. The fake API serves `/v1/oauth/token`
+  (`OAUTH_TOKEN_URL_OVERRIDE`, loopback only, as in `auth.ts`), a per-round
+  `requireToken` and `inputTokens`.
+- `native/turn-host/src/compaction.rs`: `compaction.ts`, `compaction-user-words.ts`
+  and the policy of `context-window.ts`, lengths in UTF-16 units like JS. The
+  calibration rides back on `end` when the spec carries one.
+- `native/turn-host/src/auth.rs`: both credential files (Claude Code, jcode),
+  the five-minute margin, `<file>.lock` with O_EXCL, 30 s stale, 20 s wait, the
+  re-read after the lock, atomic write 0600, the unsaved-pair memory.
+- `hostChoice` keeps on Bun a history that carries an image and, on a Mac with
+  the Keychain in use, a turn whose file token would need renewing, besides what
+  it already kept there. 43 unit tests, clippy clean with `-D warnings`.
+
+**Measure on macOS, 200 agents alive, each after a tool round.**
+
+    bun bench/turn-host-footprint.ts 200 tools
+
+macOS 27.3, Mac14,6, 2026-12-21. `phys_footprint` from `footprint -p <pid>`,
+summed over the distinct host processes; CPU from `ps -o time`; 400 API
+requests served on both sides, 200/200 turns still streaming when sampled.
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1462.0 MB | 36.5 MB | 9.67 s |
+| Rust | 40 | 131.2 MB | 3.3 MB | 0.40 s |
+
+11x less. The Linux PSS figure (38.2 MB) is not comparable: footprint counts
+each process's dirty and compressed pages whole. The first run of this bench on
+the Mac measured Bun against Bun: `topicsHome` falls back to `os.homedir()`,
+which ignores HOME on macOS, so the machine's own `hooks.json` kept every turn
+on Bun. The bench now sets `TOPICS_HOME` and warns when the Rust run is not
+served by `turn-host`.
+
+**Default flipped to Rust (card 7e654d95).** `hostChoice` now picks the Rust
+host unless `TOPICS_NATIVE_HOST=bun` (the way back, kept for a week). Measure
+redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
+2026-12-21:
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1278.0 MB | 31.9 MB | 11.46 s |
+| Rust | 40 | 137.7 MB | 3.4 MB | 0.45 s |
+
+9.3x less (89%). `turn-host-contract.test.ts` (63 cases, with images, bash,
+MCP calls and hooks) is green on the Bun host and on the Rust binary through
+`TOPICS_TURN_HOST_CMD`.
+
+**Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
+or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
+repair, resuming a round cut by `max_tokens`, account switching on a spent plan.

@@ -25,7 +25,6 @@ import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
 import { applyTurnEffects, type HostControl } from "./turn-effects";
 import type { TurnSpec } from "./turn-host";
-import { topicsHome } from "../../services/daemon-state";
 import { steerLeftByHost, steerTaken, type SteerItem } from "../../lib/turn-steer";
 
 const PREFIX = "native:";
@@ -63,35 +62,28 @@ export function hostPool(env: Record<string, string | undefined> = process.env, 
  * The tools the Rust host runs (`native/turn-host/src/tools.rs`). A turn that
  * carries any other goes to Bun: the host cannot hand a turn over mid-way.
  */
-export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file"]);
-
-/** Does the user declare lifecycle hooks? The Rust host does not run them. */
-function hooksDeclared(env: Record<string, string | undefined>): boolean {
-  return existsSync(join(topicsHome(env as NodeJS.ProcessEnv), "hooks.json"));
-}
+export const RUST_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file", "bash"]);
 
 /**
- * WHICH HOST RUNS A TURN (card 735db2e7). `TOPICS_NATIVE_HOST=rust` opts in to
- * the Rust host (`native/turn-host`), whose binary is `TOPICS_NATIVE_HOST_BIN`
- * or the release build next to the sources. It runs a turn whose every tool is
- * in `RUST_TOOLS` (none at all is fine), with no MCP fleet, no sub-agent
- * policy, no Topics tools, no delegation counter and no lifecycle hooks:
- * compaction, the prompt-cache marks, `bash` and the rest are not ported, so
- * any other turn, or no binary on disk, goes to the Bun host as before. The
- * Rust hosts pool under their own key, so the two kinds never share a process.
+ * WHICH HOST RUNS A TURN (cards 735db2e7, 7e654d95). The Rust host is the
+ * default (`native/turn-host`): its binary is `TOPICS_NATIVE_HOST_BIN` or the
+ * release build next to the sources. `TOPICS_NATIVE_HOST=bun` selects the Bun
+ * host again, kept as the way back. Rust runs text turns, the file tools and
+ * `bash`, images, MCP calls through the server, the sub-agent tool profile,
+ * lifecycle hooks, compaction and the OAuth renewal (Keychain included).
+ * Still on Bun: a turn that carries a tool outside `RUST_TOOLS`, the Topics
+ * tools or a delegation counter, and no binary on disk. The Rust hosts pool
+ * under their own key, so the two kinds never share a process.
  */
 export function hostChoice(
-  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "delegation">>,
+  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "delegation" | "history">>,
   env: Record<string, string | undefined> = process.env,
   exists: (path: string) => boolean = existsSync,
-  hooks: (env: Record<string, string | undefined>) => boolean = hooksDeclared,
 ): { cliPath: string; args: string[]; poolKey: string } {
   const bun = { cliPath: process.execPath, args: [HOST_PATH], poolKey: "native-turn" };
-  if (env.TOPICS_NATIVE_HOST !== "rust") return bun;
-  if ((spec.mcpTools?.length ?? 0) > 0) return bun;
+  if (env.TOPICS_NATIVE_HOST === "bun") return bun;
   if ((spec.tools ?? []).some((t) => !RUST_TOOLS.has(t.name))) return bun;
-  if (spec.policy || spec.topics || spec.delegation) return bun;
-  if (hooks(env)) return bun;
+  if (spec.topics || spec.delegation) return bun;
   const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
   return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;
 }

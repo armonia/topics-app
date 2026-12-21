@@ -1,51 +1,43 @@
 /**
- * Which host a native turn goes to: the flag, the tool-less rule, the fallback.
+ * Which host a native turn goes to: the default, the way back, the fallback.
  *
  * @covers CCLI-04
+ * @covers RT-03
  */
 import { describe, test, expect } from "bun:test";
 import { hostChoice, hostPool } from "./detached-turn";
 
 const textOnly = { tools: [], mcpTools: [] };
 const present = () => true;
-const noHooks = () => false;
-const rust = { TOPICS_NATIVE_HOST: "rust" };
 const tool = (name: string) => ({ name }) as never;
 
 describe("which turn host runs a turn", () => {
-  test("Bun by default, even when the Rust binary exists", () => {
-    expect(hostChoice(textOnly, {}, present, noHooks).poolKey).toBe("native-turn");
-  });
-
-  test("the flag sends a text-only turn to the Rust binary, in its own pool", () => {
-    const h = hostChoice(textOnly, { TOPICS_NATIVE_HOST: "rust", TOPICS_NATIVE_HOST_BIN: "/x/turn-host" }, present, noHooks);
+  test("Rust by default when the binary exists", () => {
+    const h = hostChoice(textOnly, { TOPICS_NATIVE_HOST_BIN: "/x/turn-host" }, present);
     expect(h).toEqual({ cliPath: "/x/turn-host", args: [], poolKey: "native-turn-rust" });
   });
 
-  test("a turn whose every tool the Rust host runs goes to Rust", () => {
-    const spec = { tools: [tool("read_file"), tool("write_file"), tool("edit_file")], mcpTools: [] };
-    expect(hostChoice(spec, rust, present, noHooks).poolKey).toBe("native-turn-rust");
+  test("TOPICS_NATIVE_HOST=bun is the way back", () => {
+    expect(hostChoice(textOnly, { TOPICS_NATIVE_HOST: "bun" }, present).poolKey).toBe("native-turn");
+  });
+
+  test("file tools, bash, MCP tools and a sub-agent policy all go to Rust", () => {
+    const spec = { tools: [tool("read_file"), tool("write_file"), tool("edit_file"), tool("bash")], mcpTools: [tool("m")], policy: { allowed: null, noDelegation: true } };
+    expect(hostChoice(spec, {}, present).poolKey).toBe("native-turn-rust");
   });
 
   test("one tool the Rust host does not run keeps the whole turn on Bun", () => {
-    const spec = { tools: [tool("read_file"), tool("bash")], mcpTools: [] };
-    expect(hostChoice(spec, rust, present, noHooks).poolKey).toBe("native-turn");
+    expect(hostChoice({ tools: [tool("read_file"), tool("grep")], mcpTools: [] }, {}, present).poolKey).toBe("native-turn");
   });
 
-  test("the MCP fleet, a sub-agent policy, Topics tools and a delegation counter keep a turn on Bun", () => {
+  test("Topics tools and a delegation counter keep a turn on Bun", () => {
     const base = { tools: [tool("read_file")], mcpTools: [] };
-    expect(hostChoice({ ...base, mcpTools: [tool("m")] }, rust, present, noHooks).poolKey).toBe("native-turn");
-    expect(hostChoice({ ...base, policy: { allowed: null, noDelegation: true } }, rust, present, noHooks).poolKey).toBe("native-turn");
-    expect(hostChoice({ ...base, topics: {} as never }, rust, present, noHooks).poolKey).toBe("native-turn");
-    expect(hostChoice({ ...base, delegation: {} as never }, rust, present, noHooks).poolKey).toBe("native-turn");
-  });
-
-  test("declared lifecycle hooks keep a turn on Bun: the Rust host does not run them", () => {
-    expect(hostChoice({ tools: [tool("read_file")], mcpTools: [] }, rust, present, () => true).poolKey).toBe("native-turn");
+    expect(hostChoice({ ...base, topics: {} as never }, {}, present).poolKey).toBe("native-turn");
+    expect(hostChoice({ ...base, delegation: {} as never }, {}, present).poolKey).toBe("native-turn");
   });
 
   test("no binary on disk falls back to Bun", () => {
-    expect(hostChoice(textOnly, { TOPICS_NATIVE_HOST: "rust" }, () => false, noHooks).poolKey).toBe("native-turn");
+    expect(hostChoice(textOnly, {}, () => false).poolKey).toBe("native-turn");
   });
 
   test("the pool key reaches the broker's pool options", () => {

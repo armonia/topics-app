@@ -10,7 +10,7 @@
  * restarted from main without the three commits of its branch, and its delivery
  * conflicted with them on five files at the land.
  *
- * So the branch is pushed first, plainly (never forced): a branch origin already
+ * So the branch is pushed first, plainly (forced only by `publishRedoneBranch`): a branch origin already
  * has at the same tip is a no-op, one this checkout is ahead on is
  * fast-forwarded, one origin is ahead on is already there (`originContains`),
  * one that diverged is refused, and the card stays here.
@@ -87,9 +87,35 @@ export async function ensureBranchOnOrigin(
   const push = await run(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
   if (push.code === 0) return { ok: true };
   if (await originContains(repoPath, branch, run)) return { ok: true };
+  if (await publishRedoneBranch(repoPath, branch, run)) return { ok: true };
   const output = push.stderr || push.stdout;
   const guard = pushGuardFindings(output);
   return { ok: false, reason: `push rifiutato: ${pushRefusalReason(output, push.code)}`, ...(guard ? { guard } : {}) };
+}
+
+/**
+ * A card's branch that the land redid on top of main (rebase, no merge of main
+ * into it) no longer descends from what origin has: the plain push is refused
+ * as non-fast-forward and the delivery stays unpublished (card 37b02528).
+ * Only the card's own branch (`topics/*`) is ever replaced, and only when every
+ * commit origin holds beyond what this checkout has has its patch-id here
+ * (`git cherry`: same change, other base). The push carries
+ * `--force-with-lease` on the sha read just before, so a third party that moved
+ * the branch in the meantime is never overwritten.
+ */
+async function publishRedoneBranch(repoPath: string, branch: string, run: GitRunner): Promise<boolean> {
+  if (!branch.startsWith("topics/")) return false;
+  const listed = await run(repoPath, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`]);
+  const leased = listed.code === 0 ? (listed.stdout.trim().split(/\s+/)[0] ?? "") : "";
+  if (!/^[0-9a-f]{40,64}$/.test(leased)) return false;
+  const fetched = await run(repoPath, ["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  if (fetched.code !== 0) return false;
+  const cherry = await run(repoPath, ["cherry", `refs/heads/${branch}`, leased]);
+  if (cherry.code !== 0) return false;
+  // "+" = a commit of origin's branch whose change this checkout does not have: not ours to drop.
+  if (cherry.stdout.split("\n").some((l) => l.startsWith("+"))) return false;
+  const forced = await run(repoPath, ["push", `--force-with-lease=refs/heads/${branch}:${leased}`, "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
+  return forced.code === 0;
 }
 
 /**

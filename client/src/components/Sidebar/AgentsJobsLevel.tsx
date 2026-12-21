@@ -54,6 +54,7 @@ import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/stat
 import { readJson } from '../../lib/readJson';
 import { shortTokens } from '../../lib/formatTokens';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { usePendingReasonKey } from '../../state/agentActionHooks';
 import {
   agentsJobs, cancelRequest, openingFilter,
   type AgentsJobsView, type JobFilter, type JobRow, type JobSection, type SectionId, type StepMark,
@@ -178,6 +179,12 @@ const SOURCE_KIND: Record<JobRow['source'], string> = {
   outside: 'agentsJobs.kind.outside',
   subagent: 'agentsJobs.kind.subagent',
 };
+
+/** A row that waits on its own work says so, in indigo, with what it waits on when known. */
+function PendingWords({ id }: { id?: string }) {
+  const tr = useT();
+  return <span data-testid="agents-jobs-pending" className={`flex-none text-mini ${STATUS_INK.pending}`}>{tr(usePendingReasonKey(id))}</span>;
+}
 
 /** The glyph says the kind of thing; a waiting, held or ended row says its state instead. */
 function leadOf(row: JobRow): { Icon: LucideIcon; tone: string } {
@@ -597,7 +604,9 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
   const body = (
     <>
       <span className="mt-0.5 flex h-4 w-4 flex-none items-center justify-center" title={tr(SOURCE_KIND[row.source])} data-kind-glyph={row.source}>
-        {live ? <SparkLoader size={12} activity="tool" /> : <Icon size={14} className={tone} aria-hidden="true" />}
+        {live
+          ? row.pending ? <SparkLoader size={12} state="pending" /> : <SparkLoader size={12} activity="tool" />
+          : <Icon size={14} className={tone} aria-hidden="true" />}
       </span>
       <span className="min-w-0 flex-1 text-left">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -605,6 +614,7 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
           {row.fold && row.fold > 1 && (
             <span className="flex-none rounded-xs border border-app-border-light px-1 text-mini tabular-nums text-app-text-secondary">×{row.fold}</span>
           )}
+          {row.pending && live && <PendingWords id={row.target?.kind === 'topic' ? row.target.id : undefined} />}
           {row.tone === 'quota' && <span className={`flex-none rounded-xs bg-amber-500/15 px-1 text-mini font-semibold ${WARNING_TEXT}`}>{tr('agentsJobs.chip.quota')}</span>}
           {row.tone === 'failed' && <span className={`flex-none rounded-xs px-1 text-mini font-semibold ${STATUS_CHIP.danger}`}>{tr('agentsJobs.chip.failed')}</span>}
         </span>

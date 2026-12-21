@@ -49,6 +49,22 @@ export interface FakeRound {
    * scripted: the API's overload, to see a client try again.
    */
   failFirst?: { status: number; times: number; retryAfterSec?: number; body?: string };
+  /**
+   * The only access token this round accepts: a request carrying any other
+   * answers 401 `authentication_error`, as the API does for a revoked token.
+   */
+  requireToken?: string;
+  /** The prompt size the round reports (`usage.input_tokens`); default 10. */
+  inputTokens?: number;
+}
+
+/** What the OAuth token endpoint (`/v1/oauth/token`) answers; mutable between tests. */
+export interface FakeOAuth {
+  status: number;
+  /** The JSON body of the answer; `null` = a fresh pair numbered by the call. */
+  body: Record<string, unknown> | null;
+  /** Wait this long before answering: a renewal in flight. */
+  delayMs?: number;
 }
 
 /** The text a round with `textPieces` streams, piece by piece. */
@@ -63,7 +79,13 @@ export interface FakeAnthropic {
    * it carried (so a test can read the `tool_result` a round was given) and the
    * ids of the `tool_use` blocks it answered with.
    */
-  requests: Array<{ at: number; scen: string; round: number; messages: FakeMessage[]; toolUseIds: string[] }>;
+  requests: Array<{ at: number; scen: string; round: number; messages: FakeMessage[]; toolUseIds: string[]; authorization: string; toolNames: string[] }>;
+  /** Every call to the OAuth token endpoint, with its parsed JSON body. */
+  tokenRequests: Array<{ at: number; body: Record<string, unknown>; headers: Record<string, string | string[] | undefined> }>;
+  /** What the OAuth token endpoint answers next. */
+  oauth: FakeOAuth;
+  /** The address of that endpoint, for `OAUTH_TOKEN_URL_OVERRIDE`. */
+  tokenUrl: string;
   /** When the last piece of each tool input went out, by tool name and scenario. */
   inputDoneAt: Map<string, number>;
   close(): Promise<void>;
@@ -98,22 +120,40 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   const requests: FakeAnthropic["requests"] = [];
   const inputDoneAt = new Map<string, number>();
   const failed = new Map<string, number>();
+  const tokenRequests: FakeAnthropic["tokenRequests"] = [];
+  const oauth: FakeOAuth = { status: 200, body: null };
   let n = 0;
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => { raw += c; });
     req.on("end", async () => {
+      if (req.method === "POST" && req.url?.startsWith("/v1/oauth/token")) {
+        let parsed: Record<string, unknown> = {};
+        try { parsed = JSON.parse(raw); } catch { /* recorded as empty */ }
+        tokenRequests.push({ at: Date.now(), body: parsed, headers: req.headers });
+        const k = tokenRequests.length;
+        if (oauth.delayMs) await sleep(oauth.delayMs);
+        res.writeHead(oauth.status, { "content-type": "application/json" });
+        res.end(JSON.stringify(oauth.body ?? { access_token: `fake-renewed-${k}`, refresh_token: `fake-refresh-${k}`, expires_in: 28_800, scope: "user:inference" }));
+        return;
+      }
       if (req.method !== "POST" || !req.url?.startsWith("/v1/messages")) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end("{}");
         return;
       }
-      let body: { model?: string; messages?: Array<{ role: string; content: unknown }> } = {};
+      let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string }> } = {};
       try { body = JSON.parse(raw); } catch { /* an empty body answers like an unknown scenario */ }
       const { scen, round } = scenarioOf(body.messages ?? []);
-      const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[] };
+      const authorization = String(req.headers.authorization ?? "");
+      const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[], authorization, toolNames: (body.tools ?? []).map((t) => t.name) };
       requests.push(record);
       const spec: FakeRound = scripts[scen]?.[round] ?? { text: scen ? `FINE-${scen}` : "ok" };
+      if (spec.requireToken != null && authorization !== `Bearer ${spec.requireToken}`) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: "OAuth access token has been revoked" } }));
+        return;
+      }
       if (spec.failFirst) {
         const key = `${scen}:${round}`;
         const seen = failed.get(key) ?? 0;
@@ -129,7 +169,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
       }
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       const write = (s: string) => { try { res.write(s); } catch { /* the client went away */ } };
-      write(sse("message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", content: [], model: body.model ?? "fake", usage: { input_tokens: 10, output_tokens: 0 } } }));
+      write(sse("message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", content: [], model: body.model ?? "fake", usage: { input_tokens: spec.inputTokens ?? 10, output_tokens: 0 } } }));
       let index = 0;
       if (spec.redactedThinking) {
         write(sse("content_block_start", { index, content_block: { type: "redacted_thinking", data: "e2e-encrypted" } }));
@@ -187,6 +227,9 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     requests,
+    tokenRequests,
+    oauth,
+    tokenUrl: `http://127.0.0.1:${port}/v1/oauth/token`,
     inputDoneAt,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
