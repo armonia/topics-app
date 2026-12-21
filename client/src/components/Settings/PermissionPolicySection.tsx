@@ -5,6 +5,8 @@ import { appSettingsApi, projectsApi } from '../../lib/api';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
 import type { PermissionPolicy, Project } from '../../../../shared/types';
 import { SettingSelect } from './SettingSelect';
+import { Button } from '../../ui/primitives/Button';
+import { TextArea } from '../../ui/primitives/Field';
 
 /**
  * Where a person picks how chats ask for permissions: the app-wide default
@@ -17,10 +19,13 @@ export function PermissionPolicySection() {
   const [globalPolicy, setGlobalPolicy] = useState<PermissionPolicy | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [rules, setRules] = useState('');
+  const [draft, setDraft] = useState<{ key: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
+  // The draft belongs to one saved value of one project; any other value starts clean.
+  const draftKey = `${project?.id ?? ''}:${project?.permissionRules ?? ''}`;
+  const rules = draft?.key === draftKey ? draft.text : (project?.permissionRules ?? '');
 
   const load = useCallback(async () => {
     try {
@@ -32,8 +37,15 @@ export function PermissionPolicySection() {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { setRules(project?.permissionRules ?? ''); }, [project?.id, project?.permissionRules]);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([appSettingsApi.get(), projectsApi.list()]).then(([settings, list]) => {
+      if (!alive) return;
+      setGlobalPolicy((settings.defaultPermissionPolicy as PermissionPolicy | null | undefined) ?? null);
+      setProjects(list.projects);
+    }).catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { alive = false; };
+  }, []);
 
   const options = PERMISSION_POLICY_CHOICES.map((p) => ({ value: p, label: tr(policyLabelKey(p)) }));
 
@@ -92,26 +104,20 @@ export function PermissionPolicySection() {
             autoLabel={tr('permissionPolicy.follow')}
             onChange={(v) => void saveProject({ permissionPolicy: (v as PermissionPolicy | null) ?? null })}
           />
-          <label className="block text-compact text-app-text" htmlFor="permission-rules">{tr('permissionPolicy.rules.label')}</label>
-          <textarea
-            id="permission-rules"
-            data-testid="permission-rules"
+          <TextArea
+            label={tr('permissionPolicy.rules.label')}
             value={rules}
-            onChange={(e) => setRules(e.target.value)}
+            onChange={(text) => setDraft({ key: draftKey, text })}
             placeholder={tr('permissionPolicy.rules.placeholder')}
             rows={3}
-            maxLength={2000}
-            className="w-full rounded-md border border-app-border bg-app-hover/30 px-2 py-1.5 text-compact text-app-text"
           />
-          <button
-            type="button"
-            data-testid="permission-rules-save"
-            disabled={rules.trim() === (project.permissionRules ?? '')}
-            onClick={() => void saveProject({ permissionRules: rules.trim() || null })}
-            className="rounded-md px-3 py-1.5 text-compact font-medium bg-primary/10 text-app-text disabled:opacity-40"
+          <Button
+            variant="secondary"
+            testId="permission-rules-save"
+            onClick={rules.trim() === (project.permissionRules ?? '') ? false : () => void saveProject({ permissionRules: rules.trim() || null })}
           >
             {tr('permissionPolicy.rules.save')}
-          </button>
+          </Button>
         </div>
       )}
     </div>

@@ -104,7 +104,7 @@ test.describe.serial("Permission policy", () => {
     await expect(block).toBeVisible();
     const override = block.getByRole("combobox", { name: new RegExp(`^${IT["permissionPolicy.project.label"]}: `) });
     await choose(page, override, IT["permissionPolicy.review.label"]);
-    await block.getByTestId("permission-rules").fill(RULES);
+    await block.getByLabel(IT["permissionPolicy.rules.label"]).fill(RULES);
     await block.getByTestId("permission-rules-save").click();
 
     await expect.poll(async () => (await projectFromServer(page))?.permissionPolicy, { timeout: 10_000 }).toBe("review");
@@ -134,7 +134,7 @@ test.describe.serial("Permission policy", () => {
 
     const label = page.getByTestId("composer-permission-policy");
     await expect(label).toBeVisible({ timeout: 10_000 });
-    await expect(label).toHaveAttribute("data-policy", "ask");
+    await expect(label).toContainText(IT["permissionPolicy.ask.label"]);
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
   });
 

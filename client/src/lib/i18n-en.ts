@@ -3351,7 +3351,6 @@ const EN = {
   'permissionPolicy.rules.save': 'Save rules',
   'permissionPolicy.topic.title': 'Permissions',
   'permissionPolicy.topic.blurb': 'How this chat asks for permissions. Changing it restarts the session at the next turn.',
-  'permissionPolicy.composerLabel': 'Permissions: {mode}',
   'permissionPolicy.composerReset': 'This chat does not follow the default. Click to go back to the default.',
   'permissionPolicy.commandAnswer': 'Permissions are changed from the chat settings (right-click the tab) or from the project, in Settings.',
   'permission.asks': 'The agent is asking for a permission',

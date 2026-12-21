@@ -3697,7 +3697,6 @@ const IT: Dict = {
   'permissionPolicy.rules.save': 'Salva regole',
   'permissionPolicy.topic.title': 'Permessi',
   'permissionPolicy.topic.blurb': 'Come questa chat chiede i permessi. Cambiarlo riavvia la sessione al turno successivo.',
-  'permissionPolicy.composerLabel': 'Permessi: {mode}',
   'permissionPolicy.composerReset': 'Questa chat non segue il default. Clic per tornare al default.',
   'permissionPolicy.commandAnswer': 'I permessi si cambiano dalle impostazioni della chat (tasto destro sulla tab) o dal progetto, in Impostazioni.',
   'permission.asks': "L'agente chiede un permesso",

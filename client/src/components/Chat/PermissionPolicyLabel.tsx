@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react';
+import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
 import type { PermissionPolicy } from '../../../../shared/types';
@@ -17,17 +18,15 @@ export function PermissionPolicyLabel({ policy, onReset }: {
   if (!topicOverridesPolicy(policy)) return null;
   const mode = tr(policyLabelKey(policy));
   return (
-    <button
-      type="button"
-      data-testid="composer-permission-policy"
-      data-policy={policy}
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={ShieldCheck}
+      testId="composer-permission-policy"
       onClick={onReset}
       title={tr('permissionPolicy.composerReset')}
-      aria-label={tr('permissionPolicy.composerLabel', { mode })}
-      className="h-7 coarse:h-11 px-2 inline-flex items-center gap-1 rounded-lg text-mini font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 transition-colors"
     >
-      <ShieldCheck size={13} className="flex-shrink-0" />
-      <span>{mode}</span>
-    </button>
+      {mode}
+    </Button>
   );
 }

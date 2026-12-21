@@ -45,12 +45,6 @@ export interface ReviewDeps {
 
 const READ_ONLY_CLI_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite", "ToolSearch"]);
 
-/** The CLI names its tools in capitals; the native guard uses lowercase. */
-function nativeToolName(toolName: string): string {
-  if (toolName === "Bash") return "bash";
-  return toolName.toLowerCase();
-}
-
 function asRecord(input: unknown): Record<string, unknown> {
   return input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
 }
@@ -92,7 +86,7 @@ export function parseVerdict(answer: string): { verdict: ReviewVerdict; reason: 
   const lines = answer.trim().split("\n");
   const m = /^\W*(allow|deny|flag)\b/i.exec(lines[0] ?? "");
   if (!m) return null;
-  const rest = (lines[0] ?? "").slice(m[0].length).replace(/^[\s:.\-]+/, "");
+  const rest = (lines[0] ?? "").slice(m[0].length).replace(/^[\s:.-]+/, "");
   const reason = (rest || lines.slice(1).join(" ")).trim().slice(0, 300);
   return { verdict: m[1]!.toLowerCase() as ReviewVerdict, reason: reason || "reviewed" };
 }
