@@ -15,8 +15,8 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
-import type { ChannelRecall } from "../lib/channel-recall";
-import type { ChatTurnScope } from "./chat-turn-scope";
+import { resolveFullIdSessionKey } from "./chat-session-key";
+import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
 import { assembleTurnContext } from "./chat-context";
 import { resolveTurnProvider } from "./chat-provider";
@@ -649,7 +649,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         try { senderAuthors.set(req, authorForSender(ctx.db as never, sender)); }
         catch (err) { console.warn(`[chat] sender not resolved: ${err instanceof Error ? err.message : String(err)}`); }
       }
-      const sessionKey = body.sessionKey;
+      const sessionKey = body.sessionKey = resolveFullIdSessionKey(ctx, body.sessionKey); if (sessionKey === null) return json({ error: "chat not found" }, 404);
       turn.sessionKey = sessionKey;
       // A trusted sender names where the message came from (CHAT-RECALL-01); registered only once it reaches a turn, never while held.
       const place = body.recall as { platform?: unknown; channel?: unknown; thread?: unknown } | undefined;
