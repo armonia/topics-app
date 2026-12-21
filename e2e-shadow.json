@@ -18636,6 +18636,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50704001292",
       "shard": "1",
       "at": "2026-12-21T01:14:41.446Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "4d294cb0797b4cfebcee1a8027e4a70584cb7457",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50703992028",
+      "shard": "8",
+      "at": "2026-12-21T01:11:43.133Z"
+    },
+    {
+      "file": "chat-goal.spec.ts",
+      "title": "/goal fatto chiude: via la barra, via il blocco dal contesto",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "4d294cb0797b4cfebcee1a8027e4a70584cb7457",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50703992028",
+      "shard": "7",
+      "at": "2026-12-21T01:13:17.313Z"
+    },
+    {
+      "file": "tab-switch-instant.spec.ts",
+      "title": "with a server that answers in 5 s a tab switch is still final on the first frame and under 100 ms",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: to B again: click to first content under 100 ms, with the server 5 s away\n\nexpect(received).toBeLessThan(expected)\n\nExpected: < 100\nReceived:   100",
+      "sha": "4d294cb0797b4cfebcee1a8027e4a70584cb7457",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50703992028",
+      "shard": "3",
+      "at": "2026-12-21T01:42:21.685Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the web viewer rebuilds the Mac's page, and its click reaches the Mac once",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "4d294cb0797b4cfebcee1a8027e4a70584cb7457",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50703992028",
+      "shard": "1",
+      "at": "2026-12-21T01:22:39.680Z"
     }
   ]
 }
