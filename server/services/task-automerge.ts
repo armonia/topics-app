@@ -2002,6 +2002,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               return { ok: false, reason: `PR #${viaPr.pr} in merge queue: la card atterra quando GitHub la unisce`, waiting: true, note: viaPr.requeued && requeueNote(viaPr.pr, viaPr.requeued) };
             }
             // Not knowing whether main has a queue is never "no queue": no local merge, no push, retry later.
+            if (viaPr.status === "queue-unknown") log(`[automerge] land-via-pull-request queue-unknown for ${taskId}: ${viaPr.reason}`);
             if (viaPr.status === "queue-unknown") return { ok: false, reason: viaPr.reason, waiting: true };
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
