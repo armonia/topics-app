@@ -2,6 +2,8 @@
  * A ROUND CUT BY THE OUTPUT CAP IS RESUMED, NOT DECLARED FINISHED (card f61606ed).
  * Streams use the exact Anthropic shape: the cut tool_use closes with its partial
  * JSON, then `message_delta` carries `stop_reason: "max_tokens"`.
+ *
+ * @covers MAXTOK-01
  */
 import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
