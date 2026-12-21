@@ -67,6 +67,7 @@ import type { OutboundMessage } from "../../shared/ws-outbound";
 import { planModeFor } from "../lib/autonomy-mode";
 import { turnEnded, turnStarted } from "../attention/store";
 import { withCommandTask, withSubagentTask } from "../attention/background-tasks";
+import { externalWaitsOf, withExternalWaits } from "../attention/external-waits";
 import { classifyTurnEnd } from "../push-triggers";
 import { runningTaskOwnsTopic } from "../lib/wake-adoption";
 import { sessionAttentionBackground } from "../providers/background-probes";
@@ -337,9 +338,12 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     try { b = own ? own.call(provider, sessionKey) : sessionAttentionBackground(sessionKey); } catch { b = null; }
     const command = commandWakeState(sessionKey, ownWake);
     const subagent = subagentWakeState(sessionKey);
-    if (command === "none" && subagent === "none") return b;
+    // The waits outside the CLI (BGVIS-11) ride in the map only: the frame's count and kinds stay the process's work.
+    const external = externalWaitsOf(sessionKey);
+    const folded = (w: { tasks: AttentionTaskMap; count: number; kinds: string[] }) => ({ ...w, tasks: withExternalWaits(w.tasks, external) });
+    if (command === "none" && subagent === "none") return b ? folded(b) : Object.keys(external).length ? { tasks: { ...external }, count: 0, kinds: [] } : null;
     const at = new Date().toISOString();
-    return withSubagentTask(withCommandTask(b?.tasks ?? {}, command, at).tasks, subagent, at);
+    return folded(withSubagentTask(withCommandTask(b?.tasks ?? {}, command, at).tasks, subagent, at));
   };
 
   // Deps for the SDK-passthrough control tools (open/create-project, switch/new-
