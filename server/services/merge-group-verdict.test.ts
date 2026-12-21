@@ -73,3 +73,22 @@ describe("the card's own group red goes back to its agent", () => {
     expect(fall.resume).toContain("merge queue");
   });
 });
+
+describe("mergeQueuePort.mergeGroupRun", () => {
+  test("il gruppo fuori dai primi 100 run si trova nelle pagine successive", async () => {
+    const { mergeQueuePort } = await import("./merge-queue-graphql");
+    const run = (id: number, pr: number, sha: string, conclusion: string) =>
+      ({ id, head_branch: `gh-readonly-queue/main/pr-${pr}-${"b".repeat(40)}`, head_sha: sha.repeat(40), status: "completed", conclusion, html_url: `https://gh/runs/${id}` });
+    const filler = Array.from({ length: 100 }, (_, i) => run(1000 + i, 99, "x", "success"));
+    const pages: Record<string, unknown[]> = { "1": filler, "2": [run(4, 7, "c", "success")] };
+    const asked: string[] = [];
+    const port = mergeQueuePort((async (argv: string[], _cwd: string, parse: (o: string) => unknown) => {
+      asked.push(argv[2]!);
+      const page = /&page=(\d+)/.exec(argv[2]!)![1]!;
+      return { ok: true, value: parse(JSON.stringify({ workflow_runs: pages[page] ?? [] })) };
+    }) as never);
+    const got = await port.mergeGroupRun("/tmp", "o/r", 7);
+    expect(got.ok && got.value?.sha).toBe("c".repeat(40));
+    expect(asked.length).toBe(2);
+  });
+});
