@@ -3087,7 +3087,7 @@ jobs:
           name: e2e-screens
           path: test-results/
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
           compression-level: 0
           overwrite: true
 
