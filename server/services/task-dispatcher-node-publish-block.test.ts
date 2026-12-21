@@ -6,7 +6,7 @@
  * @covers KANBAN-NODE-PUBLISH-BLOCK-01
  */
 import { describe, it, expect } from "bun:test";
-import { harness, dispatch, poll, report, TASK } from "./task-dispatcher-remote-node-test-support";
+import { harness, dispatch, poll, report } from "./task-dispatcher-remote-node-test-support";
 import { createPublishBlocks } from "./node-publish-block";
 import { pickOverflowMachine, type OverflowMachine } from "./dispatch-overflow";
 
