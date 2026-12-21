@@ -92,7 +92,7 @@ interface StreamBudget {
 interface Budget {
   budget: { medianMs: number; maxMs: number; stream: StreamBudget };
   /** Gestures the bench cannot measure, each with the written reason (spec-flow D12). */
-  excluded?: Record<string, { reason?: string }>;
+  excluded?: Record<string, { reason?: string; ceiling?: { medianMs: number; maxMs: number } }>;
 }
 
 interface Measured {
@@ -182,15 +182,19 @@ function main(): number {
     if (!(e.reason ?? "").trim()) failures.push(`${name}: excluded without a written reason`);
   }
   for (const gesture of GESTURES) {
-    if (gesture.key in excluded) continue;
+    const ceiling = excluded[gesture.key]?.ceiling;
+    // An excluded gesture without a ceiling is not judged; with one, it is judged
+    // against it so it cannot get worse unnoticed while the cure is pending.
+    if (gesture.key in excluded && !ceiling) continue;
+    const limit = ceiling ?? budget;
     const measured = result.gestures[gesture.key];
     if (!measured) {
       missing.push(gesture.label);
       rows.push(pad(gesture.label, 18) + "  -  not measured");
       continue;
     }
-    const overMedian = measured.medianMs > budget.medianMs;
-    const overMax = measured.maxMs > budget.maxMs;
+    const overMedian = measured.medianMs > limit.medianMs;
+    const overMax = measured.maxMs > limit.maxMs;
     const mark = overMedian || overMax ? "FAIL" : "ok  ";
     rows.push(
       `${pad(gesture.label, 18)}${pad(`${measured.medianMs} ms`, 12)}` +
@@ -198,13 +202,13 @@ function main(): number {
     );
     if (overMedian) {
       failures.push(
-        `${gesture.label}: ${measured.medianMs}ms median, budget ${budget.medianMs}ms ` +
+        `${gesture.label}: ${measured.medianMs}ms median, budget ${limit.medianMs}ms ` +
           `(samples ${measured.samples.join(", ")})`,
       );
     }
     if (overMax) {
       failures.push(
-        `${gesture.label}: one sample at ${measured.maxMs}ms, ceiling ${budget.maxMs}ms ` +
+        `${gesture.label}: one sample at ${measured.maxMs}ms, ceiling ${limit.maxMs}ms ` +
           `(samples ${measured.samples.join(", ")})`,
       );
     }
