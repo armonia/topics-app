@@ -65,6 +65,7 @@ export const API_ROUTER_ORDER = [
   "reasoningTranslationRouter",
   "readableViewRouter",
   "calendarRouter",
+  "connectionsRouter",
   "heavySlotRouter",
   "scheduledJobsRouter",
   "mailRulesRouter",

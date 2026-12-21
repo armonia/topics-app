@@ -12,7 +12,7 @@
  */
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, Gauge, GitBranch, Mail, Plug } from 'lucide-react';
+import { CalendarDays, Gauge, GitBranch, Mail, Plug, ShieldCheck } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { FormPanelFrame, type Glyph } from '../Sidebar/FormLevel';
 import { LevelCloseContext } from '../Shared/levelClose';
@@ -49,6 +49,11 @@ const WorktreesSection = lazy(async () => {
   return { default: Body };
 });
 
+const ConnectionsSection = lazy(async () => {
+  const { ConnectionsSection: Body } = await import('./ConnectionsSection');
+  return { default: Body };
+});
+
 const QuotaDefaultSection = lazy(async () => {
   const { QuotaDefaultSection: Body } = await import('./QuotaDefaultSection');
   return { default: Body };
@@ -71,6 +76,7 @@ const PANELS: Record<Exclude<PanelHome, 'providers'>, { icon: Glyph; label: stri
   calendar: { icon: CalendarDays, label: 'home.calendar', body: () => <CalendarSection /> },
   mailRules: { icon: Mail, label: 'home.mailRules', body: () => <MailRulesSection /> },
   worktrees: { icon: GitBranch, label: 'home.worktrees', body: () => <WorktreesSection /> },
+  connections: { icon: ShieldCheck, label: 'home.connections', body: () => <ConnectionsSection /> },
   quota: { icon: Gauge, label: 'home.quota', body: () => <QuotaDefaultSection /> },
 };
 
