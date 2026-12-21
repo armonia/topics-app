@@ -98,6 +98,8 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     let _ = c.execute("ALTER TABLE turns ADD COLUMN error TEXT", []);
     // chi sta eseguendo il turno (pid): `resume` da riga di comando lo esegue nel suo processo e, se muore, il turno resta «pending» (05/11, turno 990388)
     let _ = c.execute("ALTER TABLE turns ADD COLUMN runner INTEGER", []);
+    // set to 'voluto' by a turn that ended in a silence it chose (NO_REPLY): a quiet end without it counts as lost in health
+    let _ = c.execute("ALTER TABLE turns ADD COLUMN silence TEXT", []);
     // quando il lavoro è entrato nel registro, cioè a fine del turno che l'ha lanciato: serve a dire se è finito prima o dopo di lui
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN registered INTEGER", []);
     // il pid del processo di un comando, letto da Topics finché lo vede: se poi sparisce dall'elenco, un processo ancora vivo non è perso (08/11)
