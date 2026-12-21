@@ -25,6 +25,7 @@ import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
 import { applyTurnEffects, type HostControl } from "./turn-effects";
 import type { TurnSpec } from "./turn-host";
+import type { AgentMessage } from "./agent-loop";
 import { topicsHome } from "../../services/daemon-state";
 import { steerLeftByHost, steerTaken, type SteerItem } from "../../lib/turn-steer";
 
@@ -71,17 +72,36 @@ function hooksDeclared(env: Record<string, string | undefined>): boolean {
 }
 
 /**
+ * Does the conversation carry an image? The Rust host does not port the image
+ * budget, the per-image token count or the strip after a 413, so such a turn
+ * stays on Bun. One walk over the history, no decoding.
+ */
+export function historyHasImage(history: readonly AgentMessage[] | undefined): boolean {
+  for (const m of history ?? []) {
+    if (typeof m.content === "string") continue;
+    for (const b of m.content) {
+      if (b.type === "image") return true;
+      if (Array.isArray(b.content) && (b.content as Array<{ type?: string }>).some((c) => c?.type === "image")) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * WHICH HOST RUNS A TURN (card 735db2e7). `TOPICS_NATIVE_HOST=rust` opts in to
  * the Rust host (`native/turn-host`), whose binary is `TOPICS_NATIVE_HOST_BIN`
  * or the release build next to the sources. It runs a turn whose every tool is
  * in `RUST_TOOLS` (none at all is fine), with no MCP fleet, no sub-agent
- * policy, no Topics tools, no delegation counter and no lifecycle hooks:
- * compaction, the prompt-cache marks, `bash` and the rest are not ported, so
- * any other turn, or no binary on disk, goes to the Bun host as before. The
- * Rust hosts pool under their own key, so the two kinds never share a process.
+ * policy, no Topics tools, no delegation counter, no lifecycle hooks and no
+ * image in the history. Compaction, the full-context recovery and the OAuth
+ * renewal are ported (card 4c25b5b8), so a long conversation or an expiring
+ * token no longer keeps a turn on Bun. Still on Bun: the prompt-cache marks,
+ * `bash` and the other tools, images, the Keychain-only credential, and no
+ * binary on disk. The Rust hosts pool under their own key, so the two kinds
+ * never share a process.
  */
 export function hostChoice(
-  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "delegation">>,
+  spec: Pick<TurnSpec, "tools" | "mcpTools"> & Partial<Pick<TurnSpec, "policy" | "topics" | "delegation" | "history">>,
   env: Record<string, string | undefined> = process.env,
   exists: (path: string) => boolean = existsSync,
   hooks: (env: Record<string, string | undefined>) => boolean = hooksDeclared,
@@ -91,6 +111,7 @@ export function hostChoice(
   if ((spec.mcpTools?.length ?? 0) > 0) return bun;
   if ((spec.tools ?? []).some((t) => !RUST_TOOLS.has(t.name))) return bun;
   if (spec.policy || spec.topics || spec.delegation) return bun;
+  if (historyHasImage(spec.history)) return bun;
   if (hooks(env)) return bun;
   const bin = env.TOPICS_NATIVE_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
   return exists(bin) ? { cliPath: bin, args: [], poolKey: "native-turn-rust" } : bun;

@@ -2,9 +2,10 @@
  * Which host a native turn goes to: the flag, the tool-less rule, the fallback.
  *
  * @covers CCLI-04
+ * @covers RT-03
  */
 import { describe, test, expect } from "bun:test";
-import { hostChoice, hostPool } from "./detached-turn";
+import { hostChoice, hostPool, historyHasImage } from "./detached-turn";
 
 const textOnly = { tools: [], mcpTools: [] };
 const present = () => true;
@@ -42,6 +43,19 @@ describe("which turn host runs a turn", () => {
 
   test("declared lifecycle hooks keep a turn on Bun: the Rust host does not run them", () => {
     expect(hostChoice({ tools: [tool("read_file")], mcpTools: [] }, rust, present, () => true).poolKey).toBe("native-turn");
+  });
+
+  test("a long history goes to Rust (compaction is ported), one with an image stays on Bun", () => {
+    const long = [{ role: "user", content: "x".repeat(400_000) }] as never;
+    expect(hostChoice({ tools: [tool("read_file")], mcpTools: [], history: long }, rust, present, noHooks).poolKey).toBe("native-turn-rust");
+    const shot = [
+      { role: "user", content: "look" },
+      { role: "assistant", content: [{ type: "tool_use", id: "t", name: "read_file", input: { path: "a.png" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "text", text: "a.png" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "" } }] }] },
+    ] as never;
+    expect(historyHasImage(shot)).toBe(true);
+    expect(historyHasImage(long)).toBe(false);
+    expect(hostChoice({ tools: [tool("read_file")], mcpTools: [], history: shot }, rust, present, noHooks).poolKey).toBe("native-turn");
   });
 
   test("no binary on disk falls back to Bun", () => {
