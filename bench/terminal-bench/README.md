@@ -17,6 +17,15 @@ continues. The 20-task pilot has NOT run: with the cap the comparison measures
 that difference, without it the ~300 s stream cut below kills long calls on
 both arms. It needs the cut removed first.
 
+Since then: the native loop resumes after `max_tokens` (f61606ed) and the hub
+proxy ceiling is 1800 s (built and hot-reloaded on the hub host). The 20-task
+pilot was NOT started: the weekly plan window read 89% (> 80% stop rule), so
+nothing ran and Docker on the node stays off. Before the run: wait for the
+weekly window to drop below 80%, confirm the node's model route ends at the
+reloaded hub (the dry-run tunnel on the node's port 3301 points at another
+local port, not at the hub's), then rerun without `BENCH_MAX_OUTPUT` pinned
+(the 16000 cap is only superfluous once that route is confirmed).
+
 ## How the Topics arm runs
 
 Inside each task container the adapter unpacks a tarball of the server repo
