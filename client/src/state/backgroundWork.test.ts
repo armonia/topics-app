@@ -175,6 +175,12 @@ describe("projectWorkFrom: the closed folder's loader, split into active and pen
     expect(projectWorkFrom("/none", topics, [], quiet, rows)).toEqual({ active: [], pending: false });
   });
 
+  test("a child at work with no task known is a turn just started: it works, the folder is not pending", () => {
+    const topics = { b: { id: "b", projectPath: "/p" } } as unknown as Record<string, Topic>;
+    const rows = new Map([["topic:b", { ...bgRow("topic:b"), background: [] }]]);
+    expect(projectWorkFrom("/p", topics, [], quiet, rows)).toEqual({ active: ["b"], pending: false });
+  });
+
   test("an archived chat does not light the folder: no row, no tab and no agent row would name it", () => {
     const topics = {
       a: { id: "a", projectPath: "/p", archived: true },

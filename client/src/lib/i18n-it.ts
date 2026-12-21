@@ -3482,6 +3482,7 @@ const IT: Dict = {
   // word that glyph draws. The number stays inside the sentence because the
   // tooltip is read on its own, detached from the row that produced it.
   'statusBar.signals.working': '{n} sessioni al lavoro adesso',
+  'statusBar.signals.pending': '{n} sessioni in attesa del proprio lavoro',
   'statusBar.signals.open': '{n} sessioni aperte',
   'statusBar.agents.title': 'Agenti attivi',
   'statusBar.system.title': 'Sistema',

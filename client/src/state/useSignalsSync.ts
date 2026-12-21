@@ -53,6 +53,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
       const a = activity.get(ts.id);
       if (!a?.action) continue;
       agentActionActions.note(ts.id, a.action);
+      agentActionActions.noteTool(ts.id, a.tool);
       fed.add(ts.id);
     }
     for (const id of fedTerminals.current) if (!fed.has(id)) agentActionActions.clear(id);
