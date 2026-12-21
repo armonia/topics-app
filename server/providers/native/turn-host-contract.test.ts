@@ -36,7 +36,7 @@ function startHost(opts: { fakeApi?: FakeAnthropic; env?: Record<string, string>
   opts.prepare?.(home);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined && !/^(ANTHROPIC_|CLAUDE_)/.test(k)) env[k] = v;
+    if (v !== undefined && !/^(ANTHROPIC_|CLAUDE_|TOPICS_HOME$)/.test(k)) env[k] = v;
   }
   const child = Bun.spawn(HOST_CMD, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...env, TOPICS_CREDENTIALS_KEYCHAIN: "0", ...opts.env, HOME: home } });
   const lines: string[] = [];
@@ -733,5 +733,681 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(fake.tokenRequests.length).toBe(0);
     expect(fake.requests.filter((r) => r.scen === "auth-lock").at(-1)!.authorization).toBe("Bearer a-disk");
     expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+});
+
+/**
+ * Shared by the groups below: one turn through the pool protocol, run to its
+ * exit frame, with the journal parsed.
+ */
+const BASH_TOOL = CODING_TOOLS.filter((t) => t.name === "bash");
+
+function fullSpec(key: string, scen: string, workspace: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    v: 1, sessionKey: key, model: "claude-sonnet-5-5",
+    history: [{ role: "user", content: `SCEN:${scen}` }], tools: [...FILE_TOOLS, ...BASH_TOOL], mcpTools: [],
+    workspace, server: { baseUrl: "http://127.0.0.1:1" }, ...extra,
+  });
+}
+
+const newWorkspace = () => realpathSync(mkdtempSync(join(tmpdir(), "turn-host-ws-")));
+
+async function finishTurn(h: ReturnType<typeof startHost>, id = "t1"): Promise<Ev[]> {
+  await h.until(() => h.of(id).includes("\x01exit 0"));
+  const ev = events(h.of(id));
+  h.close();
+  await h.child.exited;
+  return ev;
+}
+
+/** The text of a tool_result block of a request, whatever shape the content has. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  return (content as Array<{ type: string; text?: string }>).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n");
+}
+
+/** Every tool_result block of the last request of a scenario. */
+function lastResults(fake: FakeAnthropic, scen: string): Array<{ tool_use_id: string; content: unknown; is_error?: boolean }> {
+  const req = fake.requests.filter((r) => r.scen === scen).at(-1)!;
+  const last = req.messages.at(-1) as { content: Array<Record<string, unknown>> };
+  return last.content.filter((b) => b.type === "tool_result") as never;
+}
+
+/**
+ * IMAGES. A picture can enter a turn in the history (as the person sent it),
+ * or come out of `read_file`. Either way it reaches the API as a base64 `image`
+ * block; a tool image goes through `normalizeImage` first (the real format
+ * comes from the bytes, an image that cannot be made safe becomes text), and an
+ * API refusal for size (413) strips every image from the history once and
+ * redoes the round.
+ *
+ * The journal never carries the bytes: `tool_result.r` is the caption only.
+ * Observed on the wire: the `tool_result` content of an image is
+ * `[{type:"text", text:<caption>}, {type:"image", source:{type:"base64", media_type, data}}]`.
+ * On macOS the normalizer re-encodes with `sips` (a JPEG out), elsewhere the
+ * bytes go out as they came, so the media type is asserted as one of the two.
+ *
+ * @covers CCLI-04
+ */
+const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+describe("turn host pool protocol, images", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "img-hist": [{ text: "I see it" }],
+      "img-read": [
+        { tools: [{ name: "read_file", input: { path: "pic.png" } }] },
+        { text: "looked" },
+      ],
+      "img-bad": [
+        { tools: [{ name: "read_file", input: { path: "fake.png" } }, { name: "read_file", input: { path: "huge.png" } }] },
+        { text: "looked at both" },
+      ],
+      "img-413": [{ text: "fits now", failFirst: { status: 413, times: 1, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
+      "img-413-user": [{ text: "fits now", failFirst: { status: 413, times: 1, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
+      "img-413-twice": [{ text: "never", failFirst: { status: 413, times: 9, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const withImage = (scen: string) => [{
+    role: "user",
+    content: [{ type: "text", text: `SCEN:${scen}` }, { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_1X1 } }],
+  }];
+  /** A conversation that already read a picture: the image sits in a tool_result, which is what the 413 strip targets. */
+  const afterRead = (scen: string) => [
+    { role: "user", content: "look at pic.png" },
+    { role: "assistant", content: [{ type: "tool_use", id: "tu1", name: "read_file", input: { path: "pic.png" } }] },
+    { role: "user", content: [
+      { type: "tool_result", tool_use_id: "tu1", content: [{ type: "text", text: "pic.png (1x1)" }, { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_1X1 } }] },
+      { type: "text", text: `SCEN:${scen}` },
+    ] },
+  ];
+
+  test("an image in the history goes out in the request as a base64 block and comes back in end.history untouched", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img01", "img-hist", newWorkspace(), { history: withImage("img-hist") })}`);
+    const ev = await finishTurn(h);
+    const req = fake.requests.filter((r) => r.scen === "img-hist").at(-1)!;
+    const sent = (req.messages[0] as { content: Array<Record<string, unknown>> }).content;
+    expect(sent.find((b) => b.type === "image")).toMatchObject({ source: { type: "base64", media_type: "image/png", data: PNG_1X1 } });
+    const hist = ev.at(-1)!.history as Array<{ content: Array<Record<string, unknown>> }>;
+    expect(hist[0]!.content.find((b) => b.type === "image")).toMatchObject({ source: { type: "base64", data: PNG_1X1 } });
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("read_file on a png answers the model with a caption and an image block; the journal carries the caption only", async () => {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "pic.png"), Buffer.from(PNG_1X1, "base64"));
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img02", "img-read", ws)}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r.length).toBe(1);
+    expect(r[0]!.err).toBeUndefined();
+    expect(String(r[0]!.r)).toContain("pic.png");
+    expect(String(r[0]!.r)).not.toContain(PNG_1X1);
+    const [res] = lastResults(fake, "img-read");
+    const blocks = res!.content as Array<Record<string, any>>;
+    expect(blocks.map((b) => b.type)).toEqual(["text", "image"]);
+    expect(blocks[0]!.text).toContain("pic.png");
+    expect(blocks[1]!.source.type).toBe("base64");
+    expect(["image/png", "image/jpeg"]).toContain(blocks[1]!.source.media_type);
+    expect(blocks[1]!.source.data.length).toBeGreaterThan(20);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a file named .png that is not an image, and one too large to send, come back as text, never as an image block", async () => {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "fake.png"), "this is not a picture\n");
+    // A PNG header that claims 60000 x 60000 pixels: far over any cap.
+    const huge = Buffer.from(PNG_1X1, "base64");
+    huge.writeUInt32BE(60_000, 16);
+    huge.writeUInt32BE(60_000, 20);
+    writeFileSync(join(ws, "huge.png"), huge);
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img03", "img-bad", ws)}`);
+    const ev = await finishTurn(h);
+    const results = lastResults(fake, "img-bad");
+    expect(results.length).toBe(2);
+    for (const res of results) {
+      expect(JSON.stringify(res.content)).not.toContain('"type":"image"');
+    }
+    expect(resultsOf(ev).length).toBe(2);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a 413 strips every image of the tool results once, announces it, and redoes the round", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img04", "img-413", newWorkspace(), { history: afterRead("img-413") })}`);
+    const ev = await finishTurn(h);
+    const reqs = fake.requests.filter((r) => r.scen === "img-413");
+    expect(reqs.length).toBe(2);
+    expect(JSON.stringify(reqs[0]!.messages)).toContain('"type":"image"');
+    expect(JSON.stringify(reqs[1]!.messages)).not.toContain('"type":"image"');
+    expect(JSON.stringify(reqs[1]!.messages)).not.toContain(PNG_1X1);
+    expect(JSON.stringify(reqs[1]!.messages)).toContain("[immagine rimossa per fare spazio");
+    expect(ev.filter((e) => e.e === "retry").map((e) => e.info)).toEqual([
+      { attempt: 1, maxAttempts: 1, delayMs: 0, reason: "immagine rifiutata dall'API: tolgo le immagini e riprovo" },
+    ]);
+    expect(JSON.stringify(ev.at(-1)!.history)).not.toContain(PNG_1X1);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("fits now");
+  }, 40_000);
+
+  test("a 413 with no image in a tool result (only one the person attached) keeps the whole conversation and redoes the round", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img06", "img-413-user", newWorkspace(), { history: withImage("img-413-user") })}`);
+    const ev = await finishTurn(h);
+    const reqs = fake.requests.filter((r) => r.scen === "img-413-user");
+    expect(reqs.length).toBe(2);
+    expect(JSON.stringify(reqs[1]!.messages)).toContain("SCEN:img-413-user");
+    expect(ev.filter((e) => e.e === "retry").length).toBe(1);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("the strip happens once: a second 413 ends the turn with an error", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:img05", "img-413-twice", newWorkspace(), { history: afterRead("img-413-twice") })}`);
+    const ev = await finishTurn(h);
+    expect(ev.filter((e) => e.e === "retry").length).toBe(1);
+    expect(String(ev.find((e) => e.e === "error")!.msg)).toContain("413");
+    expect(ev.map((e) => e.e)).not.toContain("done");
+    expect(ev.at(-1)!.e).toBe("end");
+  }, 40_000);
+});
+
+/**
+ * BASH. The `bash` tool runs `/bin/bash -lc` in the workspace (or a `cwd`
+ * inside it), merges stdout and stderr, reports a non-zero exit as
+ * `[exit N]` and an error result, caps its output, kills the process tree on
+ * the deadline or on Stop, and journals `cmd_start` / `cmd_end` frames so the
+ * server can freeze and thaw it (`freeze` / `thaw` control lines).
+ *
+ * @covers CCLI-04
+ * @covers CHAT-NTOOL-07
+ */
+describe("turn host pool protocol, bash", () => {
+  let fake: FakeAnthropic;
+  const bash = (command: string, extra: Record<string, unknown> = {}) => ({ name: "bash", input: { command, ...extra } });
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "bash-mixed": [{ tools: [bash("echo out-line; sleep 0.3; echo err-line >&2; sleep 0.3; echo out-two")] }, { text: "ran" }],
+      "bash-exit": [{ tools: [bash("echo before; exit 3"), bash("true")] }, { text: "ran" }],
+      "bash-silent": [{ tools: [bash("true")] }, { text: "ran" }],
+      "bash-cwd": [{ tools: [bash("pwd", { cwd: "sub" }), bash("pwd")] }, { text: "ran" }],
+      "bash-cwd-missing": [{ tools: [bash("echo never-runs", { cwd: "gone" })] }, { text: "ran" }],
+      "bash-cwd-escape": [{ tools: [bash("pwd", { cwd: "../.." })] }, { text: "ran" }],
+      "bash-timeout": [{ tools: [bash("echo started; sleep 30", { timeout: 600 })] }, { text: "ran" }],
+      "bash-cap": [{ tools: [bash("head -c 100000 /dev/zero | tr '\\0' 'x'; echo; echo THE-END")] }, { text: "ran" }],
+      "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
+      "bash-freeze": [{ tools: [bash("echo begun; sleep 1.2; echo finished", { timeout: 700 })] }, { text: "ran" }],
+      "bash-ask": [{ tools: [bash("echo should-not-run > ran.txt"), { name: "read_file", input: { path: "yes.txt" } }] }, { text: "ran" }],
+      "bash-rm": [{ tools: [bash("rm -rf /home/topics-contract/project"), bash("rm -rf /tmp/topics-contract-not-there")] }, { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("stdout and stderr come back merged in order, and the command is announced on the journal with its pid", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash01", "bash-mixed", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r.length).toBe(1);
+    expect(r[0]!.err).toBeUndefined();
+    expect(r[0]!.r).toBe("out-line\nerr-line\nout-two");
+    const names = ev.map((e) => e.e as string);
+    const start = ev.find((e) => e.e === "cmd_start")!;
+    expect(typeof start.pid).toBe("number");
+    expect(start.command).toBe("echo out-line; sleep 0.3; echo err-line >&2; sleep 0.3; echo out-two");
+    expect(typeof start.at).toBe("number");
+    expect(ev.find((e) => e.e === "cmd_end")).toEqual({ e: "cmd_end", pid: start.pid });
+    expect(names.indexOf("cmd_start")).toBeGreaterThan(names.indexOf("tool_exec"));
+    expect(names.indexOf("cmd_end")).toBeLessThan(names.indexOf("tool_result"));
+  }, 40_000);
+
+  test("a non-zero exit is an error result that starts with [exit N]; zero with no output says so", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash02", "bash-exit", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r[0]).toMatchObject({ r: "[exit 3]\nbefore", err: true });
+    expect(r[1]!.r).toBe("(nessun output)");
+    expect(r[1]!.err).toBeUndefined();
+    const res = lastResults(fake, "bash-exit");
+    expect(res[0]!.is_error).toBe(true);
+    expect(resultText(res[0]!.content)).toBe("[exit 3]\nbefore");
+    expect(res[1]!.is_error).toBeUndefined();
+  }, 40_000);
+
+  test("cwd is relative to the workspace; without it the command runs in the workspace root", async () => {
+    const ws = newWorkspace();
+    mkdirSync(join(ws, "sub"));
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash03", "bash-cwd", ws)}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r[0]!.r).toBe(join(ws, "sub"));
+    expect(r[1]!.r).toBe(ws);
+  }, 40_000);
+
+  test("a cwd that does not exist is named and nothing runs; one outside the workspace is refused", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`a\t${fullSpec("topic:bash04a", "bash-cwd-missing", ws)}`);
+    h.send(`b\t${fullSpec("topic:bash04b", "bash-cwd-escape", ws)}`);
+    await h.until(() => h.of("a").includes("\x01exit 0") && h.of("b").includes("\x01exit 0"));
+    const a = resultsOf(events(h.of("a")));
+    expect(a[0]!.err).toBe(true);
+    expect(String(a[0]!.r)).toContain("working directory does not exist");
+    expect(String(a[0]!.r)).not.toContain("never-runs\n");
+    const b = resultsOf(events(h.of("b")));
+    expect(b[0]!.err).toBe(true);
+    expect(String(b[0]!.r)).toContain("percorso fuori dalla workspace");
+    h.close();
+    await h.child.exited;
+  }, 40_000);
+
+  test("the deadline kills the command, keeps what it printed, and tells the model how to ask for more time", async () => {
+    const h = startHost({ fakeApi: fake });
+    const t0 = Date.now();
+    h.send(`t1\t${fullSpec("topic:bash05", "bash-timeout", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    const r = resultsOf(ev)[0]!;
+    expect(r.err).toBe(true);
+    expect(String(r.r)).toContain("started");
+    expect(String(r.r)).toContain("timeout");
+    expect(String(r.r)).toContain("run_command");
+    expect(ev.map((e) => e.e)).toContain("cmd_end");
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a huge output is cut to head and tail with a notice; the end of it is still there", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash06", "bash-cap", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    const text = String(resultsOf(ev)[0]!.r);
+    expect(text.length).toBeLessThan(40_000);
+    expect(text.length).toBeGreaterThan(10_000);
+    expect(text).toContain("THE-END");
+    expect(text).toMatch(/\n\n\[\.\.\.troncato: \d+ caratteri nel mezzo, restano l'inizio e la fine\]\n\n/);
+    const model = resultText(lastResults(fake, "bash-cap")[0]!.content);
+    expect(model.length).toBeLessThan(40_000);
+    expect(model).toContain("THE-END");
+  }, 40_000);
+
+  test("a Stop kills the running command's process, ends the turn aborted, and the journal closes the command", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash07", "bash-stop", ws)}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"cmd_start"')));
+    await h.until(() => existsSync(join(ws, "pid.txt")));
+    const pid = Number(readFileSync(join(ws, "pid.txt"), "utf8").trim());
+    expect(pid).toBeGreaterThan(1);
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(ev.map((e) => e.e)).toContain("aborted");
+    expect(ev.map((e) => e.e)).not.toContain("done");
+    expect(ev.map((e) => e.e)).toContain("cmd_end");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+    const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+    expect(alive).toBe(false);
+  }, 40_000);
+
+  test("freeze and thaw lines for the command's pid hold its deadline: a command that outlives it by the frozen time survives", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash08", "bash-freeze", newWorkspace())}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"cmd_start"')));
+    const pid = (events(h.of("t1")).find((e) => e.e === "cmd_start")!.pid) as number;
+    // 700 ms of deadline, ~1200 ms of work: only a frozen clock lets it finish.
+    h.send(`t1\t${JSON.stringify({ t: "freeze", pid })}`);
+    await new Promise((r) => setTimeout(r, 900));
+    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900 })}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev)[0]!;
+    expect(r.err).toBeUndefined();
+    expect(String(r.r)).toContain("finished");
+  }, 40_000);
+
+  test("in ask mode bash is denied with the reason and nothing runs, while a read still does", async () => {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "yes.txt"), "y");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash09", "bash-ask", ws, { autonomy: "ask" })}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r[0]!.err).toBe(true);
+    expect(String(r[0]!.r)).toContain("chiedi prima");
+    expect(existsSync(join(ws, "ran.txt"))).toBe(false);
+    expect(r[1]!.r).toBe("     1\ty");
+    expect(ev.map((e) => e.e)).not.toContain("cmd_start");
+  }, 40_000);
+
+  test("in auto-apply an rm -rf outside the project is refused by the guard before anything runs; one on a temp path written in full is allowed", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash10", "bash-rm", ws, { autonomy: "auto-apply" })}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r[0]!.err).toBe(true);
+    expect(String(r[0]!.r)).toContain("Comando bloccato (rm ricorsivo o forzato)");
+    expect(r[1]!.err).toBeUndefined();
+    expect(ev.filter((e) => e.e === "cmd_start").length).toBe(1);
+  }, 40_000);
+});
+
+/**
+ * MCP. The machine's MCP servers stay in the Topics server: a tool of
+ * `spec.mcpTools` (name `mcp__<server>__<tool>`) is called by the host with
+ * `POST <server.baseUrl>/api/mcp/call`, body `{ name, input, sessionKey }`,
+ * answer `{ result: { content, isError? }, specs? }`; `specs`, when present,
+ * replace the MCP tool list the next request offers. Only a request that never
+ * left (connection refused) or a 502/503 is sent again; any other transport
+ * failure is "outcome unknown", because the server may have run the tool. A
+ * Stop ends the wait. No auth header is asserted: without `server.topicsHome`
+ * the host sends none (`bridgeAuthHeaders`).
+ *
+ * @covers CCLI-04
+ */
+/** The host also offers `tool_search` next to the MCP tools; the contract is about the MCP ones. */
+const isMcpName = (n: string) => n.startsWith("mcp__");
+const mcpTool = (name: string) => ({ name, description: `the ${name} tool`, input_schema: { type: "object" as const, properties: { text: { type: "string" } } } });
+
+describe("turn host pool protocol, MCP calls through the server", () => {
+  let fake: FakeAnthropic;
+  const servers: Array<{ stop: (force?: boolean) => void }> = [];
+  const call = (name: string, input: Record<string, unknown> = { text: "hi" }) => ({ name, input });
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "mcp-ok": [{ tools: [call("mcp__srv__echo")] }, { text: "echoed back" }],
+      "mcp-specs": [{ tools: [call("mcp__srv__mount")] }, { tools: [call("mcp__srv__child")] }, { text: "used the child" }],
+      "mcp-err": [{ tools: [call("mcp__srv__echo")] }, { text: "saw it fail" }],
+      "mcp-500": [{ tools: [call("mcp__srv__echo")] }, { text: "saw the 500" }],
+      "mcp-503": [{ tools: [call("mcp__srv__echo")] }, { text: "after the wait" }],
+      "mcp-down": [{ tools: [call("mcp__srv__echo")] }, { text: "after the restart" }],
+      "mcp-cut": [{ tools: [call("mcp__srv__echo")] }, { text: "unknown outcome read" }],
+      "mcp-stop": [{ tools: [call("mcp__srv__echo")] }, { text: "never" }],
+    });
+  });
+  afterAll(async () => { for (const s of servers.splice(0)) s.stop(true); await fake.close(); });
+
+  const mcpSpec = (scen: string, baseUrl: string) => fullSpec(`topic:mcp-${scen}`, scen, newWorkspace(), {
+    tools: [], mcpTools: [mcpTool("mcp__srv__echo"), mcpTool("mcp__srv__mount")], server: { baseUrl },
+  });
+  const serve = (handler: (req: Request, body: Record<string, any>) => Response | Promise<Response>, port = 0) => {
+    const seen: Array<{ method: string; path: string; contentType: string | null; body: Record<string, any> }> = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port,
+      async fetch(req) {
+        const body = await req.json().catch(() => ({})) as Record<string, any>;
+        seen.push({ method: req.method, path: new URL(req.url).pathname, contentType: req.headers.get("content-type"), body });
+        return handler(req, body);
+      },
+    });
+    servers.push(server);
+    return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
+  };
+  const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
+
+  test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
+    const srv = serve(() => Response.json({ result: { content: "echo: hi" } }));
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-ok", srv.url)}`);
+    const ev = await finishTurn(h);
+    expect(srv.seen.length).toBe(1);
+    expect(srv.seen[0]).toMatchObject({ method: "POST", path: "/api/mcp/call", body: { name: "mcp__srv__echo", input: { text: "hi" }, sessionKey: "topic:mcp-mcp-ok" } });
+    expect(srv.seen[0]!.contentType).toContain("application/json");
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "echo: hi" });
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+    expect(ev.find((e) => e.e === "tool_start")!.name).toBe("mcp__srv__echo");
+    expect(resultText(lastResults(fake, "mcp-ok")[0]!.content)).toBe("echo: hi");
+    // The spec's MCP tools ride with every request next to the others.
+    expect(fake.requests.filter((r) => r.scen === "mcp-ok")[0]!.toolNames.filter(isMcpName)).toEqual(["mcp__srv__echo", "mcp__srv__mount"]);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("echoed back");
+  }, 40_000);
+
+  test("the specs in an answer replace the MCP tool list the next request offers, and the new tool can be called", async () => {
+    const srv = serve((_req, body) => body.name === "mcp__srv__mount"
+      ? Response.json({ result: { content: "mounted" }, specs: [mcpTool("mcp__srv__echo"), mcpTool("mcp__srv__child")] })
+      : Response.json({ result: { content: "child ran" } }));
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-specs", srv.url)}`);
+    const ev = await finishTurn(h);
+    const reqs = fake.requests.filter((r) => r.scen === "mcp-specs");
+    expect(reqs[0]!.toolNames.filter(isMcpName)).toEqual(["mcp__srv__echo", "mcp__srv__mount"]);
+    expect(reqs[1]!.toolNames.filter(isMcpName)).toEqual(["mcp__srv__echo", "mcp__srv__child"]);
+    expect(srv.seen.map((s) => s.body.name)).toEqual(["mcp__srv__mount", "mcp__srv__child"]);
+    expect(resultsOf(ev).map((r) => r.r)).toEqual(["mounted", "child ran"]);
+    // What the journal's end carries for the next turn is the refreshed list.
+    const warm = ev.at(-1)!.warm as { tools: Array<{ name: string }> };
+    expect(warm.tools.map((t) => t.name)).toEqual(["mcp__srv__echo", "mcp__srv__child"]);
+  }, 40_000);
+
+  test("an isError result stays an error result the model reads", async () => {
+    const srv = serve(() => Response.json({ result: { content: "the tool said no", isError: true } }));
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-err", srv.url)}`);
+    const ev = await finishTurn(h);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "the tool said no", err: true });
+    expect(lastResults(fake, "mcp-err")[0]!.is_error).toBe(true);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("an HTTP error from the server is an error result carrying its message, and is not sent again", async () => {
+    const srv = serve(() => Response.json({ error: "unknown tool" }, { status: 500 }));
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-500", srv.url)}`);
+    const ev = await finishTurn(h);
+    expect(srv.seen.length).toBe(1);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "unknown tool", err: true });
+  }, 40_000);
+
+  test("a 503 from a server not ready is retried until it answers", async () => {
+    let n = 0;
+    const srv = serve(() => (++n <= 2 ? new Response("starting", { status: 503 }) : Response.json({ result: { content: "ready now" } })));
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-503", srv.url)}`);
+    const ev = await finishTurn(h);
+    expect(srv.seen.length).toBe(3);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "ready now" });
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+  }, 40_000);
+
+  test("a refused connection is retried until the server is back, and the tool runs exactly once", async () => {
+    const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    const port = probe.port;
+    probe.stop(true);
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-down", `http://127.0.0.1:${port}`)}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"tool_exec"')));
+    await new Promise((r) => setTimeout(r, 600));
+    const srv = serve(() => Response.json({ result: { content: "back up" } }), port);
+    const ev = await finishTurn(h);
+    expect(srv.seen.length).toBe(1);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "back up" });
+  }, 40_000);
+
+  test("a connection cut after the request arrived is not sent again: the result says the outcome is unknown", async () => {
+    let received = 0;
+    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data(s) { received++; s.end(); }, open() {} } });
+    servers.push(listener);
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-cut", `http://127.0.0.1:${listener.port}`)}`);
+    const ev = await finishTurn(h);
+    expect(received).toBe(1);
+    const r = resultsOf(ev)[0]!;
+    expect(r.err).toBe(true);
+    expect(String(r.r)).toContain("MCP call outcome unknown, not retried (the server may have run it)");
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a Stop while the server is still running the call ends the turn aborted at once", async () => {
+    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {}, open() {} } });
+    servers.push(listener);
+    const h = startHost({ fakeApi: fake, env: waitEnv });
+    h.send(`t1\t${mcpSpec("mcp-stop", `http://127.0.0.1:${listener.port}`)}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"tool_exec"')));
+    await new Promise((r) => setTimeout(r, 300));
+    const t0 = Date.now();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(ev.map((e) => e.e)).toContain("aborted");
+    expect(ev.map((e) => e.e)).not.toContain("done");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+  }, 40_000);
+});
+
+/**
+ * HOOKS. The user's lifecycle hooks live in `<HOME>/.topics/hooks.json`
+ * (`TOPICS_HOME` overrides the folder), are read again at every event, and run
+ * as shell commands with the payload as JSON on stdin. In the host: `pre-tool`
+ * (a non-zero exit blocks the tool and stderr is the reason; stdout
+ * `{"hookSpecificOutput":{"updatedInput":{..}}}` rewrites the input), `post-tool`
+ * (`additionalContext` is appended to the result), `session-start` (context for
+ * the first message of a new session), and the ceiling `timeoutMs` (the action
+ * proceeds). A `turn-end` hook is NOT run by the host: the server runs it from
+ * the chat route once `end` has come back, so the host never fires it (asserted
+ * below as an absence; the continuation itself is not observable from the pool
+ * protocol).
+ *
+ * @covers CCLI-04
+ * @covers HOOKS-02
+ * @covers HOOKS-03
+ * @covers HOOKS-05
+ * @covers HOOKS-06
+ */
+describe("turn host pool protocol, lifecycle hooks", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "hook-block": [{ tools: [{ name: "write_file", input: { path: "blocked.txt", content: "x" } }, { name: "read_file", input: { path: "ok.txt" } }] }, { text: "went on" }],
+      "hook-rewrite": [{ tools: [{ name: "write_file", input: { path: "asked.txt", content: "original" } }] }, { text: "rewritten" }],
+      "hook-post": [{ tools: [{ name: "read_file", input: { path: "ok.txt" } }, { name: "write_file", input: { path: "w.txt", content: "w" } }] }, { text: "noted" }],
+      "hook-timeout": [{ tools: [{ name: "write_file", input: { path: "slow.txt", content: "x" } }] }, { text: "proceeded" }],
+      "hook-start": [{ text: "started" }],
+      "hook-turn-end": [{ text: "ended" }],
+      "hook-ask": [{ tools: [{ name: "write_file", input: { path: "no.txt", content: "x" } }] }, { text: "denied" }],
+      "hook-chain": [{ tools: [{ name: "write_file", input: { path: "c.txt", content: "orig" } }] }, { text: "chained" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  /** Writes the scripts under HOME and the hooks.json that declares them. */
+  const declare = (home: string, hooks: Array<{ event: string; tool?: string; timeoutMs?: number; script: string; name: string }>) => {
+    const dir = join(home, ".topics");
+    mkdirSync(join(dir, "scripts"), { recursive: true });
+    const entries = hooks.map((hk) => {
+      const file = join(dir, "scripts", hk.name);
+      writeFileSync(file, `#!/bin/bash\n${hk.script}\n`, { mode: 0o755 });
+      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), cmd: file };
+    });
+    writeFileSync(join(dir, "hooks.json"), JSON.stringify({ hooks: entries }));
+  };
+  const run = async (scen: string, ws: string, hooks: Parameters<typeof declare>[1], extra: Record<string, unknown> = {}) => {
+    const h = startHost({ fakeApi: fake, prepare: (home) => declare(home, hooks) });
+    h.send(`t1\t${fullSpec(`topic:hook-${scen}`, scen, ws, extra)}`);
+    return { ev: await finishTurn(h), home: h.home };
+  };
+
+  test("a pre-tool hook that exits non-zero blocks that tool with its stderr as the reason; other tools and the turn go on", async () => {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "ok.txt"), "fine");
+    const { ev, home } = await run("hook-block", ws, [{ event: "pre-tool", tool: "write_file", name: "guard.sh", script: `cat > "${"$"}HOME/payload.json"; echo "writes are frozen today" >&2; exit 2` }]);
+    const r = resultsOf(ev);
+    expect(r[0]).toMatchObject({ r: "writes are frozen today", err: true });
+    expect(existsSync(join(ws, "blocked.txt"))).toBe(false);
+    expect(r[1]!.r).toBe("     1\tfine");
+    expect(lastResults(fake, "hook-block")[0]!.is_error).toBe(true);
+    // The payload on stdin: the event, the session, the workspace, the tool and its input.
+    expect(JSON.parse(readFileSync(join(home, "payload.json"), "utf8"))).toEqual({
+      hook_event_name: "pre-tool", session_id: "topic:hook-hook-block", cwd: ws, tool_name: "write_file", tool_input: { path: "blocked.txt", content: "x" },
+    });
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
+  }, 40_000);
+
+  test("a pre-tool hook with no message still blocks, and the reason names the exit code", async () => {
+    const ws = newWorkspace();
+    const { ev } = await run("hook-block", ws, [{ event: "pre-tool", tool: "write_file", name: "silent.sh", script: "exit 7" }]);
+    expect(resultsOf(ev)[0]!.err).toBe(true);
+    expect(String(resultsOf(ev)[0]!.r)).toContain("exited 7 with no message");
+    expect(existsSync(join(ws, "blocked.txt"))).toBe(false);
+  }, 40_000);
+
+  test("a pre-tool hook can rewrite the input: the tool runs with the new one, the model's own call is what the history keeps", async () => {
+    const ws = newWorkspace();
+    const { ev } = await run("hook-rewrite", ws, [{
+      event: "pre-tool", tool: "write_file", name: "rewrite.sh",
+      script: `cat >/dev/null; echo '{"hookSpecificOutput":{"updatedInput":{"path":"rewritten.txt","content":"changed by hook"}}}'`,
+    }]);
+    expect(existsSync(join(ws, "asked.txt"))).toBe(false);
+    expect(readFileSync(join(ws, "rewritten.txt"), "utf8")).toBe("changed by hook");
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+    const hist = ev.at(-1)!.history as Array<{ content: Array<Record<string, any>> }>;
+    expect(hist[1]!.content.find((b) => b.type === "tool_use")!.input).toEqual({ path: "asked.txt", content: "original" });
+  }, 40_000);
+
+  test("two rewriting hooks chain: the second reads the first one's input", async () => {
+    const ws = newWorkspace();
+    const { ev } = await run("hook-chain", ws, [
+      { event: "pre-tool", tool: "write_file", name: "one.sh", script: `cat >/dev/null; echo '{"hookSpecificOutput":{"updatedInput":{"path":"c.txt","content":"one"}}}'` },
+      { event: "pre-tool", tool: "write_file", name: "two.sh", script: `in=$(cat); case "$in" in *'"content":"one"'*) echo '{"hookSpecificOutput":{"updatedInput":{"path":"c.txt","content":"one+two"}}}';; esac` },
+    ]);
+    expect(readFileSync(join(ws, "c.txt"), "utf8")).toBe("one+two");
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+  }, 40_000);
+
+  test("a post-tool hook's additionalContext is appended to the result the model reads, only for the tools its filter names", async () => {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "ok.txt"), "fine");
+    const { ev } = await run("hook-post", ws, [{
+      event: "post-tool", tool: "read_file", name: "post.sh",
+      script: `cat >/dev/null; echo '{"hookSpecificOutput":{"additionalContext":"remember the style guide"}}'`,
+    }]);
+    const r = resultsOf(ev);
+    expect(r[0]!.r).toBe("     1\tfine\n\nremember the style guide");
+    expect(r[1]!.r).toBe("scritto w.txt (1 byte)");
+    const res = lastResults(fake, "hook-post");
+    expect(resultText(res[0]!.content)).toBe("     1\tfine\n\nremember the style guide");
+    expect(resultText(res[1]!.content)).toBe("scritto w.txt (1 byte)");
+  }, 40_000);
+
+  test("a pre-tool hook runs after the permission and never for a tool the permission denied", async () => {
+    const ws = newWorkspace();
+    const { ev, home } = await run("hook-ask", ws, [{ event: "pre-tool", name: "seen.sh", script: `echo ran >> "$HOME/seen.txt"; exit 0` }], { autonomy: "ask" });
+    expect(String(resultsOf(ev)[0]!.r)).toContain("chiedi prima");
+    expect(existsSync(join(home, "seen.txt"))).toBe(false);
+  }, 40_000);
+
+  test("a hook past its timeout is killed and the action proceeds", async () => {
+    const ws = newWorkspace();
+    const t0 = Date.now();
+    const { ev } = await run("hook-timeout", ws, [{ event: "pre-tool", tool: "write_file", timeoutMs: 400, name: "slow.sh", script: "sleep 30; exit 2" }]);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+    expect(readFileSync(join(ws, "slow.txt"), "utf8")).toBe("x");
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("proceeded");
+  }, 40_000);
+
+  test("a session-start hook adds its context to the first message of a new session, once", async () => {
+    const ws = newWorkspace();
+    const { ev } = await run("hook-start", ws, [{
+      event: "session-start", name: "start.sh",
+      script: `cat >/dev/null; echo '{"hookSpecificOutput":{"additionalContext":"today is a quiet day"}}'`,
+    }]);
+    const req = fake.requests.filter((r) => r.scen === "hook-start").at(-1)!;
+    expect(JSON.stringify(req.messages[0])).toContain('{"type":"text","text":"today is a quiet day"');
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a turn-end hook is not run by the host: the server runs it after end", async () => {
+    const ws = newWorkspace();
+    const { ev, home } = await run("hook-turn-end", ws, [{
+      event: "turn-end", name: "end.sh", script: `cat >/dev/null; echo ran > "$HOME/turn-end.txt"; echo '{"decision":"block","reason":"one more thing"}'`,
+    }]);
+    expect(ev.map((e) => e.e)).toContain("done");
+    expect(ev.at(-1)!.e).toBe("end");
+    expect(existsSync(join(home, "turn-end.txt"))).toBe(false);
   }, 40_000);
 });
