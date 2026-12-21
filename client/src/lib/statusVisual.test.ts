@@ -1,5 +1,5 @@
 /**
- * The status table: four states, one token per surface, every token over its
+ * The status table: five states, one token per surface, every token over its
  * WCAG threshold on the real app grounds, and the numbers in the module's
  * docblock recomputed here from the Tailwind theme instead of trusted.
  *
@@ -13,13 +13,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Hourglass } from 'lucide-react';
 import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK, type StatusTone } from './statusVisual';
 import { DANGER_TEXT, WARNING_TEXT } from './popoverStyles';
 import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_GUASTO, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
 
-const TONES: readonly StatusTone[] = ['wait', 'working', 'danger', 'ok'];
-const FAMILY: Record<StatusTone, string> = { wait: 'amber', working: 'sky', danger: 'red', ok: 'emerald' };
+const TONES: readonly StatusTone[] = ['wait', 'working', 'pending', 'danger', 'ok'];
+const FAMILY: Record<StatusTone, string> = { wait: 'amber', working: 'sky', pending: 'indigo', danger: 'red', ok: 'emerald' };
 
 // A typo'd key must not compile: the `satisfies` keeps the literal keys.
 // @ts-expect-error `waitt` is not a status
@@ -140,7 +140,7 @@ function documented(): Map<string, string[]> {
 }
 
 describe('statusVisual', () => {
-  test('STATUS-VISUAL-01a: four states, one token per surface, each in its own colour family', () => {
+  test('STATUS-VISUAL-01a: five states, one token per surface, each in its own colour family', () => {
     for (const table of [STATUS_DOT, STATUS_INK, STATUS_CHIP, STATUS_ICON]) {
       expect(Object.keys(table).sort()).toEqual([...TONES].sort());
     }
@@ -155,6 +155,8 @@ describe('statusVisual', () => {
     expect(JSON.stringify([STATUS_DOT, STATUS_INK, STATUS_CHIP])).not.toMatch(/rose|pink/);
     // "Awaiting you" is a turn stopped on you, not time passing.
     expect(STATUS_ICON.wait).toBe(CircleAlert);
+    // "Waiting on something that is not you" is time passing: the hourglass.
+    expect(STATUS_ICON.pending).toBe(Hourglass);
     expect(new Set(Object.values(STATUS_ICON)).size).toBe(TONES.length);
   });
 
