@@ -11,6 +11,7 @@
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { mkdirSync } from "node:fs";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -248,6 +249,7 @@ test.describe("project defaults", () => {
   });
 
   test("(f) a new topic in a project starts on the project's model and follows its effort", async ({ page, request }) => {
+    mkdirSync(PROJECT_PATH, { recursive: true });
     const created = await request.post(`${E2E_BASE}/api/projects`, { data: { name: `e2e-session-profile-${Date.now()}`, path: PROJECT_PATH } });
     expect(created.ok(), "the test project must be created").toBeTruthy();
     projectId = ((await created.json()) as { id: string }).id;
