@@ -22380,6 +22380,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50753530152",
       "shard": "6",
       "at": "2026-12-21T08:02:46.413Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "de6671e81c421e62ccad81bc343f4044d5a898d1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753524323",
+      "shard": "8",
+      "at": "2026-12-21T08:00:23.032Z"
+    },
+    {
+      "file": "board-queue-reason-chip.spec.ts",
+      "title": "cloud rifiutato: il chip dice fino a che ora, a 390 e a 1440",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.scrollIntoViewIfNeeded: Element is not attached to the DOM\nCall log:\n  - attempting scroll into view action\n    - waiting for element to be stable\n    - element is not stable\n  - retrying scroll into view action\n    - waiting for element to be stable",
+      "sha": "de6671e81c421e62ccad81bc343f4044d5a898d1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753524323",
+      "shard": "4",
+      "at": "2026-12-21T08:01:17.166Z"
+    },
+    {
+      "file": "delegated-start-acceptance.spec.ts",
+      "title": "GUEST-20: owner grant, guest Start, local identity, and revoke stay hermetic",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n\n<launching> /home/runner/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage …",
+      "sha": "de6671e81c421e62ccad81bc343f4044d5a898d1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753524323",
+      "shard": "3",
+      "at": "2026-12-21T08:00:51.659Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "de6671e81c421e62ccad81bc343f4044d5a898d1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753524323",
+      "shard": "1",
+      "at": "2026-12-21T08:03:35.469Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "de6671e81c421e62ccad81bc343f4044d5a898d1",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50753524323",
+      "shard": "5",
+      "at": "2026-12-21T08:02:48.069Z"
     }
   ]
 }
