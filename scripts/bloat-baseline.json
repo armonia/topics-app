@@ -359,7 +359,7 @@
 
     "client/src/components/Shared/CommandPalette.tsx": 1085,
 
-    "client/src/components/Shared/ModelSelector/ModelList.tsx": 811,
+    "client/src/components/Shared/ModelSelector/ModelList.tsx": 771,
 
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
 
@@ -781,6 +781,10 @@
   },
 
   "exceptions": {
+    "client/src/lib/apiSystem.ts": {
+      "why": "806 lines: the four session-default settings fields (card 2e4d42e3) on a file at the 800 limit; the settings types split out when it is next touched.",
+      "expires": "2026-12-31"
+    },
     "scripts/ci-pr-jobs.test.ts": {
       "why": "810 lines: the PR-light workflow assertions (card 978bcf9b) live next to the existing job-shape tests; they split out with the workflow checks.",
       "expires": "2026-12-31"
