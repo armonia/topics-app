@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { connectionsApi } from './apiConnections';
-
-// CONN-05: the answer is the person's, so it must carry the interface mark the server reads.
+/**
+ * The answer is the person's, so it must carry the interface mark the server reads.
+ * @covers CONN-05
+ */
 describe('connectionsApi.answer', () => {
   test('sends X-Topics-Action-Origin: interface', async () => {
     let seen: RequestInit | undefined;
