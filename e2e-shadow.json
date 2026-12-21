@@ -18180,6 +18180,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50700462860",
       "shard": "5",
       "at": "2026-12-21T00:42:25.883Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "09119d17499898baf25533531422edb7b67a2057",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50700462516",
+      "shard": "2",
+      "at": "2026-12-21T00:40:40.858Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "a copy ending on two tool-only rows, drawn as one item: the divider sits under it",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "09119d17499898baf25533531422edb7b67a2057",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50700462516",
+      "shard": "8",
+      "at": "2026-12-21T00:40:32.252Z"
+    },
+    {
+      "file": "project-split-persistence.spec.ts",
+      "title": "PRJSPLIT-1: the split of a lone pane is a chat, and it is still there after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-layout-menu').getByRole('menuitem', { name: 'Dividi a destra', exact: true }).first()",
+      "sha": "09119d17499898baf25533531422edb7b67a2057",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50700462516",
+      "shard": "7",
+      "at": "2026-12-21T00:43:14.806Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "09119d17499898baf25533531422edb7b67a2057",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50700462516",
+      "shard": "1",
+      "at": "2026-12-21T00:38:28.192Z"
+    },
+    {
+      "file": "muse-provider-picker.spec.ts",
+      "title": "MUSE-04b: the chat ModelSelector lists the muse models",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "09119d17499898baf25533531422edb7b67a2057",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50700462516",
+      "shard": "5",
+      "at": "2026-12-21T00:44:44.392Z"
+    },
+    {
+      "file": "turn-interrupted-banner.spec.ts",
+      "title": "«Riprova» rimanda l'ultimo messaggio dell'utente, e il banner se ne va",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('[data-testid=\"chat-message\"][data-role=\"assistant\"]').last()\nExpected substring: \"Il documento parla di tre cose. La prima\"\nReceived string:    \"↩↻Il server si è riavviato e ha ripreso da solo: questa è la risposta rifatta.okjust now·0.0s\"\nTimeout: 15000ms\n\nCall log:\n  - Expect \"toContainText\" with timeout 15000ms\n  - waiting for locator('[data-testid=\"chat-message\"][data-role=\"assistant\"]').last()\n    19 × locator resolved to <div class=\"mb-1.5 \" data-role=\"assistant\" data-testid=\"chat-message\" data-message-id=\"e1e22516-…",
+      "sha": "09119d17499898baf25533531422edb7b67a2057",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50700462516",
+      "shard": "5",
+      "at": "2026-12-21T00:44:44.392Z"
     }
   ]
 }
