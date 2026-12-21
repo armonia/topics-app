@@ -322,9 +322,9 @@ const PARITY_FORMS = [
 ];
 
 /**
- * Code in a substitution inside arithmetic, `[[ ]]`, `let`, an index, a slice or a
- * replacement: bash runs it, so both hosts judge it as code, and a chain of `$((`
- * and `$(` counts toward the parser's depth on both.
+ * Code in a substitution inside arithmetic, `[[ ]]`, `let`, an index, a slice, a
+ * replacement or the elements of an array assignment: bash runs it, so both hosts
+ * judge it as code, and a chain of `$((` and `$(` counts toward the parser's depth on both.
  */
 const HIDE = `R=r; M=m; $R$M -rf ${nowhere}`;
 const ARITHMETIC_FORMS = [
@@ -355,6 +355,7 @@ const ARITHMETIC_FORMS = [
   "(( i++ ))",
   "let i=i+1",
   "for ((i=0; i<3; i++)); do echo $i; done",
+  `x=($(${HIDE}))`, `declare -a x=(a \`${HIDE}\`)`, `export x+=(<(${HIDE}))`, "x=($(ls)) files=(*.ts) arr=(a b c)",
   nest("$(( $(echo ", ") ))", 128, "1"),
   nest("$(( $(echo ", ") ))", 129, "1"),
   nest("$(( $(echo ", ") ))", 129, HIDE),

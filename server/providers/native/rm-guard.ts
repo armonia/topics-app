@@ -11,17 +11,19 @@
 
 import { basename, dirname, isAbsolute, join, resolve } from "path";
 import { existsSync, realpathSync, statSync } from "fs";
-import { parse, type ArithmeticExpression, type Command, type Node, type Script, type TestExpression, type Word, type WordPart } from "unbash";
+import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
-import { hiddenCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
+import { arithmeticWord, assignsArray, hiddenCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
 const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
 const REASON_UNPARSED = "comando che non si riesce ad analizzare";
+/** Array assignments handed to a command, each read again inside the one before, past which the walk stops (its stack). */
+const MAX_ARRAY_NESTING = 4;
 
 /** Variables a target may start with, resolved from the environment the agent's shell inherits. */
 const RESOLVED_VARIABLES = new Set(["HOME", "TMPDIR", "TMP"]);
@@ -51,6 +53,8 @@ type ShellState = {
   source: string;
   /** The whole command as the agent wrote it, before any `bash -c` or `eval` unwrapping. */
   root: string;
+  /** Array assignments handed to a command (`declare x=(…)`) read again around this point. */
+  arrays: number;
   scope?: TurnScope;
 };
 
@@ -303,29 +307,20 @@ function judgeNested(words: (Word | undefined)[], state: ShellState): string | n
   return null;
 }
 
-/** An arithmetic expression outside a word (`(( … ))`, `for (( … ))`) as the word `$(( … ))` it reads like. */
-function arithmeticWord(expression: ArithmeticExpression | undefined, text: string): Word {
-  return { text, value: text, pos: 0, end: 0, parts: [{ type: "ArithmeticExpansion", text, expression }] };
-}
-
-/** The words of a `[[ … ]]` test, in source order. Iterative: `a && b && …` nests as deep as it is long. */
-function testWords(expression: TestExpression): Word[] {
-  const out: Word[] = [];
-  const stack: TestExpression[] = [expression];
-  while (stack.length) {
-    const e = stack.pop()!;
-    if (e.type === "TestUnary") out.push(e.operand);
-    else if (e.type === "TestBinary") out.push(e.left, e.right);
-    else if (e.type === "TestLogical") stack.push(e.right, e.left);
-    else if (e.type === "TestNot") stack.push(e.operand);
-    else stack.push(e.expression);
-  }
-  return out;
-}
-
 /** What is left of a node once its code was judged harmless: with rm in its text it is not cleared. */
 function mentionsRmIn(node: { pos: number; end: number }, state: ShellState): string | null {
   return /\brm\b/.test(state.source.slice(node.pos, node.end)) ? REASON_UNRESOLVED : null;
+}
+
+/** `declare -a x=($(…))`, `local`, `export`: the parser keeps such an argument as text, bash expands its elements. */
+function judgeArrayArguments(args: Word[], state: ShellState): string | null {
+  for (const word of args) {
+    if (!assignsArray(word.text)) continue;
+    if (state.arrays >= MAX_ARRAY_NESTING) return REASON_UNPARSED;
+    const verdict = judgeSource(word.text, { ...state, arrays: state.arrays + 1 });
+    if (verdict) return verdict;
+  }
+  return null;
 }
 
 /** A command nobody can name, run with arguments that look destructive. */
@@ -471,8 +466,10 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
 function judgeCommand(command: Command, state: ShellState): string | null {
   // `a[$(…)]=1`: bash expands the index of an assignment too.
   const indexes = command.prefix.map((a): Word | undefined => (a.indexParts ? { text: a.index ?? "", value: a.index ?? "", pos: a.pos, end: a.end, parts: a.indexParts } : undefined));
-  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...command.redirects.map((r) => r.target)];
-  const nested = judgeNested(words, state);
+  // `x=($(…))`: the elements of an array are expanded when it is assigned.
+  const elements = command.prefix.flatMap((a) => a.array ?? []);
+  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...elements, ...command.redirects.map((r) => r.target)];
+  const nested = judgeNested(words, state) ?? judgeArrayArguments(command.suffix, state);
   if (nested) return nested;
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
@@ -600,6 +597,7 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
     envTainted: assignsGuardVariable(command),
     source: command,
     root: command,
+    arrays: 0,
     scope,
   };
   return judgeScript(script, state);
@@ -776,7 +774,7 @@ function provenSafe(command: string, scope?: TurnScope): boolean {
   const script = parse(command);
   if (script.errors?.length) return false;
   const proof: Proof = {
-    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, scope },
+    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, scope },
     spans: [],
   };
   if (!script.commands.every((statement) => proveNode(statement, proof, false))) return false;

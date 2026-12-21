@@ -39,6 +39,8 @@ pub struct St<'a> {
     /// The whole command as the agent wrote it, before any `bash -c` or `eval` unwrapping.
     pub root: &'a str,
     pub scope: Option<&'a Scope<'a>>,
+    /// Array assignments handed to a command (`declare x=(...)`) read again around this point.
+    pub arrays: usize,
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -373,6 +375,40 @@ fn judge_nested(words: &[Option<&Word>], st: &St) -> Reason {
     words.iter().flatten().any(|w| opaque_parts(&parts_of(w)) && mentions_rm(&w.text)).then_some(REASON_UNRESOLVED)
 }
 
+/// `MAX_ARRAY_NESTING`: array assignments handed to a command, each read again
+/// inside the one before, past which the command is refused (the walk's stack).
+const MAX_ARRAY_NESTING: usize = 4;
+
+/// `x=(...)` or `x+=(...)` written plainly: a word that assigns an array (`ARRAY_ASSIGNMENT`).
+fn array_assignment(text: &str) -> bool {
+    let b = text.as_bytes();
+    if !b.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_') {
+        return false;
+    }
+    let mut i = 1;
+    while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+        i += 1;
+    }
+    if b.get(i) == Some(&b'+') {
+        i += 1;
+    }
+    b.get(i) == Some(&b'=') && b.get(i + 1) == Some(&b'(') && b.last() == Some(&b')')
+}
+
+/// `judgeArrayArguments`: `declare -a x=($(...))`, `local`, `export`. The parser keeps
+/// such an argument as text and bash expands its elements: it is read again and judged.
+fn judge_array_arguments(args: &[Word], st: &St) -> Reason {
+    for w in args.iter().filter(|w| array_assignment(&w.text)) {
+        if st.arrays >= MAX_ARRAY_NESTING {
+            return Some(REASON_UNPARSED);
+        }
+        if let Some(v) = judge_source(&w.text, &St { arrays: st.arrays + 1, ..st.clone() }) {
+            return Some(v);
+        }
+    }
+    None
+}
+
 fn judge_opaque_run(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
     looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope), cwd).then_some(REASON_OPAQUE)
 }
@@ -550,8 +586,9 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     words.extend(c.suffix.iter().map(Some));
     words.extend(c.prefix.iter().map(Option::as_ref));
     words.extend(c.indexes.iter().map(Some));
+    words.extend(c.arrays.iter().map(Some));
     words.extend(c.redirects.iter().map(|r| r.target.as_ref()));
-    if let Some(v) = judge_nested(&words, st) {
+    if let Some(v) = judge_nested(&words, st).or_else(|| judge_array_arguments(&c.suffix, st)) {
         return Some(v);
     }
     let name_word = c.name.as_ref()?;
@@ -656,7 +693,7 @@ pub fn assigns_guard_variable(command: &str) -> bool {
 }
 
 pub fn initial_state<'a>(command: &'a str, scope: Option<&'a Scope<'a>>) -> St<'a> {
-    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope }
+    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0 }
 }
 
 /// `rmGuardRefusal`: refused when the parser finds a danger, or when the floor refuses and the proof fails.
