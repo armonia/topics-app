@@ -1279,7 +1279,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // CI phase, and handing back the old refusal made the second request look refused as well (14/11).
         const cur = svc.get(bLand.taskId, { projectId: bLand.projectId })?.task;
         if (cur?.stage === STAGE_CI && cur.status === "review") {
-          return json({ landing: { taskId: bLand.taskId, phase: "queued", ahead: 0, queuedAt: null, settledAt: null, error: null, outcome: null, reason: "fase CI" }, pending: 0 });
+          // The last settled land stays readable: a conflict or a failure of the land that left the phase must not vanish behind "fase CI".
+          const last = ticket && ticket.phase !== "queued" && ticket.phase !== "running" && ticket.outcome && ticket.outcome !== "landed" ? ticket : null;
+          return json({ landing: { taskId: bLand.taskId, phase: "queued", ahead: 0, queuedAt: null, settledAt: null, error: null, outcome: null, reason: "fase CI" }, lastLanding: last, pending: 0 });
         }
         if (!ticket) return json({ error: "no land was requested for this task", code: "not_found" }, 404);
       }
