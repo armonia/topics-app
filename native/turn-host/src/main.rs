@@ -8,6 +8,7 @@
 
 mod auth;
 mod compaction;
+mod keychain;
 mod retry;
 mod sse;
 mod thinking;
