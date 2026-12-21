@@ -171,6 +171,14 @@ export function notifyScriptOutput(ctx: AppContext, processId: string) {
   }
 }
 
+// The last snapshot sent: an identical one is not sent again. Every window parses each
+// frame, so a snapshot repeated once a second costs the renderer memory for nothing.
+let lastScriptsFrame = "";
+
 export function broadcastScriptsUpdate(ctx: AppContext) {
-  ctx.broadcastToAll({ type: 'scripts:updated', scripts: getScriptsSnapshot() });
+  const scripts = getScriptsSnapshot();
+  const frame = JSON.stringify(scripts);
+  if (frame === lastScriptsFrame) return;
+  lastScriptsFrame = frame;
+  ctx.broadcastToAll({ type: 'scripts:updated', scripts });
 }
