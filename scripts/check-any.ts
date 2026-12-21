@@ -42,7 +42,7 @@ const TRACKED_FILES = [
 
   // Slice 4 — snapshot hook + picker rewrite
   "client/src/hooks/useProvidersSnapshot.ts",
-  "client/src/components/Chat/ProviderModelPicker.tsx",
+  "client/src/components/Chat/SessionProfilePill.tsx",
 
   // Slice 7 — tool-call UI rewrite (new files)
   "client/src/components/Chat/ToolCallRow.tsx",

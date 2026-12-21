@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Zap, Download, RotateCw, SquareSlash } from 'lucide-react';
+import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash } from 'lucide-react';
 import { decideComposerAction } from './composerAction';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from './composerStyles';
 import { offeredSlashCommands } from './slashCommands';
@@ -28,8 +28,8 @@ import { basename } from '../../lib/path-utils';
 import { errMessage } from '../../lib/errMessage';
 import { fixedFrame } from '../../lib/fixedFrame';
 import { topicsApi, uploadApi, slashCommandsApi, type CustomSlashCommand } from '../../lib/api';
-import { SessionConfigPopover } from './SessionConfigPopover';
-import { ProviderModelPicker } from './ProviderModelPicker';
+import { SessionProfilePill, type ProfileSection } from './SessionProfilePill';
+import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
 import { modelCommandSuggestions } from '../Shared/ModelSelector/modelCommand';
 import { ContextRing } from '../Shared/ContextRing';
 import { useContextInspector } from '../../hooks/useContextInspector';
@@ -507,6 +507,8 @@ export function ChatInput({
   // names none: it decides which commands the two menus offer.
   const declaredProvider = topic.provider || providersSnapshot?.providers.find((p) => p.isDefault)?.name || null;
   const offeredCommands = useMemo(() => offeredSlashCommands(declaredProvider), [declaredProvider]);
+  // The project whose default session profile the pill measures against.
+  const profileProjectId = useProjectIdForPath(topic.projectPath);
   const fastUi = useMemo(
     () => fastModeUi({
       snapshot: providersSnapshot,
@@ -625,12 +627,10 @@ export function ChatInput({
   // `/model` text, a red «Uso: /effort», an envelope estimate that disagreed
   // with the ring). The picker and the popover own their open state, so they
   // hand their door up; the inspector's state lives here.
-  const openModelRef = useRef<((mode?: 'open' | 'toggle') => void) | null>(null);
+  const openModelRef = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
   // `/context` puts the focus inside the inspector it opens (CMDUI-02).
   const focusContextOnOpenRef = useRef(false);
-  const openEffortRef = useRef<(() => void) | null>(null);
   const openAutonomyRef = useRef<(() => void) | null>(null);
-  const fastButtonRef = useRef<HTMLButtonElement>(null);
   // `/help`, `/resume` and the «Comandi /» row of the «+» open the «/» menu
   // from outside the field: the field is given the text and the focus.
   const openSlashMenuRef = useRef<((text: string) => void) | null>(null);
@@ -640,9 +640,9 @@ export function ChatInput({
     if (!controlsRef) return;
     controlsRef.current = {
       openModel: () => openModelRef.current?.(),
-      openEffort: () => openEffortRef.current?.(),
+      openEffort: () => openModelRef.current?.('open', 'effort'),
       openAutonomy: () => openAutonomyRef.current?.(),
-      openFast: () => fastButtonRef.current?.focus(),
+      openFast: () => openModelRef.current?.('open', 'fast'),
       openCommands: () => openSlashMenuRef.current?.('/'),
       openResume: (filter) => openSlashMenuRef.current?.(`/resume ${filter ?? ''}`),
       openContext: () => { if (!isDraftTopic && !isGlobalOrchestrator) { focusContextOnOpenRef.current = true; setShowContextPopover(true); } },
@@ -675,7 +675,7 @@ export function ChatInput({
   }, [topic.id, isDraftTopic, isGlobalOrchestrator]);
 
   // Position the desktop popover above the ring button, right-clamped to the
-  // viewport (mirrors ProviderModelPicker's placement math).
+  // viewport (the same placement math as the other composer popovers).
   //
   // La misura NON si fa nel corpo del render. Leggere `contextBtnRef.current`
   // durante il render è leggere un valore che a quel giro può ancora non
@@ -1826,48 +1826,6 @@ export function ChatInput({
                   Il blocco di prompt non è andato perso — lo inietta la route
                   quando l'autonomia è `ask` (routes/chat.ts), così il piano
                   esce nel formato di sempre. */}
-              {onToggleFastMode && fastUi && (
-                <button
-                  ref={fastButtonRef}
-                  type="button"
-                  onClick={onToggleFastMode}
-                  className={`${COMPOSER_ICON_BUTTON} flex-shrink-0 flex flex-col items-center justify-center gap-px rounded-lg transition-colors ${
-                    fastUi.pressed
-                      ? 'text-amber-500 bg-amber-500/10'
-                      : 'text-app-text-muted hover:text-app-text hover:bg-app-hover'
-                  }`}
-                  title={fastUi.title}
-                  aria-label={tr('chat.fastMode.toggle')}
-                  aria-pressed={fastUi.pressed}
-                  data-testid="chat-input-fast-mode"
-                >
-                  {/* IL LAMPO VUOL DIRE VELOCITÀ, E SOLO QUELLA.
-                      Ne aveva dieci, di significati: il modello, l'autonomia
-                      «Agisce», la corsa di tool, i processi del progetto, un
-                      cron armato, un KPI, `/status`, la pane morta. Tre di
-                      quelli stavano in QUESTA riga insieme a questo, quindi il
-                      lampo non insegnava niente a nessuno. Adesso resta qui e
-                      nella sezione «Prestazioni» del changelog — stessa cosa,
-                      detta due volte. Prima di metterne un altro: dice
-                      «veloce»? Se no, non è questo il glifo.
-                      PIENO quando è acceso: in una riga tutta di contorni il
-                      solo colore ambra non bastava a dire «attivo». */}
-                  <Zap size={fastUi.costMultiplier ? 14 : 16} fill={fastUi.pressed ? 'currentColor' : 'none'} />
-                  {/* Quanto costa: 2× lo stesso modello a velocità normale, dal
-                      listino che la CLI scrive nei suoi stessi documenti
-                      (10$/50$ contro 5$/25$ per 1M). «Più veloce» da solo non
-                      è un'informazione finché non dici quanto costa.
-                      Non interattivo: un badge che entrasse nel conteggio dei
-                      bersagli tattili sarebbe un secondo bottone da 12px dentro
-                      il primo. */}
-                  {fastUi.costMultiplier && (
-                    <span
-                      className="pointer-events-none text-mini font-medium leading-none tabular-nums"
-                      data-testid="fast-mode-cost"
-                    >{fastUi.costMultiplier}×</span>
-                  )}
-                </button>
-              )}
               {!isDraftTopic && (
                 <button
                   ref={contextBtnRef}
@@ -1919,8 +1877,11 @@ export function ChatInput({
                   )}
                 </button>
               )}
+              {/* How this chat answers, in one pill: the model, and effort
+                  and Fast only when they depart from the default profile.
+                  One panel holds the four of them (card 2e4d42e3). */}
               {onProviderOverrideChange && (
-                <ProviderModelPicker
+                <SessionProfilePill
                   override={providerOverride ?? null}
                   defaultProviderLabel={defaultProviderLabel}
                   pinnedModel={pinnedModel}
@@ -1928,23 +1889,17 @@ export function ChatInput({
                   onProviderOnly={onProviderOnlyChange}
                   topicsRouting={topicsRouting ?? null}
                   onTopicsRoutingChange={onTopicsRoutingChange}
+                  effort={effort ?? null}
+                  onEffortChange={onEffortChange}
+                  fastMode={!!fastMode}
+                  fast={fastUi}
+                  onToggleFastMode={onToggleFastMode}
+                  projectId={profileProjectId}
                   openRef={openModelRef}
                   openProvidersRef={openProvidersRef}
                   paneFocused={isFocused}
                 />
               )}
-              {/* The knobs you change MID conversation, in their own surface:
-                  effort used to be buried under a "Provider & model" trigger,
-                  and autonomy (the permission mode) was reachable only from
-                  the settings modal behind a tab right-click. */}
-              <SessionConfigPopover
-                effort={effort ?? null}
-                onEffortChange={onEffortChange}
-                effortSupported={!!onEffortChange}
-                providerOverride={providerOverride ?? null}
-                defaultProviderLabel={defaultProviderLabel}
-                openRef={openEffortRef}
-              />
               </div>
             )}
 

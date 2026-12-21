@@ -1,15 +1,13 @@
 /**
- * La scala dell'effort e la risoluzione del provider attivo, in UN posto solo.
+ * The effort scale and the resolution of the active provider, in ONE place.
  *
- * Prima l'effort si cambiava da DUE superfici — il popover del modello e il
- * SessionConfigPopover — ognuna con la sua copia di `EFFORT_TIERS`, la sua
- * grafica e la sua idea di cosa significhi "default". Ora il picker lo mostra
- * e basta (badge di sola lettura); a cambiarlo è il SessionConfigPopover, e la
- * scala + la risoluzione del tier di default vivono qui, condivise.
+ * The effort used to be changed from two surfaces, each with its own copy of
+ * `EFFORT_TIERS` and its own idea of "default". It is now set in one place,
+ * the effort section of the composer's session profile panel
+ * (`SessionProfilePill`), and the scale and the default tier live here.
  *
- * `EFFORT_TIERS` rispecchia VALID_CLAUDE_EFFORTS sul server (migration 033):
- * è una scala ORDINATA, ed è il motivo per cui l'UI è uno slider e non cinque
- * pill affiancate — cinque pill non dicono che `max` sta dopo `xhigh`.
+ * `EFFORT_TIERS` mirrors VALID_CLAUDE_EFFORTS on the server (migration 033):
+ * an ORDERED scale, drawn left to right from `low` to `max`.
  */
 import type { ProviderSnapshotEntry } from '../types';
 

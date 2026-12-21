@@ -78,7 +78,7 @@ export class SettingsPage {
   /** Closes the providers, and the selector they opened in: one Escape per
    *  level until nothing of them is left. */
   async closeSettings() {
-    const open = this.page.locator('[data-testid="ai-providers-settings"], [data-testid="provider-model-popover"], [data-testid="home-panel-providers"]');
+    const open = this.page.locator('[data-testid="ai-providers-settings"], [data-testid="session-profile-panel"], [data-testid="home-panel-providers"]');
     await expect(async () => {
       if (await open.count() === 0) return;
       await this.page.keyboard.press("Escape");

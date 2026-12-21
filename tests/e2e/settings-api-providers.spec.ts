@@ -142,10 +142,10 @@ for (const device of [
           if (route.request().method() === 'POST') sent = route.request().postDataJSON();
           await route.fallback();
         });
-        const picker = page.getByTestId('provider-model-picker');
+        const picker = page.getByTestId('session-profile-pill');
         await picker.click();
         // One panel (MSEL-02): the row names its engine, no engine level to open.
-        await page.getByTestId('provider-model-popover').locator('[data-testid="model-row"][data-model="gpt-test"][data-provider="openai"]').click();
+        await page.getByTestId('session-profile-panel').locator('[data-testid="model-row"][data-model="gpt-test"][data-provider="openai"]').click();
         await expect(picker).toHaveAttribute('data-model', 'gpt-test');
         const input = page.getByRole('textbox', { name: /Campo del messaggio/ });
         await input.fill('GPT selection test');

@@ -309,7 +309,7 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
   // instead of the first ready one.
   //
   // Above this step there is the app default, and it does NOT go through
-  // here: the picker and the SessionConfigPopover already subscribe to the
+  // here: the session profile pill already subscribes to the
   // same snapshot and `resolveEffectiveProvider` falls back by itself on the
   // row with `isDefault`, which is the same value as
   // `snapshot.defaultProvider`. Passing it as a prop would be the same

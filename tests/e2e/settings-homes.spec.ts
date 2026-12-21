@@ -134,9 +134,9 @@ test.describe("ogni modulo vive dove si usa", () => {
       await page.keyboard.press("Escape");
       await openTopic(page, new RegExp(topic.name));
 
-      const picker = page.getByTestId("provider-model-picker");
+      const picker = page.getByTestId("session-profile-pill");
       await picker.click();
-      const selector = page.getByTestId("provider-model-popover");
+      const selector = page.getByTestId("session-profile-panel");
       // THE STATE IN THE TAIL, before opening anything.
       const footer = selector.getByTestId("ai-selector-providers");
       await expect(footer).toBeVisible({ timeout: 15_000 });
@@ -561,10 +561,10 @@ test.describe("sul telefono il modulo dei provider è un foglio dal basso", () =
       await resetPaneStore(request, [topic.id]);
       await goToApp(page);
       await openTopic(page, new RegExp(topic.name));
-      const picker = page.getByTestId("provider-model-picker");
+      const picker = page.getByTestId("session-profile-pill");
       await expect(picker).toBeVisible({ timeout: 15_000 });
       await picker.tap();
-      const sheet = page.getByTestId("provider-model-popover");
+      const sheet = page.getByTestId("session-profile-panel");
       const footer = sheet.getByTestId("ai-selector-providers");
       await expect(footer).toBeVisible();
       await footer.tap();

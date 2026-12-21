@@ -97,10 +97,10 @@ test.describe("the plan meter", () => {
     await send(chatPage, page, "/usage");
     // Claude Code's detail, inside this chat's model selector (revision
     // 2026-10-04, §5.1): the plan lives there now.
-    const selector = page.getByTestId("provider-model-popover");
+    const selector = page.getByTestId("session-profile-panel");
     const panel = selector.getByTestId("provider-detail-claude-code");
     await expect(panel).toBeVisible({ timeout: 10_000 });
-    const [p, chip] = [await selector.boundingBox(), await page.getByTestId("provider-model-picker").boundingBox()];
+    const [p, chip] = [await selector.boundingBox(), await page.getByTestId("session-profile-pill").boundingBox()];
     expect(Math.abs(p!.y + p!.height - chip!.y) < 40 || Math.abs(p!.y - (chip!.y + chip!.height)) < 40).toBe(true);
     await expect(panel.getByTestId("providers-claude-usage")).toContainText("38%", { timeout: 15_000 });
     const week = panel.getByTestId("providers-claude-week");
@@ -113,10 +113,10 @@ test.describe("the plan meter", () => {
     for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
     await expect(selector).toHaveCount(0);
 
-    await page.getByTestId("provider-model-picker").click();
+    await page.getByTestId("session-profile-pill").click();
     // Revision 2026-10-04 §4.5: one short warning on the Anthropic heading, the
     // window over PLAN_USAGE_WARN_AT; the full reading is in the providers panel.
-    await expect(page.getByTestId("provider-model-popover").getByTestId("model-section-anthropic").getByTestId("model-plan-warning")).toHaveText("sett. 78%", { timeout: 15_000 });
+    await expect(page.getByTestId("session-profile-panel").getByTestId("model-section-anthropic").getByTestId("model-plan-warning")).toHaveText("sett. 78%", { timeout: 15_000 });
     await page.keyboard.press("Escape");
 
     await send(chatPage, page, "/cost");
@@ -134,7 +134,7 @@ test.describe("the plan meter", () => {
     await openTopic(page, new RegExp(topicName));
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
     await send(chatPage, page, "/usage");
-    const panel = page.getByTestId("provider-model-popover").getByTestId("provider-detail-claude-code");
+    const panel = page.getByTestId("session-profile-panel").getByTestId("provider-detail-claude-code");
     await expect(panel).toBeVisible({ timeout: 10_000 });
     await expect(panel.getByTestId("providers-claude-usage-none")).toHaveText("Nessuna lettura ancora: arriva col primo turno di Claude Code", { timeout: 15_000 });
   });

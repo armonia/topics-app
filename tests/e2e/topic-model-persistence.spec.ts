@@ -75,7 +75,7 @@ test.describe.serial("Topic model persistence + cross-window sync", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await expect(picker).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });
 
@@ -84,7 +84,7 @@ test.describe.serial("Topic model persistence + cross-window sync", () => {
     await page.reload();
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
-    const picker2 = page.getByTestId("provider-model-picker");
+    const picker2 = page.getByTestId("session-profile-pill");
     await picker2.waitFor({ state: "visible", timeout: 10_000 });
     await expect(picker2).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });
   });
@@ -107,8 +107,8 @@ test.describe.serial("Topic model persistence + cross-window sync", () => {
     await pageB.keyboard.press("Escape");
     await openTopic(pageB, new RegExp(topicName));
 
-    const pickerA = pageA.getByTestId("provider-model-picker");
-    const pickerB = pageB.getByTestId("provider-model-picker");
+    const pickerA = pageA.getByTestId("session-profile-pill");
+    const pickerB = pageB.getByTestId("session-profile-pill");
     await pickerA.waitFor({ state: "visible", timeout: 10_000 });
     await pickerB.waitFor({ state: "visible", timeout: 10_000 });
     await expect(pickerA).toHaveAttribute("data-model", "gpt-5.4", { timeout: 5_000 });

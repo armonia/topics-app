@@ -3,7 +3,7 @@
  *
  * It is the content of a popover that opens on a click of the composer's model
  * chip, so nothing of it is on screen at first paint; as a static import of
- * `ProviderModelPicker` it sat in the eager entry with the runtime catalog
+ * `SessionProfilePill` it sat in the eager entry with the runtime catalog
  * behind it (measured 2026-09-13: 5.9 KB raw of the entry chunk, arrived with
  * the two-level selector), paid by every session, including the ones that
  * never open the chip. The board already reaches the same module through its

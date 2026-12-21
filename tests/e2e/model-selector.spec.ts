@@ -87,7 +87,7 @@ async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
-  const picker = page.getByTestId("provider-model-picker");
+  const picker = page.getByTestId("session-profile-pill");
   await picker.waitFor({ state: "visible", timeout: 10_000 });
   return picker;
 }
@@ -244,7 +244,7 @@ test.describe("phone, 390 × 844", () => {
     const picker = await openChat(page, request);
     await picker.click();
     await expect(panel(page)).toHaveAttribute("data-layout", "list");
-    const sheet = page.getByTestId("provider-model-popover");
+    const sheet = page.getByTestId("session-profile-panel");
     const box = await sheet.boundingBox();
     expect(Math.round(box!.width)).toBe(390);
     expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(840);

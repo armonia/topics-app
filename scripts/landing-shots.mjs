@@ -387,11 +387,11 @@ const SHOTS = {
       if (r) r.click();
     });
     await page.waitForTimeout(2500);
-    await page.locator('[data-testid="provider-model-picker"]').first().click({ force: true });
-    await page.waitForSelector('[data-testid="provider-model-popover"]');
+    await page.locator('[data-testid="session-profile-pill"]').first().click({ force: true });
+    await page.waitForSelector('[data-testid="session-profile-panel"]');
     await page.waitForTimeout(1100);
     await page.evaluate(() => { const c = document.getElementById('landing-ghost-cursor'); if (c) c.style.display = 'none'; });
-    const size = await shotOf(page, '[data-testid="provider-model-popover"]', 'own.png', 14);
+    const size = await shotOf(page, '[data-testid="session-profile-panel"]', 'own.png', 14);
     await ctx.close();
     return size;
   },

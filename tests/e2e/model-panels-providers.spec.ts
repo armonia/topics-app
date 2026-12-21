@@ -71,12 +71,12 @@ async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
-  const picker = page.getByTestId("provider-model-picker");
+  const picker = page.getByTestId("session-profile-pill");
   await picker.waitFor({ state: "visible", timeout: 10_000 });
   return { picker, writes };
 }
 
-const popover = (page: Page) => page.getByTestId("provider-model-popover");
+const popover = (page: Page) => page.getByTestId("session-profile-panel");
 const models = (page: Page) => page.getByTestId("model-selector-panel");
 const level = (page: Page) => page.getByTestId("providers-level");
 const card = (page: Page, name: string) => level(page).getByTestId(`provider-card-${name}`);
@@ -266,7 +266,7 @@ test.describe("desktop 1440 × 900, the list and the detail", () => {
     await openAiGroup.locator('[data-testid="model-row"][data-model="gpt-5.5"]').first().click();
     await expect(popover(page)).toHaveCount(0);
     await expect(picker).toHaveAttribute("data-model", "gpt-5.5");
-    await expect(page.getByTestId("provider-model-picker-label")).toHaveText(/^GPT-5\.5 · via /);
+    await expect(page.getByTestId("session-profile-pill-label")).toHaveText("GPT-5.5");
     const video = page.video();
     const dir = process.env.MSEL_SHOTS_DIR;
     if (video && dir) {

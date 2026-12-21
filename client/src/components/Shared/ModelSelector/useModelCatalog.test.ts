@@ -1,4 +1,6 @@
 /**
+ * @covers SPROF-03
+ *
  * The selector's catalog on the snapshot measured on 2026-10-02 (Claude Code's
  * 11 ids, Codex's 8) and on the audit fleet of revision 2026-10-04.
  *
@@ -95,7 +97,7 @@ describe('the audit fleet, with keys (revision §3.4-3.5, AC-04, AC-13, AC-14)',
     expect(group(groups, 'openai').rows.some((r) => r.ids['direct-ollama']?.model === 'gpt-oss:20b')).toBe(true);
   });
 
-  test('OpenAI: 8 current rows and «Precedenti (6)», by the family rule where nobody declares', () => {
+  test('OpenAI: 8 current rows and «Altri modelli (6)», by the family rule where nobody declares', () => {
     expect(group(groups, 'openai').rows).toHaveLength(8);
     expect(group(groups, 'openai').older).toHaveLength(6);
     expect(group(groups, 'anthropic').rows).toHaveLength(4);
@@ -262,6 +264,14 @@ describe('the search', () => {
     expect(filterModelCatalog(groups, 'ópus', 'Automatico').flatMap((g) => labels(g.rows))).toEqual(['Opus 5.5', 'Opus 4.8']);
     expect(filterModelCatalog(groups, 'opus 4', 'Automatico').flatMap((g) => labels(g.rows))).toEqual(['Opus 4.8']);
     expect(filterModelCatalog(groups, 'zzz', 'Automatico')).toEqual([]);
+  });
+  test('a word matches from the start of a word, not inside one: «rop» is not «anthropic»', () => {
+    // Typed «Rop», the whole Anthropic section stayed: every row carries its
+    // company in the haystack, and «rop» sits inside «anthropic».
+    expect(filterModelCatalog(groups, 'Rop', 'Automatico')).toEqual([]);
+    expect(filterModelCatalog(groups, 'sonn', 'Automatico').flatMap((g) => labels(g.rows))).toEqual(['Sonnet 5.5', 'Sonnet 4.6']);
+    expect(filterModelCatalog(groups, 'anthr', 'Automatico').map((g) => g.maker)).toEqual(['anthropic']);
+    expect(filterModelCatalog(groups, 'gpt-6', 'Automatico').flatMap((g) => g.rows.map((r) => r.model))).toEqual(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
   });
 });
 

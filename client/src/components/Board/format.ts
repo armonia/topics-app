@@ -3,7 +3,7 @@ import { columnIdOfDropTarget } from './boardLanes';
 import { TASK_STATUSES, attemptHasWork, type TaskAttempt, type TaskStatus } from '../../lib/board';
 // Re-exported, not defined here any more: this module opens with `@dnd-kit/core`
 // (the board's collision detection), and a ten-line string function must not
-// drag a drag-and-drop library behind it. `ProviderModelPicker` imports the
+// drag a drag-and-drop library behind it. `SessionProfilePill` imports the
 // label and lives on the EAGER chat path (`ChatInput.tsx` imports it
 // statically), so the one import added on 2026-09-11 put dnd-kit in the entry
 // chunk: +47.209 byte raw, +16 KB gz, over the budget in one jump (card
