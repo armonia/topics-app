@@ -1257,3 +1257,33 @@ MCP calls and hooks) is green on the Bun host and on the Rust binary through
 **Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
 or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
 repair, resuming a round cut by `max_tokens`, account switching on a spent plan.
+
+### Renderer at rest (card feebaa55): status 2026-12-21
+
+Measured on the live app (window 2 h 20 old): main WebContent 935 MB footprint
+(peak 1.5 GB), 718 MB of it dirty `WebKit Malloc`; `heap` shows 625 MB of
+unclassed JS-side allocations and ~20,900 allocations of 16 KB (the JS GC
+blocks). The renderer main thread was 37% busy in `WebSocket` message handlers
+with the window doing nothing, at 14% CPU.
+
+Cause found by counting the frames a window receives over 40 s (a second
+socket opened from inside the page): `scripts:updated` was **44 frames and
+22 MB** in 40 s, ~500 KB each, about one a second, while every other frame type
+together was under 4 MB. The snapshot held **1,313 rows, 1,303 of them
+`running`** and 1,292 with a dead pid: scheduled-job commands whose stop had
+failed once. `finishCommand` returned early on `stopFailed` for ever, so the
+row never closed even after the process was gone, and every snapshot re-sent
+all of them. Each frame is parsed to strings and objects the GC then has to
+collect, which is the churn that inflates the malloc footprint.
+
+Cure (server): `finishCommand` is held by `stopFailed` only while the pid is
+alive; the detection cycle sweeps stop-failed rows with a dead pid
+(`settleDeadStopFailedCommands`); `broadcastScriptsUpdate` does not resend a
+snapshot identical to the last one. The declared owners of the heap probe sum
+to ~12 MB, so nothing in the client state explains the rest; the client cure,
+if the bar is still missed after this, needs a rebuilt app to measure.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`). The cure lives in the server and the running server was not restarted
+(it would end every live session); after the next restart the dead rows are
+closed at boot and the bar can be run on the live app.

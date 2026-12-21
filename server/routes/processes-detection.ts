@@ -14,6 +14,7 @@ import { loadProcessRegistry, saveState } from "./processes-persist";
 import { reconcileBackgroundShells } from "./processes-shells";
 import { broadcastScriptsUpdate, getPortsForProcess } from "./processes-snapshot";
 import { runningScripts } from "./processes-state";
+import { settleDeadStopFailedCommands } from "./processes-commands";
 
 // ── Auto-detection of servers started inside Claude PTY sessions ──────────────
 // Claude often starts a dev server with a bare shell command (`bun run dev`)
@@ -221,6 +222,8 @@ async function runDetectionCycle(ctx: AppContext): Promise<boolean> {
   // per forza ascoltare su una porta per essere viva (è l'intero motivo per cui
   // il pannello finora non la vedeva).
   let changed = await reconcileBackgroundShells();
+  // Command rows whose stop failed and whose process has since died would stay «running» for ever.
+  settleDeadStopFailedCommands();
   if (changed) broadcastScriptsUpdate(ctx);
 
   if (!_detectionSource) return changed;
