@@ -174,6 +174,11 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn read(&mut self, ctx: Ctx) -> Token {
+        // A parse given up reads nothing more, at every level.
+        if crate::shell_lexer::exceeded() {
+            self.sc.pos = self.sc.end;
+            return Token::new(Tk::Eof, self.sc.end, self.sc.end);
+        }
         let sc = &mut self.sc;
         loop {
             while sc.pos < sc.end {

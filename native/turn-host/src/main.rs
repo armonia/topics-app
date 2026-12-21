@@ -10,9 +10,12 @@ mod auth;
 mod bash;
 mod cache;
 mod guards;
+#[cfg(test)]
+mod guard_parity;
 mod hooks;
 mod images;
 mod js_path;
+mod js_text;
 mod live_checkout;
 mod compaction;
 mod deferral;

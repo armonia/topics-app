@@ -1,13 +1,33 @@
 //! The compound commands of the shell grammar (`parser.js`): subshells, brace
 //! groups, `if`, loops, `case`, `[[ ]]`, functions and coprocs.
 
-use crate::shell_lexer::{is_meta, Word};
+use crate::shell_lexer::{exceed, is_meta, Word, MAX_DEPTH};
 use crate::shell_parser::{Command, Node, Parser};
 use crate::shell_tokens::{Ctx, Tk};
 
 impl<'a> Parser<'a> {
+    /// Enters a compound command as unbash counts them (`syntaxDepth`): past
+    /// 256 levels the command does not parse, and the parse stops here.
+    pub(crate) fn enter(&mut self) -> bool {
+        if self.syntax >= MAX_DEPTH {
+            exceed();
+            self.errors = true;
+            return false;
+        }
+        self.syntax += 1;
+        true
+    }
+
+    pub(crate) fn leave(&mut self) {
+        self.syntax -= 1;
+    }
+
     pub(crate) fn subshell_body(&mut self) -> Node {
+        if !self.enter() {
+            return Node::Subshell(Box::new(Node::List(Vec::new())));
+        }
         let body = self.list();
+        self.leave();
         self.expect(Tk::RParen, Ctx::Normal);
         self.trailing_redirects();
         Node::Subshell(Box::new(Node::List(body)))
@@ -15,7 +35,11 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn brace_group(&mut self) -> (Node, Vec<Node>) {
         self.lx.next(Ctx::CommandStart);
+        if !self.enter() {
+            return (Node::Brace(Box::new(Node::List(Vec::new()))), Vec::new());
+        }
         let body = self.list();
+        self.leave();
         self.expect(Tk::RBrace, Ctx::Normal);
         self.trailing_redirects();
         (Node::Brace(Box::new(Node::List(body.clone()))), body)
@@ -23,6 +47,9 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn if_clause(&mut self) -> Node {
         self.lx.next(Ctx::CommandStart);
+        if !self.enter() {
+            return Node::List(Vec::new());
+        }
         let mut branches: Vec<(Node, Node)> = Vec::new();
         loop {
             let clause = Node::List(self.list());
@@ -43,6 +70,7 @@ impl<'a> Parser<'a> {
             self.skip_semi();
         }
         self.expect(Tk::Fi, Ctx::CommandStart);
+        self.leave();
         self.trailing_redirects();
         let mut node = None;
         for (clause, then) in branches.into_iter().rev() {
@@ -63,7 +91,11 @@ impl<'a> Parser<'a> {
         if !self.accept(Tk::Do, Ctx::CommandStart) {
             self.errors = true;
         }
+        if !self.enter() {
+            return Node::List(Vec::new());
+        }
         let body = self.list();
+        self.leave();
         self.skip_semi();
         self.expect(Tk::Done, Ctx::CommandStart);
         self.trailing_redirects();
@@ -141,6 +173,9 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn while_clause(&mut self) -> Node {
         self.lx.next(Ctx::CommandStart);
+        if !self.enter() {
+            return Node::List(Vec::new());
+        }
         let clause = Node::List(self.list());
         self.skip_semi();
         if !self.accept(Tk::Do, Ctx::CommandStart) {
@@ -149,6 +184,7 @@ impl<'a> Parser<'a> {
         let body = Node::List(self.list());
         self.skip_semi();
         self.expect(Tk::Done, Ctx::CommandStart);
+        self.leave();
         self.trailing_redirects();
         Node::While { clause: Box::new(clause), body: Box::new(body) }
     }
@@ -162,6 +198,9 @@ impl<'a> Parser<'a> {
             self.errors = true;
         }
         self.skip_newlines(Ctx::CommandStart);
+        if !self.enter() {
+            return Node::List(Vec::new());
+        }
         let mut items = Vec::new();
         let mut t = self.peek(Ctx::CommandStart);
         while t != Tk::Esac && t != Tk::Eof {
@@ -179,6 +218,7 @@ impl<'a> Parser<'a> {
             self.skip_newlines(Ctx::CommandStart);
             t = self.peek(Ctx::CommandStart);
         }
+        self.leave();
         self.expect(Tk::Esac, Ctx::CommandStart);
         self.trailing_redirects();
         Node::Case { word, items }

@@ -56,6 +56,8 @@ pub(crate) struct Parser<'a> {
     pub lx: Lexer<'a>,
     pub errors: bool,
     pub pending_redirects: Vec<Redirect>,
+    /// Compound commands open in this region (`syntaxDepth`).
+    pub syntax: usize,
 }
 
 /// Parses `[start, end)` of `src`: positions in the tree index `src` itself.
@@ -65,7 +67,7 @@ pub fn parse_region(src: &str, start: usize, end: usize, depth: usize) -> Script
         sc.pos = src.find('\n').map_or(end, |n| n + 1);
     }
     let lx = Lexer { sc, pending: Vec::new(), bodies: HashMap::new(), next_heredoc: 0, peeked: None, current: Tk::Eof };
-    let mut p = Parser { lx, errors: false, pending_redirects: Vec::new() };
+    let mut p = Parser { lx, errors: false, pending_redirects: Vec::new(), syntax: 0 };
     let mut commands = p.list();
     let t = p.lx.peek(Ctx::CommandStart).kind;
     if t != Tk::Eof {
@@ -79,7 +81,7 @@ pub fn parse_region(src: &str, start: usize, end: usize, depth: usize) -> Script
 }
 
 pub fn parse(src: &str) -> Script {
-    parse_region(src, 0, src.len(), 0)
+    crate::shell_lexer::budgeted(src, || parse_region(src, 0, src.len(), 0))
 }
 
 pub(crate) fn fill_redirects(rs: &mut [Redirect], bodies: &HashMap<usize, String>) {
@@ -268,7 +270,15 @@ impl<'a> Parser<'a> {
         Some(Node::Pipeline(commands))
     }
 
+    /// Every recursion of the grammar passes here: past the levels the stack holds, the parse stops.
     pub(crate) fn command(&mut self) -> Option<Node> {
+        let open = crate::shell_lexer::open_level();
+        let node = if open { self.command_at() } else { None };
+        crate::shell_lexer::close_level();
+        node
+    }
+
+    fn command_at(&mut self) -> Option<Node> {
         match self.peek(Ctx::CommandStart) {
             Tk::LParen => {
                 self.lx.next(Ctx::CommandStart);

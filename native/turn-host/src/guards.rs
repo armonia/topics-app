@@ -6,10 +6,16 @@
 //!
 //! Messages are byte for byte the server's: the model reads them.
 
+use crate::js_text::{js_len, words};
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+
+/// Stack of the thread the gate runs on. The parser and the walk recurse once
+/// per nesting level, up to `MAX_OPEN` levels: 32 MiB held them in a debug
+/// build, and only the pages touched are ever committed.
+pub const GATE_STACK: usize = 256 << 20;
 
 const KILLERS: &[&str] = &["pkill", "pgrep", "killall"];
 const WRAPPERS: &[&str] = &["sudo", "doas", "env", "xargs", "timeout", "nice", "nohup", "command", "exec", "time", "setsid"];
@@ -24,7 +30,7 @@ fn arg_opts(name: &str) -> &'static str {
 
 fn tokenize(segment: &str) -> Vec<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| Regex::new(r#""((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)"#).unwrap());
+    let re = RE.get_or_init(|| crate::js_text::regex(r#""((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)"#));
     re.captures_iter(segment)
         .map(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string()).unwrap_or_default())
         .collect()
@@ -36,7 +42,7 @@ fn base_name(w: &str) -> &str {
 
 fn check_segment(segment: &str) -> Option<String> {
     static ASSIGN: OnceLock<Regex> = OnceLock::new();
-    let assign = ASSIGN.get_or_init(|| Regex::new(r"^\w+=").unwrap());
+    let assign = ASSIGN.get_or_init(|| crate::js_text::regex(r"^\w+="));
     let words = tokenize(segment);
     let mut i = 0;
     while i < words.len()
@@ -57,14 +63,15 @@ fn check_segment(segment: &str) -> Option<String> {
         let w = &words[j];
         if w == "--" {
             pattern_seen = true;
-        } else if w.starts_with('-') && w.chars().count() > 1 {
+        } else if w.starts_with('-') && js_len(w) > 1 {
             if pattern_seen {
                 return Some(format!("{name}: option {w} after the pattern"));
             }
             // A letter that takes an argument consumes the rest of the cluster, or the next word when it ends it.
-            let letters: Vec<char> = w.chars().skip(1).collect();
-            if let Some(k) = letters.iter().position(|c| with_arg.contains(*c)) {
-                if k == letters.len() - 1 {
+            // The server compares a code point index with a UTF-16 length: an astral letter shifts them apart.
+            let letters = &w[1..];
+            if let Some(k) = letters.chars().position(|c| with_arg.contains(c)) {
+                if k + 1 == js_len(letters) {
                     j += 1;
                 }
             }
@@ -103,7 +110,7 @@ fn destructive() -> &'static [(Regex, &'static str)] {
             (r">\s*/dev/(sd|disk)", "scrittura su un device"),
         ]
         .into_iter()
-        .map(|(re, what)| (Regex::new(&re.replace(r"\b", r"(?-u:\b)")).unwrap(), what))
+        .map(|(re, what)| (crate::js_text::regex(re), what))
         .collect()
     })
 }
@@ -146,7 +153,14 @@ impl ServerScope {
     /// The verdict on a `bash` call, off the reactor: the gate may ask git about the checkout and follows symlinks on disk.
     pub fn bash(&self, input: &serde_json::Value, autonomy: &str, cwd: PathBuf, created: &HashSet<PathBuf>) -> tokio::task::JoinHandle<Option<String>> {
         let (command, level, owned, server) = (input["command"].as_str().unwrap_or("").to_string(), autonomy.to_string(), created.clone(), self.clone());
-        tokio::task::spawn_blocking(move || bash_refusal(&command, &level, &server.scope(&cwd, &owned)))
+        tokio::task::spawn_blocking(move || {
+            // The parser recurses once per nesting level: a blocking thread's 2 MiB is not enough for 256 of them.
+            let gate = std::thread::Builder::new().stack_size(GATE_STACK).spawn(move || bash_refusal(&command, &level, &server.scope(&cwd, &owned)));
+            match gate.map(|g| g.join()) {
+                Ok(Ok(verdict)) => verdict,
+                _ => Some(format!("Comando bloccato ({}): {AUTONOMY_REFUSAL}", crate::rm_guard::REASON_UNPARSED)),
+            }
+        })
     }
 
     pub fn scope<'a>(&'a self, cwd: &'a Path, created: &'a HashSet<PathBuf>) -> Scope<'a> {
@@ -205,19 +219,16 @@ pub fn record_created(created: &mut HashSet<PathBuf>, tool: &str, input: &serde_
 pub fn paths_created_by(command: &str, cwd: &str) -> Vec<PathBuf> {
     static MKDIR: OnceLock<Regex> = OnceLock::new();
     static WORKTREE: OnceLock<Regex> = OnceLock::new();
-    let mkdir = MKDIR.get_or_init(|| Regex::new(r"(?-u:\b)mkdir(?-u:\b)([^;&|\n]*)").unwrap());
-    let worktree = WORKTREE.get_or_init(|| Regex::new(r"(?-u:\b)git\s+worktree\s+add\s+([^;&|\n]*)").unwrap());
+    let mkdir = MKDIR.get_or_init(|| crate::js_text::regex(r"\bmkdir\b([^;&|\n]*)"));
+    let worktree = WORKTREE.get_or_init(|| crate::js_text::regex(r"\bgit\s+worktree\s+add\s+([^;&|\n]*)"));
     let abs = |a: &str| PathBuf::from(crate::js_path::resolve(cwd, a));
     let mut found = Vec::new();
     for m in mkdir.captures_iter(command) {
-        found.extend(m[1].split_whitespace().filter(|a| !a.starts_with('-')).map(abs));
+        found.extend(words(&m[1]).filter(|a| !a.starts_with('-')).map(abs));
     }
     for m in worktree.captures_iter(command) {
-        // An empty argument list still names "" (the cwd), as `split(/\s+/)` does on the server.
-        let words: Vec<&str> = m[1].split_whitespace().collect();
-        if words.is_empty() {
-            found.push(abs(""));
-        } else if let Some(p) = words.into_iter().find(|a| !a.starts_with('-')) {
+        // An empty argument list yields "", which the server skips as falsy: no path, never the cwd.
+        if let Some(p) = words(&m[1]).find(|a| !a.starts_with('-')) {
             found.push(abs(p));
         }
     }

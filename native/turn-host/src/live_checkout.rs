@@ -30,7 +30,7 @@ fn git(dir: &str, args: &[&str]) -> Option<String> {
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(pattern).unwrap())
+    cell.get_or_init(|| crate::js_text::regex(pattern))
 }
 
 fn is_absolute(p: &str) -> bool {
@@ -46,9 +46,10 @@ fn join(base: &str, rel: &str) -> String {
     }
 }
 
+/// `/^(['"])(.*)\1$/`: its `.` stops at a line terminator, and then the quotes stay.
 fn unquote(t: &str) -> String {
     for q in ['\'', '"'] {
-        if t.len() >= 2 && t.starts_with(q) && t.ends_with(q) {
+        if t.len() >= 2 && t.starts_with(q) && t.ends_with(q) && !t.contains(crate::js_text::is_js_line_terminator) {
             return t[1..t.len() - 1].to_string();
         }
     }
@@ -161,7 +162,7 @@ fn strip_heredocs(command: &str) -> String {
 /// The main working tree at `dir`, when it is `only_root`.
 fn live_top(dir: &str, only_root: &str) -> Option<String> {
     let out = git(dir, &["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"])?;
-    let lines: Vec<&str> = out.split('\n').map(|l| l.trim()).collect();
+    let lines: Vec<&str> = out.split('\n').map(crate::js_text::trim).collect();
     let (git_dir, common, top) = (lines.first()?, lines.get(1)?, lines.get(2)?);
     if git_dir.is_empty() || common.is_empty() || git_dir != common {
         return None;
@@ -192,14 +193,15 @@ pub fn refusal(command: &str, cwd: &Path, root: &str) -> Option<String> {
     let mut exported = false;
     let stripped = strip_heredocs(command);
     for segment in re(&SEGMENTS, r"&&|\|\||;|\||\n").split(&stripped) {
-        let tokens: Vec<String> = re(&TOKENS, r#""[^"]*"|'[^']*'|\S+"#).find_iter(segment.trim()).map(|m| unquote(m.as_str())).collect();
+        let tokens: Vec<String> = re(&TOKENS, r#""[^"]*"|'[^']*'|\S+"#).find_iter(crate::js_text::trim(segment)).map(|m| unquote(m.as_str())).collect();
         if tokens.first().map(String::as_str) == Some("cd") {
-            if let Some(t) = tokens.get(1) {
+            if let Some(t) = tokens.get(1).filter(|t| !t.is_empty()) {
                 dir = join(&dir, &expand_home(t));
                 continue;
             }
         }
-        let index_var = |t: &String| t.starts_with("GIT_INDEX_FILE=") && t.len() > "GIT_INDEX_FILE=".len();
+        // `/^GIT_INDEX_FILE=./`: a value that starts with a line terminator does not count.
+        let index_var = |t: &String| t.strip_prefix("GIT_INDEX_FILE=").and_then(|v| v.chars().next()).is_some_and(|c| !crate::js_text::is_js_line_terminator(c));
         if tokens.first().map(String::as_str) == Some("export") && tokens.iter().any(index_var) {
             exported = true;
         }
