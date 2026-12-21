@@ -175,7 +175,8 @@ test.describe("perf: app a riposo", () => {
   // (`TOPICS_BUDGET_PROFILE=limited`) judges against a looser one because the
   // same work takes longer wall time under a fixed CPU quota.
   test("chat aperta e ferma: il main thread non consuma CPU", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "CDP Performance metrics exist only in chromium");
+    // CDP Performance metrics exist only in chromium: other engines have nothing to read.
+    if (browserName !== "chromium") return;
     test.info().annotations.push({ type: "spec", description: "IDLE-05" });
     await goToApp(page);
     await openTestChat(page);
