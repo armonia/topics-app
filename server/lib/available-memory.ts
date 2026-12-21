@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
+import { runBounded } from "./bounded-spawn";
 
 const MB = 1024 * 1024;
 
@@ -139,6 +140,21 @@ export function readAvailableMemoryMb(deps: AvailableMemoryDeps = realDeps()): n
     }
   } catch { /* an unreadable source is "not reported" */ }
   return null;
+}
+
+/**
+ * `readAvailableMemoryMb` for a request path: on macOS `vm_stat` runs off the loop with a 2 s deadline,
+ * so a saturated Mac (20/12/2026) cannot stop every other request behind it. A `vm_stat` that does not
+ * answer reads as "not reported", and the skip is logged. Other platforms read files, which cost no process.
+ */
+export async function readAvailableMemoryMbOffLoop(): Promise<number | null> {
+  const deps = realDeps();
+  if (deps.platform !== "darwin") return readAvailableMemoryMb(deps);
+  try {
+    const r = await runBounded(["vm_stat"], { stdout: "pipe", stderr: "pipe", timeoutMs: 2_000 });
+    if (r.timedOut) console.warn("[available-memory] vm_stat skipped: no answer within 2 s");
+    return r.exitCode === 0 ? parseVmStat(r.stdout) : null;
+  } catch { return null; }
 }
 
 function realDeps(): AvailableMemoryDeps {

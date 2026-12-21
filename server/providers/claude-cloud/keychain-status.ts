@@ -1,4 +1,5 @@
-import { cloudConfigDirs, pickDirLogin } from "./creds";
+import { cloudConfigDirs, pickDirLoginAsync } from "./creds";
+import { runBounded } from "../../lib/bounded-spawn";
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 
 // Opened once: a dlopen per read leaks a few MB a day while the cloud stays off.
@@ -41,20 +42,39 @@ export function defaultKeychainUnlocked(): boolean | null {
   }
 }
 
+export interface CloudProbeResult {
+  present: boolean;
+  locked: boolean;
+  /** The command did not answer in time: the beat skipped this reading (and the gate says so in the log). */
+  skipped?: "timeout";
+}
+
+/** Deadline of the heartbeat's Keychain question. */
+export const CLOUD_PROBE_TIMEOUT_MS = 5_000;
+
+export interface CloudProbeDeps {
+  unlocked?: () => boolean | null;
+  /** The system command runner; injectable so a test can stand in a command that never answers. */
+  run?: typeof runBounded;
+  timeoutMs?: number;
+}
+
 /**
- * Is the cloud reachable from this machine? Claude Code's own login in the Keychain, the
- * same credential `claude --cloud` uses. `TOPICS_CLAUDE_CLOUD=0` switches it off.
+ * The heartbeat's version of the cloud credential read: the same answers as the boot read
+ * (`keychain-boot-probe.ts`), but the `security` command runs asynchronously with a deadline, so a
+ * saturated machine (20/12/2026: load 153 on 12 cores) cannot stop the server's loop. A command
+ * that does not answer in time gives `skipped: "timeout"`, never a wait.
  */
-export function cloudCredentialsPresent(): boolean { return cloudCredentialsProbe().present; }
-/** The same read, plus `locked`: any Keychain answer that is neither found nor "item not found" (44), so the heartbeat backs off. */
-export function cloudCredentialsProbe(unlocked: () => boolean | null = defaultKeychainUnlocked): { present: boolean; locked: boolean } {
-  const no = { present: false, locked: false };
+export async function cloudCredentialsProbeAsync(deps: CloudProbeDeps = {}): Promise<CloudProbeResult> {
+  const no: CloudProbeResult = { present: false, locked: false };
   if (process.env.TOPICS_CLAUDE_CLOUD === "0") return no;
-  if (cloudConfigDirs().length > 0) return { present: pickDirLogin(cloudConfigDirs()) !== null, locked: false };
+  const dirs = cloudConfigDirs();
+  if (dirs.length > 0) return { present: (await pickDirLoginAsync(dirs)) !== null, locked: false };
   if (process.platform !== "darwin" || process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return no;
   // A locked Keychain is seen without `security`, which would open the password dialog: no call, retry next beat.
-  if (unlocked() === false) return no;
-  // One synchronous call with a timeout: at boot, then at most once per heartbeat while the cloud is off.
-  const probe = Bun.spawnSync(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeout: 5_000 });
-  return { present: probe.exitCode === 0, locked: probe.exitCode !== 0 && probe.exitCode !== 44 };
+  if ((deps.unlocked ?? defaultKeychainUnlocked)() === false) return no;
+  const run = deps.run ?? runBounded;
+  const r = await run(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeoutMs: deps.timeoutMs ?? CLOUD_PROBE_TIMEOUT_MS });
+  if (r.timedOut) return { present: false, locked: false, skipped: "timeout" };
+  return { present: r.exitCode === 0, locked: r.exitCode !== 0 && r.exitCode !== 44 };
 }
