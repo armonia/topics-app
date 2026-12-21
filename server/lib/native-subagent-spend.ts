@@ -51,7 +51,14 @@ export function capsFilePath(): string {
 function fileCaps(): Partial<Record<CapKey, number>> {
   const path = capsFilePath();
   let mtimeMs: number;
-  try { mtimeMs = statSync(path).mtimeMs; } catch { capsCache = null; return {}; }
+  try { mtimeMs = statSync(path).mtimeMs; } catch (err) {
+    capsCache = null;
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT" && warnedPath !== `${path}:stat`) {
+      warnedPath = `${path}:stat`;
+      console.warn(`[subagent-caps] ${path} ignored: ${(err as Error).message}`);
+    }
+    return {};
+  }
   if (capsCache && capsCache.path === path && capsCache.mtimeMs === mtimeMs) return capsCache.caps;
   const caps: Partial<Record<CapKey, number>> = {};
   try {
