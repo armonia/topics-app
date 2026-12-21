@@ -358,13 +358,13 @@ function QuestionsForm({
         const qIdx = questions.indexOf(q);
         const inputType = q.multiSelect ? 'checkbox' : 'radio';
         return (
-        <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5">
+        <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5 min-w-0 max-w-full">
           {/* Type scale: the question and its options are the CHAT's content —
               something to read and act on — so they sit at the message body
               size (13px, see MessageBubble), not at the 10-11px log chrome the
               surrounding tool row uses. Only the eyebrow/header/hint stay
               small, because those are labels about the content, not content. */}
-          <legend className="text-prose leading-snug font-medium text-app-text">
+          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-prose leading-snug font-medium text-app-text">
             {/* Una domanda su più righe è una domanda più il suo CONTESTO: il
                 permesso mette sotto al nome dello strumento gli argomenti con
                 cui verrebbe eseguito. Renderizzate di fila collasserebbero in
@@ -399,7 +399,7 @@ function QuestionsForm({
                 if (showRec) already = true;
                 return (
               <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`}>
-              <label className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+              <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
                 <input
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -455,7 +455,7 @@ function QuestionsForm({
                 ragione per cui il composer non accetta prosa su questa domanda
                 (`answerFromText`): qui la si prende premendo. */}
             {!isPlanApprovalSchema({ kind: 'questions', questions: [q] }) && (
-            <label className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+            <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
               <input
                 type={inputType}
                 name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
