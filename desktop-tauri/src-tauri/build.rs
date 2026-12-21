@@ -16,7 +16,7 @@ mod sidecar_fingerprint {
 /// The sidecars declared in tauri.conf.json `bundle.externalBin`, by base name.
 /// `tests/unit/nsis-sidecar-hooks.test.ts` fails when this list, the installer
 /// hooks and the Tauri config drift apart.
-const SIDECARS: &[&str] = &["topics-server", "pty-bridge", "webrtc-bridge"];
+const SIDECARS: &[&str] = &["topics-server", "pty-bridge", "webrtc-bridge", "turn-host"];
 
 fn main() {
     emit_sidecar_fingerprints();

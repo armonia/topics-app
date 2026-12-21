@@ -10,13 +10,20 @@ name = "turn-host"
 path = "src/main.rs"
 
 [dependencies]
-libc = "0.2"
 base64 = "0.22"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 futures-util = "0.3.34"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1.55.0", features = ["rt", "macros", "io-util", "io-std", "sync", "time", "net", "process"] }
+
+# Signals to process groups (src/platform.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Job objects: a Windows command tree dies whole (src/platform.rs). The version tokio already pulls in.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
 
 [profile.release]
 opt-level = "s"

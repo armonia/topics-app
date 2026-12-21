@@ -26,14 +26,14 @@ RUST_IMAGE="rust:1.90-trixie"
 WIN_TARGET="x86_64-pc-windows-gnu"
 FAILED=0
 
-# tauri.conf dichiara tre sidecar in `bundle.externalBin`, e tauri-build pretende
+# tauri.conf dichiara quattro sidecar in `bundle.externalBin`, e tauri-build pretende
 # di trovarli col suffisso della tripla di destinazione: senza, il build script
 # muore con «resource path doesn't exist» PRIMA di compilare una sola riga di
 # Rust. In CI li costruisce il workflow; qui non servono, perche questo e un
 # cancello di COMPILAZIONE e non produce un bundle. Quindi si mettono dei
 # segnaposto vuoti e si tolgono all'uscita. Un binario finto non finisce da
 # nessuna parte, perche `cargo check` non linka e non impacchetta.
-SIDECARS="topics-server pty-bridge webrtc-bridge"
+SIDECARS="topics-server pty-bridge webrtc-bridge turn-host"
 BIN_DIR="$ROOT/desktop-tauri/src-tauri/binaries"
 STAGED=""
 

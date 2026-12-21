@@ -18,7 +18,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { getAiBridgeClient, type SpawnOpts } from "../../lib/ai-bridge-client";
 import { BridgeSpawnRefused } from "../../lib/ai-bridge-errors";
@@ -61,15 +61,32 @@ export function hostPool(env: Record<string, string | undefined> = process.env):
   return { key: POOL_KEY, max, lifetime: Number(env.TOPICS_TURN_HOST_POOL_LIFETIME) || 40 };
 }
 
+/** What `turnHostBinary` reads from the machine, injected by the tests. */
+export interface TurnHostLookup {
+  /** The running executable: the compiled `topics-server` in an install, Bun in a checkout. */
+  execPath?: string;
+  platform?: NodeJS.Platform;
+  exists?: (path: string) => boolean;
+}
+
 /**
- * The turn host's binary (cards 735db2e7, 7e654d95): `TOPICS_TURN_HOST_BIN`, or
- * the release build next to the sources. It runs every tool the provider
- * offers: the coding tools, and through the server the MCP calls
+ * The turn host's binary (cards 735db2e7, 7e654d95). It runs every tool the
+ * provider offers: the coding tools, and through the server the MCP calls
  * (`/api/mcp/call`), the Topics tools (`/api/topics-tools/call`) and `skill`
- * (`/api/skills/load`).
+ * (`/api/skills/load`). In order:
+ *  1. `TOPICS_TURN_HOST_BIN`, an explicit choice (as `TOPICS_WEBRTC_BRIDGE_BIN`);
+ *  2. `turn-host` beside the running executable: in an install the shell ships
+ *     it as a sidecar next to `topics-server` (`externalBin`), where no source
+ *     tree exists. In a checkout the executable is Bun and nothing sits there;
+ *  3. the release build next to the sources.
+ * Windows names carry `.exe`, without it the file is never found.
  */
-export function turnHostBinary(env: Record<string, string | undefined> = process.env): string {
-  return env.TOPICS_TURN_HOST_BIN || join(import.meta.dir, "../../../native/turn-host/target/release/turn-host");
+export function turnHostBinary(env: Record<string, string | undefined> = process.env, lookup: TurnHostLookup = {}): string {
+  if (env.TOPICS_TURN_HOST_BIN) return env.TOPICS_TURN_HOST_BIN;
+  const name = (lookup.platform ?? process.platform) === "win32" ? "turn-host.exe" : "turn-host";
+  const beside = join(dirname(lookup.execPath ?? process.execPath), name);
+  if ((lookup.exists ?? existsSync)(beside)) return beside;
+  return join(import.meta.dir, "../../../native/turn-host/target/release", name);
 }
 
 /**

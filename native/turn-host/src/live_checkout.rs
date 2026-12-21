@@ -57,7 +57,7 @@ fn unquote(t: &str) -> String {
 
 fn expand_home(p: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let home = std::env::var("HOME").unwrap_or_else(|_| "~".into());
+    let home = crate::platform::home_var().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|| "~".into());
     match re(&RE, r"^(~|\$HOME|\$\{HOME\})($|[\\/])").captures(p) {
         Some(c) => format!("{home}{}", &p[c.get(1).unwrap().end()..]),
         None => p.to_string(),
@@ -166,7 +166,19 @@ fn live_top(dir: &str, only_root: &str) -> Option<String> {
     if git_dir.is_empty() || common.is_empty() || git_dir != common {
         return None;
     }
-    (*top == only_root.trim_end_matches(['/', '\\'])).then(|| top.to_string())
+    same_dir(top, only_root).then(|| top.to_string())
+}
+
+/// Git's spelling of a top level against the server's. On Windows git prints
+/// `C:/a/b` while the server and `canonicalize` say `C:\a\b` or `\\?\C:\a\b`, and
+/// the file system ignores case: compared as is, the guard never matched there.
+fn same_dir(top: &str, root: &str) -> bool {
+    let root = root.trim_end_matches(['/', '\\']);
+    if cfg!(windows) {
+        let fold = |p: &str| p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/").trim_end_matches('/').to_lowercase();
+        return fold(top) == fold(root);
+    }
+    top == root
 }
 
 const MOVES_HEAD: &str = "Refused: this is a live checkout, and a board agent never changes its branch. Work in your own worktree (the working directory you were started in) and commit there.";

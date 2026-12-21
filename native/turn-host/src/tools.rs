@@ -111,6 +111,10 @@ fn safe_path(workspace: &Path, p: &str) -> Result<PathBuf, String> {
 }
 
 fn scratch_roots() -> Vec<PathBuf> {
+    // Windows has no /tmp and rarely a TMPDIR: its scratch dir is TMP or TEMP, which `temp_dir` reads.
+    if cfg!(windows) {
+        return vec![normalize(&std::env::temp_dir())];
+    }
     let tmp = std::env::var_os("TMPDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
     vec![normalize(&tmp), PathBuf::from("/tmp")]
 }

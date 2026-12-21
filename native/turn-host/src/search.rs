@@ -37,6 +37,32 @@ const FOLD_CASE: bool = cfg!(target_os = "macos") || cfg!(target_os = "windows")
 // ---------------------------------------------------------------- paths
 
 /// `path.resolve` on an absolute path: lexical, `..` folds, no trailing slash.
+/// On Windows the drive stays and the separator is `/`, as every comparison here
+/// splits on `/`: with `\\` joins and no drive, no protected area ever matched.
+#[cfg(windows)]
+fn lexical(p: &Path) -> PathBuf {
+    let mut prefix = String::new();
+    let mut parts: Vec<String> = Vec::new();
+    for c in p.components() {
+        match c {
+            // `\\?\C:` (what canonicalize returns) and `C:` are the same drive.
+            Component::Prefix(px) => {
+                prefix = match px.kind() {
+                    std::path::Prefix::Disk(d) | std::path::Prefix::VerbatimDisk(d) => format!("{}:", (d as char).to_ascii_uppercase()),
+                    _ => px.as_os_str().to_string_lossy().into_owned(),
+                }
+            }
+            Component::ParentDir => {
+                parts.pop();
+            }
+            Component::Normal(n) => parts.push(n.to_string_lossy().into_owned()),
+            _ => {}
+        }
+    }
+    PathBuf::from(format!("{prefix}/{}", parts.join("/")))
+}
+
+#[cfg(not(windows))]
 fn lexical(p: &Path) -> PathBuf {
     let mut out = PathBuf::from("/");
     for c in p.components() {
@@ -543,7 +569,7 @@ pub fn glob(input: &Value, workspace: &Path, home: &Path, abort: &watch::Receive
     }
 }
 
-/// The `grep` tool: `/usr/bin/grep -rn` from the checked root, with other apps' data excluded.
+/// The `grep` tool: the system grep (`platform::grep_program`) `-rn` from the checked root, with other apps' data excluded.
 pub async fn grep(input: &Value, workspace: &Path, home: &Path, abort: watch::Receiver<Option<String>>) -> Out {
     let named = match named_root(input, workspace) {
         Ok(r) => r,
@@ -553,7 +579,7 @@ pub async fn grep(input: &Value, workspace: &Path, home: &Path, abort: watch::Re
         SearchRoot::Ok { root, home } => (root, home),
         SearchRoot::Refused { reason, .. } => return err(reason),
     };
-    let mut args: Vec<String> = vec!["/usr/bin/grep".into(), "-rn".into(), "--color=never".into()];
+    let mut args: Vec<String> = vec![crate::platform::grep_program().to_string_lossy().into_owned(), "-rn".into(), "--color=never".into()];
     if let Some(g) = given(&input["glob"]) {
         args.push(format!("--include={g}"));
     }

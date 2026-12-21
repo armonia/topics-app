@@ -143,6 +143,15 @@ cmd_build() {
     [ -e "$STATE/$rel" ] && [ ! -e "$d/$rel" ] && mkdir -p "$(dirname "$d/$rel")" && cp -cR "$STATE/$rel" "$d/$rel"
   done
 
+  # The Rust turn host, built from THIS tree's sources before the folder goes read-only:
+  # native turns run only there (scripts/ensure-turn-host.sh). Every release shares one
+  # cargo target dir, so the dependencies compile once. A release whose native turns
+  # could not run is not a release: `current` stays where it is.
+  if [ -f "$d/scripts/ensure-turn-host.sh" ]; then
+    TOPICS_TURN_HOST_TARGET_DIR="$RELEASES/.turn-host-target" /bin/bash "$d/scripts/ensure-turn-host.sh" "$d" >>"$LOG" 2>&1 \
+      || fail "turn host non costruito (dettagli in $LOG)"
+  fi
+
   # Boot smoke: the release's own isolated test server must come up and serve its bundle.
   if [ "${RELEASE_SMOKE:-1}" = 1 ]; then
     smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
