@@ -2279,6 +2279,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // must not reuse (or archive) the empty one being split. Both stay
       // registered as empty new chats while the split is on screen.
       if (opts?.companion) {
+        for (const id of projectNewChatIds()) if (projectNewChatPath(id) === projectPath) forgetProjectNewChat(id);
         const companion = await createTopic({ name: 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
         if (companion) registerProjectNewChat(companion.id, projectPath);
         if (companion) setPendingProjectFocus({ projectPath, topicId: companion.id, targetGroupId: targetGroupId || undefined });
