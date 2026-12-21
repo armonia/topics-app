@@ -23160,6 +23160,114 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50762866102",
       "shard": "6",
       "at": "2026-12-21T09:01:30.652Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "8",
+      "at": "2026-12-21T09:04:33.555Z"
+    },
+    {
+      "file": "turn-error-rendering.spec.ts",
+      "title": "turno morto sotto un tool: il verdetto si vede, e il lavoro sotto resta",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('[data-testid=\"message-content-assistant\"]').last()\nExpected substring: \"Lo mando in background\"\nReceived string:    \"↻Il server si è riavviato e ha ripreso da solo: questa è la risposta rifatta.ok\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"message-content-assistant\"]').last()\n    14 × locator resolved to <div data-testid=\"message-content-assistant\">…</div>\n       - unexpected value \"↻Il server si è riavviato e ha ripreso da solo: questa è la risposta…",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "8",
+      "at": "2026-12-21T09:04:33.555Z"
+    },
+    {
+      "file": "chat-fork-new-chat.spec.ts",
+      "title": "a chat ending on a background notice: the item is on the answer, and the branch has no notice",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "8",
+      "at": "2026-12-21T09:04:33.555Z"
+    },
+    {
+      "file": "chat-scroll-down-jitter.spec.ts",
+      "title": "a short scroll up and back down near the bottom",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 120000ms exceeded.",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "8",
+      "at": "2026-12-21T09:04:33.555Z"
+    },
+    {
+      "file": "chat-goal.spec.ts",
+      "title": "la striscia dell'obiettivo si nasconde per chat, resta nascosta al reload e si riapre",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: getByTestId('goal-bar')\nExpected substring: \"Obiettivo da nascondere\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for getByTestId('goal-bar')",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "7",
+      "at": "2026-12-21T09:06:34.241Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"dc38b91e-c17f-4632-8d30-dde035cb0d5d\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797843314904\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "3",
+      "at": "2026-12-21T09:03:41.932Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "1",
+      "at": "2026-12-21T09:10:33.474Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "asker alive: reload, the panel is still there, the answer is the tool's result",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "1",
+      "at": "2026-12-21T09:10:33.474Z"
+    },
+    {
+      "file": "tab-sheet.spec.ts",
+      "title": "a level carries out its command: Layout splits a browser tab, Tab renames a chat",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-layout-menu').getByTestId('tab-sheet-split-right')\n    - locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-sheet-split-right\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py-1.5 text-compact coarse:py-3 coarse:text-body-lg  \">…</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is not stable\n  - retrying click action\n    - waiting for element to be vis…",
+      "sha": "8b90976e302174dd89d6caae0e8b4d8d0ddcaadf",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50762659519",
+      "shard": "6",
+      "at": "2026-12-21T09:10:48.372Z"
     }
   ]
 }
