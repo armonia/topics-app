@@ -1,3 +1,5 @@
+import { branchStatusFromRepo, commitIsAncestor } from "../services/branch-status";
+
 // Review gate helper: may a card whose worktree was released after the land go to review?
 // Yes only when the delivery is already on main AND every worktree still on that
 // branch/commit reads clean (or none is left). Anything unknown answers false.
@@ -26,4 +28,19 @@ export async function releasedDeliverySafe(deps: ReleasedDeliveryDeps): Promise<
     if (!probe.ok || probe.paths.length > 0) return false;
   }
   return true;
+}
+
+/** A commit is in when it is an ancestor of main or of origin/main. */
+export async function commitInMain(repo: string, commit: string): Promise<boolean | null> {
+  if ((await commitIsAncestor(repo, commit)) === true) return true;
+  return commitIsAncestor(repo, commit, "origin/main");
+}
+
+/**
+ * A branch is in when its tip is an ancestor of main or origin/main (the content verdict
+ * can miss a tip equal to main), or when the content verdict says merged.
+ */
+export async function branchInMain(repo: string, branch: string): Promise<boolean> {
+  const ref = `refs/heads/${branch}`;
+  return (await commitInMain(repo, ref)) === true || (await branchStatusFromRepo(repo, branch)) === "merged";
 }
