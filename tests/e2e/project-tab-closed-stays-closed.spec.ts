@@ -58,7 +58,11 @@ test.describe("@project-tab-closed project tab closed by the user", () => {
     expect(await projectPaneIds(request)).toEqual([]);
 
     // A click on the chat in the sidebar reopens the project tab.
-    const row = page.locator('[aria-label="Topics sidebar"]').getByText(topic.name).first();
+    // The project row is folded: its chevron unfolds the chat rows without opening a tab.
+    const sidebar = page.locator('[aria-label="Topics sidebar"]');
+    await sidebar.locator("svg.lucide-chevron-right").first().click();
+    expect(await projectPaneIds(request)).toEqual([]);
+    const row = sidebar.getByText(topic.name).first();
     await expect(row).toBeVisible({ timeout: 10_000 });
     await row.click();
     await expect.poll(() => projectPaneIds(request), { timeout: 10_000 }).toHaveLength(1);
