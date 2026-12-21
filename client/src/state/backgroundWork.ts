@@ -54,14 +54,18 @@ export function composerStopsWork(tasks: ReadonlyArray<BackgroundTaskSummary>): 
   return tasks.length === 0 || tasks.some((t) => t.type !== 'command');
 }
 
+/** Kinds whose Stop is not the composer's: a `run_command`, a sub-agent, and the waits outside the CLI (BGVIS-11). */
+const NOT_STOPPED_BY_COMPOSER = new Set(['command', 'subagent', 'card-wait', 'mail', 'scheduled']);
+
 /**
  * The same rule on the attention state's tasks: the composer's Stop applies
  * when one of them is the CLI's own (not a `run_command`, whose Stop is in the
- * Processes pane). No task, no Stop: unlike the poll's row, an empty task list
- * here means nothing is running.
+ * Processes pane, nor a card, a mail or a scheduled job the chat waits on,
+ * which no Stop of the CLI ends). No task, no Stop: unlike the poll's row, an
+ * empty task list here means nothing is running.
  */
 export function composerStopsTasks(tasks: ReadonlyArray<{ kind: string }>): boolean {
-  return tasks.some((t) => t.kind !== 'command' && t.kind !== 'subagent');
+  return tasks.some((t) => !NOT_STOPPED_BY_COMPOSER.has(t.kind));
 }
 
 /**

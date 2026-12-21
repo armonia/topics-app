@@ -36,6 +36,7 @@ import { startMailInbox } from "../mail/inbox/wiring";
 import { startMailRules } from "../mail/rules/wiring";
 import { startMailWaits } from "../mail/waits/wiring";
 import { recordSubjectNotice } from "../attention/owner-notices";
+import { noteExternalWaitChanged } from "../attention/external-waits";
 import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
 import { type AgentWorktreeDeps } from "../services/worktree-for-agent";
@@ -226,6 +227,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     },
     wakeChat: () => late.mailWakeChat,
     chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    onChanged: (waitId) => ctx.broadcastToAll({ type: "mail-wait:changed", waitId }),
   });
   late.mailWaits = mailWaits;
   // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
@@ -242,12 +244,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
-    onTick: () => { void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error)); },
+    onTick: () => {
+      void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error));
+      // A run started or ended, a next run moved or passed: the chats a kept job comes back to read it again (BGVIS-11).
+      noteExternalWaitChanged();
+    },
   });
   // The registry reports a scheduled command's end; the ones that ended while the server was down close now.
   jobRunner.onEnd((end) => commandAction.ended(end));
   const scheduledJobs = createJobsService(ctx.db, {
-    engine: scheduleEngine, now: scheduleNow,
+    engine: scheduleEngine, now: scheduleNow, onChanged: noteExternalWaitChanged,
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
