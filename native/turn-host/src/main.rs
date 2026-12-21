@@ -1,12 +1,15 @@
 //! Rust turn host (card 735db2e7). Speaks the pool protocol of
 //! `server/providers/native/turn-host.ts`: tagged stdin/stdout lines,
 //! `\x01kill`, `\x01exit <code>`, the journal. Runs TEXT-ONLY turns for real
-//! (credential, streamed answer, abort, kill, steer-left); the tool loop is
-//! not ported, so the server routes only tool-less turns here.
+//! (credential, streamed answer, tool rounds over the file tools, retry, abort,
+//! kill, steer); what the loop does not port is listed in `turn.rs`, and the
+//! server routes here only turns none of it can touch.
 
 mod auth;
+mod retry;
 mod sse;
 mod thinking;
+mod tools;
 mod turn;
 
 use serde_json::Value;
