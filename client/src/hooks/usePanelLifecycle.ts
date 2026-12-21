@@ -2281,6 +2281,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       if (opts?.companion) {
         for (const id of projectNewChatIds()) if (projectNewChatPath(id) === projectPath) forgetProjectNewChat(id);
         const companion = await createTopic({ name: 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
+        if (companion) registerProjectNewChat(companion.id, projectPath);
         if (companion) setPendingProjectFocus({ projectPath, topicId: companion.id, targetGroupId: targetGroupId || undefined });
         return companion;
       }

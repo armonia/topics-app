@@ -11,6 +11,7 @@ import { createPaneId } from '../state/pane/adapters';
 import {
   forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
+import { getProjectSplitMap } from '../state/projectSplitMaps';
 import type { Topic } from '../types';
 import { useRefMirror } from './useRefMirror';
 
@@ -28,7 +29,11 @@ interface Args {
 function viewedProjectNewChat(focused: string | null, active: Record<string, string | null>): string | null {
   for (const id of projectNewChatIds()) {
     const pp = projectNewChatPath(id)!;
-    if (focused === id || (focused === createPaneId('project', pp) && active[pp] === id)) return id;
+    if (focused === id) return id;
+    if (focused !== createPaneId('project', pp)) continue;
+    // While the project window is split, every cell is on screen: a new chat
+    // in one of them is looked at even when the focus sits in another cell.
+    if (active[pp] === id || getProjectSplitMap(pp)) return id;
   }
   return null;
 }
