@@ -23532,6 +23532,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50762870433",
       "shard": "6",
       "at": "2026-12-21T09:13:42.200Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "bbc53c79576a028643f6c3a4cbdbe6c25069ab01",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50769915476",
+      "shard": "2",
+      "at": "2026-12-21T09:48:00.195Z"
+    },
+    {
+      "file": "usability-audit.spec.ts",
+      "title": "user menu, system level and settings levels",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: user-menu @ phone-390x844\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"NOT REACHED settings: appearance: expect(locator).toBeVisible() failed |  | Locator: getByTestId('topics-menu-appearance-menu').locator('button, input, select, [role=menuitem], [role=switch], [role=radio]').first()\",\n+   \"NOT REACHED settings: notifications: locator.click: Timeout 15000ms exceeded. | Call log: |   - waiting for getByTestId('mobile-chrome-profile')\",\n+   \"NOT REACHED settings: view: locator.click: Timeout 15000ms exceeded. | Call log:…",
+      "sha": "bbc53c79576a028643f6c3a4cbdbe6c25069ab01",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50769915476",
+      "shard": "4",
+      "at": "2026-12-21T09:47:55.265Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "bbc53c79576a028643f6c3a4cbdbe6c25069ab01",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50769915476",
+      "shard": "5",
+      "at": "2026-12-21T09:49:44.116Z"
+    },
+    {
+      "file": "dictation-hermetic.spec.ts",
+      "title": "⌘⇧D: il testo trascritto entra nel composer AL CURSORE",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByRole('textbox', { name: /Campo del messaggio|Message input for/ })\nExpected pattern: /git rebase --onto main/i\nReceived string:  \"prima dopo\"\nTimeout: 30000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 30000ms\n  - waiting for getByRole('textbox', { name: /Campo del messaggio|Message input for/ })\n    63 × locator resolved to <textarea rows=\"1\" placeholder=\"Messaggio…\" data-testid=\"chat-message-input\" aria-describedby=\"chat-input-hint\" aria-label=\"Campo del messaggio per dictation-hermetic-1797846082118\" class=\"flex-1 min-…",
+      "sha": "bbc53c79576a028643f6c3a4cbdbe6c25069ab01",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50769915476",
+      "shard": "6",
+      "at": "2026-12-21T09:47:10.782Z"
     }
   ]
 }
