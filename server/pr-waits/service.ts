@@ -101,13 +101,13 @@ export function createPrWaits(options: PrWaitsOptions) {
     if (!REPO.test(input.repo)) throw new PrWaitRefused("'repo' must be owner/name");
     if (!Number.isInteger(input.prNumber) || input.prNumber <= 0) throw new PrWaitRefused("'number' must be a positive integer");
     if (!PR_UNTIL.includes(input.until as PrUntil)) throw new PrWaitRefused(`'until' must be one of ${PR_UNTIL.join(", ")}`);
-    const exp = Date.parse(input.expiresAt);
-    if (!Number.isFinite(exp)) throw new PrWaitRefused("a deadline is required (a valid time)");
-    if (exp <= now().getTime()) throw new PrWaitRefused("the deadline is already past");
-    if (exp - now().getTime() > MAX_WAIT_MS) throw new PrWaitRefused("the deadline is at most 30 days away");
+    const deadlineMs = Date.parse(input.expiresAt);
+    if (!Number.isFinite(deadlineMs)) throw new PrWaitRefused("a deadline is required (a valid time)");
+    if (deadlineMs <= now().getTime()) throw new PrWaitRefused("the deadline is already past");
+    if (deadlineMs - now().getTime() > MAX_WAIT_MS) throw new PrWaitRefused("the deadline is at most 30 days away");
     const id = newId();
     db.query("INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?,?,?,?,?,?,?)")
-      .run(id, input.sessionKey, input.repo, input.prNumber, input.until, new Date(exp).toISOString(), now().toISOString());
+      .run(id, input.sessionKey, input.repo, input.prNumber, input.until, new Date(deadlineMs).toISOString(), now().toISOString());
     changed(id);
     return get(id)!;
   }
