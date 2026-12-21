@@ -1,5 +1,6 @@
 /** THE TWO MAIL-READING TOOLS (track E4 of the mail-for-agents change), out of `tool-catalog.ts` like the wait tools. */
 import { MAIL_WAIT_TOOLS } from "./mail-wait-tools";
+import { PR_WAIT_TOOLS } from "./pr-wait-tools";
 
 const READ_HINTS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } as const;
 
@@ -38,4 +39,4 @@ const MAIL_READ_TOOLS = [
 ] as const;
 
 /** Every mail tool, as the catalog spreads them. */
-export const MAIL_TOOLS = [...MAIL_WAIT_TOOLS, ...MAIL_READ_TOOLS] as const;
+export const MAIL_TOOLS = [...MAIL_WAIT_TOOLS, ...PR_WAIT_TOOLS, ...MAIL_READ_TOOLS] as const;

@@ -79,6 +79,13 @@ export function mailWaitTask(wait: MailWaitRow): TaskInfo {
   return { kind: "mail", label: wait.fromMatch, startedAt: wait.createdAt };
 }
 
+/** The pull request wait fields a `pr` task reads. */
+export interface PrWaitRow { id: string; prNumber: number; createdAt: string }
+
+export function prWaitTask(wait: PrWaitRow): TaskInfo {
+  return { kind: "pr", label: `PR #${wait.prNumber}`, startedAt: wait.createdAt };
+}
+
 /** The job fields a `scheduled` task reads. */
 export interface ScheduledJobRowLite {
   id: string;
@@ -196,6 +203,11 @@ export function readExternalWaits(db: Database, now: Date, deps: ExternalWaitsRe
        LEFT JOIN topics tp ON tp.id = COALESCE(t.assigned_topic_id, t.topic_id)
       WHERE w.status = 'open' AND w.expires_at > ?`, now.toISOString());
   for (const w of waits) add(out, w.session_key, `mail:${w.id}`, mailWaitTask({ id: w.id, fromMatch: w.from_match, createdAt: w.created_at }));
+
+  // A chat waiting for a pull request event (`wait_for_pr`): the wait row is the chat's own session key.
+  const prWaits = rows<{ id: string; session_key: string; pr_number: number; created_at: string }>(db, "pull request waits",
+    "SELECT id, session_key, pr_number, created_at FROM pr_waits WHERE state = 'open' AND expires_at > ?", now.toISOString());
+  for (const w of prWaits) add(out, w.session_key, `pr:${w.id}`, prWaitTask({ id: w.id, prNumber: w.pr_number, createdAt: w.created_at }));
 
   const jobs = rows<{
     id: string; name: string; enabled: number; awaiting_owner: number; next_run_at: string | null; schedule_json: string;

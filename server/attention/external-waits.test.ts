@@ -4,6 +4,7 @@
  * chat's task map at every transition.
  * @covers BGVIS-11
  */
+import { isExternalWaitKind } from "../../shared/attention";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "fs";
@@ -12,7 +13,7 @@ import { freshDb, svc, PID } from "../services/tasks-test-db";
 import { migratedDb } from "../schedule/command-test-support";
 import type { TaskService } from "../services/tasks";
 import {
-  cardWaitTask, configureExternalWaits, externalWaitsOf, mailWaitTask, noteExternalWaitFrame, readExternalWaits, rebuildExternalWaits, refreshExternalWaits,
+  cardWaitTask, configureExternalWaits, externalWaitsOf, mailWaitTask, prWaitTask, noteExternalWaitFrame, readExternalWaits, rebuildExternalWaits, refreshExternalWaits,
   sameExternalWaits, scheduledJobTask, withExternalWaits, type CardWaitRow,
 } from "./external-waits";
 import { configureAttentionStore, countingTasks, getAttention, resetAttentionStore, setBackgroundTasks, subjectsWithExternalWaits, turnEnded, turnStarted, processEnded } from "./store";
@@ -234,6 +235,20 @@ describe("a card in waiting assigned to a topic", () => {
     expect(Object.entries(read).filter(([, t]) => t.kind === "mail").map(([k, t]) => [k, t.label]).sort()).toEqual([["mail:w1", "a@example.com"], ["mail:w2", "b@example.com"]]);
     db.prepare("UPDATE mail_waits SET status = 'matched' WHERE id = 'w1'").run();
     expect(Object.keys(readExternalWaits(db, new Date(clock.t)).get(SK) ?? {}).filter((k) => k.startsWith("mail:"))).toEqual(["mail:w2"]);
+  });
+
+  it("reads an open pr wait as a pending `pr` task of the chat, and drops it once it is no longer open", () => {
+    db.exec(readFileSync(join(import.meta.dir, "../db/migrations/20261221182438-pr-waits.sql"), "utf8"));
+    const insert = db.prepare("INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, state, created_at) VALUES (?, ?, 'o/r', ?, 'merged', ?, ?, ?)");
+    insert.run("p1", SK, 42, "2026-07-20T00:00:00.000Z", "open", AT);
+    insert.run("p2", SK, 43, "2026-07-20T00:00:00.000Z", "matched", AT);
+    insert.run("p3", SK, 44, "2026-07-01T00:00:00.000Z", "open", AT);
+    expect(prWaitTask({ id: "p1", prNumber: 42, createdAt: AT })).toEqual({ kind: "pr", label: "PR #42", startedAt: AT });
+    const read = readExternalWaits(db, new Date(AT)).get(SK) ?? {};
+    expect(Object.entries(read).filter(([, t]) => t.kind === "pr")).toEqual([["pr:p1", { kind: "pr", label: "PR #42", startedAt: AT }]]);
+    expect(isExternalWaitKind("pr")).toBe(true);
+    db.prepare("UPDATE pr_waits SET state = 'cancelled' WHERE id = 'p1'").run();
+    expect(Object.keys(readExternalWaits(db, new Date(AT)).get(SK) ?? {}).filter((k) => k.startsWith("pr:"))).toEqual([]);
   });
 });
 
