@@ -370,9 +370,18 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
       toast.error('Non sono riuscito a cambiare l\'autonomia.');
     }
   }, [isDraftTopic, topic.id, topic.autonomyLevel, toast]);
+  /** Hands the chat back to the default (or sets its own) permission policy; the PATCH respawns the session. */
+  const handlePermissionPolicyChange = useCallback(async (policy: import('../../../../shared/types').PermissionPolicy | null) => {
+    if (isDraftTopic) return;
+    try {
+      await topicsApi.update(topic.id, { permissionPolicy: policy });
+    } catch {
+      toast.error('Non sono riuscito a cambiare i permessi.');
+    }
+  }, [isDraftTopic, topic.id, toast]);
   return {
     fastMode, providerOverride, providerOnly, effort, topicsRouting, autonomy, setAutonomy, isDraftTopic,
     handleTopicsRoutingChange, handleProviderOverrideChange, handleProviderOnlyChange, handleEffortChange,
-    defaultProviderLabel, pinnedModel, toggleFastMode, handleAutonomyChange,
+    defaultProviderLabel, pinnedModel, toggleFastMode, handleAutonomyChange, handlePermissionPolicyChange,
   };
 }

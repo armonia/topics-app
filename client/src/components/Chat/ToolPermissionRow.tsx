@@ -117,6 +117,12 @@ export function ToolPermissionRow({ request, outcome, onDecide, toolCallId }: Pr
         )}
       </div>
 
+      {request.reviewerNote && (
+        <div className="text-compact leading-snug text-app-text-muted" data-testid="tool-permission-reviewer-note">
+          {request.reviewerNote}
+        </div>
+      )}
+
       {error && <div className="rounded px-2 py-1 text-compact text-red-500 bg-red-500/5">{error}</div>}
 
       <div className="flex flex-wrap gap-1.5">

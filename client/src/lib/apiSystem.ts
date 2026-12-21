@@ -297,6 +297,8 @@ export interface AppBehaviorSettings {
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */
   claudeWorktreeHooks: 'off' | 'topics' | null;
+  /** App-wide default permission policy. `null` = `review` (Approve for me). */
+  defaultPermissionPolicy?: import('../../../shared/types').PermissionPolicy | null;
   worktreeQuarantineDays: number | null;
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
@@ -538,7 +540,7 @@ export const projectsApi = {
   },
   async update(
     id: string,
-    patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean },
+    patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; permissionPolicy?: import('../../../shared/types').PermissionPolicy | null; permissionRules?: string | null },
   ): Promise<Project> {
     return request<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
   },
