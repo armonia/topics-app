@@ -310,3 +310,5 @@ test.describe("La riga di chrome subordinata", () => {
     }
   });
 });
+
+// Proof run marker: this line only makes the PR e2e job select this spec.

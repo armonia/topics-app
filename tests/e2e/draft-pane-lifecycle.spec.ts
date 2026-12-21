@@ -207,3 +207,5 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await unmockChatStream(page);
   });
 });
+
+// Proof run marker: this line only makes the PR e2e job select this spec.
