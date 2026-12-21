@@ -18,6 +18,8 @@ import { CODING_TOOLS } from "./tools";
 import { delegationNudgeText } from "../../lib/delegation-policy";
 import { topicsToolNames, topicsToolSpecs } from "./topics-tools";
 import { createMcpRouter } from "../../routes/mcp";
+import { withDeferredMcp } from "./tool-deferral";
+import { applyPromptCache } from "../prompt-cache";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -1795,9 +1797,8 @@ describe("turn host pool protocol, Topics tools", () => {
  * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the Bun
  * builder, so a host that marks elsewhere pays a cache write on every ping. A
  * host spec carries no `cacheMode`: the one-shot mode is the server's own
- * `complete()` and never reaches a host. No MCP tools here: the Bun host defers
- * their schemas behind `tool_search` and the Rust one does not (not ported),
- * which changes the tool list itself, not where the marks go.
+ * `complete()` and never reaches a host. MCP tools and their deferral behind
+ * `tool_search` have their own block below.
  */
 const MARK = { type: "ephemeral", ttl: "1h" };
 
@@ -1898,5 +1899,132 @@ describe("turn host pool protocol, prompt cache", () => {
     const req = fake.requests.filter((r) => r.scen === "cache-usage")[1]!;
     expect(cacheMarks(req.body)).toEqual([["messages[2].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
     expect(ownHeaders(req.rawHeaders)["anthropic-beta"]).toBe("oauth-2025-04-20");
+  }, 40_000);
+});
+
+/**
+ * MCP SCHEMAS DEFERRED (`tool-deferral.ts`). Both hosts send the non-MCP tools,
+ * then the MCP tools the history called and no longer references, then
+ * `tool_search`, then every other MCP tool with `defer_loading: true`, then a
+ * stub for each referenced tool the fleet no longer lists; the tool mark falls
+ * on the last loaded one. A search answers with `tool_reference` blocks only,
+ * and a tool it loads stays deferred in `tools`: the reference in the history
+ * is what loads it, so the prefix never moves. The tool list of each request is
+ * checked twice: readable (name, deferred, mark) and byte for byte against the
+ * Bun builder fed the history that request carried. `TOPICS_TOOL_SEARCH=off`
+ * in the host's environment sends every schema loaded.
+ *
+ * @covers MCPSRV-05
+ */
+describe("turn host pool protocol, MCP schemas deferred behind tool_search", () => {
+  let fake: FakeAnthropic;
+  let mcp: { stop: (force?: boolean) => void; url: string };
+  const ECHO = mcpTool("mcp__srv__echo");
+  const MOUNT = mcpTool("mcp__srv__mount");
+  const WEB_SEARCH = mcpTool("mcp__exa__web_search_exa");
+  const search = (query: string, extra: Record<string, unknown> = {}) => ({ name: "tool_search", input: { query, ...extra } });
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "defer-select": [
+        { tools: [search("select:mcp__srv__echo")] },
+        { tools: [{ name: "mcp__srv__echo", input: { text: "hi" } }] },
+        { text: "echoed" },
+      ],
+      "defer-pinned": [{ text: "pinned" }],
+      "defer-words": [
+        { tools: [search("web search"), search("+srv tool", { max_results: 1 }), search("select:mount,echo"), search("+nothing")] },
+        { text: "searched" },
+      ],
+    });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ result: { content: "echo: hi" } }) });
+    mcp = { stop: (f) => server.stop(f), url: `http://127.0.0.1:${server.port}` };
+  });
+  afterAll(async () => { mcp.stop(true); await fake.close(); });
+
+  type SentTool = { name: string; defer_loading?: boolean; cache_control?: unknown };
+  const listOf = (body: Record<string, unknown>) => (body.tools as SentTool[]).map((t) => [t.name, t.defer_loading === true, t.cache_control ?? null]);
+  /** What the Bun builder sends for these tools and this history, marks included. */
+  const bunTools = (tools: unknown[], messages: unknown) => {
+    const out = withDeferredMcp(structuredClone(tools) as never, messages as AgentMessage[]);
+    applyPromptCache({ tools: out, system: [], messages: [] } as never);
+    return JSON.stringify(out);
+  };
+  const files = FILE_TOOLS.map((t) => [t.name, false, null]);
+  const turn = async (scen: string, spec: Record<string, unknown>, env: Record<string, string> = {}) => {
+    const h = startHost({ fakeApi: fake, env });
+    h.send(`t1\t${JSON.stringify({ v: 1, sessionKey: `topic:${scen}`, model: "claude-sonnet-5-5", tools: FILE_TOOLS, workspace: tmpdir(), server: { baseUrl: mcp.url }, history: [{ role: "user", content: `SCEN:${scen}` }], ...spec })}`);
+    const ev = await finishTurn(h);
+    return { ev, reqs: fake.requests.filter((r) => r.scen === scen) };
+  };
+
+  test("select loads a tool by reference: it stays deferred in tools, the reference rides in the tool_result, and the call goes through", async () => {
+    const all = [...FILE_TOOLS, ECHO, MOUNT];
+    const { ev, reqs } = await turn("defer-select", { mcpTools: [ECHO, MOUNT] });
+    expect(reqs.length).toBe(3);
+    const offered = [...files, ["tool_search", false, MARK], ["mcp__srv__echo", true, null], ["mcp__srv__mount", true, null]];
+    for (const r of reqs) {
+      expect(listOf(r.body)).toEqual(offered);
+      expect(JSON.stringify(r.body.tools)).toBe(bunTools(all, r.body.messages));
+    }
+    const searchTool = (reqs[0]!.body.tools as Array<{ name: string; description: string }>)[3]!;
+    expect(searchTool.description.endsWith("Deferred tools:\nmcp__srv__echo\nmcp__srv__mount")).toBe(true);
+    const id = ((reqs[1]!.body.messages as AgentMessage[])[1]!.content as Array<{ id: string }>)[0]!.id;
+    const reference = { type: "tool_result", tool_use_id: id, content: [{ type: "tool_reference", tool_name: "mcp__srv__echo" }] };
+    expect((reqs[1]!.body.messages as AgentMessage[])[2]!.content).toEqual([{ ...reference, cache_control: MARK }]);
+    expect((reqs[2]!.body.messages as AgentMessage[])[2]!.content).toEqual([reference]);
+    expect(resultsOf(ev).map((r) => [r.r, r.err])).toEqual([["Loaded 1 tool(s): mcp__srv__echo", undefined], ["echo: hi", undefined]]);
+    // The keep-alive's list is the spec's own, and the mark the requests put on `tool_search` is not on it.
+    const end = ev.at(-1)!;
+    const warm = end.warm as { tools: SentTool[] };
+    expect(warm.tools.map((t) => [t.name, t.defer_loading === true])).toEqual([...FILE_TOOLS.map((t) => [t.name, false]), ["mcp__srv__echo", false], ["mcp__srv__mount", false]]);
+    expect(cacheMarks(warm.tools)).toEqual([]);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("echoed");
+  }, 40_000);
+
+  test("a tool the history called and no longer references is sent loaded, a referenced one that left is a stub; off sends every schema loaded", async () => {
+    // A history rebuilt from the DB: the search result came back as text, the call stayed.
+    const history = [
+      { role: "user", content: "earlier" },
+      { role: "assistant", content: [{ type: "tool_use", id: "tu_s", name: "tool_search", input: { query: "select:gone" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_s", content: [{ type: "tool_reference", tool_name: "mcp__old__gone" }] }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "tu_e", name: "mcp__srv__echo", input: { text: "hi" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_e", content: "echo: hi" }] },
+      { role: "assistant", content: [{ type: "text", text: "ok" }] },
+      { role: "user", content: "SCEN:defer-pinned" },
+    ];
+    const all = [...FILE_TOOLS, ECHO, MOUNT];
+    const on = await turn("defer-pinned", { mcpTools: [ECHO, MOUNT], history });
+    const gone = ["mcp__old__gone", true, null];
+    expect(listOf(on.reqs[0]!.body)).toEqual([...files, ["mcp__srv__echo", false, null], ["tool_search", false, MARK], ["mcp__srv__mount", true, null], gone]);
+    expect(JSON.stringify(on.reqs[0]!.body.tools)).toBe(bunTools(all, on.reqs[0]!.body.messages));
+    expect(cacheMarks((on.ev.at(-1)!.warm as { tools: unknown[] }).tools)).toEqual([]);
+
+    const off = await turn("defer-pinned", { mcpTools: [ECHO, MOUNT], history }, { TOPICS_TOOL_SEARCH: "off" });
+    const req = off.reqs.at(-1)!;
+    expect(listOf(req.body)).toEqual([...files, ["mcp__srv__echo", false, null], ["mcp__srv__mount", false, MARK], gone]);
+    // The spec's own last tool keeps the mark the request put on it, as the Bun host leaves its objects.
+    expect(cacheMarks((off.ev.at(-1)!.warm as { tools: unknown[] }).tools)).toEqual([[`[${FILE_TOOLS.length + 1}]`, MARK]]);
+  }, 40_000);
+
+  test("keywords score name and description, + requires a word, max_results caps, select keeps the order asked, a miss lists the catalog; read-only in ask mode and outside the profile", async () => {
+    const { ev, reqs } = await turn("defer-words", {
+      mcpTools: [ECHO, MOUNT, WEB_SEARCH], autonomy: "ask",
+      policy: { allowed: ["read_file", "mcp__srv__echo", "mcp__srv__mount", "mcp__exa__web_search_exa"], noDelegation: true },
+    });
+    expect(listOf(reqs[0]!.body)).toEqual([["read_file", false, null], ["tool_search", false, MARK], ["mcp__srv__echo", true, null], ["mcp__srv__mount", true, null], ["mcp__exa__web_search_exa", true, null]]);
+    expect(resultsOf(ev).map((r) => [r.r, r.err])).toEqual([
+      ["Loaded 1 tool(s): mcp__exa__web_search_exa", undefined],
+      ["Loaded 1 tool(s): mcp__srv__echo", undefined],
+      ["Loaded 2 tool(s): mcp__srv__mount, mcp__srv__echo", undefined],
+      ["No deferred tool matches \"+nothing\". Deferred tools:\nmcp__srv__echo\nmcp__srv__mount\nmcp__exa__web_search_exa", undefined],
+    ]);
+    const refs = (...names: string[]) => names.map((n) => ({ type: "tool_reference", tool_name: n }));
+    expect(lastResults(fake, "defer-words").map((b) => b.content)).toEqual([
+      refs("mcp__exa__web_search_exa"),
+      refs("mcp__srv__echo"),
+      refs("mcp__srv__mount", "mcp__srv__echo"),
+      "No deferred tool matches \"+nothing\". Deferred tools:\nmcp__srv__echo\nmcp__srv__mount\nmcp__exa__web_search_exa",
+    ]);
+    expect(JSON.stringify(reqs[1]!.body.tools)).toBe(bunTools([FILE_TOOLS.find((t) => t.name === "read_file"), ECHO, MOUNT, WEB_SEARCH], reqs[1]!.body.messages));
   }, 40_000);
 });
