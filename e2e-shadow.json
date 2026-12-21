@@ -2,30 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "c908852bd65cd458d3052c6945d2a459752203fc",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50530223419",
-      "shard": "3",
-      "at": "2026-12-19T19:50:52.812Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "c908852bd65cd458d3052c6945d2a459752203fc",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50530223419",
-      "shard": "3",
-      "at": "2026-12-19T19:50:52.812Z"
-    },
-    {
       "file": "sidebar-tab-states.spec.ts",
       "title": "a closed row shows no command at rest and the archive glyph with Shift",
       "project": "chromium",
@@ -24000,6 +23976,30 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50877411504",
       "shard": "6",
       "at": "2026-12-21T19:33:19.083Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "6cf839f2aea4deb37714695b12633ebebe2cff06",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50869198022",
+      "shard": "7",
+      "at": "2026-12-21T18:50:42.169Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "6cf839f2aea4deb37714695b12633ebebe2cff06",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50869198022",
+      "shard": "1",
+      "at": "2026-12-21T18:52:15.387Z"
     }
   ]
 }
