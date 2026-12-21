@@ -188,3 +188,11 @@ function bootApp(container: HTMLElement): void {
     );
   });
 }
+
+// PROBE ONLY (never merged): a 50 ms busy loop in every animation frame, to prove the budgets go red.
+const probeBurn = () => {
+  const end = performance.now() + 50;
+  while (performance.now() < end) { /* burn */ }
+  requestAnimationFrame(probeBurn);
+};
+requestAnimationFrame(probeBurn);
