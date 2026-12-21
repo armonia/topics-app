@@ -122,6 +122,13 @@ describe("activeAgentRowsFrom", () => {
     expect(rows.finished).toEqual([]);
   });
 
+  test("a turn open on a wait tool is drawn pending (`toolWaits`), the others stay at work", () => {
+    const topics = { a: topic("a"), b: topic("b") };
+    const rows = activeAgentRowsFrom([], topics, { ...quiet, liveStream: new Set(["a", "b"]), toolWaits: new Set(["b"]) });
+    expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }, { id: "b", kind: "topic", label: "chat b", pending: true }]);
+    expect(pendingAgentCount(rows)).toBe(1);
+  });
+
   test("attention `working` with no task known is a turn just started: at work, not pending (no indigo flash)", () => {
     const topics = { a: topic("a") };
     const rows = activeAgentRowsFrom([], topics, { ...quiet, attention: attention({ "t:a": "working" }) });

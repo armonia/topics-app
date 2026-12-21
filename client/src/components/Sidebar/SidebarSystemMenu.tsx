@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Activity, Bot, Cpu, Tag } from 'lucide-react';
 import { getVersion, relaunch, reloadAllWindows } from '@/lib/shell/app';
 import { isDesktop } from '@/lib/shell';
+import { STATUS_INK } from '@/lib/statusVisual';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { usePerfMetrics } from '@/hooks/usePerfMetrics';
 import { useFps, useFpsActive } from '@/lib/fpsMonitor';
@@ -201,7 +202,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
   const waitingOnYou = agentRows.awaitingInput.length + useGateWaits();
   // Who works counts the hub's agents outside Topics too (Claude Code elsewhere, Codex, Muse,
   // sub-agents, workflow agents): the same number as the identity pill and the bell's foot (`state/atWork`).
-  const atWork = agentRows.working.length + useOutsideAgents();
+  // The ones that wait on their own work are said apart, beside the ones at work.
+  const pendingN = agentRows.working.filter((r) => r.pending).length;
+  const atWork = agentRows.working.length - pendingN + useOutsideAgents();
   const lastChange = useLastChangeTime();
   const { updateAvailable } = useServiceWorkerUpdate();
   // Only while the menu is open, which is the only time this component exists:
@@ -463,9 +466,11 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               <span className={`h-1.5 w-1.5 rounded-full ${PALLINO_ATTESA}`} />
               {waitingOnYou === 1 ? tr('agentsJobs.tail.waitingOne') : tr('agentsJobs.tail.waiting', { n: waitingOnYou })}
             </span>
-          ) : atWork > 0 ? (
+          ) : atWork > 0 || pendingN > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex-shrink-0 text-app-text-secondary tabular-nums">
-              {tr('agentsJobs.tail.working', { n: atWork })}
+              {atWork > 0 && tr('agentsJobs.tail.working', { n: atWork })}
+              {atWork > 0 && pendingN > 0 && ' · '}
+              {pendingN > 0 && <span className={STATUS_INK.pending}>{tr('agentsJobs.tail.pending', { n: pendingN })}</span>}
             </span>
           ) : undefined}
         >

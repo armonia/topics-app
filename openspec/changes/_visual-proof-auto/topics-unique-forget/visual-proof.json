@@ -88,5 +88,15 @@
       "3440": "loader-states-signals-3440.jpg"
     },
     "reference": "loader-states-signals-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentsRow.tsx",
+    "widths": {
+      "375": "loader-states-agents-375.jpg",
+      "768": "loader-states-agents-768.jpg",
+      "1440": "loader-states-agents-1440.jpg",
+      "3440": "loader-states-agents-3440.jpg"
+    },
+    "reference": "loader-states-agents-1440.jpg"
   }
 ]

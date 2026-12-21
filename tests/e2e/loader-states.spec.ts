@@ -21,7 +21,8 @@
  *
  * Two more surfaces, each with one subject at work and one that waits:
  *   - the Agents pane: an agent session reading (`working`) and one sitting on
- *     its wait tool (`pending`), from the server's `stream:action` frame;
+ *     `wait_for_agent` (`pending`, with its reason: a sub-agent), from the
+ *     server's `stream:action` frame, counted apart from the one at work;
  *   - a project window: a running process's log (`working`, next to Stop) and
  *     the project's chat waiting on its sub-agent (`pending`).
  *
@@ -292,7 +293,8 @@ test("loader states in the Agents pane: a session at work and one waiting on its
     await stageAttention(ws, attentionUpdated(`topic:${onWait.id}`, { state: "working" }));
     // The action of each turn, as the server's global frame says it (`applyActionFrame`).
     ws.send({ type: "stream:action", topicId: atWork.id, sessionKey: keys.atWork, action: "read" });
-    ws.send({ type: "stream:action", topicId: onWait.id, sessionKey: keys.onWait, action: "wait" });
+    // `wait_for_agent` is a `tool` action: the server names the tool because it waits on work (the `wait` action is the person's turn).
+    ws.send({ type: "stream:action", topicId: onWait.id, sessionKey: keys.onWait, action: "tool", tool: "mcp__topics__wait_for_agent" });
 
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
     const pane = page.getByTestId("agents-pane");
@@ -300,8 +302,15 @@ test("loader states in the Agents pane: a session at work and one waiting on its
     const sessionOf = (name: string) => pane.getByTestId("agents-session").filter({ hasText: name });
     await expect(sessionOf(`E2E-AgenteLavora-${STAMP}`).locator('[data-loader-state="working"]')).toBeVisible({ timeout: 15_000 });
     await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 15_000 });
-    // The session on its wait tool is never drawn as one that writes.
+    // The session on its wait tool is never drawn as one that writes, and says what it waits on.
     await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).locator('[data-loader-state="working"]')).toHaveCount(0);
+    await expect(sessionOf(`E2E-AgenteAspetta-${STAMP}`).getByTestId("agents-session-state")).toHaveText("Aspetta un sottoagente");
+    await expect(sessionOf(`E2E-AgenteLavora-${STAMP}`).getByTestId("agents-session-state")).toHaveText("sta lavorando");
+    // The counts apart: one at work, one waiting on its work, in the agent's header and on the sidebar tile.
+    const counts = pane.getByTestId("agents-group-counts");
+    await expect(counts).toContainText("1 al lavoro");
+    await expect(counts.getByTestId("agents-group-pending")).toHaveText("1 in attesa");
+    await expect(page.getByTestId("sidebar-agents-tail")).toHaveText("1 al lavoro · 1 in attesa");
 
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });

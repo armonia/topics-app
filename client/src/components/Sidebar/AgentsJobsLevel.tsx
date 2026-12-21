@@ -54,6 +54,7 @@ import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/stat
 import { readJson } from '../../lib/readJson';
 import { shortTokens } from '../../lib/formatTokens';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { usePendingReasonKey } from '../../state/agentActionHooks';
 import {
   agentsJobs, cancelRequest, openingFilter,
   type AgentsJobsView, type JobFilter, type JobRow, type JobSection, type SectionId, type StepMark,
@@ -178,6 +179,12 @@ const SOURCE_KIND: Record<JobRow['source'], string> = {
   outside: 'agentsJobs.kind.outside',
   subagent: 'agentsJobs.kind.subagent',
 };
+
+/** A row that waits on its own work says so, in indigo, with what it waits on when known. */
+function PendingWords({ id }: { id?: string }) {
+  const tr = useT();
+  return <span data-testid="agents-jobs-pending" className={`flex-none text-mini ${STATUS_INK.pending}`}>{tr(usePendingReasonKey(id))}</span>;
+}
 
 /** The glyph says the kind of thing; a waiting, held or ended row says its state instead. */
 function leadOf(row: JobRow): { Icon: LucideIcon; tone: string } {
@@ -607,6 +614,7 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
           {row.fold && row.fold > 1 && (
             <span className="flex-none rounded-xs border border-app-border-light px-1 text-mini tabular-nums text-app-text-secondary">×{row.fold}</span>
           )}
+          {row.pending && live && <PendingWords id={row.target?.kind === 'topic' ? row.target.id : undefined} />}
           {row.tone === 'quota' && <span className={`flex-none rounded-xs bg-amber-500/15 px-1 text-mini font-semibold ${WARNING_TEXT}`}>{tr('agentsJobs.chip.quota')}</span>}
           {row.tone === 'failed' && <span className={`flex-none rounded-xs px-1 text-mini font-semibold ${STATUS_CHIP.danger}`}>{tr('agentsJobs.chip.failed')}</span>}
         </span>
