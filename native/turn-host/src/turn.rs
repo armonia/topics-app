@@ -71,7 +71,7 @@ pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
         "messages": history,
         "system": system,
     });
-    let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
+    let tools = crate::mcp::offered_tools(spec);
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
@@ -481,7 +481,7 @@ async fn agent_loop(
     let mut created: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     let mut total = Total::default();
     let mut final_text = String::new();
-    let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
+    let tools = crate::mcp::offered_tools(spec);
     let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &tools);
     let cap = spec["compactAtTokens"].as_f64();
     let mut window = Window {
@@ -540,7 +540,7 @@ async fn agent_loop(
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
                 // The verdict comes first: a hook speaks after the permission, never instead of it.
-                let denied: Option<String> = tools::denied_by_autonomy(name, &autonomy).map(str::to_string).or_else(|| {
+                let denied: Option<String> = (!crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string)).or_else(|| {
                     if name != "bash" {
                         return None;
                     }
@@ -563,6 +563,14 @@ async fn agent_loop(
                         let work = crate::bash::run(&input, Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
                         let out = ctl.pumped(work).await;
                         ctl.cmd_tx = None;
+                        tools::ToolOut { content: out.content, is_error: out.is_error }
+                    }
+                    (None, None) if crate::mcp::is_mcp(name) => {
+                        let work = crate::mcp::call(spec, name, &input, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        if let Some(specs) = out.specs {
+                            spec["mcpTools"] = specs;
+                        }
                         tools::ToolOut { content: out.content, is_error: out.is_error }
                     }
                     (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
@@ -669,7 +677,8 @@ pub async fn run(
     ctl.drain();
 
     let history = spec.get("history").cloned().unwrap_or_else(|| json!([]));
-    let tools = spec.get("tools").cloned().unwrap_or_else(|| json!([]));
+    // What the last request offered: the next turn starts warm with it.
+    let tools = Value::Array(crate::mcp::offered_tools(&spec));
     let mut end = json!({
         "e":"end","history":history,
         "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":tools},

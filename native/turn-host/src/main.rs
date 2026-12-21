@@ -12,6 +12,7 @@ mod guards;
 mod hooks;
 mod compaction;
 mod keychain;
+mod mcp;
 mod retry;
 mod sse;
 mod thinking;
