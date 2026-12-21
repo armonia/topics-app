@@ -61,12 +61,17 @@ test.afterAll(async ({ request }) => {
   if (topicId) await deleteTopic(request, topicId);
 });
 
-async function openChat(page: Page, request: APIRequestContext, id = topicId, name = topicName) {
+async function openChat(page: Page, request: APIRequestContext, id = topicId, name = topicName, byUrl = false) {
   await resetPaneStore(request, [id]);
   await mockSnapshot(page);
-  await goToApp(page);
-  await page.keyboard.press("Escape");
-  await openTopic(page, new RegExp(name));
+  if (byUrl) {
+    // A topic inside a project is not a row of the flat timeline: open it by its link.
+    await page.goto(`/?topic=${id}`);
+  } else {
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await openTopic(page, new RegExp(name));
+  }
   const pill = page.getByTestId("session-profile-pill");
   await pill.waitFor({ state: "visible", timeout: 10_000 });
   return pill;
@@ -261,7 +266,7 @@ test.describe("project defaults", () => {
     expect(put.ok(), "PUT session-defaults").toBeTruthy();
 
     childId = (await createTopic(request, childName, { projectPath: PROJECT_PATH })).id;
-    const pill = await openChat(page, request, childId, childName);
+    const pill = await openChat(page, request, childId, childName, true);
     await expect(pill).toHaveAttribute("data-model", "claude-haiku-4-5", { timeout: 10_000 });
     // The effort equals the project's default: the chat follows it, the pill says nothing.
     await expect(pill.getByTestId("session-profile-pill-effort")).toHaveCount(0);
