@@ -1,3 +1,4 @@
+/** @covers OPENQ-07 */
 import { describe, expect, test } from 'bun:test';
 import { openQuestionAnswerText, parseOpenQuestionAnswer } from './openQuestionAnswer';
 import type { OpenQuestion } from '../types';
