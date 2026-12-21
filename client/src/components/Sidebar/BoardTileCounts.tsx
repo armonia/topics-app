@@ -1,58 +1,69 @@
 import { useMemo } from 'react';
-import { StatusIcon } from '../Board/atoms';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { STATUS_LABEL, type BoardTask, type TaskStatus } from '../../lib/board';
-import { boardRowCounts } from '../../lib/boardTabCounts';
+import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
 import { useAttentionRows } from '../../state/attention';
 import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
-import { useBoardAttention, useBoardTabCounts } from '../Layout/BoardTabCounts';
-import type { StatusCount } from '../../lib/boardTabCounts';
+import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 
 /**
- * The Board tile's counts, beside its glyph: the lit cards first (ATTN-16,
- * "awaiting you", the same rows the inbox counts), then the cards in progress.
- * Two at most: the tile is a third of the column. The per-project chips the old
- * Board row drew are gone (LAYOUT-43): each project's own Board sub-tab says
- * whose tasks they are.
+ * The Board tile's counts, beside its glyph: the three numbers of every board
+ * (`boardWorkCounts`): what needs you (ATTN-16, the lit cards the inbox
+ * counts), what works, what waits on something that is not you. Zeros are
+ * left out. The per-project chips the old Board row drew are gone
+ * (LAYOUT-43): each project's own Board sub-tab says whose tasks they are.
  */
-export function BoardTileCounts({ byStatus }: { byStatus: Record<TaskStatus, BoardTask[]> | undefined }) {
+export function BoardTileCounts() {
   const rows = useAttentionRows();
   const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
-  const counts = useMemo(() => boardRowCounts(byStatus, lit).slice(0, 2), [byStatus, lit]);
-  return <StatusCountChips counts={counts} />;
+  return <WorkCountChips counts={useBoardWorkCounts(undefined, lit)} />;
 }
 
 /**
- * The same counts for ONE project's Board sub-tab: the lit cards (review) and
- * the cards in progress of that board, read through the hooks the project's
- * board tab uses, so the sub-tab and the tab say the same numbers.
+ * The same three numbers for ONE project's Board sub-tab, read through the
+ * hooks the project's board tab uses, so the sub-tab and the tab say the same.
  */
 export function ProjectBoardCounts({ projectPath }: { projectPath: string }) {
   const lit = useBoardAttention(projectPath).count;
-  const counts = useBoardTabCounts(projectPath);
-  const merged = useMemo<StatusCount[]>(() => {
-    const inProgress = counts.find((c) => c.status === 'in_progress')?.n ?? 0;
-    return [{ status: 'review' as TaskStatus, n: lit }, { status: 'in_progress' as TaskStatus, n: inProgress }].filter((c) => c.n > 0);
-  }, [lit, counts]);
-  return <StatusCountChips counts={merged} />;
+  return <WorkCountChips counts={useBoardWorkCounts(projectPath, lit)} />;
 }
 
-function StatusCountChips({ counts }: { counts: StatusCount[] }) {
+/** The test id of each number: `review` and `in_progress` are the ids the first two always had. */
+const TEST_ID: Record<WorkCountKind, string> = {
+  needsYou: 'count-review',
+  working: 'count-in_progress',
+  pending: 'count-pending',
+};
+
+/**
+ * One glyph and a number per state of work, the glyphs of `loaderState.ts`:
+ * needs you is the still amber "your turn" mark, working the working loader,
+ * pending the slow indigo orbit. The tab Board draws the same chips.
+ */
+export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board' }: {
+  counts: WorkCount[];
+  size?: number;
+  /** `board` in the sidebar (`board-count-review`), `tab-board` on the tab. */
+  testIdPrefix?: string;
+}) {
   const tr = useT();
   if (counts.length === 0) return null;
   return (
-    <span className="flex items-center gap-1" data-testid="board-status-counts">
-      {counts.map(({ status, n }) => (
+    <span className="flex items-center gap-1" data-testid={`${testIdPrefix}-status-counts`}>
+      {counts.map(({ kind, n }) => (
         <span
-          key={status}
-          data-testid={`board-count-${status}`}
-          title={status === 'review' ? tr('attention.board.waiting', { n }) : `${STATUS_LABEL[status]}: ${n}`}
+          key={kind}
+          data-testid={`${testIdPrefix}-${TEST_ID[kind]}`}
+          data-loader-state={kind === 'needsYou' ? 'waiting' : kind}
+          data-count={n}
+          data-notification-count={kind === 'needsYou' ? n : undefined}
+          title={kind === 'needsYou' ? tr('attention.board.waiting', { n }) : tr(kind === 'working' ? 'board.counts.working' : 'board.counts.pending', { n })}
           className="flex items-center gap-0.5 tabular-nums text-mini text-app-text-secondary"
         >
-          {status === 'review'
+          {kind === 'needsYou'
             ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${STATUS_INK.wait}`} aria-hidden />
-            : <StatusIcon status={status} />}
+            : <SparkLoader size={size} state={kind} className="shrink-0" />}
           {n}
         </span>
       ))}

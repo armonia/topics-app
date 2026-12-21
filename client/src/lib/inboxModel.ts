@@ -57,6 +57,8 @@ export interface InboxQuietItem {
   /** The first task in flight, to say what it is waiting on («Agent: verify render»). */
   firstTask: AttentionTask | null;
   url: string | null;
+  /** Its turn is closed and it waits on that work: the pending loader, not the working one. */
+  pending?: boolean;
 }
 
 export interface InboxModel {
@@ -170,7 +172,7 @@ export function inboxModel(
  * waits on. One rule for «who is at work», whoever asks (`state/atWork`).
  */
 export function quietItemsOf(
-  rows: readonly { id: string; kind: 'terminal' | 'topic'; label: string }[],
+  rows: readonly { id: string; kind: 'terminal' | 'topic'; label: string; pending?: boolean }[],
   attention: AttentionRows,
 ): InboxQuietItem[] {
   return rows.map((r) => {
@@ -181,6 +183,7 @@ export function quietItemsOf(
       subject, kind, id: r.id, title: r.label || r.id,
       firstTask: a.background.find((t) => !t.recurring) ?? a.background[0] ?? null,
       url: urlOf(kind, r.id),
+      ...(r.pending ? { pending: true } : {}),
     };
   });
 }

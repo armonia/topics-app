@@ -11,7 +11,6 @@
 import type { ComponentType } from 'react';
 import { Ban, Bot, CircleCheck, CircleStop, CircleX, Copy, Hash, MailX, SquareTerminal, Unplug } from 'lucide-react';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
-import { StatusIcon } from '../Board/atoms';
 import { useT } from '../../hooks/useT';
 import { STATUS_ICON as TONE_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useTerminalSessions } from '../../contexts/TopicsContext';
@@ -26,7 +25,8 @@ import { COMPACT_MD_CLS } from '../Board/constants';
 const STATUS_ICON: Record<SubagentResultCard['status'], { icon: ComponentType<{ size?: number; className?: string }>; tone: string }> = {
   completed: { icon: CircleCheck, tone: STATUS_INK.ok },
   failed: { icon: CircleX, tone: STATUS_INK.danger },
-  stopped: { icon: CircleStop, tone: STATUS_INK.danger },
+  // Stopped is the same glyph and ink as the live card's `ended` phase: one stop, one mark.
+  stopped: { icon: CircleStop, tone: 'text-app-text-muted' },
   undelivered: { icon: MailX, tone: STATUS_INK.wait },
   lost: { icon: Unplug, tone: STATUS_INK.danger },
 };
@@ -118,16 +118,14 @@ export function SubAgentResultRow({ messageId, block }: { messageId?: string; bl
   );
 }
 
-/** The live phase wears the card status glyph: the half pie, spinning. */
+/** The live phase wears the working loader (`loaderState.ts`). */
 const SparkIcon = () => <SparkLoader size={12} activity="tool" className="flex-shrink-0" />;
-
-const DoneIcon = () => <StatusIcon status="done" className="h-3 w-3 flex-shrink-0" />;
 
 const PHASE_ICON: Record<SpawnCardState, { icon: ComponentType<{ size?: number; className?: string }>; className: string }> = {
   starting: { icon: SparkIcon, className: '' },
   'waiting-prompt': { icon: TONE_ICON.wait, className: STATUS_INK.wait },
   working: { icon: SparkIcon, className: '' },
-  finished: { icon: DoneIcon, className: '' },
+  finished: { icon: TONE_ICON.ok, className: STATUS_INK.ok },
   ended: { icon: CircleStop, className: 'text-app-text-muted' },
   refused: { icon: Ban, className: STATUS_INK.danger },
 };

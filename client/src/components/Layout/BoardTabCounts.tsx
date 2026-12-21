@@ -15,7 +15,7 @@
  * (`useBoardAttention`, ATTN-16), never read from a local cache.
  */
 import { useEffect, useMemo } from 'react';
-import { boardTabCounts, type StatusCount } from '../../lib/boardTabCounts';
+import { boardTabCounts, boardWorkCounts, type StatusCount, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
 import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
@@ -36,16 +36,16 @@ const norm = (p: string): string => p.replace(/\/+$/, '');
  * tab), never the feed; the live rows replace it as soon as they exist.
  */
 const COUNTS_CACHE_PREFIX = 'topics-board-tab-counts:';
-function readCachedCounts(key: string): StatusCount[] {
+function readCachedCounts<T = StatusCount>(key: string): T[] {
   try {
     const raw = localStorage.getItem(key);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? (parsed as StatusCount[]) : [];
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
     return [];
   }
 }
-function rememberCounts(key: string, counts: StatusCount[]): void {
+function rememberCounts(key: string, counts: readonly unknown[]): void {
   try {
     if (counts.length === 0) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(counts));
@@ -128,6 +128,30 @@ export function useBoardTabCounts(projectPath?: string): StatusCount[] {
   const loaded = useBoardTasksLoaded() && (!projectPath || projectId !== null);
   const cacheKey = COUNTS_CACHE_PREFIX + (projectPath ? norm(projectPath) : 'all');
   const cached = useMemo(() => readCachedCounts(cacheKey), [cacheKey]);
+  useEffect(() => { if (loaded) rememberCounts(cacheKey, live); }, [loaded, live, cacheKey]);
+  return loaded ? live : cached;
+}
+
+const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
+
+/**
+ * The three numbers of a board (`boardWorkCounts`): needs you (`lit`, the
+ * caller's rollup of the attention state), working, pending. The tab, the
+ * global tile and a project's sub-tab read this one hook, so the same board
+ * cannot say two numbers in two places. Remembered like `useBoardTabCounts`,
+ * so a reload does not blink the trail away before the feed arrives.
+ */
+export function useBoardWorkCounts(projectPath: string | undefined, lit: number): WorkCount[] {
+  const tasks = useBoardTasks();
+  const ownId = useBoardProjectId(projectPath);
+  const projectId = useBoardFamilyIds(ownId);
+  const live = useMemo(
+    () => (projectPath && !ownId ? [] : boardWorkCounts(tasks, projectId, lit)),
+    [tasks, projectId, ownId, projectPath, lit],
+  );
+  const loaded = useBoardTasksLoaded() && (!projectPath || projectId !== null);
+  const cacheKey = WORK_CACHE_PREFIX + (projectPath ? norm(projectPath) : 'all');
+  const cached = useMemo(() => readCachedCounts<WorkCount>(cacheKey), [cacheKey]);
   useEffect(() => { if (loaded) rememberCounts(cacheKey, live); }, [loaded, live, cacheKey]);
   return loaded ? live : cached;
 }

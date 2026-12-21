@@ -590,7 +590,7 @@ test.describe("Chat waiting on background work", () => {
     // The card's badge counts this chat among the active agents (BGVIS-03).
     const badge = page.getByTestId("identity-agents-badge");
     await expect(line).toBeVisible({ timeout: 15_000 });
-    await expect(row.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    await expect(row.locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 10_000 });
     await expect(badge.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
 
     const stop = page.locator('[data-composer-action="stop"]');
@@ -617,7 +617,7 @@ test.describe("Chat waiting on background work", () => {
     await expect(line).toContainText("sta per riprendere");
     await expect(line).not.toHaveAttribute("data-stale", "true");
     // The glyph's tooltip says it too, and that the chat is free meanwhile.
-    await expect(row.locator('[data-loader-state="working"]')).toHaveAttribute("title", /sta per riprendere.*libera/);
+    await expect(row.locator('[data-loader-state="pending"]')).toHaveAttribute("title", /sta per riprendere.*libera/);
 
     // Two jobs whose last news is eleven minutes old, past WORK_STALE_AFTER_MS.
     status.tasks = TASKS;

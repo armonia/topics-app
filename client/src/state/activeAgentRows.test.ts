@@ -122,17 +122,17 @@ describe("activeAgentRowsFrom", () => {
     expect(rows.finished).toEqual([]);
   });
 
-  test("a chat waiting on its job is an agent at work, never also finished, and the badge counts it", () => {
+  test("a chat waiting on its job is an active agent drawn as pending, never also finished, and the badge counts it", () => {
     const topics = { a: topic("a") };
     const rows = activeAgentRowsFrom([], topics, { ...quiet, attention: attention({ "t:a": "job" }) });
-    expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }]);
+    expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a", pending: true }]);
     expect(rows.finished).toEqual([]);
     expect(activeAgentCount(rows)).toBe(1);
   });
 
   test("a terminal waiting on its job is at work too, with no active phase (its tasks are counted by id)", () => {
     const rows = activeAgentRowsFrom(roster, {}, { ...quiet, attention: attention({ "s:t4": "job" }) });
-    expect(rows.working).toEqual([{ id: "t4", kind: "terminal", label: "resting one" }]);
+    expect(rows.working).toEqual([{ id: "t4", kind: "terminal", label: "resting one", pending: true }]);
   });
 
   test("an archived or deleted chat waiting on its job does not count", () => {
@@ -148,7 +148,8 @@ describe("activeAgentRowsFrom", () => {
       liveStream: new Set(["a"]),
       attention: attention({ "t:a": "job", "t:b": "job" }),
     });
-    expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }, { id: "b", kind: "topic", label: "chat b" }]);
+    // The one mid reply produces; the one waiting on its job is drawn as pending.
+    expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }, { id: "b", kind: "topic", label: "chat b", pending: true }]);
     expect(activeAgentCount(rows)).toBe(2);
   });
 });

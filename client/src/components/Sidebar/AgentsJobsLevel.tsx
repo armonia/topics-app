@@ -597,7 +597,9 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
   const body = (
     <>
       <span className="mt-0.5 flex h-4 w-4 flex-none items-center justify-center" title={tr(SOURCE_KIND[row.source])} data-kind-glyph={row.source}>
-        {live ? <SparkLoader size={12} activity="tool" /> : <Icon size={14} className={tone} aria-hidden="true" />}
+        {live
+          ? row.pending ? <SparkLoader size={12} state="pending" /> : <SparkLoader size={12} activity="tool" />
+          : <Icon size={14} className={tone} aria-hidden="true" />}
       </span>
       <span className="min-w-0 flex-1 text-left">
         <span className="flex min-w-0 items-center gap-1.5">
