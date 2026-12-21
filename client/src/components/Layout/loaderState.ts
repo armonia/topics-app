@@ -1,31 +1,85 @@
 /**
- * The two states of the loader glyph (`StreamingIndicator`), the one rule
+ * The three states of the loader glyph (`StreamingIndicator`), the one rule
  * that picks between them and the arc each one draws. Its own module because a
  * component file that also exports a function breaks Vite's fast refresh.
  *
- *   - working: the blue arc turns. Work is in progress: a turn answering, or
- *              a job a closed turn left running (the chat is still free).
+ *   - working: the blue arc plays the shape of the action. Something produces
+ *              right now: a turn answering, a tool running, a pty printing.
+ *   - pending: the indigo arc orbits slowly (`sync`). It waits on something
+ *              that is NOT you: a sub-agent, a process, a job, a card, the
+ *              mail, a schedule. Time passes by itself; nothing is asked of you.
  *   - waiting: the amber arc stands still. The open turn waits for you.
  *
- * There was a third, grey and slow, for the job a closed turn left running.
- * Since 2026-10-04 that is work in progress like any other: one ring.
+ * HISTORY. Until 2026-10-04 a third, grey and slow ring stood for the job a
+ * closed turn left running; then "work running is work" (23/11) folded it into
+ * the blue one, and a chat waiting on a sub-agent read exactly like a chat
+ * writing. The rule now: the work of the CHILDREN is `working` on their own
+ * rows; the chat that waits for them is `pending` on its row.
  */
 import { ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
-import { classifyToolAction, type AgentAction } from '../../../../shared/agent-action';
+import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../../shared/agent-action';
 import type { LoaderActivity } from './squareLoader';
 
-export type LoaderState = 'working' | 'waiting';
+export type LoaderState = 'working' | 'pending' | 'waiting';
 
 /**
- * Which glyph a row, a tab or a folder draws, or null for none. What asks for
- * you first, then what works.
+ * Which glyph a row, a tab or a folder draws, or null for none.
+ *
+ *   inProgress  something produces right now (a turn, a tool, a child at work)
+ *   pending     something it waits on that is not the person
+ *   waiting     the person is asked (an open turn parked on a question)
+ *
+ * Priority: waiting > working > pending. What asks for you first; then, in a
+ * rollup, a child that works makes the parent work; only when nothing works
+ * and something is awaited does it wait. A wait for you with nothing in
+ * progress nor awaited draws nothing (the fill already says it).
  */
-export function loaderStateFor({ inProgress, waiting }: {
+export function loaderStateFor({ inProgress, waiting, pending = false }: {
   inProgress: boolean;
   waiting: boolean;
+  pending?: boolean;
 }): LoaderState | null {
-  if (!inProgress) return null;
-  return waiting ? 'waiting' : 'working';
+  if (!inProgress && !pending) return null;
+  if (waiting) return 'waiting';
+  return inProgress ? 'working' : 'pending';
+}
+
+/**
+ * THE LOADER STATE OF ONE SUBJECT (a chat, a terminal), from what is known of it:
+ *   - nothing open and nothing at work                    -> null (no glyph);
+ *   - the person's turn: attention `needs-you`, or a turn
+ *     open on a `wait` action (a question, a plan to
+ *     approve, a permission: `shared/agent-action.ts`)    -> waiting (amber);
+ *   - a turn open on a tool that waits on work, by NAME
+ *     (`wait_for_process`, `wait_for_agent`,
+ *     `wait_for_condition`: `isToolWaitName`)              -> pending (indigo);
+ *   - any other turn open                                 -> working;
+ *   - no turn open, at work, with background work KNOWN
+ *     (a task of its closed turn, agents under it)        -> pending;
+ *   - no turn open, at work, nothing known                -> working.
+ * The last line is the start of a turn: the server lights attention `working`
+ * before `stream:start`, and the stream registry is read again only ~400 ms
+ * later; a chat that has just been sent a message must not flash indigo.
+ */
+export function subjectLoaderState({ turnOpen, needsYou, action, tool, atWork, knownWork }: {
+  turnOpen: boolean;
+  needsYou: boolean;
+  action?: AgentAction;
+  tool?: string;
+  atWork: boolean;
+  knownWork: boolean;
+}): LoaderState | null {
+  if (!turnOpen && !atWork) return null;
+  if (needsYou || (turnOpen && action === 'wait')) return 'waiting';
+  if (turnOpen) return isToolWaitName(tool) ? 'pending' : 'working';
+  return knownWork ? 'pending' : 'working';
+}
+
+/** The movement of a state when the caller does not say: `pending` is always the slow orbit. */
+export function defaultLoaderActivity(state: LoaderState): LoaderActivity {
+  if (state === 'waiting') return 'wait';
+  if (state === 'pending') return 'sync';
+  return 'think';
 }
 
 /**
@@ -33,10 +87,12 @@ export function loaderStateFor({ inProgress, waiting }: {
  * parked on a question is open and NOT grinding, and a turning arc would credit
  * it with work it is not doing. The amber is the tint of the 'input' tier
  * (TIER_INPUT_BG in selectionStyles): where the fill says "your move", the glyph
- * says the same. The wait movement pulses its ring slowly.
+ * says the same. The wait movement pulses its ring slowly. THE PENDING: indigo,
+ * the `pending` tone of `lib/statusVisual` (its DOT token, a graphic at 3:1).
  */
 const ARC: Record<LoaderState, string> = {
   working: 'text-[var(--primary)]',
+  pending: 'text-indigo-600 dark:text-indigo-400',
   waiting: 'text-amber-500',
 };
 
@@ -44,10 +100,11 @@ const ARC: Record<LoaderState, string> = {
  * The arc's classes. ON AN ATTENTION FILL the working arc takes the fill's own
  * soft ink, as the timestamp it replaces in the same slot does: a folder whose
  * child finished (blue fill) while another one works would otherwise draw a
- * blue arc on blue, about 1.3:1, and the glyph vanishes.
+ * blue arc on blue, about 1.3:1, and the glyph vanishes. The pending arc does
+ * the same, for the same reason (indigo on the blue fill is as faint).
  */
 export function loaderArcClass(state: LoaderState, onFill = false): string {
-  return onFill && state === 'working' ? ON_FILL_TEXT_SOFT : ARC[state];
+  return onFill && state !== 'waiting' ? ON_FILL_TEXT_SOFT : ARC[state];
 }
 
 /**

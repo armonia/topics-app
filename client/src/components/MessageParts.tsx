@@ -274,11 +274,12 @@ export function TurnActivityIndicator({
           language for what the other two surfaces already said their own way,
           and from outside the chat they looked like different states. The glyph
           lives in ONE place (`StreamingIndicator`), so they can no longer
-          drift. A slow turn or a retry is the same loader in amber playing
-          `sync`: it is NOT "working", so it looks different, but in the same
-          12px box, so the line does not move when the state changes. */}
-      {state === 'slow' || state === 'retry' ? (
-        <SparkLoader className="shrink-0" state="waiting" activity="sync" />
+          drift. A slow turn, a retry or a wait tool is the PENDING loader
+          (indigo, the slow `sync` orbit): it waits on something that is not
+          you, so it looks different from "working", but in the same 12px box,
+          so the line does not move when the state changes. */}
+      {state === 'slow' || state === 'retry' || (state !== 'waiting' && action === 'wait') ? (
+        <SparkLoader className="shrink-0" state="pending" />
       ) : (
         <SparkLoader className="shrink-0" state={state === 'waiting' ? 'waiting' : 'working'} activity={state === 'waiting' ? undefined : loaderActivityForAction(action)} />
       )}

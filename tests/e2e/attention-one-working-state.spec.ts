@@ -69,9 +69,9 @@ test.describe("one state for work in progress, a sign apart for a server", () =>
       await runChatTurn(request, chat.id, "bgkeep-start");
       await expect(page.getByTestId("background-work-line")).toContainText("BGKEEP-JOB", { timeout: 20_000 });
       await expectAttention(frames, subject, { state: "working", lit: false }, "the chat waiting on its job is not «working»");
-      // The row and the tab draw the ring of work in progress, the one a turn draws.
-      await expect(row.locator('[data-loader-state="working"]'), "the sidebar row does not say «in progress»").toBeVisible({ timeout: 10_000 });
-      await expect(tab.locator('[data-loader-state="working"]'), "the tab does not say «in progress»").toBeVisible({ timeout: 10_000 });
+      // The row and the tab draw the pending loader: the chat waits on its job, it does not write.
+      await expect(row.locator('[data-loader-state="pending"]'), "the sidebar row does not say it waits (pending)").toBeVisible({ timeout: 10_000 });
+      await expect(tab.locator('[data-loader-state="pending"]'), "the tab does not say it waits (pending)").toBeVisible({ timeout: 10_000 });
       await expect(row).not.toHaveAttribute("data-attention", /.+/);
       // The inbox counts it among the ones at work, and lights nothing.
       await expect(page.getByTestId("inbox-count")).toHaveCount(0);

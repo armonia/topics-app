@@ -78,20 +78,6 @@ export function projectAttention(
   return rollupAttention(projectAttentionChildren(rows, projectPath, topics, terminalSessions).map((c) => c.attention));
 }
 
-/** How many children of a project are `working` (a turn open, or tasks still running): the closed folder's ring. */
-export function projectWorkingCount(
-  rows: AttentionRows,
-  projectPath: string,
-  topics: Record<string, Topic>,
-  terminalSessions: readonly TerminalSessionInfo[],
-): number {
-  let n = 0;
-  for (const c of projectChildSubjects(projectPath, topics, terminalSessions)) {
-    if (attentionOf(rows, c.subject).tier === 'working') n++;
-  }
-  return n;
-}
-
 /** «2 to look at: Render · build». Empty when nothing is lit. */
 export function describeProjectAttention(children: readonly ProjectAttentionChild[], words: { lookAt: (n: number) => string; more: (n: number) => string }): string {
   if (!children.length) return '';

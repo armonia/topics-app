@@ -594,6 +594,8 @@ const streamActionSchema = z.looseObject({
   sessionKey: z.string(),
   topicId: z.string(),
   action: z.enum(AGENT_ACTIONS),
+  // The running tool's name, when the action is a tool's: a wait on work is told by it.
+  tool: z.optional(z.string()),
 });
 
 const streamToolCallSchema = z.looseObject({
