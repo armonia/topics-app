@@ -104,7 +104,7 @@ describe("createTopicPreviews — cache validator", () => {
     db.run("INSERT INTO topics (id, session_key) VALUES ('a', 'ka'), ('b', 'kb')");
     add("ka", "first chat", 1);
     const { topicPreviewsPayload } = createTopicPreviews(db);
-    expect(Object.keys(topicPreviewsPayload(false))).toEqual(["a"]);
+    expect(Object.keys(await topicPreviewsPayload(false))).toEqual(["a"]);
 
     // Delete chat A and fill chat B with the same number of rows: SQLite reuses the rowid.
     db.run("DELETE FROM messages WHERE session_key = 'ka'");
@@ -112,8 +112,53 @@ describe("createTopicPreviews — cache validator", () => {
     add("kb", "second chat", 1);
     expect((db.prepare("SELECT max(rowid) AS mx, count(*) AS n FROM messages").get() as { mx: number; n: number })).toEqual({ mx: 1, n: 1 });
 
-    const after = topicPreviewsPayload(false);
+    const after = await topicPreviewsPayload(false);
     expect(after.b?.text).toBe("second chat");
     expect(after.a).toBeUndefined();
+  });
+});
+
+describe("error JSON in the last message (card 3b1f876c)", () => {
+  test("the row shows the sentence, never the raw body", () => {
+    const out = topicPreviewText('⚠️ API 429: {"type":"error","error":{"message":"All 6 accounts rate limited"}} (retried 27 times)');
+    expect(out).toBe("⚠️ Troppe richieste al servizio: riprova tra poco.");
+  });
+});
+
+describe("inline JSON in a normal message", () => {
+  test("is kept as written", () => {
+    expect(topicPreviewText('Passa {"message":"ciao"} al webhook.')).toBe('Passa {"message":"ciao"} al webhook.');
+  });
+});
+
+describe("createTopicPreviews, loop yield (card 85900bf0)", () => {
+  test("a build over many topics hands the loop back between slices", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { createTopicPreviews } = await import("./topics-preview");
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER DEFAULT 0)");
+    db.run("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, partial INTEGER, blocks TEXT, sort_order INTEGER)");
+    for (let i = 0; i < 120; i++) {
+      db.run("INSERT INTO topics (id, session_key) VALUES (?, ?)", [`t${i}`, `k${i}`]);
+      db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?, 'user', 'hello', '2026-12-11T10:00:00Z', 1)", [`k${i}`]);
+    }
+    let other = false;
+    setImmediate(() => { other = true; });
+    const seen: boolean[] = [];
+    const spy = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== "prepare") return Reflect.get(target, prop).bind?.(target) ?? Reflect.get(target, prop);
+        return (sql: string) => {
+          const st = target.prepare(sql);
+          if (!sql.includes("JOIN messages")) return st;
+          return { all: (...a: unknown[]) => { seen.push(other); return (st.all as (...x: unknown[]) => unknown)(...a); } };
+        };
+      },
+    });
+    const { topicPreviewsPayload } = createTopicPreviews(spy);
+    const body = await topicPreviewsPayload(false);
+    expect(Object.keys(body).length).toBe(120);
+    expect(seen[0]).toBe(false);
+    expect(seen.at(-1)).toBe(true);
   });
 });
