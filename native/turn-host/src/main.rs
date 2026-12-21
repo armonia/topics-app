@@ -8,6 +8,7 @@
 
 mod auth;
 mod bash;
+mod cache;
 mod guards;
 mod hooks;
 mod images;
