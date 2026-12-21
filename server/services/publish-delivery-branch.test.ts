@@ -109,6 +109,80 @@ describe("publishDeliveryBranch against a real origin", () => {
   });
 });
 
+describe("publishDeliveryBranch after the land rebased the card's branch", () => {
+  let dir: string; let origin: string; let repo: string; let other: string;
+  const noPr = async () => ({ ok: true as const, url: "" });
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "publish-rebase-"));
+    origin = join(dir, "origin.git"); repo = join(dir, "repo"); other = join(dir, "other");
+    sh(dir, "init", "--bare", "-b", "main", origin);
+    sh(dir, "clone", origin, repo);
+    writeFileSync(join(repo, "a"), "1");
+    sh(repo, "add", "."); sh(repo, "commit", "-m", "base"); sh(repo, "push", "origin", "HEAD:main");
+    sh(dir, "clone", origin, other);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** Publishes `name` on its old base, then main moves and the local branch is redone on top. */
+  const rebased = (name: string) => {
+    sh(repo, "checkout", "-b", name, "main");
+    writeFileSync(join(repo, `${name.replace("/", "-")}.txt`), "x"); sh(repo, "add", "."); sh(repo, "commit", "-m", "card work");
+    sh(repo, "push", "origin", name);
+    sh(repo, "checkout", "main");
+    writeFileSync(join(repo, `m-${name.replace("/", "-")}`), "m"); sh(repo, "add", "."); sh(repo, "commit", "-m", "main moves");
+    sh(repo, "push", "origin", "main");
+    sh(repo, "checkout", name); sh(repo, "rebase", "main");
+  };
+
+  test("the card's rebased branch replaces the old history on origin", async () => {
+    rebased("topics/card-r1");
+    expect(sh(origin, "rev-parse", "topics/card-r1")).not.toBe(sh(repo, "rev-parse", "topics/card-r1"));
+    expect((await publishDeliveryBranch(repo, "topics/card-r1", "github", undefined, undefined, noPr)).refusal).toBeNull();
+    expect(sh(origin, "rev-parse", "topics/card-r1")).toBe(sh(repo, "rev-parse", "topics/card-r1"));
+  });
+
+  test("a third party moving origin after the read is not overwritten", async () => {
+    rebased("topics/card-r2");
+    const theirs = (() => {
+      sh(other, "fetch", "origin");
+      sh(other, "checkout", "-B", "t", "origin/topics/card-r2");
+      writeFileSync(join(other, "theirs"), "t"); sh(other, "add", "."); sh(other, "commit", "-m", "theirs");
+      return sh(other, "rev-parse", "HEAD");
+    })();
+    let moved = false;
+    const run: GitRunner = async (cwd, args) => {
+      if (args[0] === "fetch" && args.includes("+refs/heads/topics/card-r2:refs/remotes/origin/topics/card-r2") && !moved) {
+        moved = true;
+        sh(other, "push", "origin", "t:topics/card-r2");
+      }
+      const r = Bun.spawnSync(["git", ...args], { cwd, env: gitEnv() });
+      return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+    };
+    const { refusal } = await publishDeliveryBranch(repo, "topics/card-r2", "github", run, undefined, noPr);
+    expect(moved).toBe(true);
+    expect(refusal).toContain("could not publish");
+    expect(sh(origin, "rev-parse", "topics/card-r2")).toBe(theirs);
+  });
+
+  test("a branch that is not the card's (no topics/ name) is refused as before", async () => {
+    rebased("feature/other");
+    const before = sh(origin, "rev-parse", "feature/other");
+    expect((await publishDeliveryBranch(repo, "feature/other", "github", undefined, undefined, noPr)).refusal).toContain("could not publish");
+    expect(sh(origin, "rev-parse", "feature/other")).toBe(before);
+  });
+
+  test("origin holding a commit the card does not have is refused", async () => {
+    rebased("topics/card-r3");
+    sh(other, "fetch", "origin");
+    sh(other, "checkout", "-B", "t3", "origin/topics/card-r3");
+    writeFileSync(join(other, "foreign"), "f"); sh(other, "add", "."); sh(other, "commit", "-m", "foreign");
+    sh(other, "push", "origin", "t3:topics/card-r3");
+    const before = sh(origin, "rev-parse", "topics/card-r3");
+    expect((await publishDeliveryBranch(repo, "topics/card-r3", "github", undefined, undefined, noPr)).refusal).toContain("could not publish");
+    expect(sh(origin, "rev-parse", "topics/card-r3")).toBe(before);
+  });
+});
+
 describe("publishDeliveryBranch remembers its successes by tip", () => {
   const BRANCH = "topics/card-cache";
   const TASK = "62532616-99af-4000-8000-000000000000";
