@@ -38,7 +38,9 @@ function Signal({ kind, n, title }: { kind: SignalKind; n: number; title?: strin
   const { Icon, tint, label, loader } = SIGNALS[kind];
   return (
     <span data-signal={kind} data-loader-state={loader} className={`flex items-center gap-0.5 ${tint}`} title={title ?? tr(label, { n })}>
-      {loader ? <SparkLoader size={11} state={loader} activity={loader === 'working' ? 'tool' : undefined} /> : <Icon size={11} />}
+      {loader === 'working' ? <SparkLoader size={11} activity="tool" />
+        : loader === 'pending' ? <SparkLoader size={11} state="pending" />
+          : <Icon size={11} />}
       <span>{n}</span>
     </span>
   );
