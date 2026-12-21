@@ -157,6 +157,22 @@ test.describe("Open question pinned in chat", () => {
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
+  /** @covers OPENQ-07 */
+  test("after the click the sidebar preview reads question and choice, not the raw answer text", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-07" });
+    await stubChat(page);
+    expect((await pose(request, "Ship it today?")).status()).toBe(201);
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toHaveCount(1, { timeout: 10_000 });
+    await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
+    await expect(question).toHaveCount(0, { timeout: 2_000 });
+    const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
+    await expect(row).toContainText("Ship it today? → Yes", { timeout: 10_000 });
+    await expect(row).not.toContainText("Answer to open question");
+    await row.screenshot({ path: "test-results/open-question-sidebar-preview.png" });
+  });
+
   /** @covers OPENQ-03 */
   test("composer messages leave the question open; the strip answer cites it", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-03" });
