@@ -200,6 +200,9 @@ interface SignalsState {
   // otherwise opening a fresh Claude Code session flashes "loading" for no
   // reason. pty still drives plain shells and any session with no phase yet.
   claudePhaseRestingTermIds: Set<string>;
+  // Subset of the active set in phase `watching`: the turn is closed and the
+  // session only waits on its background work (it does not produce).
+  claudePhaseWatchingTermIds: Set<string>;
   terminalReloadingIds: Set<string>;    // a terminal is restarting (Ricarica), until it reconnects
   // "What is this session doing right now" — a compact descriptor keyed by
   // SUBJECT id (topicId for chats, terminalSessionId for terminals; the two id
@@ -222,7 +225,7 @@ interface SignalsState {
   markTerminalReloading: (id: string) => void;
   clearTerminalReloading: (id: string) => void;
   reconcileTerminals: (roster: TerminalRosterEntry[]) => void;
-  setClaudePhaseTerminals: (active: Set<string>, resting: Set<string>) => void;
+  setClaudePhaseTerminals: (active: Set<string>, resting: Set<string>, watching?: Set<string>) => void;
   setSessionActivity: (activity: Map<string, SessionActivitySignal>) => void;
   setSessionLastActivity: (activity: Map<string, number>) => void;
 }
@@ -357,6 +360,7 @@ export const useSignalsStore = create<SignalsState>((set) => ({
   browserBusyPaneIds: new Set(),
   claudePhaseActiveTermIds: new Set(),
   claudePhaseRestingTermIds: new Set(),
+  claudePhaseWatchingTermIds: new Set(),
   terminalReloadingIds: new Set(),
   sessionActivity: new Map(),
   sessionLastActivity: new Map(),
@@ -400,12 +404,14 @@ export const useSignalsStore = create<SignalsState>((set) => ({
       return busy === s.terminalBusyIds ? s : { terminalBusyIds: busy };
     }),
 
-  setClaudePhaseTerminals: (active, resting) =>
+  setClaudePhaseTerminals: (active, resting, watching = new Set<string>()) =>
     set((s) => {
       const activeChanged = !setsEqual(active, s.claudePhaseActiveTermIds);
       const restingChanged = !setsEqual(resting, s.claudePhaseRestingTermIds);
-      if (!activeChanged && !restingChanged) return s;
+      const watchingChanged = !setsEqual(watching, s.claudePhaseWatchingTermIds);
+      if (!activeChanged && !restingChanged && !watchingChanged) return s;
       return {
+        ...(watchingChanged ? { claudePhaseWatchingTermIds: watching } : {}),
         ...(activeChanged ? { claudePhaseActiveTermIds: active } : {}),
         ...(restingChanged ? { claudePhaseRestingTermIds: resting } : {}),
       };
@@ -458,7 +464,7 @@ export const signalsActions = {
   markTerminalReloading: (id: string) => useSignalsStore.getState().markTerminalReloading(id),
   clearTerminalReloading: (id: string) => useSignalsStore.getState().clearTerminalReloading(id),
   reconcileTerminals: (roster: TerminalRosterEntry[]) => useSignalsStore.getState().reconcileTerminals(roster),
-  setClaudePhaseTerminals: (active: Set<string>, resting: Set<string>) => useSignalsStore.getState().setClaudePhaseTerminals(active, resting),
+  setClaudePhaseTerminals: (active: Set<string>, resting: Set<string>, watching?: Set<string>) => useSignalsStore.getState().setClaudePhaseTerminals(active, resting, watching),
 };
 
 /**
@@ -529,8 +535,9 @@ export interface TerminalRosterTypeEntry {
 export function derivePhaseTerminals(
   roster: TerminalRosterTypeEntry[],
   byCsid: Map<string, TerminalPhaseLite>,
-): { active: Set<string>; resting: Set<string>; awaiting: Set<string>; awaitingInput: Set<string> } {
+): { active: Set<string>; resting: Set<string>; awaiting: Set<string>; awaitingInput: Set<string>; watching: Set<string> } {
   const active = new Set<string>();
+  const watching = new Set<string>();
   const resting = new Set<string>();
   // `awaiting` is a SUBSET of `resting` (AWAITING_FEEDBACK_PHASES ⊂
   // RESTING_CLAUDE_PHASES): the session is idle (no spinner) AND specifically
@@ -543,15 +550,17 @@ export function derivePhaseTerminals(
     if (!ts.claudeSessionId) continue;
     const st = byCsid.get(ts.claudeSessionId);
     if (!st) continue;
-    if (ACTIVE_CLAUDE_PHASES.has(st.phase)) active.add(ts.id);
-    else if (RESTING_CLAUDE_PHASES.has(st.phase)) {
+    if (ACTIVE_CLAUDE_PHASES.has(st.phase)) {
+      active.add(ts.id);
+      if (st.phase === 'watching') watching.add(ts.id);
+    } else if (RESTING_CLAUDE_PHASES.has(st.phase)) {
       resting.add(ts.id);
       if (AWAITING_FEEDBACK_PHASES.has(st.phase)) awaiting.add(ts.id);
       if (AWAITING_INPUT_PHASES.has(st.phase)) awaitingInput.add(ts.id);
     }
     // `starting` / unknown → neither set → pty heuristic decides.
   }
-  return { active, resting, awaiting, awaitingInput };
+  return { active, resting, awaiting, awaitingInput, watching };
 }
 
 /**
@@ -954,11 +963,17 @@ export function useTerminalLoading(sessionId: string | undefined): boolean {
  * run: attention `working` with the pty quiet). `useTerminalLoading` is either.
  */
 export function useTerminalWork(sessionId: string | undefined): { active: boolean; pending: boolean } {
-  const active = useSignalsStore((s) =>
+  const loading = useSignalsStore((s) =>
     !!sessionId && terminalLoadingFrom(sessionId, s.claudePhaseActiveTermIds, s.terminalBusyIds, s.claudePhaseRestingTermIds),
   );
+  // Phase `watching` is a closed turn parked on its background work: it is
+  // active for the spinner union, but it does not produce, so it waits.
+  const watching = useSignalsStore((s) => !!sessionId && s.claudePhaseWatchingTermIds.has(sessionId) && !s.terminalBusyIds.has(sessionId));
   const working = useAttentionStore((s) => !!sessionId && s.rows.get(`terminal:${sessionId}`)?.state === 'working');
-  return useMemo(() => ({ active, pending: !active && working }), [active, working]);
+  return useMemo(() => {
+    const active = loading && !(watching && working);
+    return { active, pending: !active && working };
+  }, [loading, watching, working]);
 }
 
 /** A terminal session is restarting via "Ricarica", until it reconnects. */

@@ -168,8 +168,8 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const byCsid = new Map<string, TerminalPhaseLite>();
     for (const st of claudeSessions.values()) byCsid.set(st.claudeSessionId, { phase: st.phase });
-    const { active, resting } = derivePhaseTerminals(terminalSessions, byCsid);
-    signalsActions.setClaudePhaseTerminals(active, resting);
+    const { active, resting, watching } = derivePhaseTerminals(terminalSessions, byCsid);
+    signalsActions.setClaudePhaseTerminals(active, resting, watching);
   }, [terminalSessions, claudeSessions]);
 
   // Reconcile busy against the authoritative session roster. The
