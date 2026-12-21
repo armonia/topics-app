@@ -49,7 +49,7 @@ function cpuTicks(pid: number): number {
   } catch { return 0; }
 }
 
-function exeName(pid: number): string {
+function processName(pid: number): string {
   try { return readlinkSync(`/proc/${pid}/exe`).split("/").pop() ?? "?"; } catch { return "?"; }
 }
 
@@ -69,7 +69,7 @@ async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: numbe
   const pids = new Set(keys.map((k) => list.find((x) => x.id === brokerIdFor(k))?.pid).filter((p): p is number => typeof p === "number"));
   const kb = [...pids].reduce((sum, p) => sum + memoryKb(p), 0);
   const ticks = [...pids].reduce((sum, p) => sum + cpuTicks(p), 0);
-  const kinds = new Set([...pids].map(exeName));
+  const kinds = new Set([...pids].map(processName));
   const result = { hosts: pids.size, mb: kb / 1024, cpuS: ticks / 100, kinds: [...kinds].join(","), alive: N - settled, served: fake.requests.length - requestsBefore };
   await Promise.allSettled(runs.map((_, i) => import("../server/providers/native/detached-turn").then((m) => m.abortDetachedTurn(keys[i], "user"))));
   await Promise.allSettled(runs);
