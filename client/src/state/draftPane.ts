@@ -41,26 +41,8 @@ export function setDraftDirty(paneId: string, dirty: boolean): void {
   dirtyDrafts.set(paneId, dirty);
 }
 
-/**
- * Bozze che hai TOCCATO: un doppio clic sulla tab, un clic dentro la pane, un
- * tasto nel campo. È una domanda diversa da «è vuota», e più giusta di «hai
- * smesso di guardarla»: una tab che non hai mai toccato non l'hai scelta, l'hai
- * solo aperta — è un'anteprima, e le anteprime si possono richiudere da sole.
- * Dal momento in cui la tocchi diventa tua e non se ne va più.
- */
-const touchedDrafts = new Set<string>();
-
-export function markDraftTouched(paneId: string): void {
-  if (paneId.startsWith('draft:')) touchedDrafts.add(paneId);
-}
-
-export function isDraftTouched(paneId: string): boolean {
-  return touchedDrafts.has(paneId);
-}
-
 export function forgetDraft(paneId: string): void {
   dirtyDrafts.delete(paneId);
-  touchedDrafts.delete(paneId);
 }
 
 /** C'è qualcosa da perdere in questa bozza? */
@@ -89,7 +71,92 @@ export function findEmptyDraftPane(paneIds: readonly string[]): string | null {
   return null;
 }
 
-/** Una bozza che non hai mai toccato E non contiene niente: si può richiudere. */
+/**
+ * Una bozza che non contiene niente: si può richiudere. «Toccata» non conta
+ * più: un clic nel campo o un tasto senza scrivere nulla non rende la chat
+ * «tua» — conta solo se dentro c'è del lavoro (testo, allegati).
+ */
 export function isDraftDisposable(paneId: string): boolean {
-  return paneId.startsWith('draft:') && !isDraftTouched(paneId) && isDraftPaneEmpty(paneId);
+  return paneId.startsWith('draft:') && isDraftPaneEmpty(paneId);
+}
+
+/**
+ * ── La chat nuova DI PROGETTO ────────────────────────────────────────────
+ *
+ * Nei progetti la chat nuova nasce come topic vero (vive nei gruppi della
+ * finestra del progetto, che sanno mostrare solo topic). Per questo sta in un
+ * registro a parte, ma obbedisce alla STESSA regola della bozza: al massimo
+ * una vuota in tutta l'app, e se la lasci vuota sparisce (qui: archiviata,
+ * reversibile). «Vuota» resta una sola definizione: `isDraftPaneEmpty` (testo,
+ * allegati) più «nessun messaggio» (ChatPane toglie la chat dal registro al
+ * primo messaggio).
+ *
+ * Il registro è su localStorage: un riavvio non deve far dimenticare quali
+ * topic «New Chat» sono nati vuoti da noi.
+ */
+const FRESH_KEY = 'fresh-project-chats';
+const NEW_CHAT_NAME = 'New Chat';
+let freshChats: Map<string, string> | null = null;
+
+function fresh(): Map<string, string> {
+  if (freshChats) return freshChats;
+  freshChats = new Map();
+  try {
+    const raw = JSON.parse(localStorage.getItem(FRESH_KEY) ?? '{}') as Record<string, string>;
+    for (const [id, path] of Object.entries(raw)) if (typeof path === 'string') freshChats.set(id, path);
+  } catch { /* storage unavailable or corrupt: start empty */ }
+  return freshChats;
+}
+
+function persistFresh(): void {
+  try { localStorage.setItem(FRESH_KEY, JSON.stringify(Object.fromEntries(fresh()))); } catch { /* best effort */ }
+}
+
+export function registerFreshChat(topicId: string, projectPath: string): void {
+  fresh().set(topicId, projectPath);
+  persistFresh();
+}
+
+export function unregisterFreshChat(topicId: string): void {
+  if (!fresh().delete(topicId)) return;
+  dirtyDrafts.delete(topicId);
+  persistFresh();
+}
+
+export function isFreshChat(topicId: string): boolean {
+  return fresh().has(topicId);
+}
+
+export function freshChatProject(topicId: string): string | undefined {
+  return fresh().get(topicId);
+}
+
+export function freshChatIds(): string[] {
+  return [...fresh().keys()];
+}
+
+/** La chat nuova di progetto è ancora vuota e si può archiviare? */
+export function isFreshChatDisposable(topicId: string, topicName?: string): boolean {
+  if (!fresh().has(topicId)) return false;
+  // Rinominata (a mano o dal nome automatico) = ha una storia.
+  if (topicName !== undefined && topicName !== NEW_CHAT_NAME) return false;
+  return isDraftPaneEmpty(topicId);
+}
+
+/** La chat nuova di progetto vuota già esistente, in qualunque progetto. */
+export function findEmptyFreshChat(
+  topics: Readonly<Record<string, { name?: string; archived?: boolean } | undefined>>,
+): string | null {
+  for (const id of fresh().keys()) {
+    const t = topics[id];
+    if (!t || t.archived) continue;
+    if (isFreshChatDisposable(id, t.name)) return id;
+  }
+  return null;
+}
+
+/** Solo per i test. */
+export function resetFreshChatsForTest(): void {
+  freshChats = null;
+  dirtyDrafts.clear();
 }

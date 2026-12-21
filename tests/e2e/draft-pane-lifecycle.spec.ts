@@ -12,7 +12,7 @@
  *   3. se ne va quando smetti di guardarla, ma SOLO se è ancora bianca — «se
  *      apro la tab nuova chat, poi rimetto una tab esistente, si deve chiudere
  *      il nuovo tab se è vuoto». Una parola scritta la rende tua, e da lì in
- *      poi resta.
+ *      poi resta; un clic nel campo senza scrivere no.
  *
  * La 3 ha un gemello che vale il doppio: la bozza con dentro del testo NON si
  * chiude. Una chiusura automatica che si porta via quello che avevi scritto
@@ -80,10 +80,10 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await expect(composer).toBeFocused({ timeout: 5_000 });
   });
 
-  // La regola è l'INTERAZIONE, non lo sguardo: una chat nuova che non hai mai
-  // toccato è un'anteprima e si richiude quando passi ad altro; toccata (un
-  // clic dentro, un tasto, un doppio clic sulla tab) o con del testo, resta.
-  test("non toccata si richiude, toccata resta", async ({ page }) => {
+  // La regola è il CONTENUTO: una chat nuova vuota si richiude quando passi ad
+  // altro, che tu l'abbia toccata (clic, tasto, doppio clic) o no; con del
+  // testo o degli allegati, resta.
+  test("vuota si richiude (toccata o no), con del testo resta", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await ensureTopicVisible(page, new RegExp(topicName));
@@ -126,20 +126,20 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await page.waitForTimeout(1500);
     await expect(draftTabs(page)).toHaveCount(1);
 
-    // ── toccata (doppio clic sulla tab) → resta, anche se vuota ─────────
-    // Svuoto il campo: senza testo l'unica cosa che la tiene in vita è il
-    // gesto. È il caso che la regola nuova aggiunge, e va misurato da solo.
+    // ── toccata (doppio clic sulla tab) ma vuota → se ne va lo stesso ───
+    // Toccare non rende «tua» una chat: conta solo che dentro ci sia del
+    // lavoro. Svuoto il campo e la tocco; lasciata vuota, sparisce.
     await draftTabs(page).first().click();
     await composer.fill("");
     await draftTabs(page).first().dblclick();
+    await page.waitForTimeout(800);
     await page
       .locator('[data-testid="panel-tab-bar"]')
       .first()
       .getByText(new RegExp(topicName))
       .first()
       .click();
-    await page.waitForTimeout(1500);
-    await expect(draftTabs(page)).toHaveCount(1);
+    await expect(draftTabs(page)).toHaveCount(0, { timeout: 10_000 });
   });
 
   test("appena aperta non si chiude da sola, nemmeno con altre tab davanti", async ({ page, request }) => {

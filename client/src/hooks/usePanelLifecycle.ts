@@ -30,7 +30,10 @@
  * happen via stable callbacks or pure helpers.
  */
 
-import { findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey } from '../state/draftPane';
+import {
+  findEmptyDraftPane, findEmptyFreshChat, forgetDraft, freshChatIds, freshChatProject, isDraftDisposable,
+  isFreshChatDisposable, draftTextKey, registerFreshChat, unregisterFreshChat,
+} from '../state/draftPane';
 import { clearPendingFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
 import { carryFirstBubble, draftSessionKey, stageFirstBubble, withdrawFirstBubble } from '../state/firstSend';
 import { notePromotion } from '../state/composerHandoff';
@@ -2239,6 +2242,17 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     return topic;
   }, [createTopic, openPanel]);
 
+  // Closing an empty new chat nobody asked to close: silent (not in the undo
+  // stack) and, for a project chat, reversible (archived=1 on the server).
+  const disposeEmptyDraft = useCallback((id: string) => {
+    forgetDraft(id);
+    handleClosePanelRef.current(id, { silent: true });
+  }, []);
+  const disposeEmptyFresh = useCallback((id: string) => {
+    unregisterFreshChat(id);
+    void archiveTopic(id, true);
+  }, [archiveTopic]);
+
   // FLAG-V1: MUST be useCallback'd — keyboard hook depends on stable identity.
   // App-level quick-create returns the new DRAFT pane id (string) so the
   // caller — e.g. a split cell's "+ New Chat" — can re-target the pane into
@@ -2252,7 +2266,24 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // closes it, and this one left the new draft mounted, and untappable,
     // behind the list.
     if (isMobile) setSidebarCollapsed(true);
+    // UNA chat nuova vuota in tutta l'app (bozze e chat nuove di progetto), ed è
+    // quella che stai guardando. Se ne esiste una vuota: nello stesso posto
+    // chiesto si riporta il fuoco lì; altrove si chiude (mai teletrasporti) e
+    // la nuova nasce dove l'hai chiesta.
+    const emptyDraft = findEmptyDraftPane(openPanelsRef.current);
+    const emptyFresh = findEmptyFreshChat(topicsRef.current);
     if (projectPath) {
+      if (emptyFresh && freshChatProject(emptyFresh) === projectPath) {
+        if (emptyDraft) disposeEmptyDraft(emptyDraft);
+        const projectPaneId = createPaneId('project', projectPath);
+        setOpenPanels(prev => prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]);
+        setFocusedPanelId(projectPaneId);
+        setPendingProjectFocus({ projectPath, topicId: emptyFresh, targetGroupId: targetGroupId || undefined });
+        window.dispatchEvent(new CustomEvent('topics:focus-composer', { detail: { paneId: emptyFresh } }));
+        return topicsRef.current[emptyFresh] ?? null;
+      }
+      if (emptyDraft) disposeEmptyDraft(emptyDraft);
+      if (emptyFresh) disposeEmptyFresh(emptyFresh);
       const topic = await createTopic({
         name: 'New Chat',
         icon: DEFAULT_TOPIC_ICON,
@@ -2260,6 +2291,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         projectPath,
       });
       if (topic) {
+        registerFreshChat(topic.id, projectPath);
         const projectPaneId = createPaneId('project', projectPath);
         ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath });
         setOpenPanels(prev => prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]);
@@ -2271,6 +2303,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       }
       return topic;
     }
+    if (emptyFresh) disposeEmptyFresh(emptyFresh);
     // Una chat nuova alla volta. Chiedere «nuova chat» mentre un foglio bianco
     // è già aperto non ne apre un secondo: riporta il fuoco su quello. Erano
     // tab identiche e indistinguibili, e nessuna delle due era «quella
@@ -2279,7 +2312,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // Cercata fra le pane VISIBILI, non fra tutte: una bozza vuota lasciata in
     // un altro spazio non è «la chat nuova che hai già aperto», e riusarla
     // teleporterebbe la finestra su un altro gruppo per un ⌘N.
-    const alreadyOpen = findEmptyDraftPane(visiblePanelsRef.current);
+    const alreadyOpen = emptyDraft && visiblePanelsRef.current.includes(emptyDraft) ? emptyDraft : null;
+    if (emptyDraft && !alreadyOpen) disposeEmptyDraft(emptyDraft);
     if (alreadyOpen) {
       // Already in openPanels: openPanel duplicates nothing here, it just
       // restores focus (and an empty chat's composer takes it by itself). No
@@ -2319,7 +2353,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: draftId } });
     openPanel(draftId, 'permanent', true);
     return draftId;
-  }, [createTopic, openPanel, visiblePanelsRef, releaseFocusIntents, isMobile, setSidebarCollapsed]);
+  }, [createTopic, openPanel, visiblePanelsRef, releaseFocusIntents, isMobile, setSidebarCollapsed, openPanelsRef, topicsRef, disposeEmptyDraft, disposeEmptyFresh]);
 
   // ── «Aperta ma non aperta»: la bozza vuota se ne va da sé ────────────────
   //
@@ -2383,6 +2417,60 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (pendingDraftCloseRef.current) clearTimeout(pendingDraftCloseRef.current.timer);
   }, []);
 
+
+  // ── La chat nuova di progetto vuota se ne va da sé (stessa regola) ───────
+  //
+  // Stesse due guardie della bozza (guardata almeno DRAFT_MIN_LOOKED_AT_MS,
+  // chiusura differita e riletta), ma «la guardi» qui è: il fuoco è sulla
+  // finestra del progetto E la tab attiva della finestra è quella chat. Si
+  // archivia (reversibile), non si cancella: il server la vede solo come
+  // topic «New Chat» vuoto, e la sidebar la toglie dall'elenco.
+  const projectActiveTopicsRef = useRefMirror(projectActiveTopics);
+  const freshLookedAtRef = useRef<Map<string, number>>(new Map());
+  const freshCloseTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const isFreshLookedAt = useCallback((id: string): boolean => {
+    const path = freshChatProject(id);
+    if (!path) return false;
+    const focused = focusedPanelIdRef.current;
+    return focused === id || (focused === createPaneId('project', path) && projectActiveTopicsRef.current[path] === id);
+  }, [focusedPanelIdRef, projectActiveTopicsRef]);
+  const closeFreshIfLeftEmpty = useCallback((id: string) => {
+    if (isFreshLookedAt(id)) return;
+    const t = topicsRef.current[id];
+    if (!t || t.archived) { unregisterFreshChat(id); return; }
+    if (!isFreshChatDisposable(id, t.name)) return;
+    freshLookedAtRef.current.delete(id);
+    disposeEmptyFresh(id);
+  }, [isFreshLookedAt, topicsRef, disposeEmptyFresh]);
+  useEffect(() => {
+    const now = Date.now();
+    for (const id of freshChatIds()) {
+      if (isFreshLookedAt(id)) {
+        if (!freshLookedAtRef.current.has(id)) freshLookedAtRef.current.set(id, now);
+        const pending = freshCloseTimersRef.current.get(id);
+        if (pending) { clearTimeout(pending); freshCloseTimersRef.current.delete(id); }
+        continue;
+      }
+      if (freshCloseTimersRef.current.has(id)) continue;
+      const since = freshLookedAtRef.current.get(id);
+      if (since === undefined || now - since < DRAFT_MIN_LOOKED_AT_MS) continue;
+      freshCloseTimersRef.current.set(id, setTimeout(() => {
+        freshCloseTimersRef.current.delete(id);
+        closeFreshIfLeftEmpty(id);
+      }, DRAFT_CLOSE_DELAY_MS));
+    }
+  }, [focusedPanelId, projectActiveTopics, isFreshLookedAt, closeFreshIfLeftEmpty]);
+  // At startup an empty new chat restored without the focus does not come
+  // back: once the topics are in (and the windows had time to report their
+  // active tab) whatever is empty and not in front goes.
+  useEffect(() => {
+    if (topicsLoading) return;
+    const timer = setTimeout(() => { for (const id of freshChatIds()) closeFreshIfLeftEmpty(id); }, 3000);
+    return () => clearTimeout(timer);
+  }, [topicsLoading, closeFreshIfLeftEmpty]);
+  useEffect(() => () => {
+    for (const t of freshCloseTimersRef.current.values()) clearTimeout(t);
+  }, []);
 
   const promoteDraft = useCallback(async (draftId: string, firstMessage: string, options?: SendMessageOptions) => {
     const meta = draftMeta[draftId] || {};

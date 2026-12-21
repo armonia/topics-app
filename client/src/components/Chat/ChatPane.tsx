@@ -14,7 +14,7 @@ import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat
 import { uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
 import { composerMayTakeFocus } from './composerFocus';
-import { markDraftTouched, setDraftDirty } from '../../state/draftPane';
+import { isFreshChat, setDraftDirty, unregisterFreshChat } from '../../state/draftPane';
 import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
 import { takePendingFirstSend } from '../../state/pendingFirstSend';
@@ -297,8 +297,11 @@ function ChatPaneComponent({
   // chiuderla. Dimenticare qui vorrebbe dire farlo decidere sul solo testo
   // salvato, cioè su una bozza con un'immagine incollata dentro e nient'altro
   // che sembrerebbe vuota. Il registro lo svuota chi chiude o promuove.
+  // Stessa cosa per la chat nuova di PROGETTO (un topic vero, registrato in
+  // `freshChats`): vuota = niente testo/allegati e nessun messaggio.
   useEffect(() => {
-    if (!topic.id.startsWith('draft:')) return;
+    const isDraftId = topic.id.startsWith('draft:');
+    if (!isDraftId && !isFreshChat(topic.id)) return;
     setDraftDirty(
       topic.id,
       message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0 || mentionedFiles.length > 0,
@@ -462,6 +465,11 @@ function ChatPaneComponent({
   // non si sveglia piu' — ed e' il punto — quindi l'aggiornamento deve arrivare
   // qui per iscrizione, o la chat resterebbe ferma.
   const currentMessages = useSessionMessages(topic.sessionKey, getSessionMessages);
+  // Il primo messaggio (anche in arrivo) fa di una chat nuova di progetto una
+  // chat vera: non è più candidata alla chiusura da sola.
+  useEffect(() => {
+    if (currentMessages.length > 0) unregisterFreshChat(topic.id);
+  }, [currentMessages.length, topic.id]);
   // Sticky current-todo strip (CHAT-TODO-01): mirror the latest TodoWrite above
   // the composer so the plan stays visible while typing.
   const latestTodo = useMemo(() => selectLatestTodo(currentMessages), [currentMessages]);
@@ -1160,11 +1168,6 @@ function ChatPaneComponent({
       className={`relative flex flex-col min-w-0 min-h-0 chrome-passthrough-y flex-1 w-full max-w-full${swapFreeze ? ' swap-ice-ring' : ''}`}
       data-swap-frozen={swapFreeze ? 'true' : undefined}
       style={browserInset ? { paddingRight: `${browserInset}px` } : undefined}
-      // Un clic QUALUNQUE dentro la pane la rende tua: da lì in poi una chat
-      // nuova non si richiude più da sola. In cattura, perché deve valere anche
-      // per i clic che un figlio si tiene per sé. Vedi `state/draftPane.ts`.
-      onPointerDownCapture={() => markDraftTouched(topic.id)}
-      onKeyDownCapture={() => markDraftTouched(topic.id)}
     >
       {ownsBrowserWindow && hasTopicBrowserWindow(browserWindow) && (
         <Suspense fallback={null}>
