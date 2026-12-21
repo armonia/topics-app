@@ -1,13 +1,12 @@
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
-import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy } from '../../../shared/types';
+import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy, ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
 import type { MachineWorktreeLine } from '../../../shared/worktree-summary';
 import type { McpFleetStatus } from '../../../shared/session-environment';
 import type { SessionEnvironment } from '../../../shared/session-environment';
-import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
