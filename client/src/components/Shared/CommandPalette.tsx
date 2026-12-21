@@ -124,6 +124,9 @@ interface CommandPaletteProps {
   onOpenHistoryUrl?: (url: string) => void;
 }
 
+/** Most topic rows the palette mounts for one query. */
+const TOPIC_ROWS_MAX = 50;
+
 export function CommandPalette({
   isOpen,
   onClose,
@@ -558,7 +561,10 @@ export function CommandPalette({
     const frozen = topicOrderRef.current?.query === deferredQuery ? topicOrderRef.current.rank : null;
     const ordered = keepOrder(filterByQuery(topicItems), frozen);
     topicOrderRef.current = { query: deferredQuery, rank: rankOf(ordered) };
-    return ordered;
+    // A short query ("b") matches nearly every topic: mounting hundreds of rows
+    // per keystroke is what made typing slow on a big workspace. The most recent
+    // matches stay; typing more narrows the list to the one wanted.
+    return ordered.length > TOPIC_ROWS_MAX ? ordered.slice(0, TOPIC_ROWS_MAX) : ordered;
   }, [topicItems, filterByQuery, deferredQuery]);
   const filteredActions = useMemo(() => filterByQuery(actionItems), [actionItems, filterByQuery]);
   const filteredCreate = useMemo(() => filterByQuery(createItems), [createItems, filterByQuery]);
