@@ -22068,6 +22068,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50749202432",
       "shard": "1",
       "at": "2026-12-21T07:29:18.415Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "2",
+      "at": "2026-12-21T07:33:49.840Z"
+    },
+    {
+      "file": "browser-downloads-folder-denied.spec.ts",
+      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "8",
+      "at": "2026-12-21T07:32:31.267Z"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "4",
+      "at": "2026-12-21T07:32:51.705Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "7",
+      "at": "2026-12-21T07:36:01.156Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "1",
+      "at": "2026-12-21T07:32:30.646Z"
+    },
+    {
+      "file": "sheet-finger-follow.spec.ts",
+      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "5",
+      "at": "2026-12-21T07:33:53.414Z"
+    },
+    {
+      "file": "regression-fixes.spec.ts",
+      "title": "archiving a topic removes its tab without infinite re-render",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "8b2b1882cf77b2c15f3d67e5d39490e7b766ffce",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50749816504",
+      "shard": "6",
+      "at": "2026-12-21T07:37:08.605Z"
     }
   ]
 }
