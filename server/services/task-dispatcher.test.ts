@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { commitIsIn } from "./own-commits";
 import { commitStatusFromRepo } from "./branch-status";
 import { classifyLanding } from "./landing-audit";
-import { ARCHIVE_PARKED_LABEL, E2E_CI_CHECK, UNIT_CI_CHECK, PARKED_WAITED_OUT, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, PREVIEW_CARD_MAX_RATIO, PREVIEW_RULE, PROMOTE_PARKED_LABEL, PUBLISH_ACTION_LABEL, UNRESOLVED_PROJECT_PARK_REASON, REQUEUE_PARKED_LABEL, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, TAKE_OVER_PARKED_LABEL, WAIT_STREAK_CAP, formatStatusEvent } from "../../shared/board";
+import { TOPICS_APP_KICKOFF_RULES, ARCHIVE_PARKED_LABEL, E2E_CI_CHECK, UNIT_CI_CHECK, PARKED_WAITED_OUT, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, PREVIEW_CARD_MAX_RATIO, PREVIEW_RULE, PROMOTE_PARKED_LABEL, PUBLISH_ACTION_LABEL, UNRESOLVED_PROJECT_PARK_REASON, REQUEUE_PARKED_LABEL, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, TAKE_OVER_PARKED_LABEL, WAIT_STREAK_CAP, formatStatusEvent } from "../../shared/board";
 import { toolsForProfile } from "../mcp/topics-mcp-server";
 import { resolveDispatchTopicIdentity } from "./dispatch-topic-identity";
 import { pinnedModelMissing } from "./task-auto-model";
@@ -76,7 +76,7 @@ function freshDb(): Database {
     -- I comandi che l'envelope nomina alla consegna. Senza questa colonna il
     -- ramo dei check del kickoff non era raggiungibile da qui, cioe' proprio
     -- le righe che nessun test leggeva.
-    review_checks TEXT,
+    review_checks TEXT, kickoff_rules TEXT,
     max_agents_auto INTEGER, dispatch_fanout INTEGER,
     -- Il freno di QUESTA board (migration 20260816142059): senza la colonna il
     -- ramo che la legge non e' raggiungibile da qui.
@@ -2668,7 +2668,7 @@ describe("task-dispatcher", () => {
    */
   it("kickoff nomina i QUATTRO cancelli e la regola dello script che nessuno importa", async () => {
     const h = harness();
-    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true, kickoffRules: TOPICS_APP_KICKOFF_RULES });
     seedTask(h.db, { id: "t1", status: "todo" });
     await h.dispatcher.tick(PID);
     await flush();
@@ -2688,7 +2688,7 @@ describe("task-dispatcher", () => {
    */
   it("kickoff nomina il GESTO del bump (un comando), non i file da aprire", async () => {
     const h = harness();
-    h.svc.updateBoardSettings(PID, { autoDispatch: true });
+    h.svc.updateBoardSettings(PID, { autoDispatch: true, kickoffRules: TOPICS_APP_KICKOFF_RULES });
     seedTask(h.db, { id: "t1", status: "todo" });
     await h.dispatcher.tick(PID);
     await flush();
@@ -4483,6 +4483,7 @@ describe("l'envelope non parla italiano", () => {
     const h = harness();
     h.svc.updateBoardSettings(PID, {
       autoDispatch: true,
+      kickoffRules: TOPICS_APP_KICKOFF_RULES,
       reviewChecks: [{ name: "types", cmd: "bun run typecheck" }, ...extraChecks],
       ...(fanOut ? { dispatchFanOut: fanOut } : {}),
     });
@@ -4675,7 +4676,7 @@ describe("l'envelope non parla italiano", () => {
     const { h, kickoff } = await envelopeDiKickoff(undefined, [UNIT_CI_CHECK]);
     expect(kickoff).not.toContain("github-ci:unit");
     const unit = kickoff.split("\n").find((r) => r.includes("UNIT TESTS RUN ON GITHUB CI, NEVER HERE")) ?? "";
-    for (const word of ["`Unit + integration tests`", "`check` job", "Do not run `bun run test:unit`", "`bun run test:touched`", "NOT MEASURED, never green"]) {
+    for (const word of ["`Unit + integration tests`", "`check` job", "Do not run the full unit suite on this machine", "run only the tests of your diff", "NOT MEASURED, never green"]) {
       expect(unit).toContain(word);
     }
     // A unit row alone reads no e2e: the e2e line stays the one of a board without it.
