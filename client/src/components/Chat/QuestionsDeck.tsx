@@ -6,7 +6,7 @@
  * takes more than one card of height. A blocking ask is always the front card
  * and says that the agent is waiting.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, BellRing, MessageCircleQuestion } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion, ToolUserResponse } from '../../types';
@@ -36,13 +36,16 @@ const EDGE_PX = 6;
 
 export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
   const tr = useT();
-  const [index, setIndex] = useState(0);
+  const blockingId = blocking?.ask.toolCallId ?? null;
+  // A new blocking ask goes on top: the deck jumps to it (state adjusted while rendering, not in an effect).
+  const [pos, setPos] = useState({ id: blockingId, index: 0 });
+  if (pos.id !== blockingId) setPos({ id: blockingId, index: 0 });
+  const index = pos.id === blockingId ? pos.index : 0;
+  const setIndex = (next: number | ((i: number) => number)) =>
+    setPos((p) => ({ id: blockingId, index: typeof next === 'function' ? next(p.id === blockingId ? p.index : 0) : next }));
   const touchX = useRef<number | null>(null);
   const total = questions.length + (blocking ? 1 : 0);
   const current = Math.min(index, Math.max(total - 1, 0));
-  const blockingId = blocking?.ask.toolCallId ?? null;
-  // A new blocking ask goes on top: the deck jumps to it.
-  useEffect(() => { if (blockingId) setIndex(0); }, [blockingId]);
   if (total === 0) return null;
 
   const go = (delta: number) => setIndex((i) => Math.min(Math.max(Math.min(i, total - 1) + delta, 0), total - 1));
