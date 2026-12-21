@@ -660,7 +660,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     if (!res.ok) {
       // The status alone sends the model guessing. The first lines of the body
       // are usually the API's own explanation of what it disliked.
-      const head = plainish(type, body, u).slice(0, 2_000);
+      const head = headUnits(plainish(type, body, u), 2_000);
       return { content: `[HTTP ${res.status} ${res.statusText}] ${u.toString()}\n${head}`, isError: true };
     }
     if (!isTextual(type)) {
