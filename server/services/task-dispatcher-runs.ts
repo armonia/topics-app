@@ -35,6 +35,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
     repoPathOfTask: deps.repoPathOfTask,
     mainIsRed: deps.mainIsRed,
     now: deps.now,
+    blockPublish: (machineId, projectId) => ctx.core.publishBlocks.block(machineId, projectId, clock()),
   });
   function drainBlock(): string | null {
     return shared.draining

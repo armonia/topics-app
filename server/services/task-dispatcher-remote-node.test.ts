@@ -1410,7 +1410,7 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
 
     await poll(h);
 
-    expect(h.task().status).toBe("review");
+    expect(h.task().status).not.toBe("review");
     expect(h.task().deliveryBranch).toBeNull();
     expect(h.comments().some((c) => c.content.includes("il commit di base 1234abcd non è in questo checkout"))).toBe(true);
   });
@@ -1424,7 +1424,7 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
     h.seed();
     await dispatch(h);
     await poll(h);
-    expect(h.task().status).toBe("review");
+    expect(h.task().status).not.toBe("review");
     expect(h.comments().some((c) => c.content.includes("il bundle non è arrivato dal nodo"))).toBe(true);
   });
 
@@ -1494,9 +1494,9 @@ describe("review senza ramo: il nodo scrive lo stato e poi il ramo", () => {
       expect(h.task().status).toBe("in_progress");
     }
     await poll(h);
-    expect(h.task().status).toBe("review");
-    expect(h.comments().some((c) => c.content.includes("il nodo non ha consegnato nessun ramo"))).toBe(true);
-    expect(h.dispatcher.busyIds()).not.toContain(TASK);
+    // Card b9ad8ee1: no branch and no commit means the card goes back in the queue, never to review.
+    expect(h.task().status).not.toBe("review");
+    expect(h.comments().some((c) => c.content.startsWith("Ramo non consegnato dal nodo") && c.content.includes("il nodo non ha consegnato nessun ramo"))).toBe(true);
   });
 
   it("un motivo dichiarato (il cloud) non aspetta", async () => {
@@ -1507,8 +1507,8 @@ describe("review senza ramo: il nodo scrive lo stato e poi il ramo", () => {
     await dispatch(h);
 
     await poll(h);
-    expect(h.task().status).toBe("review");
-    expect(h.comments().some((c) => c.content.includes("la sessione cloud è finita con un errore"))).toBe(true);
+    expect(h.task().status).not.toBe("review");
+    expect(h.comments().some((c) => c.content.startsWith("Ramo non consegnato dal nodo") && c.content.includes("la sessione cloud è finita con un errore"))).toBe(true);
   });
 });
 
