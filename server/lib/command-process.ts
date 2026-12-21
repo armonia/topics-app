@@ -255,8 +255,7 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
  * with the subshell's TERM handler inherited (dash), so a TERM sent to it is
  * only recorded and then discarded by the `exec`, and a single `kill "$!"` can
  * hit the right pid and kill nothing. The handler therefore repeats the TERM
- * until `ps` shows the `sleep` gone or a zombie (a zombie is dead, merely not
- * yet reaped), at most 500 times so a recycled pid cannot hold it forever.
+ * until `kill -0` finds the `sleep` gone (after `jobs` has reaped it), for at most 3 seconds so a recycled pid cannot hold it forever.
  */
 /** Seconds between two reads of the wall clock by the watchdog: the most a sleeping machine can overshoot the deadline once it wakes. */
 export const WATCHDOG_TICK_SEC = 5;
@@ -275,11 +274,13 @@ export const WATCHDOG_TICK_SEC = 5;
  */
 
 /**
- * Repeats the TERM until `ps` shows the sleep gone or a zombie: a just-forked dash child still runs shell code
- * with the inherited handler and discards a TERM that lands before its `exec`. The TERM goes first, so a host
- * without `ps` (slim images) falls back to a single kill, never to none. Capped at 500 turns against a recycled pid.
+ * Repeats the TERM until the sleep is gone: a just-forked dash child still runs shell code with the inherited
+ * handler and discards a TERM that lands before its `exec`. No external command is used to look (`ps` can be
+ * missing or hang): `kill -0` after `jobs`, which reaps a dead child so it no longer counts as alive. The TERM
+ * goes first, and the whole loop is capped at 3 seconds of wall clock, against a hung host, a recycled pid or a
+ * sleep that ignores TERM.
  */
-export const WATCHDOG_TERM_HANDLER = '_topics_try=0; while :; do kill "$!" 2>/dev/null; command -v ps >/dev/null 2>&1 || break; _topics_try=$((_topics_try+1)); [ "$_topics_try" -ge 500 ] && break; case "$(ps -o stat= -p "$!" 2>/dev/null)" in ""|Z*) break;; esac; done; exit 0';
+export const WATCHDOG_TERM_HANDLER = '_topics_end=$(( $(date +%s) + 3 )); while :; do kill "$!" 2>/dev/null || break; jobs >/dev/null 2>&1; kill -0 "$!" 2>/dev/null || break; [ "$(date +%s)" -ge "$_topics_end" ] && break; done; exit 0';
 
 /**
  * The wrapper of a scheduled command (CMDRUN-07): argv instead of a shell line,

@@ -37,24 +37,26 @@ describe("watchdog TERM handler", () => {
     }
   });
 
-  real("a host without ps still gets the TERM sent to the sleep", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "wd-nops-"));
+  real("a hung ps and a sleep that ignores TERM cannot hold the handler past its cap", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-hung-"));
     const seconds = 3000 + Math.floor(Math.random() * 500);
     try {
-      // A PATH holding only what the script needs: no `ps`, as in a slim container image.
+      // A `ps` that never returns first in the PATH: the handler must not depend on it.
       const bin = join(dir, "bin");
       mkdirSync(bin);
-      for (const name of ["sleep", "sh"]) symlinkSync(execSync(`command -v ${name}`, { encoding: "utf8", shell: "/bin/sh" }).trim(), join(bin, name));
-      const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sleep ${seconds} & _topics_sleep=$!; sleep 0.3; kill -TERM "$(exec sh -c 'echo $PPID')"; wait "$_topics_sleep" )`;
-      spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 10_000, env: { ...process.env, PATH: bin } });
-      const until = Date.now() + 3_000;
-      while (pidsRunning(`sleep ${seconds}`).length > 0 && Date.now() < until) await Bun.sleep(25);
-      expect(pidsRunning(`sleep ${seconds}`)).toEqual([]);
+      writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 1000\n", { mode: 0o755 });
+      // The background job ignores TERM, so only the cap can end the handler.
+      const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sh -c 'trap "" TERM; exec sleep ${seconds}' & _topics_sleep=$!; kill -TERM "$(exec sh -c 'echo $PPID')"; wait "$_topics_sleep" )`;
+      const started = Date.now();
+      const run = spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 15_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      expect(run.error).toBeUndefined();
+      expect(Date.now() - started).toBeLessThan(10_000);
     } finally {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+      for (const pid of pidsRunning("sleep 1000")) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 });
 
 describe("watchdog deadline on the wall clock", () => {
