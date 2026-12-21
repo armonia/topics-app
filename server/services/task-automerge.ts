@@ -99,6 +99,8 @@ export type AutoMergeResult =
     }
   | {
       status: "conflict"; branch: string;
+      /** The pull request GitHub refuses to merge: the files that conflict with main (empty when git cannot tell). */
+      conflictFiles?: string[];
       /**
        * Il conflitto e' nato RIPORTANDO main nel ramo, non pubblicando il ramo
        * su main: sono due lavori diversi per l'agente, e i file sono l'unica
@@ -1976,6 +1978,20 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         /** What the merge is given: the measured sha when there is one, otherwise the branch. */
         const mergeRef = () => pinnedSha ?? branch;
 
+
+        /** Files that conflict when `tip` merges into main, read without touching any tree (`git merge-tree`). Empty when git cannot tell. */
+        async function conflictFilesWithMain(cwd: string, tip: string): Promise<string[]> {
+          await runGit(cwd, ["fetch", "origin", defaultBranch]).catch(() => undefined); // main moved on GitHub: the local copy is the old one
+          for (const base of [`origin/${defaultBranch}`, defaultBranch]) {
+            const r = await runGit(cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", base, tip]).catch(() => null);
+            if (!r || r.code !== 1) continue;
+            const lines = r.stdout.split("\n");
+            const blank = lines.indexOf("");
+            return lines.slice(1, blank === -1 ? undefined : blank).map((l) => l.trim()).filter(Boolean);
+          }
+          return [];
+        }
+
         /**
          * Reuses the branch's open pull request so GITHUB merges it (its own
          * auto-merge, a merge commit), instead of merging locally and pushing a
@@ -1989,7 +2005,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
          * `cwd` ends up fast-forwarded onto GitHub's merge commit on success,
          * same as a successful local `git merge` leaves it on the merge commit.
          */
-        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean; note?: string; code?: LandSkipCode }> {
+        async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | { ok: false; reason?: string; waiting?: boolean; note?: string; code?: LandSkipCode; conflictFiles?: string[] }> {
           const tip = pinnedSha ?? (await runGit(cwd, ["rev-parse", "--verify", `${branch}^{commit}`])).stdout.trim();
           if (tip) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
@@ -2021,6 +2037,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             if (viaPr.status === "failed") {
               log(`[automerge] land-via-pull-request failed for ${taskId}: ${viaPr.reason}`);
               // Behind a merge queue a local merge could never reach origin: the failure goes back to the card.
+              if (viaPr.conflict) return { ok: false, conflictFiles: await conflictFilesWithMain(cwd, tip) };
               if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason, ...(viaPr.ownRed ? { code: "merge-group-red" as const } : {}) };
               // Only a real conflict reported by GitHub stops the land; any other refusal (a repo setting, gh answering oddly) falls back to the local merge.
               if (GITHUB_CONFLICT.test(viaPr.reason)) return { ok: false, reason: viaPr.reason };
@@ -2085,7 +2102,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             if (!precheck.ok) return skippedByLiveWork(cwd, precheck, photo);
             const merged = await mergeBranchHere(wtPath);
             if (!merged.ok) {
-              if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
+              if (merged.conflictFiles) return { status: "conflict", branch, conflictFiles: merged.conflictFiles };
+          if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
               return { status: "conflict", branch };
             }
             // Rewritten HERE, before the live folder moves: an amend in the live one would fold its staged files in.
@@ -2154,6 +2172,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // --no-ff keeps a merge commit so the landing is auditable even for a FF.
           const merged = await mergeBranchHere(cwd);
           if (merged.ok) return finishMerged(cwd, live, checkoutBranch, merged.viaPr);
+          if (merged.conflictFiles) return { status: "conflict", branch, conflictFiles: merged.conflictFiles };
           if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         };
@@ -2197,6 +2216,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           if (stopped) return stopped;
           const merged = await mergeBranchHere(wtPath);
           if (merged.ok) return await finishMerged(wtPath, /*live*/ false, cur || "detached HEAD", merged.viaPr);
+          if (merged.conflictFiles) return { status: "conflict", branch, conflictFiles: merged.conflictFiles };
           if (merged.reason) return { status: "skipped", code: merged.code ?? (merged.waiting ? "pull-request-waiting-ci" : "pull-request-land-failed"), reason: merged.reason, ...(merged.note ? { note: merged.note } : {}) };
           return { status: "conflict", branch };
         } finally {

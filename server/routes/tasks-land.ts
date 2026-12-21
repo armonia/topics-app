@@ -1135,7 +1135,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // si è rotto, il lavoro non è «pubblicare» ma «riconciliare», e i file
         // in conflitto sono già noti — dirglieli gli risparmia di riscoprirli.
         const rc = res.realignConflict;
-        const files = rc?.files ?? [];
+        // A pull request GitHub refuses to merge: no realign, but the files are known all the same.
+        const prFiles = res.conflictFiles;
+        const files = rc?.files ?? prFiles ?? [];
+        const prConflictLine = prFiles
+          ? `La PR della card è in conflitto con main${prFiles.length > 0 ? ` su ${prFiles.length} file: ${prFiles.slice(0, 20).join(", ")}` : ""}. Non ho landato niente. `
+          : "Merge automatico in conflitto con main. ";
         const elenco = files.length > 0 ? files.slice(0, 20).join(", ") : "nessun file elencabile";
         // Re-read AFTER the await: the owner may have closed or reopened the
         // card while the land ran, and the value taken before it is stale.
@@ -1150,7 +1155,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             taskId, author: "system",
             content: rc
               ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${elenco}. Non ho landato niente. La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`
-              : "Merge automatico in conflitto con main. Non ho landato niente. La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.",
+              : `${prConflictLine}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`,
           });
         } else {
           svc.update({
@@ -1164,13 +1169,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             taskId, author: "system",
             content: rc
               ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${elenco}. Non ho landato niente. Rimando all'agent per riconciliare.`
-              : "Merge automatico in conflitto con main. Rimando all'agent per risolvere.",
+              : `${prConflictLine}Rimando all'agent per risolvere.`,
           });
           sendBackAfterLand(
             projectId, taskId,
             rc
               ? `Il tuo ramo è indietro di ${rc.behind} commit su main e il land ha provato a riportare main dentro il ramo: ha fatto CONFLITTO su questi file: ${elenco}. Nel tuo worktree fai \`git fetch origin && git merge origin/main\` (su un nodo il \`main\` locale è vecchio e non mostra il conflitto), risolvi quei file (non ce ne sono altri: il merge è stato annullato, quindi riparti da zero), committa la fusione, poi rimetti in review con update_task(status="review"). Il commit di consegna resta un antenato del ramo, quindi il land ripartirà da solo dalla punta. Resta vietato toccare main: niente push, niente merge verso main.`
-              : 'Il merge automatico del tuo branch su main è andato in conflitto. Rifai la BASE del tuo ramo sul main aggiornato (`git rebase main`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro `origin/main` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.',
+              : `Il merge automatico del tuo branch su main è andato in conflitto${prFiles && prFiles.length > 0 ? ` su questi file: ${elenco}` : ""}. Rifai la BASE del tuo ramo sul main aggiornato (\`git rebase main\`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro \`origin/main\` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status="review"). Resta vietato toccare main: niente push, niente merge verso main.`,
           );
         }
       } else if (res.status === "skipped" && res.code === "pull-request-waiting-ci") {
@@ -1281,7 +1286,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           ? (res.status === "conflict"
             ? (res.realignConflict
               ? `il ramo era indietro di ${res.realignConflict.behind} commit e il realign ha fatto conflitto`
-              : "il merge ha fatto conflitto con main")
+              : res.conflictFiles ? `la PR della card è in conflitto con main${res.conflictFiles.length > 0 ? ` (${res.conflictFiles.slice(0, 20).join(", ")})` : ""}` : "il merge ha fatto conflitto con main")
             : res.status === "skipped" ? (res.reason ?? null) : null)
           : res.status === "skipped" && res.code === "no-branch"
             // Never let a caller read an empty reason as "accepted": nothing was landed.
