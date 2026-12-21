@@ -35,6 +35,11 @@ export interface MailWaitsOptions {
   owners: WaitOwners;
   now?: () => Date;
   newId?: () => string;
+  /**
+   * A wait was made, matched, expired or withdrawn by the round: the screens and
+   * the owner chat's background (BGVIS-11) read it again. Never throws into a write.
+   */
+  onChanged?: (waitId: string) => void;
 }
 
 const BEAT_MS = 5_000;
@@ -43,22 +48,29 @@ export function createMailWaits(options: MailWaitsOptions) {
   const { db, owners } = options;
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
+  const changed = (waitId: string) => { try { options.onChanged?.(waitId); } catch (error) { console.warn("[mail-wait] change listener failed:", error); } };
 
   function create(input: Omit<NewWait, "id">): CreatedWait {
-    return createWait(db, { ...input, id: newId() }, options.mailboxes(), now());
+    const created = createWait(db, { ...input, id: newId() }, options.mailboxes(), now());
+    changed(created.wait.id);
+    return created;
   }
 
   /** The hook of the receiving round, run inside its transaction. */
   function onStored(box: Mailbox, fresh: StoredMessage[]): void {
-    matchWaits(db, box, fresh, now());
+    const matched: string[] = [];
+    matchWaits(db, box, fresh, now(), (id) => matched.push(id));
+    for (const id of matched) changed(id);
   }
 
   /** One check round. Never throws: a wake that fails stays owed to the next round. */
   async function sweep(): Promise<{ expired: number; delivered: number; dropped: number; cancelled: number }> {
     const out = { expired: 0, delivered: 0, dropped: 0, cancelled: 0 };
-    out.expired = expireDue(db, now()).length;
+    const expired = expireDue(db, now());
+    out.expired = expired.length;
+    for (const wait of expired) changed(wait.id);
     for (const wait of listOpenWaits(db)) {
-      if (!owners.isOpen(wait.ownerKind, wait.ownerId) && cancelWait(db, wait.id, now(), "the owner is closed")) out.cancelled++;
+      if (!owners.isOpen(wait.ownerKind, wait.ownerId) && cancelWait(db, wait.id, now(), "the owner is closed")) { out.cancelled++; changed(wait.id); }
     }
     for (const wait of pendingWakes(db)) {
       if (!owners.isOpen(wait.ownerKind, wait.ownerId)) {
@@ -96,6 +108,7 @@ export function createMailWaits(options: MailWaitsOptions) {
     /** Withdraws a wait by request; a card parked on it goes back to the queue now, or at the next round if that fails. */
     cancel(id: string): boolean {
       if (!cancelWait(db, id, now(), "cancelled by request", true)) return false;
+      changed(id);
       const wait = getWait(db, id);
       if (wait?.ownerKind === "card" && wait.wakeState === "pending") {
         try { if (owners.wakeCard(wait) === "done") markWake(db, id, "delivered"); } catch (error) { console.warn(`[mail-wait] release of ${id} failed:`, error); }

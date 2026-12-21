@@ -42,6 +42,7 @@ import {
   taskIdOfSubject,
   terminalIdOfSubject,
   topicIdOfSubject,
+  isExternalWaitKind,
   SEEN_DWELL_MS,
   type AttentionAnnounce,
   type AttentionOutcome,
@@ -56,6 +57,7 @@ import {
   composeAttention,
   countingTaskCount,
   isLitComposition,
+  processCountingTaskCount,
   isTurnUnseen,
   type AttentionCard,
   type AttentionComposition,
@@ -538,6 +540,18 @@ export function listAttentionSnapshots(): AttentionSnapshot[] {
   return out;
 }
 
+/**
+ * Every subject whose saved task map holds an external wait (BGVIS-11), idle
+ * rows included: a recurring scheduled job counts for nothing and leaves its
+ * chat idle, and the boot must still rewrite it.
+ */
+export function subjectsWithExternalWaits(): string[] {
+  ensureLoaded();
+  const out: string[] = [];
+  for (const [subject, e] of entries) if (Object.values(e.row.background).some((t) => isExternalWaitKind(t.kind))) out.push(subject);
+  return out;
+}
+
 let badgeSource: (() => number) | null = null;
 
 /** Who says the number the push badge carries; none = the lit subjects (the `dockCount` setting at `lit`). */
@@ -567,9 +581,12 @@ export function ageFinishedSubjects(afterHours: number, now = Date.now()): numbe
   return aged.length;
 }
 
-/** How many tasks in flight count for this subject: what the phase machine reads at `Stop`. */
+/**
+ * How many tasks in flight count for this subject: what the phase machine reads at `Stop`.
+ * The external waits (BGVIS-11) are not the process's: a turn parked only on them rests.
+ */
 export function countingTasks(subject: string): number {
-  return countingTaskCount(peek(subject)?.row.background);
+  return processCountingTaskCount(peek(subject)?.row.background);
 }
 
 let onTasksEmptied: ((subject: string) => void) | null = null;
@@ -760,7 +777,8 @@ function clearGrace(e: Entry): void {
  * clock once its turn can no longer come, and there is nothing to wait for.
  */
 function armGraceOnLastTask(subject: string, e: Entry, before: AttentionTaskMap): void {
-  const counted = Object.values(before).filter((t) => !t.recurring);
+  // An external wait (BGVIS-11) that ended has no report on its way: it arms no grace.
+  const counted = Object.values(before).filter((t) => !t.recurring && !isExternalWaitKind(t.kind));
   if (counted.length === 0 || countingTaskCount(e.row.background) > 0 || e.live.turnOpen) return;
   if (counted.every((t) => t.kind === "wake")) return;
   if (deps.graceMs <= 0) return;
@@ -825,9 +843,9 @@ function withoutServers(subject: string, tasks: AttentionTaskMap): AttentionTask
 export function turnEnded(subject: string, end: TurnEnd): AttentionSnapshot {
   const e = entryOf(subject);
   if (end.background !== undefined) {
-    const beforeCount = countingTaskCount(e.row.background);
+    const beforeCount = processCountingTaskCount(e.row.background);
     e.row.background = withoutServers(subject, { ...end.background });
-    noteTasksEmptied(subject, beforeCount, countingTaskCount(e.row.background));
+    noteTasksEmptied(subject, beforeCount, processCountingTaskCount(e.row.background));
   }
   if (end.resumes) {
     // The resend reopens the turn: until then the subject stays at work.
@@ -857,9 +875,9 @@ export function setBackgroundTasks(subject: string, tasks: AttentionTaskMap): At
   // The count before is the raw map's: a parked turn whose last task became a
   // server has emptied, and rests like any other.
   const before = withoutServers(subject, e.row.background);
-  const beforeCount = countingTaskCount(e.row.background);
+  const beforeCount = processCountingTaskCount(e.row.background);
   e.row.background = withoutServers(subject, { ...tasks });
-  noteTasksEmptied(subject, beforeCount, countingTaskCount(e.row.background));
+  noteTasksEmptied(subject, beforeCount, processCountingTaskCount(e.row.background));
   armGraceOnLastTask(subject, e, before);
   return recompose(subject, { live: true });
 }
@@ -911,7 +929,7 @@ export function finishBackgroundTasks(subject: string, ids: readonly string[], o
 /** The late mark (`finishBackgroundTasks`): once no task in flight across the restart is left, recurring crons aside. */
 function markLate(e: Entry): void {
   const closed = e.row.lastTurn;
-  if (closed && !Object.entries(e.row.background).some(([id, t]) => !t.recurring && e.restored?.has(id))) e.row.lastTurn = { ...closed, late: true };
+  if (closed && !Object.entries(e.row.background).some(([id, t]) => !t.recurring && !isExternalWaitKind(t.kind) && e.restored?.has(id))) e.row.lastTurn = { ...closed, late: true };
 }
 
 /**
@@ -927,7 +945,8 @@ export function applyTaskChanges(subject: string, changes: readonly TaskChange[]
   const finished = e.finishedTasks;
   let lateOut = false;
   for (const c of changes) {
-    if (c.op === "clear") for (const k of Object.keys(next)) delete next[k];
+    // A new or ended CLI session clears the CLI's waits, not the chat's external ones (BGVIS-11).
+    if (c.op === "clear") { for (const [k, t] of Object.entries(next)) if (!isExternalWaitKind(t.kind)) delete next[k]; }
     else if (c.op === "remove") delete next[c.id];
     else if (c.op === "remove-kind") { for (const [k, t] of Object.entries(next)) if (t.kind === c.kind) delete next[k]; }
     else if (c.op === "remove-one-shot-crons") { for (const [k, t] of Object.entries(next)) if (t.kind === "cron" && !t.recurring) delete next[k]; }
@@ -1056,6 +1075,8 @@ function survivorsOfProcessEnd(background: AttentionTaskMap, end: { cause: Proce
   if (end.cause !== "restart" || end.commandsOwed) for (const [id, t] of Object.entries(background)) if (t.kind === "command") survivors[id] = t;
   // The sub-agents of a chat are chats of their own (BGVIS-10): the chat's CLI dying does not end them.
   if (end.cause !== "restart" || end.subagentsOwed) if (background.subagent) survivors.subagent = background.subagent;
+  // The external waits (BGVIS-11) live in the database, not in the CLI: no end of a process takes them.
+  for (const [id, t] of Object.entries(background)) if (isExternalWaitKind(t.kind)) survivors[id] = t;
   return survivors;
 }
 

@@ -30,6 +30,8 @@ export interface JobsEngine {
 
 export interface JobsServiceOptions {
   engine: JobsEngine;
+  /** A job was made, changed, postponed, deleted or run by hand: the chats it keeps read it again (BGVIS-11). Never throws into a write. */
+  onChanged?: () => void;
   now?: () => Date;
   /** The user's zone right now, for schedules saved as `local`. Default: `deviceTimeZone()`. */
   resolveLocal?: () => string;
@@ -170,7 +172,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     return JSON.stringify(value);
   };
 
-  return {
+  const service = {
     list(filter: { projectId?: string } = {}): ScheduledJobView[] {
       const rows = filter.projectId
         ? db.query("SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND project_id = ? ORDER BY created_at, id").all(filter.projectId)
@@ -325,5 +327,18 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       }));
       return [...real, ...shadow].slice(0, bounded);
     },
+  };
+  const announced = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
+    const result = fn(...args);
+    try { options.onChanged?.(); } catch (error) { console.warn("[schedule] change listener failed:", error); }
+    return result;
+  };
+  return {
+    ...service,
+    create: announced(service.create),
+    update: announced(service.update),
+    remove: announced(service.remove),
+    runNow: announced(service.runNow),
+    postpone: announced(service.postpone),
   };
 }
