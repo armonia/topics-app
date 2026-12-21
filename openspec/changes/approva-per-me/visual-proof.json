@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Chat/PermissionPolicyLabel.tsx",
+    "widths": {
+      "375": "composer-375.jpg",
+      "768": "composer-768.jpg",
+      "1440": "composer-1440.jpg",
+      "3440": "composer-3440.jpg"
+    },
+    "reference": "ref-composer-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolPermissionRow.tsx",
+    "widths": {
+      "375": "request-375.jpg",
+      "768": "request-768.jpg",
+      "1440": "request-1440.jpg",
+      "3440": "request-3440.jpg"
+    },
+    "reference": "ref-composer-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
+    "widths": {
+      "375": "topic-375.jpg",
+      "768": "topic-768.jpg",
+      "1440": "topic-1440.jpg",
+      "3440": "topic-3440.jpg"
+    },
+    "reference": "ref-topic-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/PermissionPolicySection.tsx",
+    "widths": {
+      "375": "settings-375.jpg",
+      "768": "settings-768.jpg",
+      "1440": "settings-1440.jpg",
+      "3440": "settings-3440.jpg"
+    },
+    "reference": "ref-settings-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/ToolsSection.tsx",
+    "widths": {
+      "375": "settings-375.jpg",
+      "768": "settings-768.jpg",
+      "1440": "settings-1440.jpg",
+      "3440": "settings-3440.jpg"
+    },
+    "reference": "ref-settings-1440.jpg"
+  }
+]
