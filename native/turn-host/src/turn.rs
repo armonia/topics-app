@@ -1,15 +1,19 @@
 //! One turn: request, stream, tool rounds, retry, journal (port of
 //! `runAgentTurn` in `agent-loop.ts`). Ported: the round loop, the file tools
 //! (`tools.rs`), the permission gate for `ask` mode, steer at a round
-//! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts.
-//! NOT ported: compaction and the full-context recovery, the prompt-cache marks
-//! (`applyPromptCache`: a Rust round pays the uncached prefix), history repair,
-//! lifecycle hooks, the MCP fleet, sub-agent policy, the OAuth refresh (a 401
-//! re-reads the credential file), resuming a round cut by `max_tokens`, and
-//! the throttled partial `tool_args`. The server routes here only a turn
-//! none of that can touch (`hostChoice` in `detached-turn.ts`).
+//! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts,
+//! compaction before each round with the calibrated ratio and the recovery
+//! from "prompt is too long" (`compaction.rs`), and the OAuth renewal before
+//! the turn and after a 401 (`auth.rs`).
+//! NOT ported: images (pruning, the per-image count, stripping them after a
+//! 413), the prompt-cache marks (`applyPromptCache`: a Rust round pays the
+//! uncached prefix), history repair, lifecycle hooks, the MCP fleet, sub-agent
+//! policy, the Keychain, resuming a round cut by `max_tokens`, and the
+//! throttled partial `tool_args`. The server routes here only a turn none of
+//! that can touch (`hostChoice` in `detached-turn.ts`).
 
-use crate::auth::{self, Credential};
+use crate::auth;
+use crate::compaction::{self, Calibration, Recovery};
 use crate::retry::{self, Action, Attempts, Failure};
 use crate::sse::{Frames, Round, Step};
 use crate::tools;
@@ -263,13 +267,14 @@ async fn round_with_retry(
         match attempts.on_failure(&failure, started.elapsed().as_millis() as u64, jitter()) {
             Action::Fail { message } => return Err(RoundErr::Failed(with_message(failure, message))),
             Action::Reauth { attempt, reason } => {
-                // The CLI may have rotated the token since: a different one on disk is the renewal.
-                match auth::credential(&auth::home(), now_ms()) {
-                    Credential::Token(fresh) if fresh != *token => {
+                // A different token on disk is the renewal (the CLI rotated it); else renew this one.
+                match ctl.pumped(auth::recover_after_401(client, token)).await {
+                    Some(fresh) => {
                         *token = fresh;
+                        log(&format!("{reason}: token renewed, retrying at once (attempt {}/{max})", attempt + 1));
                         emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
                     }
-                    _ => {
+                    None => {
                         let m = format!("{}. The token could not be renewed either: run `claude` → /login once, then retry.", failure.message());
                         return Err(RoundErr::Failed(with_message(failure, m)));
                     }
@@ -360,6 +365,68 @@ fn round_end(round: &Round, tool_uses: usize) -> Result<Value, String> {
     Ok(json!({"end":"end_turn"}))
 }
 
+fn log(msg: &str) {
+    eprintln!("[turn-host {}] [native] {msg}", std::process::id());
+}
+
+/// The window bookkeeping of one turn: the calibration it hands back and the recoveries it spent.
+struct Window {
+    tokens: f64,
+    cal: Calibration,
+    /// Recompactions spent on "prompt is too long" (`RecoveryState`).
+    recoveries: u32,
+    images_stripped: bool,
+}
+
+impl Window {
+    /// `compactIfNeeded`: journaled and logged as the Bun host does.
+    fn before_round(&mut self, history: &mut Vec<Value>, overhead: usize, cap: Option<f64>, session: &str, emit: Emit<'_>) {
+        if let Some((pre, post, capped)) = compaction::compact_if_needed(history, self.tokens, overhead, self.cal, cap) {
+            let cap_note = match cap.filter(|_| capped) {
+                Some(c) => format!(" cap={c}"),
+                None => String::new(),
+            };
+            log(&format!(
+                "contesto compattato: at={} session_key={session} pre_tokens={pre} post_tokens={post}{cap_note} (~{pre} → ~{post} token stimati)",
+                compaction::iso_now(now_ms())
+            ));
+            emit(json!({"e":"compaction","m":{"trigger":"auto","preTokens":pre,"postTokens":post}}));
+        }
+    }
+
+    /// A failed round that a lighter history can save: true = redo it.
+    fn recover(&mut self, f: &Failure, history: &mut Vec<Value>, overhead: usize, sent: usize, session: &str, emit: Emit<'_>) -> Result<(), String> {
+        match compaction::recover_from_full_context(f.message(), history, self.tokens, overhead, sent, &mut self.cal, &mut self.recoveries) {
+            Recovery::Compacted { before, after, attempt, tokens, max } => {
+                log(&format!(
+                    "prompt troppo lungo ({tokens} > {max}): at={} session_key={session} pre_tokens={before} post_tokens={after}, ricalibrato a {:.2} char/token, compattato ~{before} → ~{after}, rifaccio il giro",
+                    compaction::iso_now(now_ms()),
+                    self.cal.chars_per_token
+                ));
+                emit(json!({"e":"compaction","m":{"trigger":"auto","preTokens":before,"postTokens":after}}));
+                emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":compaction::MAX_COMPACT_RECOVERY_ATTEMPTS,"delayMs":0,"reason":"contesto pieno: compatto e riprovo"}}));
+                Ok(())
+            }
+            Recovery::Exhausted(msg) => Err(msg),
+            Recovery::NotFull => {
+                // `recoverFromImageFailure`: this host never holds an image, so the
+                // strip is empty, but the one retry it buys is kept for parity.
+                let status = match f {
+                    Failure::Http { status, .. } => *status,
+                    _ => 0,
+                };
+                if self.images_stripped || !compaction::image_failure(status, f.message()) {
+                    return Err(f.message().to_string());
+                }
+                self.images_stripped = true;
+                log(&format!("immagine rifiutata dall'API ({status}): tolte tutte le immagini dalla storia, rifaccio il giro"));
+                emit(json!({"e":"retry","info":{"attempt":1,"maxAttempts":1,"delayMs":0,"reason":"immagine rifiutata dall'API: tolgo le immagini e riprovo"}}));
+                Ok(())
+            }
+        }
+    }
+}
+
 /// The loop: rounds until the model asks for no more tools.
 async fn agent_loop(
     client: &reqwest::Client,
@@ -377,22 +444,45 @@ async fn agent_loop(
     let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
     let home = auth::home();
     let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
+    let session = spec["sessionKey"].as_str().unwrap_or("unknown").to_string();
     let limit = max_iterations();
     let mut total = Total::default();
     let mut final_text = String::new();
+    let tools: Vec<Value> = ["tools", "mcpTools"].iter().filter_map(|k| spec[k].as_array()).flatten().cloned().collect();
+    let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &tools);
+    let cap = spec["compactAtTokens"].as_f64();
+    let mut window = Window {
+        tokens: compaction::window_for(spec["model"].as_str().unwrap_or("")),
+        cal: Calibration::from_spec(&spec["calibration"]),
+        recoveries: 0,
+        images_stripped: false,
+    };
 
     let ending = 'turn: {
-        for i in 0..limit {
+        let mut i = 0;
+        while i < limit {
             if let Some(cause) = ctl.aborted() {
                 break 'turn Ending::Aborted { text: final_text, cause };
             }
+            // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
+            window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
+            let sent = compaction::estimate_chars(&history, overhead);
             let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
                 Ok(r) => r,
                 Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause },
-                Err(RoundErr::Failed(f)) => break 'turn Ending::Failed(f.message().to_string()),
+                Err(RoundErr::Failed(f)) => {
+                    if ctl.aborted().is_some() {
+                        break 'turn Ending::Failed(f.message().to_string());
+                    }
+                    match window.recover(&f, &mut history, overhead, sent, &session, &mut *emit) {
+                        Ok(()) => continue, // the same round, with a lighter history
+                        Err(msg) => break 'turn Ending::Failed(msg),
+                    }
+                }
             };
             total.add(&round.usage);
             let u = round.usage;
+            compaction::calibrate_from(&mut window.cal, sent, u.input + u.cache_read + u.cache_write);
             emit(json!({"e":"api_ok","at":now_ms()}));
             emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
             history.push(json!({"role":"assistant","content":round.for_api()}));
@@ -449,12 +539,17 @@ async fn agent_loop(
                 content.push(json!({"type":"text","text":r}));
             }
             history.push(json!({"role":"user","content":content}));
+            i += 1;
         }
         Ending::Failed(format!(
             "il turno ha esaurito i {limit} giri di tool a disposizione (non è un guasto: il lavoro resta nella sessione e il server lo riprende da solo, una volta; se anche la ripresa esaurisce i giri si ferma e lo scrive qui). Se questo compito ne serve di più, alza TOPICS_MAX_TOOL_ROUNDS"
         ))
     };
     spec["history"] = Value::Array(history);
+    // Handed back only to a caller that keeps one, as the Bun host does: it spans turns.
+    if spec.get("calibration").is_some_and(Value::is_object) {
+        spec["calibration"] = window.cal.to_json();
+    }
     if let Ending::Done { .. } = &ending {
         // The usage of the whole turn rides on `done`.
         spec["__usage"] = total.provider_usage();
@@ -475,14 +570,15 @@ pub async fn run(
     let (abort_tx, _) = watch::channel::<Option<String>>(None);
     let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new() };
 
-    let token = match auth::credential(&auth::home(), now_ms()) {
-        Credential::Token(t) => Some(t),
-        Credential::Missing => {
+    let token = match ctl.pumped(auth::access_token(client)).await {
+        Ok(Some(t)) => Some(t),
+        Ok(None) => {
             emit(json!({"e":"error","msg":NO_CREDENTIAL}));
             None
         }
-        Credential::Expired => {
-            emit(json!({"e":"error","msg":"the Claude token is expired and the Rust turn host does not refresh it: use the Bun host"}));
+        // A renewal that fails is a dead refresh token, not a transient one: say what to do.
+        Err(detail) => {
+            emit(json!({"e":"error","msg":format!("sessione Claude scaduta: {detail}. Fai `claude` → /login, poi riprova")}));
             None
         }
     };
@@ -509,6 +605,9 @@ pub async fn run(
         "e":"end","history":history,
         "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":tools},
     });
+    if let Some(cal) = spec.get("calibration").filter(|c| c.is_object()) {
+        end["calibration"] = cal.clone();
+    }
     if !ctl.steer.is_empty() {
         end["steerLeft"] = Value::Array(std::mem::take(&mut ctl.steer));
     }
