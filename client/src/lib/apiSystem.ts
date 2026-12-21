@@ -5,12 +5,12 @@ import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/di
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
 import type { MachineWorktreeLine } from '../../../shared/worktree-summary';
-import type { McpFleetStatus } from '../../../shared/session-environment';
-import type { SessionEnvironment } from '../../../shared/session-environment';
+import type { McpFleetStatus, SessionEnvironment } from '../../../shared/session-environment';
 import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
+import type { SessionDefaultSettings } from './apiSessionDefaults';
 import type { MailRuleView, MailRuleActionRow, MailRuleMailbox } from './mailRules';
 
 export interface DashboardKPIs {
@@ -211,7 +211,7 @@ export interface CliAgentPresence {
 // NON-secret defaults; `null` on any field means "not set → env/default wins".
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface AppBehaviorSettings {
+export interface AppBehaviorSettings extends SessionDefaultSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
@@ -308,12 +308,6 @@ export interface AppBehaviorSettings {
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
-  /** The default session profile a new chat starts from. `null` = the
-   *  provider's own default. Its sub-agent model is `taskSubagentModel`. */
-  sessionDefaultProvider: string | null;
-  sessionDefaultModel: string | null;
-  sessionDefaultEffort: string | null;
-  sessionDefaultFast: boolean | null;
   /** JSON list of the names a waits line may carry. `null` = none declared. */
   ownerNames: string | null;
   /** JSON list of ask classes; non-empty = a `human_ask` needs a class. `null` = none. */
