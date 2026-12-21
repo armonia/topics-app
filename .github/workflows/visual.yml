@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: mcr.microsoft.com/playwright:v1.59.1-noble
+      image: mcr.microsoft.com/playwright:v1.60.0-noble
     permissions:
       contents: read
     steps:
@@ -80,7 +80,7 @@ jobs:
       - name: Image and lockfile agree on Playwright
         run: |
           want=$(node -p 'require("@playwright/test/package.json").version')
-          test "$want" = 1.59.1 || { echo "::error::bun.lock has Playwright $want, the image 1.59.1: bump both"; exit 1; }
+          test "$want" = 1.60.0 || { echo "::error::bun.lock has Playwright $want, the image 1.60.0: bump both"; exit 1; }
       - name: Build client
         run: bun run build:client
       - name: Screens
@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: mcr.microsoft.com/playwright:v1.59.1-noble
+      image: mcr.microsoft.com/playwright:v1.60.0-noble
     permissions:
       contents: read
       actions: read
