@@ -41,7 +41,7 @@
 import type { Page } from "@playwright/test";
 
 /** Which input event opens the interval. */
-export type InkGesture = "pointerdown" | "keydown";
+export type InkGesture = "pointerdown" | "keydown" | "dragover";
 
 /** The ink: what has to be on screen for the interaction to be answered. */
 export interface InkTarget {
