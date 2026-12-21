@@ -20076,6 +20076,114 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50725937019",
       "shard": "6",
       "at": "2026-12-21T04:27:12.872Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a short row hides the agents' mark whole, never a sliver of it",
+      "project": "webkit",
+      "attempts": 3,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "2",
+      "at": "2026-12-21T04:36:09.365Z"
+    },
+    {
+      "file": "project-row-hub.spec.ts",
+      "title": "a long name keeps its letters before the hint keeps its words",
+      "project": "webkit",
+      "attempts": 3,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "2",
+      "at": "2026-12-21T04:36:09.365Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('chat-streaming-indicator')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('chat-streaming-indicator')",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "2",
+      "at": "2026-12-21T04:36:09.365Z"
+    },
+    {
+      "file": "command-palette.spec.ts",
+      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    14 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "2",
+      "at": "2026-12-21T04:36:09.365Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13910/api/hub/contesto\",\n+   \"request http://localhost:13910/api/hub/hub-config\",\n+ ]",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "7",
+      "at": "2026-12-21T04:38:04.093Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "1",
+      "at": "2026-12-21T04:39:24.212Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "5",
+      "at": "2026-12-21T04:43:59.119Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"ba9e5ff5-bbe0-4561-bbb0-51610a537eb5\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"ba9e5ff5-bbe0-4561-bbb0-51610a537eb5\"]')",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "5",
+      "at": "2026-12-21T04:43:59.119Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"9bc922ee-6341-46f4-a4fc-e271f75026e3\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"9bc922ee-6341-46f4-a4fc-e271f75026e3\"]').getByTestId('preview-card').locator('img')",
+      "sha": "71235ff7dddc9d9f3c7d0c74acf2a374424ff147",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50725934504",
+      "shard": "5",
+      "at": "2026-12-21T04:43:59.119Z"
     }
   ]
 }
