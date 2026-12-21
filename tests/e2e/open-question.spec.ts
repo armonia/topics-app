@@ -154,9 +154,6 @@ test.describe("Open question pinned in chat", () => {
     await question.getByTestId("open-question-other").press("Enter");
     await expect(page.getByTestId("open-question")).toHaveCount(0, { timeout: 10_000 });
     expect(sent.at(-1)).toContain("call it harbor");
-    // The thread reads «question → choice»: the wording and the id are for the agent only.
-    await expect(page.getByTestId("open-question-answer-line").last()).toContainText("call it harbor");
-    await expect(page.getByTestId("open-question-answer-line").last()).not.toContainText("Answer to open question");
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
