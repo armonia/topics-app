@@ -21,7 +21,7 @@ import { predictCardMb, workKindOf, STEAL_AFTER_MS, STEAL_SKIP_MS } from "./disp
 import { cardObservedPeakGB } from "../lib/card-memory-peaks";
 
 export function createOverflow(ctx: DispatcherCtx) {
-  const { clock, delegatedPolicy, deps, floorBlockSent, inFlight, log, memoryHeldCards, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds } = ctx.core;
+  const { clock, delegatedPolicy, deps, floorBlockSent, inFlight, log, memoryHeldCards, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, publishBlocks } = ctx.core;
 
   const phantomBranches = new Map<string, Set<string>>();
   const cloudQuota = deps.cloudQuota ?? createCloudQuotaReader();
@@ -98,12 +98,14 @@ export function createOverflow(ctx: DispatcherCtx) {
     const wantedModel = t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null);
     if (!pinned) return false;
     const now = clock();
+    // A machine that returned a card of this project without its branch cannot publish for it.
+    const blockedFor = (id: string) => nodeBlocked(id) || publishBlocks.isBlocked(id, t.projectId, now);
     const mute = machineMute(pinned, now);
     // MACHINE-20: a card pinned before it declared what it needs must leave a machine that lacks it.
     const lacksRequires = !machineFitsRequires(pinned, effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview }));
-    if (!(machineForbidden(pinned, nodeBlocked) || machineLacksModel(pinned, wantedModel) || lacksRequires || mute)) return false;
+    if (!(machineForbidden(pinned, blockedFor) || machineLacksModel(pinned, wantedModel) || lacksRequires || mute)) return false;
     // A mute machine keeps the cards that are bound to it, and the thread says why (once per card).
-    if (mute && !machineForbidden(pinned, nodeBlocked) && !machineLacksModel(pinned, wantedModel) && !lacksRequires) {
+    if (mute && !machineForbidden(pinned, blockedFor) && !machineLacksModel(pinned, wantedModel) && !lacksRequires) {
       const bound = pinBoundReason({ ...t, description: t.description ?? t.descriptionPreview }, pinned, machines.filter((m) => m.id !== pinned.id));
       if (bound) {
         if (!boundNoted.has(t.id)) {
@@ -123,13 +125,13 @@ export function createOverflow(ctx: DispatcherCtx) {
       githubOrigin: origin.github && !cloudRefusal(t),
       model: t.model ?? (settings.dispatchModel && settings.dispatchModel !== "auto" ? settings.dispatchModel : null),
       load: machineLoad,
-      wakeBlocked: nodeBlocked,
+      wakeBlocked: blockedFor,
       requires: effectiveRequires({ ...t, description: t.description ?? t.descriptionPreview }),
     });
     try {
       const moved = deps.svc.update({ taskId: t.id, actor: "agent", by: "dispatcher", patch: { machineId: target?.id ?? null } });
       ctx.queue.emit(moved);
-      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: reassignNote(pinned.name, target?.name ?? null, mute && !machineForbidden(pinned, nodeBlocked) ? Math.round((now - (pinned.lastHeartbeatMs ?? now)) / 60_000) : undefined) });
+      deps.svc.addComment({ taskId: t.id, author: "system", kind: "service", content: reassignNote(pinned.name, target?.name ?? null, mute && !machineForbidden(pinned, blockedFor) ? Math.round((now - (pinned.lastHeartbeatMs ?? now)) / 60_000) : undefined) });
     } catch (err) { log(`reassign: move of ${t.id} failed`, err); return false; }
     log(`reassign: ${t.id} left ${pinned.name}, now ${target?.name ?? "local"}`);
     return true;
@@ -483,7 +485,7 @@ export function createOverflow(ctx: DispatcherCtx) {
       model: wantedModel,
       // Read after this round's own moves: they are written before the next card is asked.
       load: machineLoad,
-      wakeBlocked: nodeBlocked,
+      wakeBlocked: (id) => nodeBlocked(id) || publishBlocks.isBlocked(id, t.projectId, clock()),
       cardMb: predictedMbOf(t, settings),
     });
     if (!target) {
