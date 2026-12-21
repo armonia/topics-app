@@ -2276,11 +2276,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // THIS project takes the focus; any other empty one (another project, a
       // standalone draft) closes and the new chat is born where it was asked.
       // A split of a lone pane asks for a COMPANION: a second, real chat that
-      // must not reuse (or archive) the empty one being split. Both become
-      // ordinary chats, so the registry lets go of this project's empty ones.
+      // must not reuse (or archive) the empty one being split. Both stay
+      // registered as empty new chats while the split is on screen.
       if (opts?.companion) {
-        for (const id of projectNewChatIds()) if (projectNewChatPath(id) === projectPath) forgetProjectNewChat(id);
         const companion = await createTopic({ name: 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
+        if (companion) registerProjectNewChat(companion.id, projectPath);
         if (companion) setPendingProjectFocus({ projectPath, topicId: companion.id, targetGroupId: targetGroupId || undefined });
         return companion;
       }

@@ -11,6 +11,7 @@ import { createPaneId } from '../state/pane/adapters';
 import {
   forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
+import { getProjectSplitMap } from '../state/projectSplitMaps';
 import type { Topic } from '../types';
 import { useRefMirror } from './useRefMirror';
 
@@ -25,46 +26,52 @@ interface Args {
   minLookedAtMs: number;
 }
 
-function viewedProjectNewChat(focused: string | null, active: Record<string, string | null>): string | null {
+/** Every project new chat on screen: with the project window split, all its cells count. */
+function viewedProjectNewChats(focused: string | null, active: Record<string, string | null>): Set<string> {
+  const out = new Set<string>();
   for (const id of projectNewChatIds()) {
     const pp = projectNewChatPath(id)!;
-    if (focused === id || (focused === createPaneId('project', pp) && active[pp] === id)) return id;
+    if (focused === id) { out.add(id); continue; }
+    if (focused !== createPaneId('project', pp)) continue;
+    // While the project window is split, every cell is on screen: a new chat
+    // in one of them is looked at even when the focus sits in another cell.
+    if (active[pp] === id || getProjectSplitMap(pp)) out.add(id);
   }
-  return null;
+  return out;
 }
 
 export function useProjectNewChatLifecycle(a: Args): void {
   const { focusedPanelId, focusedPanelIdRef, projectActiveTopics, topicsLoading, topicsRef, archiveTopic, closeDelayMs, minLookedAtMs } = a;
   const projectActiveTopicsRef = useRefMirror(projectActiveTopics);
-  const prevViewedRef = useRef<string | null>(null);
+  const prevViewedRef = useRef<Set<string>>(new Set());
   const lookedAtRef = useRef<Map<string, number>>(new Map());
-  const pendingCloseRef = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const pendingCloseRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   useEffect(() => {
-    const viewed = viewedProjectNewChat(focusedPanelId, projectActiveTopics);
+    const viewed = viewedProjectNewChats(focusedPanelId, projectActiveTopics);
     const prev = prevViewedRef.current;
     prevViewedRef.current = viewed;
-    if (viewed && !lookedAtRef.current.has(viewed)) lookedAtRef.current.set(viewed, Date.now());
-    const pending = pendingCloseRef.current;
-    if (pending && pending.id === viewed) {
-      clearTimeout(pending.timer);
-      pendingCloseRef.current = null;
+    for (const id of viewed) {
+      if (!lookedAtRef.current.has(id)) lookedAtRef.current.set(id, Date.now());
+      const t = pendingCloseRef.current.get(id);
+      if (t) { clearTimeout(t); pendingCloseRef.current.delete(id); }
     }
-    if (!prev || prev === viewed) return;
-    if (pendingCloseRef.current?.id === prev) return;
-    const since = lookedAtRef.current.get(prev);
-    if (since === undefined || Date.now() - since < minLookedAtMs) return;
-    const timer = setTimeout(() => {
-      pendingCloseRef.current = null;
-      if (viewedProjectNewChat(focusedPanelIdRef.current, projectActiveTopicsRef.current) === prev) return;
-      if (!isProjectNewChatEmpty(prev)) return;
-      lookedAtRef.current.delete(prev);
-      forgetProjectNewChat(prev);
-      void archiveTopic(prev, true);
-    }, closeDelayMs);
-    pendingCloseRef.current = { id: prev, timer };
+    for (const id of prev) {
+      if (viewed.has(id) || pendingCloseRef.current.has(id)) continue;
+      const since = lookedAtRef.current.get(id);
+      if (since === undefined || Date.now() - since < minLookedAtMs) continue;
+      const timer = setTimeout(() => {
+        pendingCloseRef.current.delete(id);
+        if (viewedProjectNewChats(focusedPanelIdRef.current, projectActiveTopicsRef.current).has(id)) return;
+        if (!isProjectNewChatEmpty(id)) return;
+        lookedAtRef.current.delete(id);
+        forgetProjectNewChat(id);
+        void archiveTopic(id, true);
+      }, closeDelayMs);
+      pendingCloseRef.current.set(id, timer);
+    }
   }, [focusedPanelId, projectActiveTopics, archiveTopic, focusedPanelIdRef, projectActiveTopicsRef, closeDelayMs, minLookedAtMs]);
   useEffect(() => () => {
-    if (pendingCloseRef.current) clearTimeout(pendingCloseRef.current.timer);
+    for (const t of pendingCloseRef.current.values()) clearTimeout(t);
   }, []);
 
   // At start an empty new chat that is not in front does not come back.
@@ -73,11 +80,11 @@ export function useProjectNewChatLifecycle(a: Args): void {
     if (topicsLoading || startupSweptRef.current) return;
     startupSweptRef.current = true;
     const timer = setTimeout(() => {
-      const viewed = viewedProjectNewChat(focusedPanelIdRef.current, projectActiveTopicsRef.current);
+      const viewed = viewedProjectNewChats(focusedPanelIdRef.current, projectActiveTopicsRef.current);
       for (const id of projectNewChatIds()) {
         const t = topicsRef.current[id];
         if (!t || t.archived) { forgetProjectNewChat(id); continue; }
-        if (id === viewed || !isProjectNewChatEmpty(id)) continue;
+        if (viewed.has(id) || !isProjectNewChatEmpty(id)) continue;
         forgetProjectNewChat(id);
         void archiveTopic(id, true);
       }
