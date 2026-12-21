@@ -25,14 +25,14 @@
   },
   "budget": {
     "_": "La soglia che fa uscire non-zero. Ogni numero ha accanto il perche' in `budget_why`, e sotto c'e' la misura con la lentezza INIETTATA che l'ha vista diventare rossa: una soglia mai vista fallire non e' una soglia.",
-    "dropped_pct": 95,
-    "worst_gap_ms": 400,
+    "dropped_pct": 75,
+    "worst_gap_ms": 160,
     "longtask_ms": 1650
   },
   "budget_why": {
-    "dropped_pct": "30, e non il 60 che il ricalcolo automatico proponeva. Il numero sta fra due misure vere, non fra due opinioni: il sano oggi e' 20,7-24,4 su cinque corse, e un rallentamento che RADDOPPIA il costo per frame (16 ms bruciati dentro ogni rAF) porta la misura a 53,3. Con 60 quel raddoppio sarebbe passato verde, cioe' il cancello sarebbe stato cieco proprio alla famiglia di difetti per cui esiste. Con 30 lo prende, e lascia fuori lo scarto fra corsa e corsa.",
-    "worst_gap_ms": "30. Il sano sta fra 18,2 e 19,5 ms; a +16 ms per frame sale a 25,9 e a +32 ms a 42,3. Trenta sta sopra il rumore e sotto il raddoppio.",
-    "longtask_ms": "50. Un long task e' per definizione un blocco sopra i 50 ms: qui il sano e' ZERO in tutte le corse, quindi il primo che compare e' gia' un fatto nuovo."
+    "dropped_pct": "75. Sano in quota (3 corse CI, 1 CPU): 63,0 / 64,5 / 65,0. Con +16 ms per rAF (la sonda del raddoppio) 80,8. Settantacinque sta fra le due, sopra lo scarto fra corse e sotto il raddoppio.",
+    "worst_gap_ms": "160. Sano in quota: 116,7 / 133,3 / 133,3 ms; con il raddoppio 183,2. Il buco da solo discrimina poco: il testimone fine e' il long task.",
+    "longtask_ms": "1650. Sano in quota: 0 ms in tutte le corse; con il raddoppio 14209 ms."
   },
   "guards": {
     "_": "Non sono soglie di qualita': sono le condizioni perche' la misura VOGLIA DIRE qualcosa. Fuori da qui il cancello esce 2 (non misurabile) invece di dare un rosso che parla della macchina e non del prodotto.",
