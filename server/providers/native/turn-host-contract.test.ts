@@ -36,12 +36,12 @@ function startHost() {
   const lines: string[] = [];
   const waiters: Array<() => void> = [];
   (async () => {
-    const dec = new TextDecoder();
-    let buf = "";
+    const decoder = new TextDecoder();
+    let pending = "";
     for await (const chunk of child.stdout) {
-      buf += dec.decode(chunk, { stream: true });
+      pending += decoder.decode(chunk, { stream: true });
       let nl: number;
-      while ((nl = buf.indexOf("\n")) !== -1) { lines.push(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
+      while ((nl = pending.indexOf("\n")) !== -1) { lines.push(pending.slice(0, nl)); pending = pending.slice(nl + 1); }
       for (const w of waiters.splice(0)) w();
     }
     for (const w of waiters.splice(0)) w();
