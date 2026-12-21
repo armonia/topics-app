@@ -110,5 +110,7 @@ export const late = {
   /** The waits for a mail, for the routes and tools that create and cancel them. */
   mailWaits: null as MailWaits | null,
   mailRules: null as MailRules | null,
+  /** The waits for a pull request event (card 162b9a37). */
+  prWaits: null as import("../pr-waits/service").PrWaits | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };

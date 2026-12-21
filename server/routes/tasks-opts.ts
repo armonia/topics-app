@@ -420,6 +420,7 @@ export interface TasksRouterOpts {
    */
   reviewPrMergeable?: (taskId: string, branch: string) => Promise<string | null>;
   /** The waits for a mail (`mail/waits`), read when a tool declares or withdraws one; absent until the boot has built them. */
+  prWaits?: () => import("../pr-waits/service").PrWaits | null;
   mailWaits?: () => import("../mail/waits/service").MailWaits | null;
 }
 

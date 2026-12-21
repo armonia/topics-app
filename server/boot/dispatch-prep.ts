@@ -35,6 +35,7 @@ import { createScheduleDelivery } from "../schedule/deliver/wiring";
 import { startMailInbox } from "../mail/inbox/wiring";
 import { startMailRules } from "../mail/rules/wiring";
 import { startMailWaits } from "../mail/waits/wiring";
+import { createPrWaits, ghPrReader } from "../pr-waits/service";
 import { recordSubjectNotice } from "../attention/owner-notices";
 import { noteExternalWaitChanged } from "../attention/external-waits";
 import { jobSubject } from "../../shared/attention";
@@ -230,6 +231,14 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     onChanged: (waitId) => ctx.broadcastToAll({ type: "mail-wait:changed", waitId }),
   });
   late.mailWaits = mailWaits;
+  // A chat that waits for a pull request event: the server polls GitHub, the chat gets one wake (card 162b9a37).
+  const prWaits = createPrWaits({
+    db: ctx.db, now: scheduleNow, read: ghPrReader(),
+    wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
+    chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+  });
+  late.prWaits = prWaits;
+  if (!quietSkip("pull request waits")) prWaits.start();
   // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
   const mailRules = startMailRules({
     db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow, wakeChat: () => late.mailWakeChat,
