@@ -122,6 +122,10 @@ const EMPTY: AppSettings = {
   timeZone: null, productionCheckout: null,
   quotaDefaultLimit: null,
   quotaDefaultUnit: null,
+  subagentCapUnit: null,
+  subagentChildCap: null,
+  subagentChainCap: null,
+  subagentParentCap: null,
   taskSubagentModel: null,
   ownerNames: null,
   reservedAskClasses: null,
@@ -186,6 +190,10 @@ interface Row {
   time_zone: string | null; production_checkout: string | null;
   quota_default_limit: number | null;
   quota_default_unit: string | null;
+  subagent_cap_unit: string | null;
+  subagent_child_cap: number | null;
+  subagent_chain_cap: number | null;
+  subagent_parent_cap: number | null;
   task_subagent_model: string | null;
   owner_names_json: string | null;
   reserved_ask_classes_json: string | null;
@@ -260,6 +268,10 @@ function rowToSettings(r: Row): AppSettings {
     productionCheckout: r.production_checkout ?? null,
     quotaDefaultLimit: r.quota_default_limit ?? null,
     quotaDefaultUnit: r.quota_default_unit ?? null,
+    subagentCapUnit: r.subagent_cap_unit ?? null,
+    subagentChildCap: r.subagent_child_cap ?? null,
+    subagentChainCap: r.subagent_chain_cap ?? null,
+    subagentParentCap: r.subagent_parent_cap ?? null,
     taskSubagentModel: r.task_subagent_model ?? null,
     ownerNames: r.owner_names_json ?? null,
     reservedAskClasses: r.reserved_ask_classes_json ?? null,
@@ -304,7 +316,7 @@ export function readAppSettings(): AppSettings {
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
+                worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
                 owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
@@ -377,6 +389,10 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   productionCheckout: "production_checkout",
   quotaDefaultLimit: "quota_default_limit",
   quotaDefaultUnit: "quota_default_unit",
+  subagentCapUnit: "subagent_cap_unit",
+  subagentChildCap: "subagent_child_cap",
+  subagentChainCap: "subagent_chain_cap",
+  subagentParentCap: "subagent_parent_cap",
   taskSubagentModel: "task_subagent_model",
   ownerNames: "owner_names_json",
   reservedAskClasses: "reserved_ask_classes_json",
