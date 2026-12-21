@@ -374,6 +374,8 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
 
   const taskAutoMerge = createTaskAutoMerge({
     defaultBranchOf: integrationBranchSync,
+    // The card's review entry stands for the approval: a queue removal older than it is re-armed once.
+    approvedAt: (taskId) => (dispatcherSvc.get(taskId)?.task as { reviewAt?: string | null } | undefined)?.reviewAt ?? null,
     resolveTaskMerge: (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
