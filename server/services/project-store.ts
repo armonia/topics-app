@@ -33,6 +33,7 @@ interface ProjectRow {
   parent_id: string | null;
   merge_mode: string | null;
   publish_mode: string | null;
+  channel_chat: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,7 +78,7 @@ export interface ProjectStore {
   update(
     id: string,
     patch: {
-      name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode;
+      name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode; channelChat?: string | null;
       /** Moves a project into or out of org visibility. `null` = personal
        *  again, a live org id = shared with that org's members (subject to
        *  each member's grants). Missing = leave the existing value alone. */
@@ -119,7 +120,7 @@ export function createProjectStore(db: Database): ProjectStore {
     ),
     listAll: db.prepare<ProjectRow, []>(`SELECT * FROM projects ORDER BY updated_at DESC`),
     update: db.prepare(`
-      UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode,
+      UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode, channel_chat = $channel_chat,
                           org_id = $org_id, updated_at = $updated_at WHERE id = $id
     `),
     setArchived: db.prepare(
@@ -146,6 +147,7 @@ export function createProjectStore(db: Database): ProjectStore {
       parentId: row.parent_id ?? null,
       mergeMode: row.merge_mode === "separa" ? "separa" : "accorpa",
       publishMode: row.publish_mode === "publish-script" || row.publish_mode === "none" ? row.publish_mode : "github",
+      channelChat: row.channel_chat ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -232,6 +234,7 @@ export function createProjectStore(db: Database): ProjectStore {
         $icon: patch.icon !== undefined ? patch.icon : existing.icon,
         $incognito: patch.incognito !== undefined ? (patch.incognito ? 1 : 0) : existing.incognito,
         $publish_mode: patch.publishMode ?? existing.publish_mode ?? "github",
+        $channel_chat: patch.channelChat !== undefined ? patch.channelChat : existing.channel_chat ?? null,
         $org_id: patch.orgId !== undefined ? patch.orgId : existing.org_id,
         $updated_at: now,
       });
