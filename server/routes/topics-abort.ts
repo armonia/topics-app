@@ -15,6 +15,7 @@ import { stopNativeChildrenOf } from "../lib/native-subagents";
 import { releaseHumanHold } from "../lib/human-hold";
 import { recordTurnEnd } from "../providers/turn-end-registry";
 import { cancelled } from "../providers/stop-reason";
+import { cancelOrphanedQuestions } from "../lib/cancel-orphaned-questions";
 
 /** POST /api/chat/abort. */
 export function createChatAbortRoutes(
@@ -110,10 +111,13 @@ export function createChatAbortRoutes(
       // Read again after the children's stop: the turn this Stop was for may
       // have ended meanwhile, and a turn opened since (a wake) is not its own.
       const stream = activeStreams.get(sessionKey) === streamAtStop ? streamAtStop : undefined;
+      // The person's Stop also ends the panels of turns that are already gone.
+      const orphansClosed = stopCauseOf(req, body?.cause) === "user" ? cancelOrphanedQuestions(ctx, sessionKey, topicId) : 0;
       if (!stream) {
         const background = await stopBackgroundOnly(sessionKey, stopCauseOf(req, body?.cause), () => goalLoop.stopWaiting(sessionKey));
         if (background) return json(background); // only background work was left: the Stop was for it
         if (stoppedChildren > 0) return json({ ok: true, stoppedSubagents: stoppedChildren, cleared: false });
+        if (orphansClosed > 0) return json({ ok: true, cancelledQuestions: orphansClosed, cleared: false });
         // Niente da fermare: turno già finito, oppure una finestra che stava
         // solo guardando quello di un'altra. Nessun effetto — né sul provider
         // (un `abort` alla cieca taglierebbe un turno headless che questo
