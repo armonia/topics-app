@@ -58,7 +58,7 @@ N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
 N_MERGE_LIGHT=${N_MERGE_LIGHT:-4}
 MERGE_LABEL=${MERGE_LABEL:-permanent-merge}
 URL=${URL:-https://github.com/armonia/topics-app}
-PW_VERSION=${PW_VERSION:-1.59.1}
+PW_VERSION=${PW_VERSION:-1.60.0}
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o DPkg::Lock::Timeout=600 update -qq
