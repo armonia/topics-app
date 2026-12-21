@@ -411,7 +411,7 @@ function QuestionsForm({
                 />
                 <div className="flex-1 min-w-0">
                   <div className="text-app-text flex items-center gap-1.5 flex-wrap">
-                    <span>{rec.label}</span>
+                    <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]">{rec.label}</span>
                     {showRec && (
                       <span
                         data-testid="ask-recommended"
@@ -425,7 +425,7 @@ function QuestionsForm({
                   {/* Wraps instead of truncating: the description is often the
                       only thing that distinguishes two options. */}
                   {opt.description && (
-                    <div className="text-compact leading-snug text-app-text-muted">{opt.description}</div>
+                    <div className="text-compact leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
                   )}
                   {opt.image && <OptionImage image={opt.image} label={rec.label} />}
                 </div>
