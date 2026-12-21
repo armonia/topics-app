@@ -1151,13 +1151,13 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
-    const srv = serve(() => Response.json({ result: { content: "echo: hi" } }));
+    const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
     const h = startHost({ fakeApi: fake, env: waitEnv });
-    h.send(`t1\t${mcpSpec("mcp-ok", srv.url)}`);
+    h.send(`t1\t${mcpSpec("mcp-ok", stub.url)}`);
     const ev = await finishTurn(h);
-    expect(srv.seen.length).toBe(1);
-    expect(srv.seen[0]).toMatchObject({ method: "POST", path: "/api/mcp/call", body: { name: "mcp__srv__echo", input: { text: "hi" }, sessionKey: "topic:mcp-mcp-ok" } });
-    expect(srv.seen[0]!.contentType).toContain("application/json");
+    expect(stub.seen.length).toBe(1);
+    expect(stub.seen[0]).toMatchObject({ method: "POST", path: "/api/mcp/call", body: { name: "mcp__srv__echo", input: { text: "hi" }, sessionKey: "topic:mcp-mcp-ok" } });
+    expect(stub.seen[0]!.contentType).toContain("application/json");
     expect(resultsOf(ev)[0]).toMatchObject({ r: "echo: hi" });
     expect(resultsOf(ev)[0]!.err).toBeUndefined();
     expect(ev.find((e) => e.e === "tool_start")!.name).toBe("mcp__srv__echo");
@@ -1168,16 +1168,16 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("the specs in an answer replace the MCP tool list the next request offers, and the new tool can be called", async () => {
-    const srv = serve((_req, body) => body.name === "mcp__srv__mount"
+    const stub = serve((_req, body) => body.name === "mcp__srv__mount"
       ? Response.json({ result: { content: "mounted" }, specs: [mcpTool("mcp__srv__echo"), mcpTool("mcp__srv__child")] })
       : Response.json({ result: { content: "child ran" } }));
     const h = startHost({ fakeApi: fake, env: waitEnv });
-    h.send(`t1\t${mcpSpec("mcp-specs", srv.url)}`);
+    h.send(`t1\t${mcpSpec("mcp-specs", stub.url)}`);
     const ev = await finishTurn(h);
     const reqs = fake.requests.filter((r) => r.scen === "mcp-specs");
     expect(reqs[0]!.toolNames.filter(isMcpName)).toEqual(["mcp__srv__echo", "mcp__srv__mount"]);
     expect(reqs[1]!.toolNames.filter(isMcpName)).toEqual(["mcp__srv__echo", "mcp__srv__child"]);
-    expect(srv.seen.map((s) => s.body.name)).toEqual(["mcp__srv__mount", "mcp__srv__child"]);
+    expect(stub.seen.map((s) => s.body.name)).toEqual(["mcp__srv__mount", "mcp__srv__child"]);
     expect(resultsOf(ev).map((r) => r.r)).toEqual(["mounted", "child ran"]);
     // What the journal's end carries for the next turn is the refreshed list.
     const warm = ev.at(-1)!.warm as { tools: Array<{ name: string }> };
@@ -1185,9 +1185,9 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("an isError result stays an error result the model reads", async () => {
-    const srv = serve(() => Response.json({ result: { content: "the tool said no", isError: true } }));
+    const stub = serve(() => Response.json({ result: { content: "the tool said no", isError: true } }));
     const h = startHost({ fakeApi: fake, env: waitEnv });
-    h.send(`t1\t${mcpSpec("mcp-err", srv.url)}`);
+    h.send(`t1\t${mcpSpec("mcp-err", stub.url)}`);
     const ev = await finishTurn(h);
     expect(resultsOf(ev)[0]).toMatchObject({ r: "the tool said no", err: true });
     expect(lastResults(fake, "mcp-err")[0]!.is_error).toBe(true);
@@ -1195,21 +1195,21 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("an HTTP error from the server is an error result carrying its message, and is not sent again", async () => {
-    const srv = serve(() => Response.json({ error: "unknown tool" }, { status: 500 }));
+    const stub = serve(() => Response.json({ error: "unknown tool" }, { status: 500 }));
     const h = startHost({ fakeApi: fake, env: waitEnv });
-    h.send(`t1\t${mcpSpec("mcp-500", srv.url)}`);
+    h.send(`t1\t${mcpSpec("mcp-500", stub.url)}`);
     const ev = await finishTurn(h);
-    expect(srv.seen.length).toBe(1);
+    expect(stub.seen.length).toBe(1);
     expect(resultsOf(ev)[0]).toMatchObject({ r: "unknown tool", err: true });
   }, 40_000);
 
   test("a 503 from a server not ready is retried until it answers", async () => {
     let n = 0;
-    const srv = serve(() => (++n <= 2 ? new Response("starting", { status: 503 }) : Response.json({ result: { content: "ready now" } })));
+    const stub = serve(() => (++n <= 2 ? new Response("starting", { status: 503 }) : Response.json({ result: { content: "ready now" } })));
     const h = startHost({ fakeApi: fake, env: waitEnv });
-    h.send(`t1\t${mcpSpec("mcp-503", srv.url)}`);
+    h.send(`t1\t${mcpSpec("mcp-503", stub.url)}`);
     const ev = await finishTurn(h);
-    expect(srv.seen.length).toBe(3);
+    expect(stub.seen.length).toBe(3);
     expect(resultsOf(ev)[0]).toMatchObject({ r: "ready now" });
     expect(resultsOf(ev)[0]!.err).toBeUndefined();
   }, 40_000);
@@ -1222,9 +1222,9 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     h.send(`t1\t${mcpSpec("mcp-down", `http://127.0.0.1:${port}`)}`);
     await h.until(() => h.of("t1").some((l) => l.includes('"e":"tool_exec"')));
     await new Promise((r) => setTimeout(r, 600));
-    const srv = serve(() => Response.json({ result: { content: "back up" } }), port);
+    const stub = serve(() => Response.json({ result: { content: "back up" } }), port);
     const ev = await finishTurn(h);
-    expect(srv.seen.length).toBe(1);
+    expect(stub.seen.length).toBe(1);
     expect(resultsOf(ev)[0]).toMatchObject({ r: "back up" });
   }, 40_000);
 
