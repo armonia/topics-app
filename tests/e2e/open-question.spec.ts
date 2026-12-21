@@ -265,13 +265,19 @@ test.describe("Open question pinned in chat", () => {
     const withdrawn = await request.delete(`${base}/${id}`);
     expect(withdrawn.ok()).toBe(true);
     // Let the empty frame reach the page, then the stale read.
-    await page.waitForTimeout(500);
+    await expect.poll(async () => (await (await request.get(`/api/topics/${topicId}/open-questions`)).json()).questions?.length ?? 0).toBe(0);
+    await nextFrames(page);
+    const lateRead = page.waitForResponse((r) => r.url().endsWith(`/api/topics/${topicId}/open-questions`) && r.request().method() === "GET");
     release();
+    await lateRead;
 
     await expect(page.getByTestId("open-question")).toHaveCount(0, { timeout: 10_000 });
     // And it stays empty: the late read must not pin it again.
-    await page.waitForTimeout(1_000);
+    await nextFrames(page);
     await expect(page.getByTestId("open-question")).toHaveCount(0);
     await expect(page.getByTestId("questions-deck-counter")).toHaveCount(0);
   });
 });
+
+/** Two paint frames: whatever the page was handed has been rendered. */
+const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
