@@ -24,7 +24,7 @@ name: Purga artifact (igiene del repo)
 
 on:
   schedule:
-    - cron: "43 2 * * *" # ogni notte, prima della nightly delle 03:17
+    - cron: "43 */6 * * *" # ogni 6 ore: la coda di merge produce ~13 GB al giorno di e2e-screens
   workflow_dispatch:
 
 permissions:
