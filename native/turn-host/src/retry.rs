@@ -5,8 +5,8 @@
 //!
 //! Not ported: the account switch on a spent plan (`onAccountExhausted`) and
 //! the usage-window read on a 429 (`onSaturated`); a 429 here is always the
-//! backoff kind. A 401 re-reads the credential file (the CLI may have rotated
-//! it) instead of calling the OAuth refresh endpoint.
+//! backoff kind. A 401 is renewed once through `auth::recover_after_401`: a
+//! different token on disk first, else the OAuth refresh under the file lock.
 
 use std::time::Duration;
 
