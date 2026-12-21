@@ -18,7 +18,7 @@
  * with a fake node, a fake clock and no repository at all
  * (`task-dispatcher-remote-node.test.ts`).
  */
-import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote } from "../../shared/person-copy";
+import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote, noBranchRequeueNote, NO_BRANCH_REQUEUE_NOTE } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
 import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
@@ -312,6 +312,8 @@ export interface RemoteRunSlot {
  * does, never how a slot is claimed or a task released.
  */
 export interface RemoteNodeHost {
+  /** A node returned a card without its branch: keep that machine out of the choice for the project for a while. */
+  blockPublish?: (machineId: string, projectId: string) => void;
   /** The host capability itself. Absent = this server cannot talk to nodes. */
   client?: NodeDeps;
   svc: TaskService;
@@ -436,6 +438,8 @@ const MEASURE_BEFORE_REVIEW_CEILING_MS = 90 * 60_000;
  * past this ceiling, and then the card is parked, never lost.
  */
 export const NODE_PUBLISH_CEILING_MS = SPAWN_TIMEOUT.commit + 30_000;
+
+const MAX_NO_BRANCH_REQUEUES = 3;
 
 export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
   const { svc, log, emit, inFlight, releaseAndEmit } = host;
@@ -1654,6 +1658,21 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       }
       const spent = red && parkWhenSpent ? svc.get(taskId)?.task : undefined;
       if (red && spent) { parkNodeCard(spent, nodePreReviewExhaustedReason(name, red)); return; }
+      // A run that returned no branch wasted its round: block the machine for this repository and put the
+      // card back in the queue, where the dispatcher moves it to another machine. Bounded, so a card no
+      // machine can publish still ends in review after a few rounds.
+      if (!planted.planted && !red && !planted.commit && !l.reportCommit && !(l.dispatchError && parseCloudWeeklyLimit(l.dispatchError))) {
+        const card = svc.get(taskId);
+        const earlier = (card?.comments ?? []).filter((c) => c.author === "system" && c.content.startsWith(NO_BRANCH_REQUEUE_NOTE)).length;
+        if (card?.task && earlier < MAX_NO_BRANCH_REQUEUES) {
+          try {
+            if (card.task.machineId) host.blockPublish?.(card.task.machineId, card.task.projectId);
+            releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+            svc.addComment({ taskId, author: "system", content: noBranchRequeueNote(name, planted.reason) });
+            return;
+          } catch (err) { log(`nodo: card ${taskId} senza ramo non rimessa in coda`, err); }
+        }
+      }
       const reason = branchFromNodeNote(name, planted.planted, planted.reason);
       const nextMove = planted.planted
         ? "Da qui l'atterraggio è quello di sempre: guarda il diff e approva, oppure rimandala indietro."
