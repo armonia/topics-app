@@ -1427,6 +1427,8 @@ async fn health_does_not_count_open_jobs_topics_sees_alive_with_a_recent_step() 
     let chatting = h.owner_job("chatting", "stessa frase, chat viva", started);
     set(chatting, Some(now - MIN), Some(now - 20 * 3_600_000));
     h.db.lock().unwrap().execute("UPDATE bg_jobs SET activity_at = ?2 WHERE id = ?1", (chatting, now - 3_600_000)).unwrap();
+    // the fixture turns end quietly on purpose: this test is about jobs, not about lost replies
+    h.db.lock().unwrap().execute("UPDATE turns SET silence = 'voluto'", []).unwrap();
     let found = jarvis_channels::health::problems(&h.dir, now).unwrap();
     assert_eq!(found, ["3 lavori aperti da oltre 3 ore"], "{found:?}");
     // il vivo col passo recente era l'unico escluso: con un solo lavoro vivo e col passo la riga non c'è
