@@ -205,8 +205,6 @@ export function createProjectStore(db: Database): ProjectStore {
       return rowToProject(row);
     },
     get(id) {
-      // Its own statement, run only when asked: databases built before the column keep every other patch working.
-      if (patch.channelChat !== undefined) db.run("UPDATE projects SET channel_chat = ? WHERE id = ?", [patch.channelChat, id]);
       const row = stmts.getById.get(id);
       return row ? rowToProject(row) : null;
     },
@@ -239,6 +237,8 @@ export function createProjectStore(db: Database): ProjectStore {
         $org_id: patch.orgId !== undefined ? patch.orgId : existing.org_id,
         $updated_at: now,
       });
+      // Its own statement, run only when asked: databases built before the column keep every other patch working.
+      if (patch.channelChat !== undefined) db.run("UPDATE projects SET channel_chat = ? WHERE id = ?", [patch.channelChat, id]);
       const row = stmts.getById.get(id);
       return row ? rowToProject(row) : null;
     },
