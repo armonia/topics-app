@@ -1,4 +1,5 @@
 import type { AgentMessage } from "./agent-loop";
+import { headUnits } from "../../lib/code-points";
 
 /** The notice left on the initial request when turns have been cut away. */
 export function droppedNotice(n: number, recentUser: string[] = []): string {
@@ -28,6 +29,6 @@ function userTypedText(m: AgentMessage): string {
 /** The last few things the person said inside `removed`, each clipped. */
 export function recentUserWords(removed: AgentMessage[]): string[] {
   const texts = removed.map(userTypedText).filter((t) => t.length > 0).slice(-RECOVERED_USER_MESSAGES);
-  return texts.map((t) => (t.length > RECOVERED_USER_CHARS ? `${t.slice(0, RECOVERED_USER_CHARS)}...` : t));
+  return texts.map((t) => (t.length > RECOVERED_USER_CHARS ? `${headUnits(t, RECOVERED_USER_CHARS)}...` : t));
 }
 
