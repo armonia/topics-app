@@ -561,3 +561,65 @@ test("list_agents says where each child runs: a node's name, or local (c)", asyn
     try { closeDatabase(); } catch { /* best effort */ }
   }
 });
+
+// The memory gate prices THIS machine: a child that runs on a node spends none of it.
+async function lowMemorySpawn(label: string, body: Record<string, unknown>, opts: { nodes: boolean }) {
+  const tempRoot = mkdtempSync(join(tmpdir(), `agent-spawn-remote-${label}-`));
+  topicsHome = join(tempRoot, "topics-home");
+  mkdirSync(topicsHome, { recursive: true });
+  writeFileSync(join(topicsHome, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: AGENT_TOKEN, startedAt: "x" }));
+  process.env.TOPICS_HOME = topicsHome;
+  mkdirSync(join(tempRoot, "state", "nodes"), { recursive: true });
+  const machineId = `node-fake-${label}`;
+  writeFileSync(join(tempRoot, "state", "nodes", `${machineId}.token`), "t".repeat(32));
+  initDatabase(resolve(import.meta.dir, "../.."), tempRoot);
+  const origin = join(tempRoot, "origin.git");
+  mkdirSync(origin, { recursive: true });
+  git(origin, "init", "-q", "--bare");
+  const childRepo = join(tempRoot, "repo");
+  git(tempRoot, "clone", "-q", origin, "repo");
+  writeFileSync(join(childRepo, "a.txt"), "base\n");
+  git(childRepo, "add", ".");
+  git(childRepo, "commit", "-q", "-m", "base");
+  git(childRepo, "push", "-q", "origin", "HEAD");
+  const ctx = baseCtx(tempRoot, machineId, "http://fake-node.test", {
+    nodeClient: { createRun: async () => ({ runId: "run-low" }) },
+    ...(opts.nodes ? {} : { machineStore: { list: () => [], get: () => null } }),
+  } as unknown as Partial<AppContext>);
+  const { setChildAdmissionPreview } = await import("./terminal");
+  setChildAdmissionPreview(() => ({ admit: false, blockedBy: "floor", firstAgentExempt: false, costCoreUnits: 0.5, reason: "RAM floor reached" }));
+  try {
+    const router = createTerminalRouter(ctx);
+    const url = new URL("http://topics.test/api/sessions/pty%3Aparent-low/agents/spawn");
+    const response = await router(
+      new Request(url, { method: "POST", headers: { "content-type": "application/json", "x-daemon-token": AGENT_TOKEN }, body: JSON.stringify({ prompt: "do it", cwd: childRepo, ...body }) }),
+      url, url.pathname, "POST",
+    );
+    const json = await response!.json() as Record<string, unknown>;
+    const row = typeof json.agentId === "string" ? getSubagent(getDatabase(), json.agentId) : null;
+    return { status: response!.status, json, row };
+  } finally {
+    setChildAdmissionPreview(null);
+    try { closeDatabase(); } catch { /* best effort */ }
+  }
+}
+
+test("memory below the floor: machine \"node\" with a node online still starts, on the node", async () => {
+  const { status, row } = await lowMemorySpawn("low-node", { machine: "node" }, { nodes: true });
+  expect(status).toBe(200);
+  expect(row?.remoteMachineId).toBe("node-fake-low-node");
+});
+
+test("memory below the floor: a local spawn is still a 429 on memory", async () => {
+  const { status, json } = await lowMemorySpawn("low-local", { machine: "local" }, { nodes: true });
+  expect(status).toBe(429);
+  expect(String(json.error)).toContain("no memory for another sub-agent");
+});
+
+test("machine \"node\" with no node online says the node is missing, not a memory 429", async () => {
+  const { status, json } = await lowMemorySpawn("low-nonode", { machine: "node" }, { nodes: false });
+  expect(status).not.toBe(429);
+  expect(status).toBeGreaterThanOrEqual(400);
+  expect(String(json.error)).toContain("no node is online");
+  expect(String(json.error)).not.toContain("no memory");
+});

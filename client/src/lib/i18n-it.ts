@@ -22,7 +22,6 @@ import FIND_IT from './i18n-find-it'; import TASK_MODEL_IT from './i18n-task-mod
 import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
-import SECURITY_IT from './i18n-security-it';
 
 const IT: Dict = {
   ...SPEND_IT,
@@ -32,7 +31,6 @@ const IT: Dict = {
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
-  ...SECURITY_IT,
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-it.ts`).
   'accounts.open': 'Account e quote',
@@ -3959,6 +3957,8 @@ const IT: Dict = {
   'ask.submitFailed': 'Invio fallito',
   'ask.jsonPlaceholder': 'Valore JSON (o testo semplice)...',
   'goal.edit': 'Cambia obiettivo',
+  'goal.hide': 'Nascondi la barra dell\u2019obiettivo',
+  'goal.show': 'Mostra la barra dell\u2019obiettivo',
   'goal.achieved': 'Obiettivo raggiunto',
   'openQuestion.title': 'Domanda per te',
   'openQuestion.answer': 'Risposta alla domanda aperta {id} «{question}»: {answer}',

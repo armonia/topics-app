@@ -1,13 +1,14 @@
 /**
  * @covers MACHINE-05
  */
+import { DETAIL_MAX } from "./machine-probe-env";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { restoreTimeZone, systemShortDate } from "../../tests/helpers/system-clock";
 import {
   clip, composeAccess, countFailedLogins, findDeclaredPrivate, lastMacSecurityUpdate, lastXProtect, parseAptHistory,
   parseAptSecurityPending, parseAutopatchLog, parseFileVault, parseGocryptfsMounts, parseKeyValueLines, parseMacFirewall,
   parseMacInstallHistory, parseMacPendingUpdates, parseNetstatListening, parseSshdConfig, parseSshdT,
-  powershellArgv, probeMachineSecurity, probeUnavailableReport, whyNoAnswer, worstStatus, DETAIL_MAX, FAILED_LOGIN_PATTERN,
+  powershellArgv, probeMachineSecurity, probeUnavailableReport, whyNoAnswer, worstStatus, FAILED_LOGIN_PATTERN,
   shortDate, type ProbeEnv, type RunResult,
 } from "./machine-security";
 import { iptablesBlocksInput, nftBlocksInput } from "./machine-firewall";

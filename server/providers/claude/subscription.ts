@@ -14,7 +14,7 @@
  * label (short, no punctuation a token is made of): a CLI that one day puts a
  * secret under one of these names still does not get it onto the wire.
  */
-import { readCredentials } from "../native/auth";
+import { readCredentials, readCredentialsOffLoop } from "../native/auth";
 import type { ProviderSnapshotEntry } from "../../../shared/types";
 
 export type ClaudeSubscription = NonNullable<ProviderSnapshotEntry["subscription"]>;
@@ -34,11 +34,37 @@ export function subscriptionFrom(credentials: { subscriptionType?: unknown; rate
   return type || tier ? { type, tier } : null;
 }
 
-/** Read now, from the same store the native runtime authenticates with. */
+let cached: { value: ClaudeSubscription | null } | null = null;
+let inflight: Promise<void> | null = null;
+
+/** The plan, as the last read left it. Never asks the Keychain: before any refresh it reads the
+ *  credential FILES only, which cost no process. */
 export function readClaudeSubscription(): ClaudeSubscription | null {
+  if (cached) return cached.value;
   try {
-    return subscriptionFrom(readCredentials());
+    return subscriptionFrom(readCredentials({ keychain: false }));
   } catch {
     return null;
   }
+}
+
+/** Read the plan from the same store the native runtime authenticates with, the Keychain asked
+ *  asynchronously with a deadline (single-flight). A read that fails keeps the previous value. */
+export function refreshClaudeSubscription(): Promise<void> {
+  inflight ??= (async () => {
+    try {
+      cached = { value: subscriptionFrom(await readCredentialsOffLoop()) };
+    } catch (err) {
+      console.warn("[subscription] read skipped:", err instanceof Error ? err.message : String(err));
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}
+
+/** @internal */
+export function resetClaudeSubscriptionForTests(): void {
+  cached = null;
+  inflight = null;
 }
