@@ -304,9 +304,17 @@ export function orphanBoardAccounts(list: BoardAccount[], shown: Array<{ provide
   return list.filter((b) => !shown.some((s) => s.provider === b.provider && s.names.some((n) => n.toLowerCase() === b.account.toLowerCase())));
 }
 
-/** The hub's login states that mean the account gets no work until someone logs in again. */
+/**
+ * The hub's access states that mean the account gets no work until a person acts: log in again, or pay the
+ * overdue invoice («pagamento»: Anthropic refuses the organization's OAuth while the subscription is past due).
+ */
 export function loginBroken(b: BoardAccount): boolean {
-  return b.access !== null && ['scaduto', 'manca'].includes(b.access.state); // allow-italian: the hub's state ids
+  return b.access !== null && ['scaduto', 'manca', 'pagamento'].includes(b.access.state); // allow-italian: the hub's state ids
+}
+
+/** The access is blocked by a failed payment: the link goes to the invoice, not to the subscription page. */
+export function paymentFailed(b: BoardAccount): boolean {
+  return b.access !== null && b.access.state === 'pagamento'; // allow-italian: the hub's state id
 }
 
 /** «$199.85» / «$199,85»: credits are small sums, the cents matter. */
