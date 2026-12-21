@@ -13,7 +13,7 @@ import { pushMainToOrigin } from "../services/main-on-origin";
 import { CI_BASE_BRANCH, awaitCiEvidence, githubPort, spawnCapped } from "../services/ci-evidence";
 import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
-import { releasedDeliverySafe } from "./released-delivery";
+import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
@@ -182,9 +182,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
       return releasedDeliverySafe({
         repoPath: repo ?? null,
-        delivery: row ? { commit: row.c, branch: row.b } : null,
-        commitIsAncestor: (c) => commitIsAncestor(repo as string, c),
-        branchIsMerged: async (b) => (await branchStatusFromRepo(repo as string, b)) === "merged",
+        delivery: row ? { commit: row.c, branch: row.b ?? worktreeOfTask(taskId)?.branchName ?? null } : null,
+        commitIsAncestor: (c) => commitInMain(repo as string, c),
+        branchIsMerged: (b) => branchInMain(repo as string, b),
         listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
         dirtProbe: (p) => worktreeDirtProbe(p),
       });

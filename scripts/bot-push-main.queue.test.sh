@@ -29,7 +29,10 @@ case "$1" in
     exit 0 ;;
   api)
     case "$*" in
-      *check-runs*) echo "${VERDICT_COUNT:-1}"; exit 0 ;;
+      *head_sha=*) # real shape of actions/runs: only a CI run on the PR commit, verdict never listed
+        all="$*"; filter="${all#*--jq }"; n="${CI_RUNS:-1}"; runs=""
+        for ((i = 0; i < n; i++)); do runs="$runs{\"head_sha\":\"deadbeef\",\"event\":\"pull_request\",\"status\":\"in_progress\"},"; done
+        echo "{\"total_count\":$n,\"workflow_runs\":[${runs%,}]}" | jq -r "$filter"; exit 0 ;;
       *actions/runs*) echo "${MG_RUNS:-1}"; exit 0 ;;
       *dequeuePullRequest*) echo dq >> "$STATE/dequeued"; exit 0 ;;
     esac ;;
@@ -84,17 +87,25 @@ enqueue_case() { # <name> <want exit> <PR_STATE> <PR_OPEN> <want branch pushes> 
 enqueue_case busy-queue-bump-goes-through-the-queue 0 "MERGED abc123" "" 1 1
 enqueue_case busy-queue-pr-already-open-no-second-push 0 "MERGED abc123" "7" 0 1
 enqueue_case busy-queue-pr-still-queued-retries 4 "OPEN " "" 1 1
-# The guard: a PR with no verdict check, or queued with no merge_group run, is pulled out and closed.
-guard_case() { # <name> <VERDICT_COUNT> <MG_RUNS>
+# The guard: a PR with no CI run on its commit, or queued with no merge_group run, is pulled out and closed.
+guard_case() { # <name> <CI_RUNS> <MG_RUNS>
   local d="$tmp/$1"; mkdir -p "$d"
-  out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " VERDICT_COUNT="$2" MG_RUNS="$3" PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r \
+  out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " CI_RUNS="$2" MG_RUNS="$3" PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r \
     BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_ENQUEUE=1 BOT_PUSH_POLL_SEC=0 BOT_PUSH_GUARD_MIN=0 BOT_PUSH_ENQUEUE_TIMEOUT_MIN=60 \
     bash "$here/bot-push-main.sh" 2>&1); rc=$?
   if [ "$rc" = 4 ] && [ -f "$d/closed" ] && [ -f "$d/dequeued" ]; then echo "ok   $1"
   else echo "FAIL $1: exit $rc, closed=$([ -f "$d/closed" ] && echo y || echo n), dequeued=$([ -f "$d/dequeued" ] && echo y || echo n): $out"; fail=1; fi
 }
-guard_case no-verdict-pr-is-pulled-out 0 0
+guard_case no-ci-run-in-guard-window-is-pulled-out 0 0
 guard_case queued-without-merge-group-run-is-pulled-out 1 0
+# The real case: the CI run exists, `verdict` (last job, 20-40 min) is not there yet. Guard window
+# already expired (GUARD_MIN=0) = the PR must NOT be pulled out, the tick ends with exit 4 and resumes.
+d="$tmp/ci-running-no-verdict"; mkdir -p "$d"
+out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " CI_RUNS=1 MG_RUNS=1 PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r \
+  BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_ENQUEUE=1 BOT_PUSH_POLL_SEC=0 BOT_PUSH_GUARD_MIN=0 BOT_PUSH_ENQUEUE_TIMEOUT_MIN=0 \
+  bash "$here/bot-push-main.sh" 2>&1); rc=$?
+if [ "$rc" = 4 ] && [ ! -f "$d/closed" ] && [ ! -f "$d/dequeued" ]; then echo "ok   ci-running-no-verdict-is-not-aborted"
+else echo "FAIL ci-running-no-verdict: exit $rc, closed=$([ -f "$d/closed" ] && echo y || echo n): $out"; fail=1; fi
 enqueue_case busy-queue-pr-dropped-retries 4 "CLOSED " "" 2 1
 [ "$(cat "$tmp/busy-queue-bump-goes-through-the-queue/result" 2>/dev/null)" = abc123 ] || { echo "FAIL merge commit not reported"; fail=1; }
 # An unreadable queue stays red even with the enqueue mode on.
