@@ -2,7 +2,7 @@
 import { test, expect } from "bun:test";
 import { isMergeWaitAfterFailedLand } from "./wait-after-failed-land";
 
-const sys = (content: string, kind = "comment") => ({ author: "system", kind, content });
+const systemComment = (content: string, kind = "comment") => ({ author: "system", kind, content });
 const agent = (content: string, kind = "comment") => ({ author: "agent", kind, content });
 
 // Thread shape read from the real card 3f468723 (21/12): after the failed land
