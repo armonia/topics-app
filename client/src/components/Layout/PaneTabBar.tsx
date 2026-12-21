@@ -1,3 +1,4 @@
+import { markDraftTouched } from '../../state/draftPane';
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
@@ -1469,6 +1470,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // that buys is `resolveEntryScope`'s answer, upstream.
             onDoubleClick={(e) => {
               if (!fromThisTab(e)) return;
+              markDraftTouched(pane.id);
               if (pane.preview) { onPinPane?.(pane.id); return; }
               if (zoomAvailableFor(pane.id)) onToggleZoom?.(pane.id, e.altKey ? 'cell' : 'derived');
             }}

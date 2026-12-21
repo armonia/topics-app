@@ -8,11 +8,7 @@
  * Same mock of `./index` as `net.tauri.test.ts` (see there for why), and the
  * Tauri IPC is a fake `window.__TAURI_INTERNALS__`.
  *
- * The replacement proof is `<ts>.<nonce>.<signature>` over `enroll\n<key>\n<ts>\n<nonce>`, and on macOS
- * (a Secure Enclave key) a refused key waits for the paired phone instead of asking for a code.
- *
  * @covers PERSON-SIG-01
- * @covers PERSON-SIG-11
  */
 import { describe, test, expect, beforeAll, beforeEach, afterAll, mock } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -35,34 +31,24 @@ let invokes: Array<{ cmd: string; args?: Record<string, unknown> }>;
 let signFails = false;
 /** What the shell says about who publishes the public key: true = macOS keychain. */
 let managed = false;
-/** The public key the shell hands out: 10 bytes by default (a software key), 64 for a Secure Enclave one. */
-let publicKey = 'cHVibGljLWtleQ==';
-const SE_KEY = Buffer.alloc(64, 7).toString('base64');
 
 async function loadNet() {
   const { installNetShim, __resetNetShimForTests, apiFetch } = await import('./net');
   return { installNetShim, __resetNetShimForTests, apiFetch };
 }
 async function loadKey() {
-  const m = await import('./personKey');
-  const { __setEnrollPauseForTests } = await import('./personKey');
-  return { ...m, __setEnrollPauseForTests };
+  const { enrollPersonKey } = await import('./personKey');
+  return { enrollPersonKey };
 }
 let net: Awaited<ReturnType<typeof loadNet>>;
 let key: Awaited<ReturnType<typeof loadKey>>;
 
-let reserved = true;
 function makeSpy(): typeof globalThis.fetch {
   return ((input: unknown, init?: RequestInit) => {
     const isReq = typeof input === 'object' && input !== null && 'url' in (input as object);
     const url = typeof input === 'string' ? input : String((input as { url?: string }).url ?? input);
     const headers = new Headers((init?.headers as HeadersInit | undefined) ?? (isReq ? (input as Request).headers : undefined));
     calls.push({ url, headers, method: init?.method ?? (isReq ? (input as Request).method : undefined) });
-    const write = !['GET', 'HEAD', undefined].includes((init?.method ?? (isReq ? (input as Request).method : undefined))?.toUpperCase());
-    // The server reserves the write to the person: it refuses it until the signature arrives.
-    if (write && reserved && !headers.get('X-Topics-Person-Signature')) {
-      return Promise.resolve(new Response(JSON.stringify({ code: 'person_only' }), { status: 403 }));
-    }
     return Promise.resolve(new Response('{}', { status: 200 }));
   }) as unknown as typeof globalThis.fetch;
 }
@@ -84,8 +70,6 @@ beforeEach(() => {
   invokes = [];
   signFails = false;
   managed = false;
-  publicKey = 'cHVibGljLWtleQ==';
-  key.__setEnrollPauseForTests(async () => {});
   w.window = {
     fetch: makeSpy(),
     EventSource: undefined,
@@ -95,8 +79,7 @@ beforeEach(() => {
         if (signFails) return Promise.reject(new Error('no keychain'));
         if (cmd === 'person_sign') return Promise.resolve(SIGNED);
         if (cmd === 'person_key_status') return Promise.resolve({ state: 'ok', remedy: null, managed });
-        if (cmd === 'person_public_key') return Promise.resolve(publicKey);
-        if (cmd === 'person_sign_enroll') return Promise.resolve('ZW5yb2xs');
+        if (cmd === 'person_public_key') return Promise.resolve('cHVibGljLWtleQ==');
         return Promise.reject(new Error(`unknown command ${cmd}`));
       },
     },
@@ -106,7 +89,6 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  key.__setEnrollPauseForTests(null);
   mock.module('./index', () => realIndex);
   mock.restore();
   w.fetch = realFetch;
@@ -118,28 +100,26 @@ const wrappedFetch = () => w.window!.fetch as typeof fetch;
 
 /** installNetShim also enrolls the person key under Tauri: let that finish, then start the record clean. */
 async function install() {
-  reserved = false; // the key enrolment the shim starts on its own is not under test here
   net.installNetShim();
   await new Promise((r) => setTimeout(r, 0));
   calls = [];
   invokes = [];
-  reserved = true;
 }
 
 describe('the person signature on writes (Tauri)', () => {
   test('a POST with a body is signed on method, path with query and the sha256 of the body', async () => {
     await install();
     await wrappedFetch()('/api/tasks?x=1', { method: 'post', body: '{"a":"è"}', headers: { 'X-Client-Id': 'tab-1' } });
-    expect(calls[1]!.url).toBe(`${PROXY}/api/tasks?x=1`);
-    expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
-    expect(calls[1]!.headers.get('X-Client-Id')).toBe('tab-1');
-    expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'POST', path: '/api/tasks?x=1', bodyHash: sha('{"a":"è"}'), reason: 'Topics: approve POST /api/tasks' } }]);
+    expect(calls[0]!.url).toBe(`${PROXY}/api/tasks?x=1`);
+    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    expect(calls[0]!.headers.get('X-Client-Id')).toBe('tab-1');
+    expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'POST', path: '/api/tasks?x=1', bodyHash: sha('{"a":"è"}') } }]);
   });
 
   test('a write with no body signs the hash of the empty string', async () => {
     await install();
     await wrappedFetch()('/api/tasks/1', { method: 'DELETE' });
-    expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'DELETE', path: '/api/tasks/1', bodyHash: EMPTY_SHA, reason: 'Topics: approve DELETE /api/tasks/1' } }]);
+    expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'DELETE', path: '/api/tasks/1', bodyHash: EMPTY_SHA } }]);
   });
 
   test('the hash follows the bytes of binary and form bodies', async () => {
@@ -163,20 +143,11 @@ describe('the person signature on writes (Tauri)', () => {
     await install();
     const request = new Request(`${PROXY}/api/items?z=9`, { method: 'PATCH', body: 'hello', headers: { 'X-Client-Id': 'tab-2' } });
     await wrappedFetch()(request);
-    expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
-    expect(calls[1]!.headers.get('X-Client-Id')).toBe('tab-2');
-    expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'PATCH', path: '/api/items?z=9', bodyHash: sha('hello'), reason: 'Topics: approve PATCH /api/items' } }]);
+    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    expect(calls[0]!.headers.get('X-Client-Id')).toBe('tab-2');
+    expect(invokes).toEqual([{ cmd: 'person_sign', args: { method: 'PATCH', path: '/api/items?z=9', bodyHash: sha('hello') } }]);
     // The shim read a clone: the request still carries its body.
     expect(await request.text()).toBe('hello');
-  });
-
-  test('a write the server does not reserve goes out once, unsigned, with no gesture', async () => {
-    await install();
-    reserved = false;
-    await wrappedFetch()('/api/cards/1/approve', { method: 'POST', body: '{}' });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBeNull();
-    expect(invokes).toEqual([]);
   });
 
   test('a GET and a HEAD are not signed and never ask the shell', async () => {
@@ -194,7 +165,7 @@ describe('the person signature on writes (Tauri)', () => {
     // In a browser `window` is the global; here the shimmed fetch is handed over by hand.
     w.fetch = w.window!.fetch;
     await net.apiFetch('/api/chat/tool-response', { method: 'POST', body: '{}' });
-    expect(calls[1]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
+    expect(calls[0]!.headers.get('X-Topics-Person-Signature')).toBe(SIGNED);
     expect(invokes[0]!.args!.bodyHash).toBe(sha('{}'));
   });
 
@@ -217,121 +188,31 @@ describe('the person signature on writes (Tauri)', () => {
 
 describe('enrollPersonKey', () => {
   test('installNetShim under Tauri sends the public key to the server', async () => {
-    reserved = false;
     net.installNetShim();
     await new Promise((r) => setTimeout(r, 0));
     expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(true);
     expect(calls.some((c) => c.url.endsWith('/api/person-key') && c.method === 'POST')).toBe(true);
   });
 
-  test('a 403 on enrolment publishes the need for the code, or for a channel when none is configured', async () => {
-    const needs: Array<string | null> = [];
-    const off = key.subscribeEnrollNeed((n) => needs.push(n?.kind ?? null));
-    const refuse = (codeChannel: boolean) => async (_path: string, init?: RequestInit) =>
-      init?.method === 'POST' ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ enrolled: false, codeChannel }), { status: 200 });
-    expect(await key.enrollPersonKey(refuse(true))).toBe(false);
-    expect(await key.enrollPersonKey(refuse(false))).toBe(false);
-    expect(await key.enrollPersonKey(async () => new Response('{}', { status: 200 }), '123456')).toBe(true);
-    off();
-    expect(needs).toEqual([null, 'code', 'no_channel', null]);
+  test('where the shell publishes the key itself (macOS) nothing is registered over HTTP', async () => {
+    managed = true;
+    net.installNetShim();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(false);
+    expect(calls.some((c) => c.url.endsWith('/api/person-key'))).toBe(false);
+    let called = false;
+    expect(await key.enrollPersonKey(async () => { called = true; return new Response('{}'); })).toBe(false);
+    expect(called).toBe(false);
   });
 
   test('posts the public key with the interface mark', async () => {
     const sent: Array<{ path: string; init?: RequestInit }> = [];
     const ok = await key.enrollPersonKey(async (path, init) => { sent.push({ path, init }); return new Response('{}', { status: 200 }); });
     expect(ok).toBe(true);
-    const post = sent.find((c) => c.init?.method === 'POST')!;
-    expect(post.path).toBe('/api/person-key');
-    expect((post.init?.headers as Record<string, string>)['X-Topics-Action-Origin']).toBe('interface');
-    expect(JSON.parse(String(post.init?.body))).toEqual({ publicKey: 'cHVibGljLWtleQ==' });
-  });
-
-  test('the key the server already holds is not posted again', async () => {
-    const fingerprint = await key.keyFingerprint(publicKey);
-    expect(fingerprint).toBe(sha(Buffer.from(publicKey, 'base64')).slice(0, 16));
-    const sent: string[] = [];
-    const ok = await key.enrollPersonKey(async (_path, init) => { sent.push(init?.method ?? 'GET'); return new Response(JSON.stringify({ enrolled: true, fingerprint })); });
-    expect(ok).toBe(true);
-    expect(sent).toEqual(['GET']);
-  });
-
-  test('replacing another key sends <ts>.<nonce>.<signature> signed over enroll, key, ts and nonce', async () => {
-    const bodies: Array<Record<string, string>> = [];
-    await key.enrollPersonKey(async (_path, init) => {
-      if (init?.method !== 'POST') return new Response(JSON.stringify({ enrolled: true, fingerprint: '0000000000000000' }));
-      bodies.push(JSON.parse(String(init.body)));
-      return new Response('{}', { status: 200 });
-    });
-    const enroll = invokes.find((i) => i.cmd === 'person_sign_enroll')!;
-    const { ts, nonce, reason } = enroll.args as { ts: number; nonce: string; reason: string };
-    expect(enroll.args!.publicKey).toBe(publicKey);
-    expect(Number.isInteger(ts) && Math.abs(ts - Date.now()) < 5000).toBe(true);
-    expect(nonce).toMatch(/^[0-9a-f]{32}$/);
-    expect(reason).toBe(`Topics: register key ${await key.keyFingerprint(publicKey)}`);
-    expect(bodies[0]).toEqual({ publicKey, replaceSignature: `${ts}.${nonce}.ZW5yb2xs` });
-  });
-
-  test('a fresh nonce at every replacement', async () => {
-    const proofs = await Promise.all([key.replaceSignature(publicKey, 'ab'), key.replaceSignature(publicKey, 'ab')]);
-    const nonces = proofs.map((p) => p!.split('.')[1]);
-    expect(nonces[0]).not.toBe(nonces[1]);
-  });
-
-  test('the prompt line is one line of at most 80 characters', () => {
-    expect(key.promptReason('Topics: approve POST\n/api/x')).toBe('Topics: approve POST /api/x');
-    expect(key.promptReason('x'.repeat(200))).toHaveLength(80);
-  });
-
-  test('on macOS a refused key waits for the phone, asks again, and never asks for a code', async () => {
-    publicKey = SE_KEY;
-    const fingerprint = await key.keyFingerprint(SE_KEY);
-    const needs: Array<string | null> = [];
-    const off = key.subscribeEnrollNeed((n) => needs.push(n ? `${n.kind}:${n.fingerprint}` : null));
-    let posts = 0;
-    const paths: string[] = [];
-    const ok = await key.enrollPersonKey(async (path, init) => {
-      paths.push(path);
-      if (init?.method !== 'POST') return new Response(JSON.stringify({ enrolled: true, fingerprint: '0000000000000000', codeChannel: true }));
-      posts += 1;
-      expect(JSON.parse(String(init.body))).toEqual({ publicKey: SE_KEY });
-      return new Response('{}', { status: posts < 3 ? 403 : 200 });
-    });
-    off();
-    expect(ok).toBe(true);
-    expect(posts).toBe(3);
-    expect(paths.includes('/api/person-key/code')).toBe(false);
-    expect(invokes.some((i) => i.cmd === 'person_sign_enroll')).toBe(false);
-    expect(needs).toEqual([null, `phone:${fingerprint}`, null]);
-  });
-
-  test('on macOS the wait for the phone ends after its window and says so', async () => {
-    publicKey = SE_KEY;
-    const realNow = Date.now;
-    let clock = realNow();
-    key.__setEnrollPauseForTests(async (ms) => { clock += ms; });
-    Date.now = () => clock;
-    try {
-      let posts = 0;
-      const ok = await key.enrollPersonKey(async (_path, init) => {
-        if (init?.method === 'POST') posts += 1;
-        return init?.method === 'POST' ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ enrolled: false }));
-      });
-      expect(ok).toBe(false);
-      expect(posts).toBe(1 + Math.ceil(key.PHONE_WAIT.forMs / key.PHONE_WAIT.everyMs));
-      const seen: Array<string | null> = [];
-      key.subscribeEnrollNeed((n) => { seen.push(n?.kind ?? null); })();
-      expect(seen).toEqual(['phone_expired']);
-    } finally {
-      Date.now = realNow;
-    }
-  });
-
-  test('the phone approves a fingerprint with the interface mark', async () => {
-    const sent: Array<{ path: string; init?: RequestInit }> = [];
-    expect(await key.approvePersonKey(async (path, init) => { sent.push({ path, init }); return new Response('{}'); }, 'abcdef0123456789')).toBe(true);
-    expect(sent[0]!.path).toBe('/api/person-key/approve');
+    expect(sent[0]!.path).toBe('/api/person-key');
+    expect(sent[0]!.init?.method).toBe('POST');
     expect((sent[0]!.init?.headers as Record<string, string>)['X-Topics-Action-Origin']).toBe('interface');
-    expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ fingerprint: 'abcdef0123456789' });
+    expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ publicKey: 'cHVibGljLWtleQ==' });
   });
 
   test('without the command it sends nothing and says false', async () => {

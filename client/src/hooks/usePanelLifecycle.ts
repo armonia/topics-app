@@ -30,10 +30,7 @@
  * happen via stable callbacks or pure helpers.
  */
 
-import {
-  findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
-  registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
-} from '../state/draftPane';
+import { findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey } from '../state/draftPane';
 import { clearPendingFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
 import { carryFirstBubble, draftSessionKey, stageFirstBubble, withdrawFirstBubble } from '../state/firstSend';
 import { notePromotion } from '../state/composerHandoff';
@@ -115,7 +112,6 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
-import { useProjectNewChatLifecycle } from './useProjectNewChatLifecycle';
 import { dismissSubAgent } from '../state/endedSubAgents';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
 import { shouldFillFromBroadcast } from './liveTurn';
@@ -338,7 +334,7 @@ export interface UsePanelLifecycleReturn {
     handleTopicContextMenu: (e: React.MouseEvent, topic: Topic) => void;
     // Returns the created Topic (project-level) or the new DRAFT pane id
     // (app-level, string) so split-cell "+ New Chat" can re-target the pane.
-    handleQuickCreateTopic: (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }) => Promise<Topic | string | null>;
+    handleQuickCreateTopic: (projectPath?: string, targetGroupId?: string) => Promise<Topic | string | null>;
     handleCreateTopic: (data: CreateTopicRequest) => Promise<Topic | null>;
     promoteDraft: (draftId: string, firstMessage: string, options?: SendMessageOptions) => Promise<void>;
     handleQuickCreateTerminal: (termType?: TerminalAgentType, skipPermissions?: boolean, opts?: QuickTerminalOptions) => Promise<string | null>;
@@ -367,10 +363,15 @@ export interface UsePanelLifecycleReturn {
  *  no pane title can contain, so the encode/decode round-trip is total. */
 const PRESENCE_TAB_SEP = '\u0001';
 
-// A new chat left empty (no text, no attachment, no message) closes by itself
-// when you stop looking at it, touched or not: the rule is "at most ONE empty
-// new chat in the whole app, the one in front of you". Text or an attachment
-// makes it yours (`state/draftPane.ts` is the one place «empty» is defined).
+// Una bozza che non hai mai TOCCATO — nessun doppio clic sulla tab, nessun clic
+// dentro, nessun tasto — non l'hai scelta: l'hai aperta e basta. È un'anteprima,
+// e si richiude da sola quando passi ad altro. Dal momento in cui la tocchi
+// diventa tua e non se ne va più, come non se ne va una con del testo dentro.
+//
+// Questa è la regola CHIESTA, ed è più giusta di quella che avevo scritto io:
+// «hai smesso di guardarla» chiudeva anche le tab che stavi usando, e per due
+// giri ho dato la colpa a lei di una sparizione che era di un altro strato (le
+// pane filtrate per spazio). Il predicato ora è l'interazione, non lo sguardo.
 const DRAFT_CLOSE_DELAY_MS = 400;
 const DRAFT_MIN_LOOKED_AT_MS = 500;
 
@@ -2238,31 +2239,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     return topic;
   }, [createTopic, openPanel]);
 
-  // One request per project at a time: a second click while the topic is
-  // still being created waits for the same promise.
-  const projectCreateInflightRef = useRef<Map<string, Promise<Topic | null>>>(new Map());
-
-  // Closes every EMPTY new chat except `keepId`: empty standalone drafts (any
-  // space) and empty project new chats. Nothing here touches a chat with text,
-  // an attachment or a message.
-  const settleOtherEmptyChats = useCallback((keepId?: string) => {
-    for (const id of openPanelsRef.current) {
-      if (id === keepId || !isDraftDisposable(id)) continue;
-      forgetDraft(id);
-      handleClosePanelRef.current(id, { silent: true });
-    }
-    for (const id of projectNewChatIds()) {
-      if (id === keepId || !isProjectNewChatEmpty(id)) continue;
-      forgetProjectNewChat(id);
-      void archiveTopic(id, true);
-    }
-  }, [openPanelsRef, archiveTopic]);
-
   // FLAG-V1: MUST be useCallback'd — keyboard hook depends on stable identity.
   // App-level quick-create returns the new DRAFT pane id (string) so the
   // caller — e.g. a split cell's "+ New Chat" — can re-target the pane into
   // its own cell; project-level returns the created Topic.
-  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }): Promise<Topic | string | null> => {
+  const handleQuickCreateTopic = useCallback(async (projectPath?: string, targetGroupId?: string): Promise<Topic | string | null> => {
     // Chiedere una chat nuova è dire dove si vuole stare: nessun intento
     // rimasto in giro deve poter riportare la scena altrove mentre la chat
     // nasce (la creazione muta lo store, e ogni mutazione risveglia Effect A).
@@ -2272,45 +2253,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // behind the list.
     if (isMobile) setSidebarCollapsed(true);
     if (projectPath) {
-      // At most one empty new chat in the whole app. One already waiting in
-      // THIS project takes the focus; any other empty one (another project, a
-      // standalone draft) closes and the new chat is born where it was asked.
-      // A split of a lone pane asks for a COMPANION: a second, real chat that
-      // must not reuse (or archive) the empty one being split. Both stay
-      // registered as empty new chats while the split is on screen.
-      if (opts?.companion) {
-        const companion = await createTopic({ name: 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
-        if (companion) registerProjectNewChat(companion.id, projectPath);
-        if (companion) setPendingProjectFocus({ projectPath, topicId: companion.id, targetGroupId: targetGroupId || undefined });
-        return companion;
-      }
-      const waiting = projectNewChatIds().find(id => {
-        const t = topicsRef.current[id];
-        return projectNewChatPath(id) === projectPath && !!t && !t.archived && isProjectNewChatEmpty(id);
+      const topic = await createTopic({
+        name: 'New Chat',
+        icon: DEFAULT_TOPIC_ICON,
+        color: '#0066ff',
+        projectPath,
       });
-      let topic: Topic | null;
-      if (waiting) {
-        topic = topicsRef.current[waiting];
-      } else {
-        // Same project = same request: a second click while the first is
-        // still in flight waits for it instead of creating another topic.
-        let inflight = projectCreateInflightRef.current.get(projectPath);
-        if (!inflight) {
-          inflight = createTopic({
-            name: 'New Chat',
-            icon: DEFAULT_TOPIC_ICON,
-            color: '#0066ff',
-            projectPath,
-          }).then(t => {
-            if (t) registerProjectNewChat(t.id, projectPath);
-            return t;
-          }).finally(() => { projectCreateInflightRef.current.delete(projectPath); });
-          projectCreateInflightRef.current.set(projectPath, inflight);
-        }
-        topic = await inflight;
-      }
       if (topic) {
-        settleOtherEmptyChats(topic.id);
         const projectPaneId = createPaneId('project', projectPath);
         ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath });
         setOpenPanels(prev => prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]);
@@ -2319,7 +2268,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // whose "+ new chat" the user clicked (consumed by useProjectLayout's
         // pending-focus effect → reopenChatPane). Empty string = no target.
         setPendingProjectFocus({ projectPath, topicId: topic.id, targetGroupId: targetGroupId || undefined });
-        if (waiting) window.dispatchEvent(new CustomEvent('topics:focus-composer', { detail: { paneId: topic.id } }));
       }
       return topic;
     }
@@ -2332,8 +2280,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // un altro spazio non è «la chat nuova che hai già aperto», e riusarla
     // teleporterebbe la finestra su un altro gruppo per un ⌘N.
     const alreadyOpen = findEmptyDraftPane(visiblePanelsRef.current);
-    // Every OTHER empty new chat (project ones, drafts in other spaces) closes.
-    settleOtherEmptyChats(alreadyOpen ?? undefined);
     if (alreadyOpen) {
       // Already in openPanels: openPanel duplicates nothing here, it just
       // restores focus (and an empty chat's composer takes it by itself). No
@@ -2373,7 +2319,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: draftId } });
     openPanel(draftId, 'permanent', true);
     return draftId;
-  }, [createTopic, openPanel, visiblePanelsRef, releaseFocusIntents, isMobile, setSidebarCollapsed, settleOtherEmptyChats, topicsRef]);
+  }, [createTopic, openPanel, visiblePanelsRef, releaseFocusIntents, isMobile, setSidebarCollapsed]);
 
   // ── «Aperta ma non aperta»: la bozza vuota se ne va da sé ────────────────
   //
@@ -2437,11 +2383,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (pendingDraftCloseRef.current) clearTimeout(pendingDraftCloseRef.current.timer);
   }, []);
 
-
-  useProjectNewChatLifecycle({
-    focusedPanelId, focusedPanelIdRef, projectActiveTopics, topicsLoading, topicsRef, archiveTopic,
-    closeDelayMs: DRAFT_CLOSE_DELAY_MS, minLookedAtMs: DRAFT_MIN_LOOKED_AT_MS,
-  });
 
   const promoteDraft = useCallback(async (draftId: string, firstMessage: string, options?: SendMessageOptions) => {
     const meta = draftMeta[draftId] || {};

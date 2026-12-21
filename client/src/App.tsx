@@ -63,7 +63,6 @@ import { SkeletonTopicList } from './components/Shared/Skeleton';
 import { UnsentContext, useUnsentController } from './state/unsentMessages';
 import { shortcut } from './lib/shortcutLabel';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
-import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
 import { CloseChatBridge } from './components/Chat/CloseChatButton';
@@ -377,7 +376,6 @@ function App() {
   const { themeMode, toggleTheme, setTheme } = useTheme(onWSMessage);
 
   const openShortcuts = useCallback(() => setShowShortcuts(true), []);
-  useOpenHomeFromUrl();
   const menuPreferences = useMenuPreferences({ settings: appSettings, setSettings: setAppSettings, themeMode, setTheme, onOpenShortcuts: openShortcuts });
   // Claude Code session tracker, subscribes to /api/claude-hooks-driven
   // `session:state` broadcasts. Feeds the unified signals store (useSignalsSync
@@ -1083,7 +1081,7 @@ function App() {
           onPanelInitialTabConsumed={(topicId) => setPanelInitialTab((prev: typeof panelInitialTab) => { const n = { ...prev }; delete n[topicId]; return n; })}
           pendingProjectPane={pendingProjectPane}
           onPendingProjectPaneConsumed={() => setPendingProjectPane(null)}
-          onNewChatInProject={handleQuickCreateTopic}
+          onNewChatInProject={(projectPath, groupId) => handleQuickCreateTopic(projectPath, groupId)}
           onNewChat={() => handleQuickCreateTopic()}
           pendingProjectFocus={pendingProjectFocus}
           onPendingProjectFocusConsumed={() => setPendingProjectFocus(null)}

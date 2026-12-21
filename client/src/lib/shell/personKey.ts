@@ -1,16 +1,14 @@
 // The person's signature on the requests that change things (card 023cba88, v2).
 //
-// The desktop shell holds the private key (Rust: `person_key.rs`): in the Secure
-// Enclave on macOS (P-256, Touch ID at every signature), in the keychain elsewhere (Ed25519). Every write to the data server carries a signature over
+// The desktop shell holds an Ed25519 private key in the system keychain (Rust:
+// `person_key.rs`). Every write to the data server carries a signature over
 // `v2 / METHOD / path+query / sha256(body) / timestamp / nonce`, which the
 // server checks against the PUBLIC key registered once. An agent that runs on
 // this machine can add the interface mark to a curl, but it cannot read the key
 // out of the keychain through the app, so it cannot sign.
 //
 // The page computes what it can see (path with query, hash of the body bytes);
-// Rust adds the timestamp and a fresh nonce and signs. On macOS every signature
-// asks for Touch ID, under a prompt line the page writes (`promptReason`): what is
-// being signed, method and pathname only, never the query or the body.
+// Rust adds the timestamp and a fresh nonce and signs.
 //
 // Signing is best effort here: when the command fails (an older shell, no
 // keychain) the request goes out unsigned and the server decides.
@@ -93,61 +91,15 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Longest line the Touch ID prompt gets: the shell cuts it there too. */
-const PROMPT_REASON_MAX = 80;
-
-/** One clean line of at most `PROMPT_REASON_MAX` characters for the Touch ID prompt. */
-export function promptReason(text: string): string {
-  const line = text.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim();
-  return line.length > PROMPT_REASON_MAX ? line.slice(0, PROMPT_REASON_MAX) : line;
-}
-
 /**
  * The header a write must carry, or null when the shell cannot sign.
- * `path` is the pathname plus the query, exactly as the server sees it. The prompt names the
- * pathname alone: a query can carry a token, and the prompt is shown on screen.
+ * `path` is the pathname plus the query, exactly as the server sees it.
  */
 export async function personSignatureHeader(method: string, path: string, body: Uint8Array): Promise<string | null> {
   try {
-    const upper = method.toUpperCase();
     const bodyHash = await sha256Hex(body);
-    const reason = promptReason(`Topics: approve ${upper} ${path.split('?')[0]}`);
-    const signed = await tauriInvoke<string>('person_sign', { method: upper, path, bodyHash, reason });
+    const signed = await tauriInvoke<string>('person_sign', { method: method.toUpperCase(), path, bodyHash });
     return typeof signed === 'string' && signed.split('.').length === 3 ? signed : null;
-  } catch {
-    return null;
-  }
-}
-
-/** First 16 hex of sha256 over the raw key bytes: the fingerprint the server and the phone show. */
-export async function keyFingerprint(publicKeyBase64: string): Promise<string> {
-  const raw = Uint8Array.from(atob(publicKeyBase64.trim()), (c) => c.charCodeAt(0));
-  return (await sha256Hex(raw)).slice(0, 16);
-}
-
-/** 16 random bytes as 32 lower-case hex characters. */
-export function newNonce(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * The current key's proof that the person replaces it with `publicKey`: `<ts>.<nonce>.<signature>`
- * over `enroll\n<publicKey>\n<ts>\n<nonce>`, the shell signing. Null when the shell cannot sign
- * (an older shell, no key, a refused Touch ID).
- */
-export async function replaceSignature(publicKey: string, fingerprint: string, now: number = Date.now()): Promise<string | null> {
-  const ts = Math.trunc(now);
-  const nonce = newNonce();
-  try {
-    const signature = await tauriInvoke<string>('person_sign_enroll', {
-      publicKey: publicKey.trim(),
-      ts,
-      nonce,
-      reason: promptReason(`Topics: register key ${fingerprint}`),
-    });
-    return typeof signature === 'string' && signature ? `${ts}.${nonce}.${signature}` : null;
   } catch {
     return null;
   }
@@ -157,93 +109,15 @@ export async function replaceSignature(publicKey: string, fingerprint: string, n
 type Send = (path: string, init?: RequestInit) => Promise<Response>;
 
 /**
- * Why the server did not take this app's key, and the fingerprint of the key being registered:
- * `code` = it wants the code from the owner's verified channel, `no_channel` = it would, and none is
- * configured, `phone` = it waits for the paired phone to approve the fingerprint (macOS), `phone_expired`
- * = the wait for the phone ran out and the person may start it again.
+ * Registers the app's public key with the server where the page has to
+ * (Linux, Windows: first one wins, the server keeps it). Safe to call at every
+ * start: an already enrolled key answers ok. On macOS the shell writes the
+ * key into the keychain itself and the server answers 409 to this POST, so the
+ * page does not send it. Returns whether the server holds this app's key afterwards.
  */
-export type EnrollNeed = { kind: 'code' | 'no_channel' | 'phone' | 'phone_expired'; fingerprint: string } | null;
-
-let enrollNeed: EnrollNeed = null;
-const needListeners = new Set<(need: EnrollNeed) => void>();
-
-function setEnrollNeed(next: EnrollNeed): void {
-  if (next?.kind === enrollNeed?.kind && next?.fingerprint === enrollNeed?.fingerprint) return;
-  enrollNeed = next;
-  for (const listener of needListeners) listener(next);
-}
-
-/** What the alarm shows about enrolment: the current need, and a subscription to its changes. */
-export function subscribeEnrollNeed(listener: (need: EnrollNeed) => void): () => void {
-  needListeners.add(listener);
-  listener(enrollNeed);
-  return () => {
-    needListeners.delete(listener);
-  };
-}
-
-const JSON_MARKED = { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' };
-
-/** How often, and for how long, the app asks again while the phone has not approved yet. */
-export const PHONE_WAIT = { everyMs: 4000, forMs: 120_000 };
-
-/** The test seam for the wait between two asks. */
-let pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-/** @internal test-only: replaces the pause between two asks to the server. */
-export function __setEnrollPauseForTests(next: ((ms: number) => Promise<void>) | null): void {
-  pause = next ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-}
-
-/**
- * A P-256 key (64 raw bytes) comes only from the Secure Enclave helper, which exists only on macOS: there the
- * server anchors the key behind the paired phone, so a refusal means "wait for the phone", never "send a code".
- */
-function isSecureEnclaveKey(publicKey: string): boolean {
-  try {
-    return atob(publicKey.trim()).length === 64;
-  } catch {
-    return false;
-  }
-}
-
-let phoneWait: Promise<boolean> | null = null;
-
-/** Posts the key again every few seconds until the server takes it or the wait runs out. One wait at a time. */
-function waitForPhone(send: Send, body: string, fingerprint: string): Promise<boolean> {
-  if (phoneWait) return phoneWait;
-  setEnrollNeed({ kind: 'phone', fingerprint });
-  phoneWait = (async () => {
-    const deadline = Date.now() + PHONE_WAIT.forMs;
-    try {
-      while (Date.now() < deadline) {
-        await pause(PHONE_WAIT.everyMs);
-        const res = await send('/api/person-key', { method: 'POST', headers: JSON_MARKED, body }).catch(() => null);
-        if (res?.ok) {
-          setEnrollNeed(null);
-          return true;
-        }
-        // Anything but "not approved yet" ends the wait: the server will not change its mind by being asked.
-        if (res && res.status !== 403) break;
-      }
-      setEnrollNeed({ kind: 'phone_expired', fingerprint });
-      return false;
-    } finally {
-      phoneWait = null;
-    }
-  })();
-  return phoneWait;
-}
-
-/**
- * Registers the app's public key with the server. Safe to call at every start: the key the server already
- * holds answers ok. When the server holds ANOTHER key, the shell is first asked (not for a Secure Enclave key) for the current key's
- * replacement signature (`replaceSignature`). Without it the server refuses (403) until the person approves:
- * on macOS from the paired phone, which sees the fingerprint while the app asks again every few seconds for
- * up to two minutes; elsewhere with the code from the owner's verified channel (`requestPersonKeyCode`, then
- * `code` here). The refusal is published to `subscribeEnrollNeed`. Returns whether the server holds this
- * app's key afterwards.
- */
-export async function enrollPersonKey(send: Send, code?: string): Promise<boolean> {
+export async function enrollPersonKey(send: Send): Promise<boolean> {
+  const status = await readPersonKeyStatus();
+  if (status?.managed) return false;
   let publicKey: string;
   try {
     publicKey = await tauriInvoke<string>('person_public_key');
@@ -252,49 +126,11 @@ export async function enrollPersonKey(send: Send, code?: string): Promise<boolea
   }
   if (typeof publicKey !== 'string' || !publicKey) return false;
   try {
-    const fingerprint = await keyFingerprint(publicKey);
-    const status = await send('/api/person-key')
-      .then((r) => r.json() as Promise<{ enrolled?: boolean; fingerprint?: string | null; codeChannel?: boolean }>)
-      .catch(() => null);
-    if (status?.enrolled && status.fingerprint === fingerprint) {
-      setEnrollNeed(null);
-      return true;
-    }
-    // Only a different registered key can be replaced by a signature: a first key has nothing to sign with.
-    // The Secure Enclave holds one key per Mac, the new one, so there the old key cannot sign and a Touch ID
-    // prompt would be asked for nothing: the phone approves instead.
-    const secureEnclave = isSecureEnclaveKey(publicKey);
-    const proof = status?.enrolled && !code && !secureEnclave ? await replaceSignature(publicKey, fingerprint) : null;
-    const payload: Record<string, string> = { publicKey };
-    if (proof) payload.replaceSignature = proof;
-    if (code) payload.code = code;
-    const res = await send('/api/person-key', { method: 'POST', headers: JSON_MARKED, body: JSON.stringify(payload) });
-    if (res.ok) {
-      setEnrollNeed(null);
-      return true;
-    }
-    if (res.status !== 403) return false;
-    if (secureEnclave) return waitForPhone(send, JSON.stringify({ publicKey }), fingerprint);
-    setEnrollNeed({ kind: status?.codeChannel ? 'code' : 'no_channel', fingerprint });
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-/** Asks the server to send a one-time code on the owner's verified channel. True when it was sent. */
-export async function requestPersonKeyCode(send: Send): Promise<boolean> {
-  try {
-    return (await send('/api/person-key/code', { method: 'POST', headers: JSON_MARKED, body: '{}' })).ok;
-  } catch {
-    return false;
-  }
-}
-
-/** The paired phone's yes to a fingerprint the app is registering. True when the server took it. */
-export async function approvePersonKey(send: Send, fingerprint: string): Promise<boolean> {
-  try {
-    const res = await send('/api/person-key/approve', { method: 'POST', headers: JSON_MARKED, body: JSON.stringify({ fingerprint }) });
+    const res = await send('/api/person-key', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
+      body: JSON.stringify({ publicKey }),
+    });
     return res.ok;
   } catch {
     return false;

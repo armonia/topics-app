@@ -8,7 +8,6 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
-import { isPersonOnly, withPasskeyRetry } from './passkey';
 import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
@@ -116,10 +115,7 @@ async function noticeIdentityRefusal(res: Response): Promise<Response> {
  * `EventSource` (no status to read).
  */
 export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  const send = (p: string, i?: RequestInit) => globalThis.fetch(serverHttpBase() + p, i);
-  // Outside Tauri the phone signs with a passkey on a `person_only` refusal (inside, the shell signs).
-  const sent = isTauri ? send(path, init) : withPasskeyRetry(path, init, send);
-  return sent.then(noticeIdentityRefusal);
+  return globalThis.fetch(serverHttpBase() + path, init).then(noticeIdentityRefusal);
 }
 
 let shimInstalled = false;
@@ -158,28 +154,20 @@ export function installNetShim(): void {
   shimInstalled = true;
   const base = serverHttpBase();
   const orig = window.fetch.bind(window);
-  // A write is sent unsigned. Only when the server refuses it as reserved to the person
-  // (403 `person_only`) the shell asks for the gesture and retries ONCE with the signature:
-  // an approval of a card never asks for Touch ID. The signature covers the method, the path
-  // WITH its query and the hash of the body bytes; a body that cannot be read ahead
-  // (FormData, a stream) is not retried, and neither when the shell cannot sign.
-  const retrySigned = async (
-    first: Response,
-    send: (init: RequestInit | undefined) => Promise<Response>,
-    url: string,
-    init: RequestInit | undefined,
-    method: string,
-    request?: Request,
-  ): Promise<Response> => {
-    if (!(await isPersonOnly(first))) return first;
+  // A write to the data server carries the person's signature (card 023cba88).
+  // Reads are never signed. The signature covers the method, the path WITH its
+  // query and the hash of the body bytes, so a body that cannot be read ahead
+  // (FormData, a stream) goes out as it was: the server decides. The same when
+  // the shell cannot sign.
+  const withSignature = async (url: string, init: RequestInit | undefined, method: string, request?: Request) => {
     const body = await requestBodyBytes(init, request);
-    if (!body) return first;
+    if (!body) return init;
     const target = new URL(url);
     const signed = await personSignatureHeader(method, target.pathname + target.search, body);
-    if (!signed) return first;
+    if (!signed) return init;
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set(PERSON_SIGNATURE_HEADER, signed);
-    return send({ ...init, headers });
+    return { ...init, headers };
   };
   const isWrite = (method: string) => method !== 'GET' && method !== 'HEAD';
   const rewriting = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -188,18 +176,14 @@ export function installNetShim(): void {
     if (typeof input === 'string' && (input.startsWith('/') || input.startsWith(base + '/'))) {
       const url = input.startsWith('/') ? base + input : input;
       const method = (init?.method ?? 'GET').toUpperCase();
-      const first = await orig(url, init);
-      if (!isWrite(method) || first.status !== 403) return first;
-      return retrySigned(first, (i) => orig(url, i), url, init, method);
+      return orig(url, isWrite(method) ? await withSignature(url, init, method) : init);
     }
     if (input instanceof Request) {
       const request = input.url.startsWith('/') ? new Request(base + input.url, input) : input;
       if (!request.url.startsWith(base + '/')) return orig(request, init);
       const method = (init?.method ?? request.method).toUpperCase();
       if (!isWrite(method)) return orig(request, init);
-      const first = await orig(request.clone(), init);
-      if (first.status !== 403) return first;
-      return retrySigned(first, (i) => orig(request, i), request.url, init, method, request);
+      return orig(request, await withSignature(request.url, init, method, request));
     }
     return orig(input, init);
   };

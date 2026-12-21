@@ -69,11 +69,6 @@ export function publishProjectSplitMap(projectPath: string, map: SplitMapDescrip
   for (const l of listeners) l();
 }
 
-/** Non-reactive read of a project window's split map. */
-export function getProjectSplitMap(projectPath: string): SplitMapDescriptor | undefined {
-  return maps.get(projectPath);
-}
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
