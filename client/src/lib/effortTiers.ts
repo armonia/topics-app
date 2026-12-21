@@ -18,7 +18,6 @@ import type { ProviderSnapshotEntry } from '../types';
 // convalidate contro `EFFORT_TIERS`, e l'alias non ha mai avuto un uso. Se
 // serve, `(typeof EFFORT_TIERS)[number]` è la stessa riga sul posto.
 export { EFFORT_TIERS } from '../../../shared/effort';
-import { EFFORT_TIERS } from '../../../shared/effort';
 
 export interface ProviderSelection {
   provider: string;
