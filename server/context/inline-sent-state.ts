@@ -24,6 +24,8 @@ interface SessionState {
   scope: string;
   /** `slot → hash` di ciò che la CLI possiede. */
   sent: Map<string, string>;
+  /** Native only: the shared context this conversation put in its system prompt. */
+  pinned?: string;
 }
 
 const states = new Map<string, SessionState>();
@@ -70,6 +72,12 @@ export function getInlineSentState(sessionKey: string, scope: string): ReadonlyM
   return existing.sent;
 }
 
+/** The system-prompt copy of the shared context for this scope, or undefined when the conversation is new. */
+export function getPinnedContext(sessionKey: string, scope: string): string | undefined {
+  const existing = states.get(sessionKey);
+  return existing?.scope === scope ? existing.pinned : undefined;
+}
+
 /**
  * Registra lo stato risultante di un turno (`payload.inlineSlots`), sostituendo
  * il precedente — gli slot ritirati sono già assenti dalla lista, quindi escono
@@ -86,13 +94,14 @@ export function markInlineSent(
   sessionKey: string,
   scope: string,
   slots: { slot: string; hash: string }[],
+  pinned?: string,
 ): () => void {
   const previous = states.get(sessionKey);
   const snapshot: SessionState | undefined = previous
-    ? { scope: previous.scope, sent: new Map(previous.sent) }
+    ? { scope: previous.scope, sent: new Map(previous.sent), pinned: previous.pinned }
     : undefined;
 
-  states.set(sessionKey, { scope, sent: new Map(slots.map((s) => [s.slot, s.hash])) });
+  states.set(sessionKey, { scope, sent: new Map(slots.map((s) => [s.slot, s.hash])), pinned });
 
   if (states.size > MAX_TRACKED_SESSIONS) {
     for (const oldest of states.keys()) {

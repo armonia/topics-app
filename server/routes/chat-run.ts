@@ -1,4 +1,4 @@
-import { adaptEnvelope, type ContextEnvelope, getInlineSentState, getProviderStrategy, inlineScope, markInlineSent, pushSnapshot, recordTurnTools, rekeyInlineSent } from "../context";
+import { adaptEnvelope, type ContextEnvelope, getInlineSentState, getPinnedContext, getProviderStrategy, inlineScope, markInlineSent, pushSnapshot, recordTurnTools, rekeyInlineSent } from "../context";
 import { nativeWorkingDir, recallMemoryContext } from "../lib/native-parity";
 import { isKnownSlashCommand } from "../lib/slash-command-source";
 import type { ChatMessage, StreamHandler } from "../providers";
@@ -90,7 +90,9 @@ export async function runProviderTurn(turn: ChatTurnScope): Promise<Response | u
     const isSlashCommand = (name: string) => isKnownSlashCommand(name, { cwd: slashCwd, cliSessionKey });
     const payload = adaptEnvelope(
       envForProvider,
-      sentScope ? { alreadySent: getInlineSentState(sessionKey, sentScope), isSlashCommand } : { isSlashCommand },
+      sentScope
+        ? { alreadySent: getInlineSentState(sessionKey, sentScope), pinnedContext: getPinnedContext(sessionKey, sentScope), isSlashCommand }
+        : { isSlashCommand },
     );
     // Marcatura OTTIMISTICA: `sendChat` risolve a turno avviato, e un
     // secondo messaggio accodato prima di allora si comporrebbe con la
@@ -99,7 +101,7 @@ export async function runProviderTurn(turn: ChatTurnScope): Promise<Response | u
     // finiscono TIMEOUT, RATE_LIMIT, PROCESS_DEAD: `sendChat` non rigetta
     // su nessuno di quelli) e dal `.catch` per i throw sincroni.
     turn.rollbackInlineSent = (sentScope && payload.inlineSlots)
-      ? markInlineSent(sessionKey, sentScope, payload.inlineSlots)
+      ? markInlineSent(sessionKey, sentScope, payload.inlineSlots, payload.stableContext)
       : null;
     const userContent = payload.userContent;
     const historyForProvider = payload.history;
@@ -113,7 +115,7 @@ export async function runProviderTurn(turn: ChatTurnScope): Promise<Response | u
     // request it continues stays (CHAT-COMPACT-06).
     if (turn.continuation) sendOptions.continuation = true;
     if (payload.slashContext !== undefined) sendOptions.slashContext = payload.slashContext;
-    // Outside the dedup above: it goes in the system prompt, sent every turn.
+    // In the system prompt, sent every turn: the same text while the dedup scope holds.
     if (payload.stableContext !== undefined) sendOptions.stableContext = payload.stableContext;
     if (overrideModel) sendOptions.model = overrideModel;
     // The answers carried in front of the person's words are rows of
