@@ -93,6 +93,8 @@ import type { RoundUsage } from "./turn-journal";
 import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
 import { quietSkip } from "../../lib/quiet-mode";
+import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
+import { liveModelIds, nativeCatalog, servedModelId } from "./model-catalog";
 
 /**
  * The model we start from when nobody asks for one.
@@ -102,7 +104,7 @@ import { quietSkip } from "../../lib/quiet-mode";
  * the guard in `routes/chat.ts` dropped every override to the 5 family, this
  * value was not the default: it was EVERYONE's model.
  */
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_MODEL: string = CLAUDE_NEWEST.sonnet;
 
 /**
  * DA QUANTO FERMA UNA SESSIONE PUÒ ESSERE SFRATTATA DALLA MEMORIA.
@@ -247,66 +249,6 @@ export function nativeSystemPrompt(args: {
   const policy = args.delegate && args.workspace && !args.globalOrchestrator ? delegationPolicy() : undefined;
   return [args.base, note, policy, args.language ?? languageDirective()].filter(Boolean).join("\n\n");
 }
-
-/**
- * I modelli che questo runtime sa usare.
- *
- * Lista dichiarata e non scoperta: l'API non espone un catalogo sull'endpoint
- * OAuth, e inventarne uno interrogando `/v1/models` con credenziali da
- * abbonamento darebbe una lista che non corrisponde a ciò che l'abbonamento
- * copre. Meglio pochi nomi veri che un elenco lungo e sbagliato.
- *
- * ── Perché la famiglia 5 è arrivata in ritardo, e cosa è costata ──────────
- * Questa lista non è cosmetica: `routes/chat.ts` la usa come GUARDIA. Un
- * modello richiesto che non compare qui viene scartato con
- * `Dropping stale model override`, e la sessione cade su {@link DEFAULT_MODEL}.
- *
- * Finché la lista si è fermata alla generazione 4-6, ogni card della board che
- * chiedeva `claude-opus-5[1m]` — cioè tutte — è girata in silenzio su
- * `claude-sonnet-4-6`. Il picker diceva Opus 5, la barra sotto al composer
- * diceva Opus 5, e il turno era Sonnet. Il 18/08 quella riga di scarto compare
- * a raffica nel log, e `agent-loop.ts` sapeva già eseguire il suffisso `[1m]`
- * (vedi `long-window.ts`, atterrato il 17/08): mancava solo il permesso.
- *
- * Gli id qui sotto sono PROVATI, non dedotti: una richiesta da 1 token per id
- * sull'endpoint OAuth con gli stessi header del loop, tutti 200 (19/08/2026).
- * Se un domani se ne aggiunge uno, si prova allo stesso modo prima di scriverlo.
- * The 5.5 family was probed on 2026-09-23 through runAgentTurn: 200 once the
- * user-agent follows the installed CLI (cli-user-agent.ts), 400 at 2.1.0.
- *
- * Today the guard is the Topics routing switch: `isTopicsModelServed`
- * (shared/task-coding-models.ts) disables the switch for any model missing
- * here, so a model Claude Code offers and this list lacks cannot be routed.
- * Probed on 2026-09-28 through runAgentTurn, max_tokens 1, user-agent
- * claude-cli/2.1.284, against the Claude Code catalog of that day:
- * 200 for claude-fable-5-1 (claude-fable-5-2 added 2026-11, the one Claude Code
- * 2.1.322 ships as "Fable 5.2"; same family and price as 5-1, not probed here), claude-opus-4-8, claude-opus-4-8[1m],
- * claude-sonnet-5-5, claude-sonnet-5-5[1m] (added below) and claude-haiku-4-5
- * (an alias of the dated id, see NATIVE_MODEL_ALIASES). Left out:
- * claude-sonnet-4-6[1m] answered 429 "Usage credits are required for long
- * context requests", claude-haiku-3-55 answered 404 not_found_error.
- * claude-haiku-5-5 probed on 2026-10-11 on the same OAuth endpoint, no beta:
- * 200 at max_tokens 1, and 200 on a 780k-token request (a million is its
- * standard window, see shared/context-window.ts).
- */
-const MODELS = [
-  "claude-opus-5-5[1m]",
-  "claude-opus-5-5",
-  "claude-opus-5[1m]",
-  "claude-opus-5",
-  "claude-sonnet-5-5[1m]",
-  "claude-sonnet-5-5",
-  "claude-sonnet-5",
-  "claude-fable-5-2",
-  "claude-fable-5-1",
-  "claude-fable-5",
-  "claude-opus-4-8[1m]",
-  "claude-opus-4-8",
-  "claude-opus-4-6",
-  "claude-sonnet-4-6",
-  "claude-haiku-5-5",
-  "claude-haiku-4-5-20251001",
-];
 
 interface NativeSession {
   history: AgentMessage[];
@@ -1005,7 +947,7 @@ export class NativeProvider implements AIProvider {
       // altrimenti cambiare il modello in Impostazioni non ha effetto finche' il
       // server non riparte — che e' esattamente il difetto che `resolveClaudeCodeModel`
       // ha gia' pagato una volta per claude-code (vedi il suo commento).
-      const turnModel = nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? DEFAULT_MODEL);
+      const turnModel = servedModelId(nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? DEFAULT_MODEL));
       // L'effort si rilegge a ogni turno, come l'autonomia: chi muove lo slider
       // se lo aspetta dal messaggio dopo, non dalla prossima chat.
       const turnEffort = resolveClaudeEffort(this.topicEffort(sessionKey));
@@ -1421,7 +1363,7 @@ export class NativeProvider implements AIProvider {
 
   /** The model `complete()` runs: the one asked for, else the configured one. */
   completionModel(options?: CompletionOptions): string {
-    return nativeModelId(options?.model ?? this.config.model ?? DEFAULT_MODEL);
+    return servedModelId(nativeModelId(options?.model ?? this.config.model ?? DEFAULT_MODEL));
   }
 
   /**
@@ -1500,7 +1442,7 @@ export class NativeProvider implements AIProvider {
   }
 
   async listModels(): Promise<string[]> {
-    return [...MODELS];
+    return nativeCatalog(await liveModelIds());
   }
 
   defaultModel(): string {
