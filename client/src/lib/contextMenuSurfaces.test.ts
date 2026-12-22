@@ -56,6 +56,8 @@ const MENU_RENDERED_BY: Record<string, string> = {
   // The script injected into the embedded page answers the page's right-click;
   // what it saw comes back to the chrome as this menu.
   'components/Browser/paneContextModel.ts': 'components/Browser/PaneContextMenu.tsx',
+  // The board card takes the gesture; its menu and snooze form are CardMenu.
+  'components/Board/Card.tsx': 'components/Board/CardMenu.tsx',
 };
 
 /** Files that take the gesture on purpose and open no menu. Each says why. */
