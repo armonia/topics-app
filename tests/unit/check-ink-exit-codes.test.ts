@@ -149,6 +149,7 @@ beforeAll(() => {
     mkdirSync(join(root, rel, ".."), { recursive: true });
   }
   copyFileSync(join(REPO_ROOT, SCRIPT_REL), join(root, SCRIPT_REL));
+  copyFileSync(join(REPO_ROOT, "scripts/ink-load-guard.ts"), join(root, "scripts/ink-load-guard.ts"));
   copyFileSync(join(REPO_ROOT, BUDGET_REL), join(root, BUDGET_REL));
 });
 
@@ -183,16 +184,12 @@ describe("check:ink: i tre esiti si vedono ESEGUENDOLO", () => {
     expect(runGate().code).toBe(1);
   });
 
-  it("cmdk-filter is excluded with its own ceiling: 145ms median stays green, 250ms is red", () => {
-    // Over the general 100ms budget but under the gesture's own ceiling (runs
-    // 50946794313 / 50942539255 measured 84 to 145ms on the hosted runner).
+  it("cmdk-filter is judged on the common budget: a 145ms median is red", () => {
+    // The palette keystroke has no ceiling of its own any more (card fa009e72).
     measurement({ card: gesture(23), tab: gesture(14), send: gesture(12), "cmdk-filter": gesture(145, 150) }, greenStream());
-    expect(runGate().code).toBe(0);
-    // A real regression still fails on the ceiling, not on the general budget.
-    measurement({ card: gesture(23), tab: gesture(14), send: gesture(12), "cmdk-filter": gesture(250, 260) }, greenStream());
     const { code, out } = runGate();
     expect(code).toBe(1);
-    expect(out).toContain("budget 200ms");
+    expect(out).toContain("Over budget:");
   });
 
   it("un gesto che non ha prodotto un numero: astensione (2), mai verde", () => {
