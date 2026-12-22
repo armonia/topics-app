@@ -54,9 +54,12 @@ describe("formatClientTraceLines", () => {
     expect(lines![0]).toContain("pane-attach " + "e".repeat(80) + "...");
     // A field of 50 MB is not walked character by character: cut first.
     const huge = "x".repeat(50 * 1024 * 1024);
-    const t0 = performance.now();
+    // Processor time, not the stopwatch: a stall of a loaded runner is not work this function did (it takes ~1 ms of
+    // processor; walking the 50 MB would take whole seconds of it).
+    const cpuBefore = process.cpuUsage();
     formatClientTraceLines({ events: [{ at: AT, event: huge }] }, null);
-    expect(performance.now() - t0).toBeLessThan(200);
+    const cpu = process.cpuUsage(cpuBefore);
+    expect((cpu.user + cpu.system) / 1000).toBeLessThan(200);
   });
 
   it("escapes what is not ASCII instead of losing it, and still neutralises what splits a line", () => {
