@@ -272,6 +272,11 @@ interface NativeSession {
    */
   turn?: Promise<{ runId?: string }>;
   model?: string;
+  /**
+   * The shared context of the last turn that brought one. Kept so that a send
+   * without it (`/compact` from the context ceiling) keeps the same prefix.
+   */
+  stableContext?: string;
   /** Quando questa sessione è stata toccata l'ultima volta. Serve allo sfratto. */
   lastUsedAt: number;
   /** Measured chars-per-token. On the SESSION and not on the turn: the turn
@@ -656,6 +661,8 @@ export class NativeProvider implements AIProvider {
        * still starts with the command (see `ProviderPayload.slashContext`).
        */
       slashContext?: string;
+      /** Context shared by every chat on the project: it goes in the system prompt (see `ProviderPayload.stableContext`). */
+      stableContext?: string;
       /** The turn's name: it rides on every end recorded here, so a late end is never taken for the next turn's. */
       turnId?: string;
       /** The message continues work already started (a resume, a nudge): an agent's compaction ceiling skips this turn. */
@@ -765,6 +772,7 @@ export class NativeProvider implements AIProvider {
     // A new turn ends the old keep-alive, whatever way this one ends.
     endKeepAlive(session);
     if (options?.model) session.model = options.model;
+    if (options?.stableContext !== undefined) session.stableContext = options.stableContext;
     const turn = this.driveTurn(sessionKey, session, handler, options, abort);
     session.turn = turn;
     return turn;
@@ -964,10 +972,13 @@ export class NativeProvider implements AIProvider {
         // registry-backed coordinator is different: it intentionally has no
         // workspace and only its five board tools, so adding that ordinary
         // note would falsely advertise web/file capabilities.
-        system: nativeSystemPrompt({
-          base: options?.systemPrompt, workspace: !!workspace, globalOrchestrator: !!globalOrchestrator,
-          delegate: !!topics && !subagentPolicy?.noDelegation,
-        }),
+        system: [
+          nativeSystemPrompt({
+            base: options?.systemPrompt, workspace: !!workspace, globalOrchestrator: !!globalOrchestrator,
+            delegate: !!topics && !subagentPolicy?.noDelegation,
+          }),
+          session.stableContext,
+        ].filter(Boolean).join("\n\n"),
         reminder: languageReminder(),
         history: session.history,
         // Passed by REFERENCE: every turn restarts from what the previous
