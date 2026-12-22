@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
@@ -57,6 +57,7 @@ import { CellHeaderCommands } from './CellHeader';
 import { FOCUSED_CELL_EDGE } from './cellTitleDrag';
 import { paneShellOrder } from './paneShellOrder';
 import { conversationViewKey } from '../../state/composerHandoff';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { isTauri } from '../../lib/shell';
 import { currentWindowLabel } from '../../lib/shell/tauri';
@@ -240,6 +241,42 @@ interface StandaloneChatGroupProps {
   isZoomed?: boolean;
 }
 
+type SendMessage = StandaloneChatGroupProps['sendMessage'];
+
+/** A draft has no topic on the server to update yet. */
+const ignoreTopicUpdate = async (): Promise<null> => null;
+
+/**
+ * One stable `sendMessage` per pane. Built at module level because a closure
+ * born inside the component shares its render's context, which holds the whole
+ * `topics` map: the chat's memoized callbacks then retained one old map each.
+ */
+function createPaneSenders(latest: RefObject<{
+  pinnedIds: ReadonlySet<string>;
+  pin: (paneId: string) => void;
+  promoteDraft: StandaloneChatGroupProps['promoteDraft'];
+  sendMessage: SendMessage;
+}>): (paneId: string) => SendMessage {
+  const senders = new Map<string, SendMessage>();
+  return (paneId) => {
+    let send = senders.get(paneId);
+    if (!send) {
+      send = async (sk, content, options) => {
+        const { pinnedIds, pin, promoteDraft, sendMessage } = latest.current;
+        if (isDraftPaneId(paneId)) {
+          await promoteDraft?.(paneId, content, options);
+          return true;
+        }
+        // Writing in a preview pane keeps it.
+        if (!pinnedIds.has(paneId)) pin(paneId);
+        return sendMessage(sk, content, options);
+      };
+      senders.set(paneId, send);
+    }
+    return send;
+  };
+}
+
 export function StandaloneChatGroup({
   topicIds, focusedPanelId,
   onFocusPanel, onClosePanel, onClosePanelImmediate,
@@ -299,6 +336,8 @@ export function StandaloneChatGroup({
     onBrowserNavigateUrl: setBrowserNavigateUrl,
   });
   const { validatedOrderedIds, effectivePinnedIds, activePaneId } = ordering.derived;
+  const sendRef = useRefMirror({ pinnedIds: effectivePinnedIds, pin: ordering.ops.pin, promoteDraft, sendMessage });
+  const [senderFor] = useState(() => createPaneSenders(sendRef));
   // No pane focused (a new device, after a drop): the tab bar below still draws
   // this group's active tab as focused, so that pane is the one in front and
   // gets the seen dwell (App's `useSeenFocusedPane` has no focus to read). A
@@ -1018,20 +1057,6 @@ export function StandaloneChatGroup({
     // close this tab or switch away. Mirrors ProjectWindow's chat fallback.
     if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">{tr('topic.notFound')}</div>;
     const isDraft = isDraftPaneId(paneId);
-    const isPinned = effectivePinnedIds.has(paneId);
-    const wrappedSendMessage = isDraft
-      ? async (_sk: string, content: string, options?: SendMessageOptions) => {
-          if (promoteDraft) {
-            await promoteDraft(paneId, content, options);
-          }
-          return true;
-        }
-      : !isPinned
-        ? async (sk: string, content: string, options?: SendMessageOptions) => {
-            ordering.ops.pin(paneId);
-            return sendMessage(sk, content, options);
-          }
-        : sendMessage;
     return (
       <ChatPanel
         topic={topic}
@@ -1043,7 +1068,7 @@ export function StandaloneChatGroup({
         isSessionStreaming={isSessionStreaming}
         wasSessionStopped={wasSessionStopped}
         stopSession={stopSession}
-        sendMessage={wrappedSendMessage}
+        sendMessage={senderFor(paneId)}
         editMessage={editMessage}
         regenerateMessage={regenerateMessage}
         deleteMessage={deleteMessage}
@@ -1052,7 +1077,7 @@ export function StandaloneChatGroup({
         chatError={chatError}
         sendWS={sendWS}
         onWSMessage={onWSMessage}
-        onUpdateTopic={isDraft ? async () => null : onUpdateTopic}
+        onUpdateTopic={isDraft ? ignoreTopicUpdate : onUpdateTopic}
         initialTab={panelInitialTab?.[paneId]}
         onInitialTabConsumed={onPanelInitialTabConsumed ? () => onPanelInitialTabConsumed(paneId) : undefined}
       />
