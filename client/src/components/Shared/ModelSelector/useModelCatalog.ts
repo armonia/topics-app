@@ -368,6 +368,17 @@ export function catalogColumns(groups: CatalogGroup[]): CatalogGroup[][] {
  * generations are searched too. A group with nothing left disappears, and so
  * do the connect boxes.
  */
+/** `word` occurs at the start of a word of `haystack` (after anything that is
+ *  neither a letter nor a digit, or at the start). A plain substring let «rop» match every row of
+ *  Anthropic, whose company is in each row's haystack, so the list looked
+ *  unfiltered. */
+function startsAWord(haystack: string, word: string): boolean {
+  for (let at = haystack.indexOf(word); at !== -1; at = haystack.indexOf(word, at + 1)) {
+    if (at === 0 || !/[a-z0-9]/.test(haystack[at - 1]!)) return true;
+  }
+  return false;
+}
+
 export function filterModelCatalog(groups: CatalogGroup[], query: string, automaticLabel: string): CatalogGroup[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return groups;
@@ -377,7 +388,7 @@ export function filterModelCatalog(groups: CatalogGroup[], query: string, automa
       row.model ?? '', group.label, group.maker,
       ...row.engines.map((engine) => `${engine.label} ${engine.name}`), row.description ?? '',
     ].join(' '));
-    return words.every((word) => haystack.includes(word));
+    return words.every((word) => startsAWord(haystack, word));
   };
   return groups.map((group) => ({
     ...group,

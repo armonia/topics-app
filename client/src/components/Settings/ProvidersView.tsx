@@ -13,6 +13,7 @@
  * anything interactive (A11Y-01).
  */
 import { useId } from 'react';
+import { Button } from '../../ui/primitives/Button';
 import { AlertCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { SEGNALE_ATTESA } from '../Sidebar/chromeSignals';
@@ -68,6 +69,8 @@ export interface ProvidersViewProps {
   onOpen: (card: ProviderCard) => void;
   onAction: (card: ProviderCard) => void;
   onAdd: (what: 'key' | 'endpoint' | 'program') => void;
+  /** The default session profile has its own level: a form of five rows would overflow this list. */
+  onOpenDefaults: () => void;
 }
 
 export function ProvidersView(props: ProvidersViewProps) {
@@ -147,6 +150,16 @@ export function ProvidersView(props: ProvidersViewProps) {
             {tr(`ai.providers.add.${what}`)}
           </button>
         ))}
+        <Button
+          variant="ghost"
+          size="sm"
+          testId="providers-open-defaults"
+          className="ml-auto coarse:h-11"
+          trailing={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+          onClick={props.onOpenDefaults}
+        >
+          {tr('sessionDefaults.title')}
+        </Button>
       </div>
     </div>
   );

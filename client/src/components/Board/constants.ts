@@ -288,7 +288,7 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
  * Perché sul contenitore e non sul viewport: queste barre vivono dentro una
  * pane, e una pane può essere molto più stretta di qualunque breakpoint `sm:`
  * — che guarda la finestra e quindi non scatta mai. Stesso schema del composer
- * della chat (`ChatInput.tsx` + `ProviderModelPicker.tsx`).
+ * della chat (`ChatInput.tsx` + `SessionProfilePill.tsx`).
  */
 export const CHIP_LABEL = 'truncate @max-[28rem]:hidden';
 
