@@ -57,7 +57,7 @@ function createOrdinaryOrchestratorTopic(ctx: AppContext): Topic {
     systemPrompt: ORCHESTRATOR_SYSTEM_PROMPT,
     contextFiles: [],
     pinnedMessages: [],
-    sortOrder: Object.keys(ctx.loadTopics().topics).length,
+    sortOrder: ctx.countTopics(),
     // The registry, rather than this mutable field, remains role identity.
     // This particular role is nevertheless deliberately Codex-only: its
     // narrow board capability is designed to stay inside the user's Codex
