@@ -349,11 +349,11 @@ const COLUMN: Record<Exclude<PinTable, "board_workflow_rules" | "app_settings">,
 function moveOne(db: Database, pin: Pin, next: string): boolean {
   if (pin.table === "board_workflow_rules") {
     const row = db.query("SELECT reviewer_models FROM board_workflow_rules WHERE scope = ?").get(pin.key) as { reviewer_models: string | null } | null;
-    let obj: Record<string, unknown>;
-    try { obj = JSON.parse(row?.reviewer_models ?? "") as Record<string, unknown>; } catch { return false; }
-    if (!obj || obj[pin.field!] !== pin.value) return false;
-    obj[pin.field!] = next;
-    return db.run("UPDATE board_workflow_rules SET reviewer_models = ? WHERE scope = ?", [JSON.stringify(obj), pin.key]).changes > 0;
+    let models: Record<string, unknown>;
+    try { models = JSON.parse(row?.reviewer_models ?? "") as Record<string, unknown>; } catch { return false; }
+    if (!models || models[pin.field!] !== pin.value) return false;
+    models[pin.field!] = next;
+    return db.run("UPDATE board_workflow_rules SET reviewer_models = ? WHERE scope = ?", [JSON.stringify(models), pin.key]).changes > 0;
   }
   if (pin.table === "app_settings") {
     // The key is the column itself (`claude_model`, `codex_model`): an allowlist, never a name read from a row.
