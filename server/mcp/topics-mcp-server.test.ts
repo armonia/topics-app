@@ -35,6 +35,7 @@ import {
   callUpdateGlobalTask,
   callCommentTask,
   callWaitForCondition,
+  callAskOpenQuestion,
   callAskUserQuestion,
   callSpawnAgent,
   callSendToAgent,
@@ -2078,6 +2079,18 @@ describe("callAskUserQuestion", () => {
     const qs = [{ question: "Q", images: [import.meta.path], options: [{ label: "A", image: import.meta.path }, { label: "B" }] }];
     await callAskUserQuestion({ baseUrl: "http://x", sessionKey: "s" }, { questions: qs }, fetchImpl);
     expect(JSON.parse(seen.body!).questions).toEqual(qs);
+  });
+
+  test("ask_open_question: a missing picture is refused by name, existing ones reach the server", async () => {
+    const bodies: string[] = [];
+    const fetchImpl = stubFetch(async (_u, init) => { bodies.push(String(init?.body)); return new Response(JSON.stringify({ question: { id: "q1" } }), { status: 201 }); });
+    const ask = (toolArgs: Parameters<typeof callAskOpenQuestion>[1]) => callAskOpenQuestion({ baseUrl: "http://x", sessionKey: "s" }, toolArgs, fetchImpl);
+    await expect(ask({ question: "Q", images: ["/nowhere/ghost-cover.png"] })).rejects.toThrow("/nowhere/ghost-cover.png");
+    await expect(ask({ question: "Q", options: [{ label: "A", image: "/nowhere/ghost-a.png" }] })).rejects.toThrow("/nowhere/ghost-a.png");
+    expect(bodies).toEqual([]);
+    const sent = { question: "Q", images: [import.meta.path], options: [{ label: "A", image: import.meta.path }, { label: "B" }] };
+    await ask(sent);
+    expect(JSON.parse(bodies[0]!)).toEqual(sent);
   });
 
   test("carries metadata through when the server returns it", async () => {

@@ -649,10 +649,6 @@ export const openQuestionApi = {
   async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
     return request(`/topics/${topicId}/open-questions`);
   },
-  /** Closes the question; the answer itself reaches the agent as a chat message. */
-  async resolve(topicId: string, questionId: string): Promise<{ ok: true }> {
-    return request(`/topics/${topicId}/open-questions/${questionId}/answer`, { method: 'POST', body: '{}' });
-  },
 };
 
 export const closeStateApi = {

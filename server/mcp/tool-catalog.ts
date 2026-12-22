@@ -54,6 +54,14 @@ const MODIFICA = {
   openWorldHint: false,
 } as const satisfies McpToolAnnotations;
 
+/** The pictures of a question, said the same way by the ask that blocks and the one that stays pinned. */
+const QUESTION_IMAGES_PROPERTY = {
+  type: "array",
+  description: "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+  items: { type: "string" },
+};
+const OPTION_IMAGE_HELP = "Optional picture of this choice (absolute path of an existing image file).";
+
 /** Replaced by the profiles visible when the tool list is served (`withAgentProfiles`). */
 const AGENT_TYPE_PLACEHOLDER = "Optional profile to start the sub-agent from.";
 
@@ -321,11 +329,12 @@ export const TOOLS = [
   {
     name: "ask_open_question",
     description:
-      "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true.",
+      "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
     inputSchema: {
       type: "object",
       properties: {
         question: { type: "string", description: "The question, one or two sentences, self-contained: the person may read it hours later." },
+        images: QUESTION_IMAGES_PROPERTY,
         options: {
           type: "array",
           description: "2 to 6 answers the person picks with one click.",
@@ -334,6 +343,7 @@ export const TOOLS = [
             properties: {
               label: { type: "string", description: "Short answer." },
               description: { type: "string", description: "One line on what it implies." },
+              image: { type: "string", description: `${OPTION_IMAGE_HELP} Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures.` },
               recommended: { type: "boolean", description: "True on the option you would pick (at most one)." },
             },
             required: ["label"],
@@ -576,11 +586,7 @@ export const TOOLS = [
               question: { type: "string", description: "The question text shown to the human." },
               header: { type: "string", description: "Very short label/category (≤12 chars) shown above the question." },
               multiSelect: { type: "boolean", description: "Allow selecting more than one option (default false = single choice)." },
-              images: {
-                type: "array",
-                description: "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
-                items: { type: "string" },
-              },
+              images: QUESTION_IMAGES_PROPERTY,
               options: {
                 type: "array",
                 description: "2–4 mutually-exclusive choices. An 'Other' free-text box is always shown and always open — do not add your own. Set `recommended: true` on the one you'd pick (at most one).",
@@ -589,7 +595,7 @@ export const TOOLS = [
                   properties: {
                     label: { type: "string", description: "Short button label." },
                     description: { type: "string", description: "Optional one-line explanation of this choice." },
-                    image: { type: "string", description: "Optional picture of this choice (absolute path of an existing image file). Tapping it picks the option, so give every option one when the options ARE pictures." },
+                    image: { type: "string", description: `${OPTION_IMAGE_HELP} Tapping it picks the option, so give every option one when the options ARE pictures.` },
                     recommended: {
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",

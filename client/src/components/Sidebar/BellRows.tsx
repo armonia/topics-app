@@ -38,6 +38,7 @@ import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry, type ObjectMenuO
 import { openExternalOnce } from '../../lib/openExternal';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
+import { PicturesButton } from '../Chat/AskImages';
 
 /** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
 type RowVerbs = ObjectMenuOptions['items'];
@@ -328,9 +329,11 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           at={Date.parse(question.createdAt)}
           full={question.question}
           second={<span className="min-w-0 truncate" data-testid="bell-open-question-chat">{tr('openQuestion.inChat', { chat: chatName })}</span>}
+          aside={<PicturesButton question={question} />}
           actions={(
             <OpenQuestionAnswer
               question={question}
+              pictures={false}
               className="flex"
               onAnswer={async (answer) => {
                 const sent = await answerOpenQuestion(question, sessionKey, answer);

@@ -5,7 +5,7 @@
  * link) resolve to the file they point at, so the panel can show it.
  */
 import { describe, expect, test } from "bun:test";
-import { askImagePath, questionImageRefs } from "./ask-images";
+import { askImagePath, cleanImageRefs, questionImageRefs } from "./ask-images";
 
 describe("askImagePath", () => {
   test("a plain path stays", () => expect(askImagePath(" /m/a b.png ")).toBe("/m/a b.png"));
@@ -22,5 +22,13 @@ describe("askImagePath", () => {
 describe("questionImageRefs", () => {
   test("question pictures first, then the options', no repeats", () => {
     expect(questionImageRefs([{ images: ["a", "b"], options: [{ image: "b" }, { image: "c" }, {}, "plain"] }, { options: [{ image: "a" }] }])).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("cleanImageRefs", () => {
+  test("keeps written references, trimmed, four at most; anything else is no picture", () => {
+    expect(cleanImageRefs([" /a.png ", "", 3, null, "/b.png", "/c.png", "/d.png", "/e.png"])).toEqual(["/a.png", "/b.png", "/c.png", "/d.png"]);
+    expect(cleanImageRefs("/a.png")).toEqual([]);
+    expect(cleanImageRefs(undefined)).toEqual([]);
   });
 });
