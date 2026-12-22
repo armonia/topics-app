@@ -3,7 +3,8 @@
  * problem to the place that fixes it.
  *
  * Like the Agents page, System has no pathname of its own: its section lives
- * in the hash (`#sistema/<section>`) and is written with `replaceState`, so a
+ * in the hash (`#sistema/<section>`, and
+ * `#sistema/harness/<chat id>` for the layers of one chat) and is written with `replaceState`, so a
  * reload opens on the same section. `openAgentPlace` is the other direction:
  * it points the Agents page at one agent (and Configure section) and opens it.
  */
@@ -14,10 +15,21 @@ export type SystemSection = (typeof SYSTEM_SECTIONS)[number];
 
 const PREFIX = '#sistema';
 
-export function systemSectionFromHash(hash: string): SystemSection | null {
+/** `#sistema/<section>[/<chat id>]`: the parts after the prefix, or null when the hash is not System's. */
+function hashParts(hash: string): string[] | null {
   if (!hash.startsWith(PREFIX)) return null;
-  const section = decodeURIComponent(hash.slice(PREFIX.length).replace(/^\/+/, ''));
+  return hash.slice(PREFIX.length).replace(/^\/+/, '').split('/').map(decodeURIComponent);
+}
+
+export function systemSectionFromHash(hash: string): SystemSection | null {
+  const section = hashParts(hash)?.[0] ?? '';
   return (SYSTEM_SECTIONS as readonly string[]).includes(section) ? (section as SystemSection) : null;
+}
+
+/** The chat Harness is scoped to; null is the view of the agents. */
+export function harnessChatFromHash(hash: string): string | null {
+  const parts = hashParts(hash);
+  return parts?.[0] === 'harness' && parts[1] ? parts[1] : null;
 }
 
 export function readSystemSection(): SystemSection {
@@ -41,6 +53,12 @@ export function openAgentPlace(agentId: string, section?: string): void {
 /** Opens System on one section. */
 export function openSystemPlace(section: SystemSection): void {
   window.location.hash = `${PREFIX}/${section}`;
+  window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'system-page' } }));
+}
+
+/** Opens Harness on the layers of one chat. */
+export function openChatHarness(chatId: string): void {
+  window.location.hash = `${PREFIX}/harness/${encodeURIComponent(chatId)}`;
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'system-page' } }));
 }
 

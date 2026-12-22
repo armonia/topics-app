@@ -1,17 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useT } from '../../hooks/useT';
-import { X, Upload, Trash2, ChevronsDownUp } from 'lucide-react';
+import { X, Upload, Trash2, ChevronsDownUp, SquareArrowOutUpRight } from 'lucide-react';
+import { CONTEXT_LAYERS, type ContextLayer } from '../../../../shared/context-layers';
 import type { Topic, UpdateTopicRequest, WSMessage } from '../../types';
 import { useContextInspector } from '../../hooks/useContextInspector';
-import { useMemory } from '../../hooks/useMemory';
-import { uploadApi } from '../../lib/api';
+import { useTokenText } from '../../hooks/useTokenText';
+import { memoryApi, topicsApi, uploadApi, type ContextSource } from '../../lib/api';
+import { openChatHarness } from '../System/systemNav';
 import { ContextBudgetBar } from './ContextBudgetBar';
 import { CostProbePanel } from './CostProbePanel';
 import { useCostProbe } from '../../hooks/useCostProbe';
 import { useRealContext } from '../../hooks/useRealContext';
-import { formatTokens } from '../../lib/formatTokens';
 import { ContextWarnings } from './ContextWarnings';
 import { ContextSourceRow } from './ContextSourceRow';
+import { canSwitch, PROMPT_SOURCE } from './contextSourceView';
 import { ContextEnvelopeView } from './ContextEnvelopeView';
 import { SessionEnvironmentPanel } from './SessionEnvironmentPanel';
 import { useToast } from '../Shared/Toast';
@@ -40,6 +42,7 @@ interface ContextInspectorProps {
 
 export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMessage, onCompact }: ContextInspectorProps) {
   const tr = useT();
+  const tokens = useTokenText();
   // Keep the latest topic in a ref so stable callbacks (handleToggleSource) read
   // current values without listing `topic` in their deps. Synced in an effect to
   // avoid mutating a ref during render.
@@ -48,7 +51,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
     topicRef.current = topic;
   }, [topic]);
 
-  const { sources, totalTokens, budgetLimit, budgetPercent, warnings, loading, reload } = useContextInspector(topic.id, onMessage);
+  const { sources, layers, totalTokens, budgetLimit, budgetPercent, warnings, loading, reload } = useContextInspector(topic.id, onMessage);
   // La sonda del costo. `isOpen` è la chiave di rilettura: il pannello si apre
   // per guardare i numeri, ed è l'unico momento in cui vale la pena andarli a
   // riprendere. Il contesto continua ad aggiornarsi dal filo anche a pannello
@@ -59,7 +62,6 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
   // il preventivo dell'envelope era rispondere a una domanda che nessuno aveva
   // fatto. L'hook è condiviso, quindi i due numeri non possono divergere.
   const live = useRealContext(topic.sessionKey ?? null, onMessage);
-  const { saveTopicMemory } = useMemory(topic.id, { onMessage });
   const toast = useToast();
 
   /** La diagnostica dell'envelope è aperta? Vedi il `<details>` in fondo: da
@@ -86,14 +88,34 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
     setTimeout(reload, 300);
   }, [onUpdateTopic, reload]);
 
-  const handleEditSource = useCallback(async (sourceId: string, content: string) => {
-    if (sourceId === 'memory:topic') {
-      await saveTopicMemory(content);
-    } else if (sourceId === 'prompt:system') {
-      await onUpdateTopic(topic.id, { systemPrompt: content });
-    }
-    setTimeout(reload, 300);
-  }, [topic.id, saveTopicMemory, onUpdateTopic, reload]);
+  /**
+   * Who can be rewritten from here, and how. Both read the text from its own
+   * route at the moment of editing: the source's `preview` is cut, and the topic
+   * the app holds comes from the list, which carries no prompt.
+   */
+  const editorOf = (source: ContextSource) => {
+    const id = topic.id;
+    const editors: Record<string, { read: () => Promise<string>; write: (content: string) => Promise<boolean> }> = {
+      [PROMPT_SOURCE]: {
+        read: async () => (await topicsApi.get(id)).systemPrompt ?? '',
+        write: async (content) => (await onUpdateTopic(id, { systemPrompt: content })) !== null,
+      },
+      'memory:topic': {
+        read: async () => (await memoryApi.getForTopic(id)).topicContent,
+        write: async (content) => { await memoryApi.updateTopic(id, content); return true; },
+      },
+    };
+    const editor = source.editable ? editors[source.id] : undefined;
+    if (!editor) return undefined;
+    return {
+      read: editor.read,
+      save: async (content: string) => {
+        const saved = await editor.write(content);
+        if (saved) void reload();
+        return saved;
+      },
+    };
+  };
 
   const handleUploadContextFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
@@ -122,53 +144,37 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
 
   if (!isOpen) return null;
 
-  // Group sources by category
-  const memorySources = sources.filter(s => s.category === 'memory');
-  const promptSources = sources.filter(s => s.category === 'prompt');
-  // The user's global rules (hub `~/.agents/AGENTS.md`) ride in the `template`
-  // category but hold for every topic: they get their own section, shown with or
-  // without a project, while project templates still need a project.
-  const rulesSources = sources.filter(s => s.id === 'user:CLAUDE.md');
-  const templateSources = sources.filter(s => s.category === 'template' && s.id !== 'user:CLAUDE.md');
-  const fileSources = sources.filter(s => s.category === 'file');
-  const pinnedSources = sources.filter(s => s.category === 'pinned');
-
-  const renderSourceGroup = (groupSources: typeof sources) => {
-    if (groupSources.length === 0) return null;
-    return (
-      <div>
-        {groupSources.map(source => (
-          <ContextSourceRow
-            key={source.id}
-            source={source}
-            onToggle={source.category === 'template' ? undefined : handleToggleSource}
-            onEdit={source.editable ? handleEditSource : undefined}
-          />
-        ))}
-      </div>
-    );
+  /** The prompt of a chat that has none yet: the row is there, so there is a place to write it. */
+  const emptyPrompt: ContextSource = {
+    id: PROMPT_SOURCE, label: '', category: 'prompt', layer: 'agent', tokens: 0, enabled: true, editable: true, countInBudget: true,
+  };
+  const rowsOf = (layer: ContextLayer): ContextSource[] => {
+    const own = sources.filter((s) => s.layer === layer);
+    return layer === 'agent' && !own.some((s) => s.id === PROMPT_SOURCE) ? [emptyPrompt, ...own] : own;
   };
 
-  /**
-   * Una sezione, e SOLO se ha qualcosa dentro.
-   *
-   * L'intestazione porta il totale della sezione: prima bisognava sommare a
-   * occhio le righe per sapere se la memoria pesava trecento token o trentamila,
-   * che è esattamente la domanda per cui si scorre questo elenco.
-   */
-  const renderSection = (title: string, groupSources: typeof sources) => {
-    if (groupSources.length === 0) return null;
-    const tokens = groupSources.reduce((sum, s) => sum + s.tokens, 0);
-    return (
-      <div>
-        <div className={SECTION_HEADER}>
-          <span className="flex-1">{title}</span>
-          <span className="tabular-nums font-normal normal-case tracking-normal">{formatTokens(tokens)}</span>
-        </div>
-        {renderSourceGroup(groupSources)}
-      </div>
-    );
-  };
+  const renderSource = (source: ContextSource) => source.category === 'file' ? (
+    <div key={source.id} data-testid="context-file-row" className="flex items-center gap-2 px-4 py-1.5 hover:bg-app-hover/50 border-b border-app-border last:border-b-0">
+      <span className="text-compact text-app-text truncate flex-1">{source.label}</span>
+      <span className="text-mini text-app-text-muted tabular-nums">{tokens(source.tokens)}</span>
+      <button aria-label={tr('ctxInspector.removeSource')}
+        onClick={() => handleRemoveContextFile(source.id.replace('file:', ''))}
+        className="w-5 h-5 flex items-center justify-center rounded hover:bg-red-500/10 text-app-text-muted hover:text-red-500 transition-colors"
+      >
+        <Trash2 size={10} />
+      </button>
+    </div>
+  ) : (
+    <ContextSourceRow
+      // Keyed by chat too: the panel is not remounted when the chat changes, and
+      // an editor left open would save one chat's text into the other.
+      key={`${topic.id}:${source.id}`}
+      source={source}
+      onToggle={source !== emptyPrompt && canSwitch(source) ? handleToggleSource : undefined}
+      edit={editorOf(source)}
+      emptyText={source === emptyPrompt ? tr('system.harness.noPrompt') : undefined}
+    />
+  );
 
   return (
     <div data-testid="context-inspector" className="flex flex-col h-full bg-surface border-l border-app-border">
@@ -179,10 +185,18 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
         <span className="text-compact font-medium text-app-text">{tr('ctxInspector.title')}</span>
         {loading && <Spinner size="sm" />}
         <div className="flex-1" />
-        {/* «Compatta ora» — l'unica azione di questo pannello, quindi sta in
-            testa e non sepolta a metà. Prima l'unico modo di chiederla era il
+        {/* «Compatta ora» sta in testa e non sepolta a metà. Prima l'unico modo di chiederla era il
             bottone dentro l'avviso di soglia, che compariva solo sopra soglia:
             proprio quando serve pianificare non c'era. */}
+        <button
+          type="button"
+          data-testid="context-open-harness"
+          onClick={() => { onClose(); openChatHarness(topic.id); }}
+          className="px-2 py-1 text-mini rounded-md border border-app-border-light text-app-text-secondary hover:text-app-text hover:bg-app-hover transition-colors inline-flex items-center gap-1.5"
+        >
+          <SquareArrowOutUpRight size={12} aria-hidden="true" />
+          {tr('system.harness.openHere')}
+        </button>
         {onCompact && (
           <button
             type="button"
@@ -208,7 +222,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
           cioè una moltiplicazione in prosa — un conto, non una misura. Il
           conto resta, ma dopo: si guarda quanto è pieno, poi quanto costa. */}
       <ContextBudgetBar
-        sources={sources}
+        layers={layers}
         totalTokens={totalTokens}
         budgetLimit={budgetLimit}
         budgetPercent={budgetPercent}
@@ -229,53 +243,35 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
           </div>
         ) : (
           <div>
-            {/* LE SEZIONI VUOTE NON SI DISEGNANO PIÙ.
-                Erano cinque intestazioni fisse con sotto, quasi sempre, «No
-                memory content yet» / «No system prompt set» / «No template
-                files found» / «No pinned messages»: quattro righe che dicono
-                che non c'è niente da vedere, in un pannello aperto per vedere
-                qualcosa. Una sezione compare quando ha contenuto; l'unica che
-                resta sempre è quella dei file, perché lì l'intestazione porta
-                un'AZIONE (aggiungi). */}
-            {renderSection(tr('ctxInspector.section.memory'), memorySources)}
-            {renderSection(tr('ctxInspector.section.prompt'), promptSources)}
-            {renderSection(tr('ctxInspector.section.rules'), rulesSources)}
-            {topic.projectPath && renderSection(tr('ctxInspector.section.template'), templateSources)}
-
-            {/* Context Files — sempre presente: l'intestazione è un'azione. */}
-            <div>
-              <div className={SECTION_HEADER}>
-                <span className="flex-1">{tr('ctxInspector.section.files')}</span>
-                <label className="flex items-center gap-1 px-1.5 py-0.5 rounded text-mini text-primary hover:bg-primary/10 cursor-pointer transition-colors normal-case tracking-normal">
-                  <Upload size={10} />
-                  <span>{tr('ctxInspector.addFile')}</span>
-                  <input
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={handleUploadContextFile}
-                  />
-                </label>
-              </div>
-              {fileSources.length > 0 && (
-                <div>
-                  {fileSources.map(source => (
-                    <div key={source.id} className="flex items-center gap-2 px-4 py-1.5 hover:bg-app-hover/50 border-b border-app-border last:border-b-0">
-                      <span className="text-compact text-app-text truncate flex-1">{source.label}</span>
-                      <span className="text-mini text-app-text-muted tabular-nums">{formatTokens(source.tokens)}</span>
-                      <button aria-label={tr('ctxInspector.removeSource')}
-                        onClick={() => handleRemoveContextFile(source.id.replace('file:', ''))}
-                        className="w-5 h-5 flex items-center justify-center rounded hover:bg-red-500/10 text-app-text-muted hover:text-red-500 transition-colors"
-                      >
-                        <Trash2 size={10} />
-                      </button>
-                    </div>
-                  ))}
+            {/* THE SIX LAYERS OF HARNESS, ALL OF THEM AND IN ITS ORDER. The total
+                on the header is the server's, the one Harness prints for this
+                chat. A layer that weighs nothing stays: it says where it would be,
+                and two of them carry an action (write the prompt, add a file). */}
+            {CONTEXT_LAYERS.map((id) => (
+              <section key={id} data-testid={`context-section-${id}`} aria-label={tr(`system.harness.${id}`)}>
+                <div className={SECTION_HEADER}>
+                  <span className="flex-1">{tr(`system.harness.${id}`)}</span>
+                  {id === 'turn' && (
+                    <label className="mr-2 flex items-center gap-1 px-1.5 py-0.5 rounded text-mini text-primary hover:bg-primary/10 cursor-pointer transition-colors normal-case tracking-normal">
+                      <Upload size={10} />
+                      <span>{tr('ctxInspector.addFile')}</span>
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={handleUploadContextFile}
+                      />
+                    </label>
+                  )}
+                  {layers && (
+                    <span data-testid={`context-layer-${id}`} data-tokens={layers[id]} className="tabular-nums font-normal normal-case tracking-normal">
+                      {id === 'turn' && layers.turn === 0 ? tr('system.harness.grows') : tokens(layers[id])}
+                    </span>
+                  )}
                 </div>
-              )}
-            </div>
-
-            {renderSection(tr('ctxInspector.section.pinned'), pinnedSources)}
+                {rowsOf(id).map(renderSource)}
+              </section>
+            ))}
 
             {/*
               L'envelope canonico — ciò che il modello riceve davvero: strategia

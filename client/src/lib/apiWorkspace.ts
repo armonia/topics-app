@@ -2,6 +2,7 @@ import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitH
 import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
+import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
 import { API_BASE, ApiError, readErrorBody, request } from './apiBase';
 
@@ -683,7 +684,9 @@ export const memoryApi = {
 export interface ContextSource {
   id: string;
   label: string;
-  category: 'memory' | 'prompt' | 'template' | 'file' | 'pinned';
+  category: 'memory' | 'prompt' | 'template' | 'file' | 'pinned' | 'synthetic';
+  /** The harness layer this source counts in (shared/context-layers.ts). */
+  layer: ContextLayer;
   tokens: number;
   enabled: boolean;
   editable: boolean;
@@ -698,6 +701,8 @@ export interface ContextWarning {
 
 export interface ContextAnalysis {
   sources: ContextSource[];
+  /** Tokens per layer, computed by the server: the inspector and Harness draw these and nothing else. */
+  layers: Record<ContextLayer, number>;
   totalTokens: number;
   budgetLimit: number;
   budgetPercent: number;
