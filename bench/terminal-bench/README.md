@@ -27,6 +27,37 @@ The one-task dry run of 2026-12-21
 (`bench/results/terminal-bench-dryrun-20261221.json`) predates the resume after
 `max_tokens` (f61606ed) and the 1800 s hub proxy ceiling.
 
+## Why Topics lost three tasks of the pilot
+
+One sample per arm, so each cause is what the trajectories show and not a
+measured effect. Paths are under `pilot-20261222/<arm>/<task>/<run>/<trial>/agent/`
+on the node.
+
+| task | cause | trajectory | fix |
+| --- | --- | --- | --- |
+| `build-pmars` | Bench, not engine: Harbor installs `curl nodejs npm procps` for Claude Code only (`trial.log:2`), and with them came the build tools the Topics container lacked | Topics `topics-chat.sse:183` `dpkg-source: not found`, `:235` `xz: Cannot exec`; Claude Code `claude-code.txt:9` `dpkg-source: info: applying manpage.patch` | the adapter installs the same packages |
+| `db-wal-recovery` | Engine: the native context listed the project's files, and the first command acted on `main.db` before looking; the WAL was gone | Topics `topics-chat.sse:51` (`... sqlite3 main.db ...`), `:137` `cp: cannot stat 'main.db-wal'`; Claude Code `sessions/projects/-app/<id>.jsonl:24` `xxd *-wal` first | no file listing for the native runtime (CTX-NOLIST-01) |
+| `chess-best-move` | Engine, weakest evidence: nothing asked to check a result; the move was worked out by hand and written, Claude Code computed it | Topics `topics-chat.sse:303` `echo e2e4`; Claude Code `claude-code.txt:12` `python3 -c "import chess..."` | same rules |
+
+No truncated output, timeout or early stop was found in the three Topics runs.
+
+### Rerun of the three tasks
+
+2026-12-22, three samples each, `bench/results/terminal-bench-rerun-20261222.json`.
+
+| task | Topics, working rules only | Claude Code | Topics with the fix (no listing) |
+| --- | --- | --- | --- |
+| `build-pmars` | 1/3 | 1/3 | 3/3 |
+| `chess-best-move` | 2/3 | 0/3 | 0/3 |
+| `db-wal-recovery` | 0/3 | 3/3 | 3/3 |
+
+`build-pmars` ties once both arms have the same packages. `db-wal-recovery`
+goes from 0/3 to 3/3 without the file listing; the working rules alone did not
+change it. `chess-best-move` is not fixed and is not shown to be an engine gap:
+the move is still written unchecked, and Claude Code also scored 0/3 on rerun.
+The working rules have no measured effect on any of the three. Claude Code's
+column was measured in the first rerun and was not repeated.
+
 ## Unattended run
 
 `run-pilot.sh` runs on the node under a transient systemd unit that starts
@@ -67,7 +98,8 @@ Per task and arm this is
 with `-a topics_agent:TopicsNativeAgent` (adapter folder on `PYTHONPATH`) or
 `-a claude-code`. The task list is the
 first `BENCH_TASKS` (20) names of the dataset in sorted order. A rerun with the
-same `BENCH_JOBS` skips the trials already done.
+same `BENCH_JOBS` skips the trials already done. `BENCH_TASK_LIST="a b c"` runs
+only those tasks.
 
 ## Definitions and limits
 

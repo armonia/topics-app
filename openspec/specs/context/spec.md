@@ -348,7 +348,7 @@ osservato differisce da quello memorizzato.
 
 Il contesto di una chat SHALL NOT portare il blocco `template:README.md`: il README è scritto
 per chi scarica l'app, non per l'agente, e su topics-app costava ~3,3k token nella prima
-richiesta di ogni chat. Resta a un Read di distanza (l'elenco dei file in radice lo nomina).
+richiesta di ogni chat. Resta a un Read di distanza (ai motori diversi dal nativo l'elenco dei file in radice lo nomina; il nativo lo trova con i suoi strumenti, vedi CTX-NOLIST-01).
 CLAUDE.md e AGENTS.md sono istruzioni e SHALL arrivare interi.
 
 #### Scenario: Un progetto con un README

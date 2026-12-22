@@ -128,6 +128,14 @@ class TopicsNativeAgent(BaseAgent):
         return self._effort_kwarg or _env(self, "TOPICS_BENCH_EFFORT")
 
     async def setup(self, environment) -> None:
+        # Harbor's claude-code adapter installs these before its own run, and
+        # they pull build tools with them: without the same step the two arms
+        # work on two different machines.
+        await environment.exec(
+            "if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl nodejs npm procps;"
+            " elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl nodejs npm procps; fi",
+            user="root",
+        )
         await environment.exec(f"mkdir -p {ROOT}/bin {ROOT}/app {ROOT}/data {ROOT}/out", user="root")
         await environment.upload_file(_env(self, "TOPICS_BENCH_BUN"), f"{ROOT}/bin/bun")
         await environment.upload_file(_env(self, "TOPICS_BENCH_BUNDLE"), f"{ROOT}/app.tgz")
