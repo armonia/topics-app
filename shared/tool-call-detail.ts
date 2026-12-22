@@ -231,6 +231,8 @@ const browserSchema = z.object({
   title: z.optional(z.string()),
   name: z.optional(z.string()),
   visible: z.optional(z.boolean()),
+  // The picture the opening left in the message: a key missing here is dropped on both sides of the wire.
+  media: z.optional(z.string()),
   result: z.optional(z.string()),
 });
 
