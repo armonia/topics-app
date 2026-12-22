@@ -676,7 +676,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const state = await port.requeueState(repoPath, (await port.repo(repoPath).then((r) => (r.ok ? r.value : ""))), pr);
         if (!state.ok) return state;
         if (state.value.headRefOid !== head) return { ok: false, error: "the head moved" };
-        if (state.value.mergeable !== "MERGEABLE" || state.value.requiredRed.length) return { ok: false, error: `non unibile o controlli rossi (${state.value.mergeable})` };
+        if (state.value.mergeable !== "MERGEABLE" || state.value.requiredRed.length) return { ok: false, error: `non unibile o controlli rossi (${state.value.mergeable})`, later: state.value.mergeable === "UNKNOWN" };
         return port.enqueuePullRequest(repoPath, state.value.id, head);
       },
     };
