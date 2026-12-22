@@ -92,7 +92,9 @@ export function finishedSessionPaths(db: Db, now: number = Date.now(), roots: re
  * A path that only reaches the folder through a symlink alias is matched through `names`
  * (the real path is one of them).
  */
-function underPaths(column: string, names: readonly string[]): { sql: string; args: string[] } {
+export function underPaths(column: string, names: readonly string[]): { sql: string; args: string[] } {
+  // A Windows path uses "\\" and compares case-insensitively: the range would miss it, so keep every row.
+  if (names.some((n) => /^[A-Za-z]:|\\/.test(n))) return { sql: "1 = 1", args: [] };
   const parts: string[] = [];
   const args: string[] = [];
   for (const n of names) {

@@ -13,7 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners } from "./worktree-session-reap";
+import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, underPaths } from "./worktree-session-reap";
 import { cwdPidsInsideAsync, openPathsProbeAsync, stopProcessesInside } from "./worktree-idle-sweep";
 
 let base: string;
@@ -470,5 +470,11 @@ describe("sessionOwners: cost under a large table", () => {
     expect(sessionOwners({ db: d }, "none", [wt], Date.now()).reason).toBeNull();
     d.run("INSERT INTO subagents (id, cwd, state, session_key) VALUES ('live', ?, 'running', 'kl')", [`${wt}/x`]);
     expect(sessionOwners({ db: d }, "none", [wt], Date.now()).reason).toBe("live-subagent");
+  });
+
+  it("does not narrow the rows for a Windows path, where the range would miss backslash children and case variants", () => {
+    expect(underPaths("cwd", ["C:\\wt\\one"]).sql).toBe("1 = 1");
+    expect(underPaths("cwd", ["\\\\host\\share\\wt"]).args).toEqual([]);
+    expect(underPaths("cwd", ["/wt/one"]).args).toEqual(["/wt/one", "/wt/one/", "/wt/one0"]);
   });
 });
