@@ -14,7 +14,7 @@ export function createSessionControlRoutes(
   },
 ): RouteHandler {
   const { projects } = deps;
-  const { broadcastToAll, loadTopics, saveSingleTopic, getTopicById, getTopicBySessionKey, readJSON, json, matchRoute, slugify, db } = ctx;
+  const { broadcastToAll, loadTopics, countTopics, saveSingleTopic, getTopicById, getTopicBySessionKey, readJSON, json, matchRoute, slugify, db } = ctx;
 
   return async function sessionControlRoutes(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // POST /api/sessions/:sessionKey/{switch-topic,new-topic,create-project,open-project}
@@ -76,7 +76,7 @@ export function createSessionControlRoutes(
         const body = (await readJSON(req)) as { topicId?: unknown } | null;
         const targetId = typeof body?.topicId === "string" ? body.topicId : "";
         if (!targetId) return json({ error: "topicId (string) is required" }, 400);
-        const r = switchTopicCore(cur, targetId, { getTopicById, loadTopics, saveSingleTopic, slugify, broadcastToAll });
+        const r = switchTopicCore(cur, targetId, { getTopicById, loadTopics, countTopics, saveSingleTopic, slugify, broadcastToAll });
         if (!r.ok) {
           // AC-01: archived is a client error distinct from "doesn't exist" — the
           // topic IS there, it's just not switchable (unarchive/open it first).
@@ -105,7 +105,7 @@ export function createSessionControlRoutes(
         const body = (await readJSON(req)) as { title?: unknown } | null;
         const title = typeof body?.title === "string" ? body.title.trim() : "";
         if (!title) return json({ error: "title (string) is required" }, 400);
-        const { topic: newTopic } = createTopicCore(cur, title, { getTopicById, loadTopics, saveSingleTopic, slugify, broadcastToAll });
+        const { topic: newTopic } = createTopicCore(cur, title, { getTopicById, loadTopics, countTopics, saveSingleTopic, slugify, broadcastToAll });
         return json({ ok: true, topicId: newTopic.id });
       }
 
