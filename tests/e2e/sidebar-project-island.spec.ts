@@ -37,7 +37,7 @@ hermetic(test);
 const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
 test.use({ storageState: SIDE_TABS });
 
-const SHOTS = process.env.SIDEBAR_ISLAND_SHOTS;
+const SHOTS = process.env.SIDEBAR_ISLAND_SHOTS ?? (process.env.CI ? "test-results/sidebar-island" : undefined);
 const OPEN = "sito-armonia";
 const CLOSED = "crm-clienti";
 const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", "Foto del team"];
