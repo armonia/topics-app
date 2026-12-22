@@ -2950,7 +2950,6 @@ mod contaminated_marker_cold_boot_tests {
     /// 222s (2026-09-14). Closing it immediately, the same stranger is recognised
     /// in milliseconds and the daemon behind it on IPv6 is found.
     #[test]
-    #[ignore = "quarantena fino al 2026-12-28: cadono sui runner condivisi (::1 non assegnabile, AddrNotAvailable), vedi run 50716529332"]
     fn a_stranger_that_serves_one_connection_at_a_time_is_still_recognised() {
         rt().block_on(async {
             let squatted = bind_loopback(Loopback::V4, 0);
@@ -3002,7 +3001,6 @@ mod contaminated_marker_cold_boot_tests {
     /// stranger, the IPv6 probe must find Topics, and the shell must end up
     /// talking to IPv6 instead of starting an empty sidecar.
     #[test]
-    #[ignore = "quarantena fino al 2026-12-28: cadono sui runner condivisi (::1 non assegnabile, AddrNotAvailable), vedi run 50716529332"]
     fn an_ipv4_squatter_does_not_hide_the_daemon_on_ipv6() {
         rt().block_on(async {
             let squatted = bind_loopback(Loopback::V4, 0);
@@ -3225,13 +3223,22 @@ mod public_dir_signature_tests {
 
     /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
     #[test]
-    #[ignore = "quarantena fino al 2027-01-04: su Windows la mtime della cartella assets/ non si aggiorna subito dopo la scrittura, cade 4 volte su 4 nei gruppi della merge queue, vedi run 50923120628"]
     fn new_asset_changes_the_signature() {
         let dir = scratch("new-asset");
         let before = public_dir_signature(&dir);
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(dir.join("assets").join("chunk-1.js"), "x").unwrap();
-        assert_ne!(before, public_dir_signature(&dir));
+        // On Windows (NTFS) a directory's mtime is updated lazily, not at write
+        // time: poll until the watcher would see it instead of reading it once.
+        let mut changed = false;
+        for _ in 0..100 {
+            if before != public_dir_signature(&dir) {
+                changed = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(changed, "signature did not change within 5s of a new asset");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
