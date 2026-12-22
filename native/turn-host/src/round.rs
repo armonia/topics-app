@@ -273,7 +273,7 @@ pub async fn round_with_retry(
                 }
             }
             Action::Wait { attempt, delay_ms, reason } => {
-                if let Some(next) = next_account(client, token, &reason, ctl, &mut *emit).await.map_err(RoundErr::Failed)? {
+                if let Some(next) = next_account(client, token, &reason, ctl).await.map_err(RoundErr::Failed)? {
                     *token = next;
                     log(&format!("{reason}: account spent, switching to the next one (attempt {}/{max})", attempt + 1));
                     emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
@@ -293,12 +293,10 @@ pub async fn round_with_retry(
 /// `None` = not spent, or nobody to switch to on a credit refusal: wait and try
 /// again. A 429 with a published end is a clock, not a backoff: with no account
 /// to switch to the round ends now, with the hour in the message.
-async fn next_account(client: &reqwest::Client, token: &str, reason: &str, ctl: &mut Ctl, emit: Emit<'_>) -> Result<Option<String>, Failure> {
+async fn next_account(client: &reqwest::Client, token: &str, reason: &str, ctl: &mut Ctl) -> Result<Option<String>, Failure> {
     let mut spent_until = None;
     if reason == retry::REASON_429 {
-        let effects = ctl.effects.0.clone();
-        let until = ctl.pumped(crate::usage::saturation_hold(client, token, &effects)).await;
-        ctl.journal_effects(emit);
+        let until = ctl.pumped(crate::usage::saturation_hold(client, token)).await;
         spent_until = until.filter(|u| *u > now_ms() + retry::CAP_MS);
     }
     if spent_until.is_none() && reason != retry::REASON_CREDIT {

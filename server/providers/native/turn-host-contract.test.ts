@@ -891,6 +891,8 @@ describe("turn host pool protocol, a spent account", () => {
       "acct-minute": [{ text: "waited", failFirst: { status: 429, times: 1 } }],
       "acct-engine": [{ text: "never", failFirst: { status: 429, times: 9, body: "every account is capped" } }],
       "acct-seed": [{ tools: busy }, { text: "freed" }],
+      "acct-told": [{ text: "never", failFirst: { status: 429, times: 9 } }],
+      "acct-beside": [{ tools: [{ name: "bash", input: { command: "echo up; sleep 6" } }] }, { text: "beside" }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -928,6 +930,32 @@ describe("turn host pool protocol, a spent account", () => {
       expect(e.at as number).toBeLessThanOrEqual(Date.now());
     }
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
+  }, 40_000);
+
+  test("the spent window is on the journal of every turn of the host as soon as it is read, not at each one's next pause", async () => {
+    fake.pages[USAGE] = () => windows(100, 40);
+    const h = host();
+    h.send(`b\t${fullSpec("topic:acct08b", "acct-beside", newWorkspace())}`);
+    await h.until(() => h.of("b").some((l) => l.includes('"e":"cmd_start"')));
+    h.send(`t1\t${fullSpec("topic:acct08", "acct-told", newWorkspace())}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const told = [{ e: "plan_usage", u: observed(100, 40) }, { e: "hold", hold: FIVE_HOUR_HOLD }];
+    // The other turn is still inside its command: the news did not wait for it.
+    expect(events(h.of("b")).map((e) => e.e)).not.toContain("cmd_end");
+    expect(effects(events(h.of("b")))).toEqual(told);
+    expect(effects(events(h.of("t1")))).toEqual(told);
+    h.child.kill(); // the command outlives the assertion on purpose
+    await h.child.exited;
+  }, 40_000);
+
+  test("the end of a hold is on the journal while the turn that found it is still inside its command", async () => {
+    fake.pages[USAGE] = () => windows(5, 40);
+    const h = host();
+    h.send(`t1\t${fullSpec("topic:acct09", "acct-beside", newWorkspace(), { hold: { sinceMs: Date.now(), ...FIVE_HOUR_HOLD } })}`);
+    await h.until(() => events(h.of("t1")).some((e) => e.e === "hold"));
+    expect(events(h.of("t1")).map((e) => e.e)).not.toContain("cmd_end");
+    h.child.kill(); // the command outlives the assertion on purpose
+    await h.child.exited;
   }, 40_000);
 
   test("a 400 for credit switches too, without asking for the windows; the next turn of the same host starts on the account that pays", async () => {
@@ -1037,6 +1065,10 @@ describe("turn host pool protocol, refusals and stops", () => {
         { text: "First. ", tools: [{ name: "bash", input: { command: "true" } }], inputTokens: 500, cache: { read: 40, creation: 8, creation1h: 8 } },
         { text: "Second. ", tools: [{ name: "bash", input: { command: "sleep 30" } }] },
       ],
+      "said-cut": [
+        { text: "First. ", tools: [{ name: "bash", input: { command: "true" } }] },
+        { textPieces: 80, pieceMs: 100 },
+      ],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -1070,6 +1102,19 @@ describe("turn host pool protocol, refusals and stops", () => {
       result: "Second. ", turnEnd: { end: "cancelled", cause: "user" },
       usage: { inputTokens: 558, outputTokens: 40, cacheRead: 40, cacheCreation: 8, cacheCreation1h: 8 },
     });
+  }, 40_000);
+
+  test.skipIf(ON_BUN_HOST)("a Stop in the middle of an answer keeps the prose of the finished rounds in the outcome and every piece already said on the journal", async () => {
+    const h = start("said-cut");
+    const said = () => events(h.of("t1")).filter((e) => e.e === "text").map((e) => String(e.d)).join("");
+    await h.until(() => said().length > "First. ".length);
+    const before = said();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(ev.find((e) => e.e === "aborted")!.m).toEqual({ result: "First. ", turnEnd: { end: "cancelled", cause: "user" } });
+    expect(ev.filter((e) => e.e === "text").map((e) => String(e.d)).join("")).toStartWith(before);
+    expect(before).toStartWith("First. ");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
   }, 40_000);
 });
 
@@ -1945,6 +1990,31 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
   }, 40_000);
 
+  // The Bun pool host loses the lines it logs (see the log block): only the Rust one is asked.
+  test.skipIf(ON_BUN_HOST)("a broken entry of hooks.json is dropped with a line that names it, once, and the good ones still run", async () => {
+    const h = startHost({
+      fakeApi: fake,
+      prepare: (home) => {
+        declare(home, [{ event: "pre-tool", tool: "write_file", name: "no.sh", script: "echo refused >&2; exit 2" }]);
+        const file = join(home, ".topics", "hooks.json");
+        const { hooks } = JSON.parse(readFileSync(file, "utf8")) as { hooks: unknown[] };
+        const broken = ["text", { event: "pre-toll", cmd: "true" }, { event: "post-tool", cmd: " " }, { event: "turn-end", cmd: "true" }, { event: "session-start", cmd: "true", timeoutMs: -1, tool: "bash" }];
+        writeFileSync(file, JSON.stringify({ hooks: [...broken, ...hooks] }));
+      },
+    });
+    h.send(`t1\t${fullSpec("topic:hook-broken", "hook-block", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "refused", err: true });
+    const lines = [...h.logged.out, ...h.logged.err].filter((l) => l.includes("hooks.json: "));
+    const said = (part: string) => lines.filter((l) => l.includes(part)).length;
+    expect(said("hooks[0] is not an object and was dropped")).toBe(1);
+    expect(said('hooks[1] names an unknown event "pre-toll" and was dropped')).toBe(1);
+    expect(said('hooks[2] (post-tool) has no "cmd" and was dropped')).toBe(1);
+    expect(said('hooks[4] (session-start) has a "timeoutMs" that is not a positive number; the default applies')).toBe(1);
+    expect(said('hooks[4] (session-start) declares "tool"')).toBe(1);
+    expect(lines).toHaveLength(5);
+  }, 40_000);
+
   test("a pre-tool hook with no message still blocks, and the reason names the exit code", async () => {
     const ws = newWorkspace();
     const { ev } = await run("hook-block", ws, [{ event: "pre-tool", tool: "write_file", name: "silent.sh", script: "exit 7" }]);
@@ -2294,6 +2364,7 @@ describe("turn host pool protocol, delegation counter", () => {
  *
  * @covers CCLI-04
  */
+const MAIL = { name: "send_mail", input: { to: "a@example.test", subject: "Quote", body: "Here it is" } };
 const ASK_INPUT = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
 
 describe("turn host pool protocol, Topics tools", () => {
@@ -2346,6 +2417,11 @@ describe("turn host pool protocol, Topics tools", () => {
       "tt-shot": [{ tools: [{ name: "browser_screenshot", input: { inline: true } }] }, { text: "looked" }],
       "tt-stop": [{ tools: [waitFor("hold", 60_000)] }, { text: "never" }],
       "tt-ask": [{ tools: [{ name: "ask_user_question", input: ASK_INPUT }] }, { text: "asked" }],
+      "tt-mail": [{ tools: [MAIL] }, { text: "sent" }],
+      "tt-mail-twice": [{ tools: [MAIL, MAIL] }, { text: "sent" }],
+      "tt-google": [{ tools: [{ name: "google_call", input: { service: "calendar", resource: "events", method: "insert", body: { summary: "x" } } }] }, { text: "done" }],
+      "tt-deliver": [{ tools: [{ name: "update_task", input: { task_id: "k1", status: "review", summary: "done" } }] }, { text: "delivered" }],
+      "tt-patch": [{ tools: [{ name: "update_task", input: { task_id: "k1", priority: "high" } }] }, { text: "patched" }],
     });
   });
   afterAll(async () => {
@@ -2425,12 +2501,13 @@ describe("turn host pool protocol, Topics tools", () => {
       return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(" ")) }));
     },
   });
-  const askSpec = (baseUrl: string) => fullSpec("topic:tt-ask", "tt-ask", newWorkspace(), {
-    tools: [...FILE_TOOLS, ...topicsToolSpecs().filter((t) => t.name === "ask_user_question")],
-    topics: { baseUrl, sessionKey: "topic:tt-ask", topicsHome: home },
+  const waitingSpec = (baseUrl: string, scen: string) => fullSpec(`topic:${scen}`, scen, newWorkspace(), {
+    tools: [...FILE_TOOLS, ...topicsToolSpecs().filter((t) => ["ask_user_question", "send_mail", "google_call", "update_task"].includes(t.name))],
+    topics: { baseUrl, sessionKey: `topic:${scen}`, topicsHome: home },
     topicsTools: topicsToolNames(),
     server: { baseUrl, topicsHome: home },
   });
+  const askSpec = (baseUrl: string) => waitingSpec(baseUrl, "tt-ask");
 
   test.skipIf(ON_BUN_HOST)("a question survives the server restarting under it: asked again once the server is back, however long it had already waited", async () => {
     const calls: unknown[] = [];
@@ -2451,6 +2528,57 @@ describe("turn host pool protocol, Topics tools", () => {
       expect(resultsOf(ev)[0]!.err).toBeUndefined();
       expect(calls).toHaveLength(2);
       expect(calls[1]).toEqual(calls[0]);
+    } finally {
+      h.close();
+      server.stop(true);
+    }
+  }, 40_000);
+
+  for (const [name, scen] of [["send_mail", "tt-mail"], ["google_call", "tt-google"], ["update_task", "tt-deliver"]] as const) {
+    test.skipIf(ON_BUN_HOST)(`${name} waiting on the server survives its restart: the same call, under the same key, is made again`, async () => {
+      const calls: Array<{ callId?: string }> = [];
+      let server = holdingServer(0, calls, null);
+      const h = startHost({ fakeApi: fake });
+      try {
+        h.send(`t1\t${waitingSpec(server.url.origin, scen)}`);
+        await h.until(() => calls.length === 1);
+        const port = server.port!;
+        server.stop(true);
+        await new Promise((r) => setTimeout(r, 600));
+        server = holdingServer(port, calls, "confirmed after the restart");
+        const ev = await finishTurn(h);
+        expect(resultsOf(ev)[0]).toMatchObject({ r: "confirmed after the restart" });
+        expect(calls).toHaveLength(2);
+        expect(calls[1]).toEqual(calls[0]!);
+        // What the mail register accepts as a key (`mailDeliveryKey`).
+        expect(calls[0]!.callId).toMatch(/^[A-Za-z0-9-]{8,80}$/);
+      } finally {
+        h.close();
+        server.stop(true);
+      }
+    }, 40_000);
+  }
+
+  test.skipIf(ON_BUN_HOST)("two identical mails in one round are two calls with two keys", async () => {
+    const calls: Array<{ callId?: string }> = [];
+    const server = holdingServer(0, calls, "sent");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${waitingSpec(server.url.origin, "tt-mail-twice")}`);
+    await finishTurn(h).finally(() => server.stop(true));
+    expect(new Set(calls.map((c) => c.callId)).size).toBe(2);
+  }, 40_000);
+
+  test.skipIf(ON_BUN_HOST)("an update_task that delivers nothing is not made again when the server dies under it: the outcome is unknown", async () => {
+    const calls: unknown[] = [];
+    const server = holdingServer(0, calls, null);
+    const h = startHost({ fakeApi: fake });
+    try {
+      h.send(`t1\t${waitingSpec(server.url.origin, "tt-patch")}`);
+      await h.until(() => calls.length === 1);
+      server.stop(true);
+      const ev = await finishTurn(h);
+      expect(resultsOf(ev)[0]!.err).toBe(true);
+      expect(calls).toHaveLength(1);
     } finally {
       h.close();
       server.stop(true);

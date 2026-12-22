@@ -595,6 +595,7 @@ pub async fn grep(input: &Value, workspace: &Path, home: &Path, abort: watch::Re
         timeout: GREP_TIMEOUT_MS,
         env: crate::bash::agent_env(None, home),
         announce: None,
+        line: None,
         live: None,
         kill_note: None,
     };

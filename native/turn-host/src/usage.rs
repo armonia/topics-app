@@ -5,22 +5,46 @@
 //!
 //! The hold is the process's, as in the Bun host: a pooled host serves several
 //! turns and each spawn brings the server's view of it. Every change is a
-//! journal event on `Effects`, which the turn writes out and the server applies
-//! (`turn-effects.ts`). Only the turn that made the change journals it.
+//! journal event the server applies (`turn-effects.ts`), written at once on the
+//! journal of every turn the process serves (`listen`), as `journalHostEffects`
+//! does: a turn busy in a long command, or already over, delays no one.
 
 use crate::turn::now_ms;
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedSender;
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 /// The API reports utilization rounded: a hair below 100 is already at the wall.
 const EXHAUSTED_AT: f64 = 99.0;
 const API_DOWN: &str = "api-down";
 
-/// Where the journal events of a turn's effects go.
-pub type Effects = UnboundedSender<Value>;
+/// The journal of one turn: writes one event out at once.
+pub type Journal = Arc<dyn Fn(&Value) + Send + Sync>;
+
+static LISTENING: Mutex<Vec<(u64, Journal)>> = Mutex::new(Vec::new());
+
+/// While it lives, the turn's journal gets what the process learns about the plan.
+pub struct Listening(u64);
+
+pub fn listen(journal: Journal) -> Listening {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::lock(&LISTENING).push((id, journal));
+    Listening(id)
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        crate::lock(&LISTENING).retain(|(id, _)| *id != self.0);
+    }
+}
+
+fn tell(event: Value) {
+    for (_, journal) in crate::lock(&LISTENING).iter() {
+        journal(&event);
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Hold {
@@ -57,18 +81,18 @@ pub fn seed(hold: &Value) {
 }
 
 /// `setProviderHold`: a shorter wall never replaces a longer one.
-fn set(hold: Hold, now: u64, effects: &Effects) {
+fn set(hold: Hold, now: u64) {
     if active(now).is_some_and(|h| h.until_ms >= hold.until_ms) {
         return;
     }
-    let _ = effects.send(json!({"e":"hold","at":now_ms(),"hold":{"untilMs":hold.until_ms,"window":hold.window,"reason":hold.reason}}));
+    tell(json!({"e":"hold","at":now_ms(),"hold":{"untilMs":hold.until_ms,"window":hold.window,"reason":hold.reason}}));
     *crate::lock(&HOLD) = Some(hold);
 }
 
 /// `clearProviderHold`: a lift names what it lifted, so the server drops that one and no other.
-fn clear(effects: &Effects) {
+fn clear() {
     if let Some(had) = crate::lock(&HOLD).take() {
-        let _ = effects.send(json!({"e":"hold","at":now_ms(),"hold":null,"lifted":{"window":had.window,"untilMs":had.until_ms}}));
+        tell(json!({"e":"hold","at":now_ms(),"hold":null,"lifted":{"window":had.window,"untilMs":had.until_ms}}));
     }
 }
 
@@ -160,35 +184,35 @@ fn log(msg: &str) {
 }
 
 /// The windows, recorded for the server at the time of the question.
-async fn observe(client: &reqwest::Client, token: &str, effects: &Effects) -> Option<(Value, u64)> {
+async fn observe(client: &reqwest::Client, token: &str) -> Option<(Value, u64)> {
     let at = now_ms();
     let usage = fetch(client, token).await?;
-    let _ = effects.send(json!({"e":"plan_usage","at":at,"u":usage}));
+    tell(json!({"e":"plan_usage","at":at,"u":usage}));
     Some((usage, at))
 }
 
 /// `saturationHold`: when does this 429 end? The reset of a spent window (held for the whole server), else none.
-pub async fn saturation_hold(client: &reqwest::Client, token: &str, effects: &Effects) -> Option<u64> {
-    let (usage, at) = observe(client, token, effects).await?;
+pub async fn saturation_hold(client: &reqwest::Client, token: &str) -> Option<u64> {
+    let (usage, at) = observe(client, token).await?;
     let hold = hold_from(&usage, at)?;
     let until = hold.until_ms;
-    set(hold, at, effects);
+    set(hold, at);
     Some(until)
 }
 
 /// A round went through: an outage hold is over at once, a plan hold once the
 /// windows read free (`releaseHoldIfFreed`), asked without making the turn wait.
-pub fn round_answered(client: &reqwest::Client, token: &str, effects: &Effects) {
+pub fn round_answered(client: &reqwest::Client, token: &str) {
     let Some(hold) = active(now_ms()) else { return };
     if hold.window == API_DOWN {
-        clear(effects);
+        clear();
         return;
     }
-    let (client, token, effects) = (client.clone(), token.to_string(), effects.clone());
+    let (client, token) = (client.clone(), token.to_string());
     tokio::spawn(async move {
-        if let Some((usage, at)) = observe(&client, &token, &effects).await {
+        if let Some((usage, at)) = observe(&client, &token).await {
             if hold_from(&usage, at).is_none() {
-                clear(&effects);
+                clear();
             }
         }
     });
