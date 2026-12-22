@@ -4696,10 +4696,13 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 
 Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
 card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto). Le
-figlie SHALL andare da bordo a bordo come l'intestazione, impilate all'altezza
-della riga (44 px col dito, 34 col mouse, senza spazio fra l'una e l'altra), col
-nome sulla colonna del nome del progetto, «ora» su una sola colonna destra e lo
-stesso margine sopra la prima e sotto l'ultima. La freccia dell'accordion SHALL stare a
+figlie SHALL avere il nome sulla colonna del nome del progetto, «ora» su una sola
+colonna destra e lo stesso margine sopra la prima e sotto l'ultima. Sul telefono
+vanno da bordo a bordo come l'intestazione, impilate all'altezza della riga (44 px).
+Da 768 px in su il riquadro di una chat SHALL stare 4 px dentro la card per lato ed
+essere più chiaro dell'intestazione in tema chiaro (più tenue in tema scuro), e fra
+tutte le righe SHALL esserci la stessa distanza di 4 px, compresa quella sotto
+l'intestazione e quella sotto l'ultima. La freccia dell'accordion SHALL stare a
 destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
 Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
 aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
@@ -4724,11 +4727,16 @@ margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
 bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
 navigazione ci sono SOLO glifo e nome, centrati in verticale, in non più di
 44 px; glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
-SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
+SHALL essere larghe uguali, e un solo contatore o badge non SHALL spostare il glifo
 dal centro della sua voce. Ogni numero o segno SHALL stare sulla riga del glifo,
-accanto, con la stessa altezza e forma in ogni voce (a destra ciò che aspetta te,
-a sinistra ciò che gira); le parole stanno nel tooltip. Nessun indicatore SHALL
-coprire il glifo, né il cerchio di chiusura un numero.
+accanto, con la stessa altezza e forma in ogni voce; le parole stanno nel tooltip.
+Sul telefono ciò che aspetta te sta a destra e ciò che gira a sinistra. Da 768 px in
+su i numeri SHALL stare tutti a destra del glifo, vicini, prima ciò che aspetta te e
+poi ciò che gira, e con due numeri è il gruppo a stare al centro della voce; dove due
+non ci stanno resta solo ciò che aspetta te, l'altro è nel tooltip. Col mouse il
+cerchio di chiusura SHALL stare accanto al glifo, sulla sua linea di mezzo, al posto
+dei numeri. Nessun indicatore SHALL coprire il glifo, né il cerchio di chiusura un
+numero.
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 
@@ -4741,7 +4749,10 @@ coprire il glifo, né il cerchio di chiusura un numero.
   card in alto, a sinistra e a destra, con lo stesso padding e la stessa altezza
   dell'intestazione «File» della sidebar di progetto
 - **AND** glifo e nome di Automazioni, Agenti e Board stanno alla stessa altezza
-  e il glifo di Board resta al centro della voce anche con i contatori
+  e i due numeri di Board stanno a destra del glifo a 768 e 1440 px, ai suoi lati a 402
+- **AND** a 768 e 1440 px la distanza fra intestazione, righe e fondo della card è
+  sempre 4 px, le chat aperte stanno 4 px dentro la card e hanno un fondo più chiaro
+  dell'intestazione, e il cerchio di chiusura di Agenti sta accanto al suo glifo
 
 #### Scenario: una chat che ha aperto due card aperte e una chiusa
 

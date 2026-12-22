@@ -1,6 +1,16 @@
 import type { ReactNode } from 'react';
-import { NAV_TILE_COUNT } from '@/lib/selectionStyles';
+import { NAV_TILE_COUNT, NAV_TILE_FIGURES, NAV_TILE_GLYPH } from '@/lib/selectionStyles';
 import { STATUS_CHIP, type StatusTone } from '@/lib/statusVisual';
+
+/** A nav tile's first line: the glyph, then its figures (at most two, `NAV_TILE_BADGE` and `NAV_TILE_SIDE`). */
+export function TileGlyph({ glyph, children }: { glyph: ReactNode; children?: ReactNode }) {
+  return (
+    <span className={NAV_TILE_GLYPH}>
+      {glyph}
+      <span className={NAV_TILE_FIGURES}>{children}</span>
+    </span>
+  );
+}
 
 /**
  * A nav tile's figure that is not a notification (work running, the hub down,

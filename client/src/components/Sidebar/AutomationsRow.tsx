@@ -18,7 +18,7 @@ import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
 import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_BADGE } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
-import { TileCount } from './TileCount';
+import { TileCount, TileGlyph } from './TileCount';
 import { useInboxBadge } from './Inbox';
 
 export function AutomationsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
@@ -40,8 +40,7 @@ export function AutomationsRow({ open, focused = false, onClose }: { open: boole
       onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'automations' } }))}
       onClose={onClose}
     >
-      <span className="relative flex">
-        <Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+      <TileGlyph glyph={<Workflow size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />}>
         {/* How many need fixing, the DS badge hung beside the glyph's corner
             (NAV_TILE_BADGE), never over it: it survives the icon-only tile of a
             narrow column. The sentence is the title and the a11y name. */}
@@ -60,7 +59,7 @@ export function AutomationsRow({ open, focused = false, onClose }: { open: boole
             !
           </TileCount>
         )}
-      </span>
+      </TileGlyph>
       <span className={NAV_TILE_LABEL} data-row-name="automations">{tr('automations.open')}</span>
     </DoorRow>
   );

@@ -1253,7 +1253,8 @@ export function sidebarRowCard(
   // Con un fill sotto, invece, è la stessa card della tab selezionata.
   if (attention) return `${base} edge-lit ${attentionSurface(attention)}`;
   if (focused) return `${base} edge-lit ${SELECTED_SURFACE}`;
-  if (tab === 'open') return `${base} edge-lit ${RESTING_SURFACE} text-app-text`;
+  // `open-tab-row` is the handle of the lighter ground a chat takes inside a project's card (index.css).
+  if (tab === 'open') return `${base} open-tab-row edge-lit ${RESTING_SURFACE} text-app-text`;
   // A closed row has no ground at rest and the same hover ground as every
   // other tab (25/11, the owner: "shouldn't the hover background appear for
   // all of them?"). It had none, the pointer included, for two reasons that
@@ -1284,9 +1285,13 @@ export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
 export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
 // The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
 export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
-// A tile's figures sit on the glyph's line, one pill shape, beside it and never over it: what asks for you on the right, what runs on the left.
-export const NAV_TILE_BADGE = 'nav-tile-badge absolute left-full top-0 ml-0.5';
-export const NAV_TILE_SIDE = 'absolute right-full top-0 mr-0.5';
+// A tile's figures sit on the glyph's line, one pill shape, beside it and never over it. On the desktop they follow the
+// glyph in one group, what asks for you first, then what runs (a figure on each side did not read as one thing); on
+// the phone, where the tile is wider, what runs stays on the left. Two figures shift the glyph (`--tile-shift`, index.css).
+export const NAV_TILE_GLYPH = 'nav-tile-glyph relative flex';
+export const NAV_TILE_FIGURES = 'contents md:absolute md:left-full md:-top-px md:ml-0.5 md:flex md:gap-0.5';
+export const NAV_TILE_BADGE = 'nav-tile-badge absolute left-full top-0 ml-0.5 md:static md:ml-0';
+export const NAV_TILE_SIDE = 'nav-tile-side absolute right-full top-0 mr-0.5 md:static md:order-1 md:mr-0';
 export const NAV_TILE_COUNT = 'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-mini font-semibold leading-4 tabular-nums';
 
 /** A tree row's left margin. The base is a variable: inside a project's card it is one step back, so the card's

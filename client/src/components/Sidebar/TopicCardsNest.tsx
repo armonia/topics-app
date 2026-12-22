@@ -98,14 +98,14 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
       {cards.map((c) => {
         const phase = taskCardPhase(c);
         return (
-          // The same base as every child row (`rowIndent`): edge to edge in a project's card.
+          // The same base and the same step as every child row (`rowIndent`, index.css).
           <div
             key={c.id}
             data-testid="topic-card-row"
             data-phase={phase}
             title={c.text}
-            className="flex min-w-0"
-            style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + ${depth * SIDEBAR_INDENT_STEP - BUTTON_PAD}px)` }}
+            className="nested-card-row flex min-w-0"
+            style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + var(--row-px, 8px) + ${depth * SIDEBAR_INDENT_STEP - 2 * BUTTON_PAD}px)` }}
           >
             <Button variant="ghost" size="sm" onClick={() => openCardWithChat(c.id, topicId)} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
               <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
