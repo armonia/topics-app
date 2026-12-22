@@ -124,6 +124,11 @@ export interface Harness {
    *  for an event handler. Without it every setState renders on its own, and
    *  a handler that sets the order and then the focus is seen half-done. */
   batch(fn: () => void): void;
+  /** Every call to a `useState` setter since the mount, the ones that change
+   *  nothing included. Real React 19 keeps a bailed-out update in the hook's
+   *  queue until the component renders again, so a setter called per socket
+   *  frame is a cost even when this harness renders nothing for it. */
+  stateWrites(): number;
 }
 
 /**
@@ -177,12 +182,14 @@ export function mount(element: React.ReactNode): Harness {
   };
 
   let idCounter = 0;
+  let writes = 0;
   const dispatcher = {
     useState<S>(initial: S | (() => S)): [S, (next: S | ((prev: S) => S)) => void] {
       const slot = nextSlot();
       if (slot.value === undefined) {
         const first = typeof initial === 'function' ? (initial as () => S)() : initial;
         const set = (next: S | ((prev: S) => S)): void => {
+          writes += 1;
           const pair = slot.value as [S, unknown];
           const value = typeof next === 'function' ? (next as (prev: S) => S)(pair[0]) : next;
           if (Object.is(value, pair[0])) return;
@@ -352,5 +359,6 @@ export function mount(element: React.ReactNode): Harness {
       try { fn(); } finally { batching = false; }
       if (dirty && !disposed) runUntilQuiet();
     },
+    stateWrites: () => writes,
   };
 }
