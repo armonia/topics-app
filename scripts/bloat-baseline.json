@@ -678,7 +678,7 @@
     },
 
     "server/services/task-dispatcher-remote-node.test.ts": {
-      "lines": 2086,
+      "lines": 1868,
       "why": [
         "2026-12-10, a node delivery nobody concluded (card 63046057): 2034 on main -> 2076, +42 the cases for it reaching review without checks, going back to the agent on red checks and waiting longer on running ones, on the lane own fake node.",
         "2026-11-29, a verdict that goes stale during the pre-review measure (card c6069b16): 1742 -> 1920, +178 the cases for a card moved by a person mid-measure, an unmeasured answer, the wall-clock ceiling and the shutdown mark, on the lane own fake node which a second file would have to copy.",
