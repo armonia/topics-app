@@ -19,7 +19,7 @@ export function ShellCommandHover({ command, cwd, exitCode, children }: {
   return (
     <span
       data-testid="shell-command-hover"
-      className="relative min-w-0 flex items-baseline"
+      className="tap-expand-y min-w-0 flex items-baseline"
       tabIndex={0}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
