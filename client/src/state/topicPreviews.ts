@@ -290,6 +290,15 @@ export function clearTopicPreview(topicId: string): void {
  */
 export async function hydrateTopicPreviews(opts?: { archived?: boolean }): Promise<void> {
   try {
+    await hydrateOnce(opts);
+  } finally {
+    // Loaded, whatever it found: a row with no preview now is a row with none to come.
+    if (!opts?.archived) markPreviewsSettled();
+  }
+}
+
+async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
+  try {
     const res = await apiFetch(`/api/topics/previews${opts?.archived ? '?archived=1' : ''}`);
     if (!res.ok) return;
     const data = (await res.json()) as {
@@ -325,7 +334,22 @@ export function useTopicPreview(topicId: string | undefined): TopicPreview | und
  */
 export function __resetTopicPreviews(): void {
   state = {};
+  previewsSettled = false;
   perTopic.clear();
   if (cacheTimer) { clearTimeout(cacheTimer); cacheTimer = null; }
   try { localStorage.removeItem(CACHE_KEY); } catch { /* niente localStorage */ }
+}
+
+// Whether the boot load of the previews has finished. A row with no preview reserves its subline until then
+// (so the name does not jump when the preview lands) and gives it back after (card 76c69af7).
+let previewsSettled = false;
+const settledListeners = new Set<() => void>();
+function markPreviewsSettled(): void {
+  if (previewsSettled) return;
+  previewsSettled = true;
+  settledListeners.forEach((fn) => fn());
+}
+export function usePreviewsSettled(): boolean {
+  const subscribe = useCallback((fn: () => void) => { settledListeners.add(fn); return () => { settledListeners.delete(fn); }; }, []);
+  return useSyncExternalStore(subscribe, () => previewsSettled, () => previewsSettled);
 }
