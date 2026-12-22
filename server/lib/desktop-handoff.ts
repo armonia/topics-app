@@ -14,6 +14,8 @@ import { isLoopbackAddress } from "./auth-gate";
 export const OPEN_IN_APP_PATH = "/api/tabs/open-in-app";
 
 const BUNDLE_ID = "io.armonia.topics.tauri";
+/** Shorter than the page's own wait (2.5 s, `askDesktopApp`): past it the page has already booted in the browser. */
+const ACTIVATE_TIMEOUT_MS = 2_000;
 
 /** Loopback, or an address one of this machine's interfaces holds (a LAN or tailnet name of itself). */
 export function isThisMachine(
@@ -30,7 +32,7 @@ export function isThisMachine(
 export async function activateDesktopApp(): Promise<boolean> {
   if (process.platform !== "darwin") return false;
   try {
-    return (await Bun.spawn(["open", "-b", BUNDLE_ID], { stdout: "ignore", stderr: "ignore" }).exited) === 0;
+    return (await Bun.spawn(["open", "-b", BUNDLE_ID], { stdout: "ignore", stderr: "ignore", timeout: ACTIVATE_TIMEOUT_MS }).exited) === 0;
   } catch {
     return false;
   }
