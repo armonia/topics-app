@@ -169,3 +169,9 @@ merge_group: ink-budget waits for other jobs
 push: gates step Click-to-ink budget changed
 push: gates step Click-to-ink budget (spec-flow check-perf) changed
 push: ink-budget waits for other jobs
+
+# Detached-turn e2e scenarios start the native executable on their runner.
+merge_group: e2e step Prepare the Rust turn host runs differently
+push: e2e step Prepare the Rust turn host runs differently
+merge_group: pr-screens step Prepare the Rust turn host runs differently
+push: pr-screens step Prepare the Rust turn host runs differently
