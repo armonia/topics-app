@@ -8,8 +8,12 @@
 //!
 //! On a Mac the CLI keeps the live pair in the Keychain (`keychain.rs`): it is
 //! the first candidate, and a renewal is written back where the pair was read,
-//! so the CLI is never logged out by a stale file copy. The account switch on
-//! a spent plan is not ported (`retry.rs`).
+//! so the CLI is never logged out by a stale file copy.
+//!
+//! Each source is an account. One the API refused for want of quota or credit
+//! is marked spent until its reset and skipped (`switch_account`); with every
+//! one spent the error names them all. The mark lives in the process: a new
+//! host asks the API again.
 
 use crate::keychain;
 use serde_json::{json, Value};
@@ -31,7 +35,20 @@ const LOCK_RETRY_MS: u64 = 50;
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    crate::platform::home_var().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// A new file only its owner can read: mode 0600 on Unix. Windows has no mode
+/// bits; a file under the user's profile is already private to that user.
+fn private_new_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -86,10 +103,63 @@ fn read_source(path: &Path) -> Option<Creds> {
     parse_any_format(&read_json(path)?, path)
 }
 
-/// Every credential found, the Keychain's first (`readCredentials`).
+/// `allCandidatesAsync`: every credential found, the Keychain items first, one per chain.
 fn all_sources(home: &Path) -> Vec<Creds> {
-    let keychain = keychain::enabled().then(|| read_source(&keychain::source_path())).flatten();
-    keychain.into_iter().chain(credential_paths(home).iter().filter_map(|p| read_source(p))).collect()
+    let mut all: Vec<Creds> = Vec::new();
+    if keychain::enabled() {
+        let source = keychain::source_path();
+        all.extend(keychain::read_documents().iter().filter_map(|d| parse_any_format(d, &source)));
+    }
+    all.extend(credential_paths(home).iter().filter_map(|p| read_source(p)));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|c| seen.insert(account_key(c).to_string()));
+    all
+}
+
+/// When a 400 gives no end (a spent credit publishes none), the account is tried again after this.
+const EXHAUSTED_FALLBACK_MS: u64 = 30 * 60_000;
+
+/// Spent accounts and when each frees up (`_exhausted` in `auth.ts`).
+static EXHAUSTED: std::sync::Mutex<std::collections::BTreeMap<String, u64>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The chain a credential belongs to: the refresh token survives access-token renewals.
+fn account_key(c: &Creds) -> &str {
+    if c.refresh.is_empty() { &c.access } else { &c.refresh }
+}
+
+fn exhausted_until(c: &Creds) -> Option<u64> {
+    let mut marks = crate::lock(&EXHAUSTED);
+    let until = *marks.get(account_key(c))?;
+    if until > now_ms() {
+        return Some(until);
+    }
+    marks.remove(account_key(c));
+    None
+}
+
+/// `~/...` for a file under the home, as `accountLabel` writes it.
+fn account_label(c: &Creds, home: &Path) -> String {
+    match c.path.strip_prefix(home) {
+        Ok(rest) => format!("~/{}", rest.to_string_lossy().replace('\\', "/")),
+        Err(_) => c.path.to_string_lossy().into_owned(),
+    }
+}
+
+/// `readCredentialsAsync`: the pick among the accounts that are not spent. `Err` = all of them are.
+fn usable_credentials(home: &Path) -> Result<Option<Creds>, String> {
+    let (mut usable, mut marks) = (Vec::new(), Vec::new());
+    for c in all_sources(home) {
+        match exhausted_until(&c) {
+            Some(until) => marks.push((account_label(&c, home), until)),
+            None => usable.push(c),
+        }
+    }
+    if let (true, Some(first)) = (usable.is_empty(), marks.iter().map(|m| m.1).min()) {
+        let iso = crate::compaction::iso_now;
+        let names: Vec<String> = marks.iter().map(|(label, until)| format!("{label} (until {})", iso(*until))).collect();
+        return Err(format!("API 429: usage window exhausted, resets at {}: every account is spent: {}", iso(first), names.join(", ")));
+    }
+    Ok(pick(usable, now_ms()))
 }
 
 /// Did the source disappear? A file that is gone, or a Keychain item the CLI removed.
@@ -114,10 +184,10 @@ struct Unsaved {
 
 static UNSAVED: std::sync::Mutex<Option<Unsaved>> = std::sync::Mutex::new(None);
 
-/// `currentCredentials`: the unsaved pair if there is one, else the files' pick.
-fn current_credentials(home: &Path) -> Option<Creds> {
+/// `currentCredentials`: the unsaved pair if there is one, else the pick among the accounts.
+fn current_credentials(home: &Path) -> Result<Option<Creds>, String> {
     {
-        let mut unsaved = UNSAVED.lock().unwrap();
+        let mut unsaved = crate::lock(&UNSAVED);
         if let Some(p) = unsaved.as_ref() {
             let on_source = read_source(&p.creds.path);
             let changed_elsewhere = match &on_source {
@@ -132,11 +202,40 @@ fn current_credentials(home: &Path) -> Option<Creds> {
                     *unsaved = None;
                     log(&format!("renewed credentials saved in {} on a later attempt", creds.path.display()));
                 }
-                return Some(creds);
+                return Ok(Some(creds));
             }
         }
     }
-    pick(all_sources(home), now_ms())
+    usable_credentials(home)
+}
+
+/// Runs what reads or writes the credential stores away from the one thread every
+/// turn streams on: `security` can take seconds to answer.
+async fn off_loop<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(out) => out,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}
+
+/// `current_credentials` for the turn's path.
+async fn credentials_now() -> Result<Option<Creds>, String> {
+    off_loop(|| current_credentials(&home())).await
+}
+
+/// Saves a renewed pair where it was read; one the store refuses is kept in memory (`Unsaved`). `spent`: the refresh token the renewal used.
+fn save_renewed(next: &Creds, spent: String) {
+    let Err(e) = write_credentials(&next.path, next) else {
+        *crate::lock(&UNSAVED) = None;
+        return;
+    };
+    log(&format!("OAUTH_CREDENTIALS_NOT_SAVED in {}: {e}; kept in memory, retried on every read", next.path.display()));
+    let mut unsaved = crate::lock(&UNSAVED);
+    let replaced_refresh = match unsaved.as_ref() {
+        Some(p) if p.creds.path == next.path => p.replaced_refresh.clone(),
+        _ => spent,
+    };
+    *unsaved = Some(Unsaved { creds: next.clone(), replaced_refresh });
 }
 
 fn log(msg: &str) {
@@ -169,14 +268,17 @@ fn write_credentials(path: &Path, next: &Creds) -> std::io::Result<()> {
 
 /// `writeFileAtomic` with mode 0600: a temp beside the target, then a rename.
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("credentials");
     let tmp = path.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), now_ms()));
     let result = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        let mut f = private_new_file(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        }
         std::fs::rename(&tmp, path)
     })();
     if result.is_err() {
@@ -196,11 +298,10 @@ fn lock_path(cred: &Path) -> PathBuf {
 
 /// `acquireLock`: true when taken, false when the wait ran out.
 async fn acquire_lock(cred: &Path) -> std::io::Result<bool> {
-    use std::os::unix::fs::OpenOptionsExt;
     let lp = lock_path(cred);
     let deadline = now_ms() + LOCK_TIMEOUT_MS;
     while now_ms() < deadline {
-        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&lp) {
+        match private_new_file(&lp) {
             Ok(mut f) => {
                 f.write_all(json!({"pid":std::process::id(),"at":now_ms()}).to_string().as_bytes())?;
                 return Ok(true);
@@ -221,21 +322,19 @@ async fn acquire_lock(cred: &Path) -> std::io::Result<bool> {
     Ok(false)
 }
 
-/// `tokenUrlFromEnv`: the override is honoured only on the loopback, since it receives the refresh token.
+/// A test's address for a request that carries a credential, honoured on the loopback only: anywhere else it would hand `secret` over.
+pub fn loopback_override(name: &str, secret: &str) -> Option<String> {
+    let raw = std::env::var(name).ok().filter(|v| !v.is_empty())?;
+    let url = reqwest::Url::parse(&raw).ok();
+    if url.as_ref().and_then(|u| u.host_str()).is_some_and(|h| matches!(h, "127.0.0.1" | "::1" | "[::1]" | "localhost")) {
+        return Some(raw);
+    }
+    log(&format!("{name} ignored: \"{raw}\" is not on the loopback, and that address would receive {secret}"));
+    None
+}
+
 fn token_url() -> String {
-    let Ok(raw) = std::env::var("OAUTH_TOKEN_URL_OVERRIDE") else { return TOKEN_URL_DEFAULT.into() };
-    if raw.is_empty() {
-        return TOKEN_URL_DEFAULT.into();
-    }
-    let loopback = reqwest::Url::parse(&raw)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .is_some_and(|h| matches!(h.as_str(), "127.0.0.1" | "::1" | "[::1]" | "localhost"));
-    if !loopback {
-        log(&format!("OAUTH_TOKEN_URL_OVERRIDE ignored: \"{raw}\" is not on the loopback, and that address would receive the refresh token"));
-        return TOKEN_URL_DEFAULT.into();
-    }
-    raw
+    loopback_override("OAUTH_TOKEN_URL_OVERRIDE", "the refresh token").unwrap_or_else(|| TOKEN_URL_DEFAULT.into())
 }
 
 /// `refreshCredentials`: the headers are what gets past Cloudflare, found by trial.
@@ -273,35 +372,41 @@ async fn refresh(client: &reqwest::Client, current: &Creds) -> Result<Creds, Str
 /// One renewal at a time inside the process; the file lock covers the others.
 static RENEWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Why there is no token to use.
+pub enum NoToken {
+    /// Every account is spent: the message names them and the first reset.
+    Spent(String),
+    /// The renewal failed.
+    Renewal(String),
+}
+
+impl NoToken {
+    pub fn message(self) -> String {
+        match self {
+            NoToken::Spent(m) | NoToken::Renewal(m) => m,
+        }
+    }
+}
+
 /// `renewSerialized`: lock, re-read (another process may have renewed), renew, save where it was read.
-async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: impl Fn(&Creds) -> bool) -> Result<Creds, String> {
+async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: impl Fn(&Creds) -> bool) -> Result<Creds, NoToken> {
     let _one = RENEWING.lock().await;
     let source = creds.path.clone();
-    let acquired = acquire_lock(&source).await.map_err(|e| format!("OAUTH_REFRESH_LOCK: {e}"))?;
+    let acquired = acquire_lock(&source).await.map_err(|e| NoToken::Renewal(format!("OAUTH_REFRESH_LOCK: {e}")))?;
     let outcome = async {
-        let reread = current_credentials(&home());
+        let reread = credentials_now().await.map_err(NoToken::Spent)?;
         if let Some(r) = reread.as_ref().filter(|r| !still_stale(r)) {
             return Ok(r.clone());
         }
         // A timeout is not ownership: never rotate the same refresh token as the holder.
         if !acquired {
-            return Err("OAUTH_REFRESH_LOCK_TIMEOUT: rinnovo delle credenziali già in corso; riprova tra poco.".to_string());
+            return Err(NoToken::Renewal("OAUTH_REFRESH_LOCK_TIMEOUT: rinnovo delle credenziali già in corso; riprova tra poco.".into()));
         }
         let spent = reread.unwrap_or_else(|| creds.clone());
-        let mut next = refresh(client, &spent).await?;
+        let mut next = refresh(client, &spent).await.map_err(NoToken::Renewal)?;
         next.path = source.clone();
-        match write_credentials(&source, &next) {
-            Ok(()) => *UNSAVED.lock().unwrap() = None,
-            Err(e) => {
-                log(&format!("OAUTH_CREDENTIALS_NOT_SAVED in {}: {e}; kept in memory, retried on every read", source.display()));
-                let mut unsaved = UNSAVED.lock().unwrap();
-                let replaced_refresh = match unsaved.as_ref() {
-                    Some(p) if p.creds.path == source => p.replaced_refresh.clone(),
-                    _ => spent.refresh.clone(),
-                };
-                *unsaved = Some(Unsaved { creds: next.clone(), replaced_refresh });
-            }
-        }
+        let (saved, spent) = (next.clone(), spent.refresh);
+        off_loop(move || save_renewed(&saved, spent)).await;
         Ok(next)
     }
     .await;
@@ -312,8 +417,8 @@ async fn renew_serialized(client: &reqwest::Client, creds: &Creds, still_stale: 
 }
 
 /// `getAccessToken`: a usable token, renewed when past its margin. `Ok(None)` = no credential at all.
-pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, String> {
-    let Some(creds) = current_credentials(&home()) else { return Ok(None) };
+pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, NoToken> {
+    let Some(creds) = credentials_now().await.map_err(NoToken::Spent)? else { return Ok(None) };
     if creds.expires_at.saturating_sub(now_ms()) > REFRESH_MARGIN_MS || creds.refresh.is_empty() {
         return Ok(Some(creds.access));
     }
@@ -321,19 +426,29 @@ pub async fn access_token(client: &reqwest::Client) -> Result<Option<String>, St
     Ok(Some(next.access))
 }
 
-/// `recoverAfter401`: a different token on disk is the renewal; else renew this one. `None` = only /login helps.
-pub async fn recover_after_401(client: &reqwest::Client, stale: &str) -> Option<String> {
-    let on_disk = current_credentials(&home())?;
+/// `recoverAfter401`: a different token on disk is the renewal; else renew this one. `None` = only /login helps, `Err` = every account is spent.
+pub async fn recover_after_401(client: &reqwest::Client, stale: &str) -> Result<Option<String>, String> {
+    let Some(on_disk) = credentials_now().await? else { return Ok(None) };
     if on_disk.access != stale {
-        return Some(on_disk.access);
+        return Ok(Some(on_disk.access));
     }
     match renew_serialized(client, &on_disk, |c| c.access == stale).await {
-        Ok(next) => Some(next.access),
+        Ok(next) => Ok(Some(next.access)),
         Err(e) => {
-            log(&format!("renewal after a 401 failed: {e}"));
-            None
+            log(&format!("renewal after a 401 failed: {}", e.message()));
+            Ok(None)
         }
     }
+}
+
+/// `switchAccountAfterExhaustion`: marks the account behind `stale` spent until
+/// `until_ms` (a cooldown when unknown) and answers the next one's token. `None`
+/// = the token is no known account's; `Err` = no account is left.
+pub async fn switch_account(client: &reqwest::Client, stale: &str, until_ms: Option<u64>) -> Result<Option<String>, String> {
+    let Some(spent) = off_loop(|| all_sources(&home())).await.into_iter().find(|c| c.access == stale) else { return Ok(None) };
+    let until = until_ms.unwrap_or_else(|| now_ms() + EXHAUSTED_FALLBACK_MS);
+    crate::lock(&EXHAUSTED).insert(account_key(&spent).to_string(), until);
+    access_token(client).await.map_err(NoToken::message)
 }
 
 /// `ANTHROPIC_BASE_URL`, else `env.ANTHROPIC_BASE_URL` of `settings.json`, else the API.
@@ -424,6 +539,14 @@ mod tests {
     }
 
     #[test]
+    fn a_spent_account_is_named_under_the_home_and_known_by_its_refresh_token() {
+        let c = |refresh: &str, path: &str| Creds { access: "a".into(), refresh: refresh.into(), expires_at: 0, path: path.into() };
+        assert_eq!(account_label(&c("r", "/h/.claude/x.json"), Path::new("/h")), "~/.claude/x.json");
+        assert_eq!(account_label(&c("r", "keychain:Claude"), Path::new("/h")), "keychain:Claude");
+        assert_eq!((account_key(&c("r", "/x")), account_key(&c("", "/x"))), ("r", "a"));
+    }
+
+    #[test]
     fn the_rest_of_the_file_survives_a_write() {
         let dir = std::env::temp_dir().join(format!("turn-host-auth-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -434,8 +557,11 @@ mod tests {
         assert_eq!(doc["claudeAiOauth"]["accessToken"], "a2");
         assert_eq!(doc["claudeAiOauth"]["subscriptionType"], "max");
         assert_eq!(doc["other"], 1);
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

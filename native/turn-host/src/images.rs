@@ -309,6 +309,34 @@ fn placeholder(blocks: &[Value]) -> String {
     }
 }
 
+/// How many base64 characters cover the header `shape_of` reads.
+const SHAPE_HEAD_B64_CHARS: usize = (64 * 1024 * 4usize).div_ceil(3);
+/// The weight of an image whose size cannot be read.
+const IMAGE_TOKEN_FALLBACK: usize = 1600;
+
+/// `estimateImageTokens`: the API's own formula, from the size in the header.
+fn image_tokens(data: &str) -> usize {
+    let head = data.get(..SHAPE_HEAD_B64_CHARS).unwrap_or(data);
+    // Whole groups only: a cut one decodes to nothing here, and the header comes long before it.
+    let bytes = base64::engine::general_purpose::STANDARD.decode(&head[..head.len() / 4 * 4]).unwrap_or_default();
+    match shape_of(&bytes) {
+        Some(s) => ((s.width / 28.0).ceil() * (s.height / 28.0).ceil()) as usize,
+        None => IMAGE_TOKEN_FALLBACK,
+    }
+}
+
+/// `estimateImageTokensTotal` of one message: images live inside tool results only.
+pub fn message_tokens(m: &Value) -> usize {
+    let results = m["content"].as_array().into_iter().flatten().filter_map(|b| b["content"].as_array());
+    results.flatten().filter(|b| b["type"] == "image").filter_map(|b| b["source"]["data"].as_str()).map(image_tokens).sum()
+}
+
+/// The content that replaces a tool result with images; none when it has no image.
+pub fn placeholder_of(block: &Value) -> Option<Value> {
+    let inner = block["content"].as_array().filter(|a| block["type"] == "tool_result" && has_image(a))?;
+    Some(Value::String(placeholder(inner)))
+}
+
 /// `(message index, block index, count, bytes)` of every tool_result that carries an image.
 fn image_refs(history: &[Value]) -> Vec<(usize, usize, usize, usize)> {
     let mut refs = Vec::new();
@@ -328,9 +356,9 @@ fn image_refs(history: &[Value]) -> Vec<(usize, usize, usize, usize)> {
 fn replace_blocks(history: &mut [Value], targets: &HashSet<(usize, usize)>) {
     for &(mi, bi) in targets {
         let Some(block) = history.get_mut(mi).and_then(|m| m["content"].get_mut(bi)) else { continue };
-        let Some(inner) = block["content"].as_array().filter(|a| has_image(a)) else { continue };
-        let text = placeholder(inner);
-        block["content"] = Value::String(text);
+        if let Some(text) = placeholder_of(block) {
+            block["content"] = text;
+        }
     }
 }
 

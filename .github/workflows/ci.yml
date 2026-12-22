@@ -481,6 +481,16 @@ jobs:
       # ON A PULL REQUEST ONLY THE TESTS THE DIFF REACHES (scripts/test-touched.ts: the
       # changed tests and every test importing what changed; config, lockfile and test
       # setup select the whole suite). The push to main and the nightly run all of it.
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
+
+      # The pool contract defaults to the Bun host: this runs it against the Rust executable too.
+      - name: Turn host contract on the Rust executable
+        if: ${{ matrix.shard == 0 }}
+        run: bun test server/providers/native/turn-host-contract.test.ts
+        env:
+          TOPICS_TURN_HOST_CMD: '["native/turn-host/target/release/turn-host","--pool"]'
+
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
         # --budget: fails past 10 minutes and names the slowest files
@@ -1528,9 +1538,21 @@ jobs:
           done
           exit 1
 
+      - name: Prepare the Rust turn host
+        id: turn-host
+        if: ${{ github.event_name == 'pull_request' && steps.setup.outcome == 'success' }}
+        uses: ./.github/actions/prepare-turn-host
+
+      # The pool contract defaults to the Bun host: this runs it against the Rust executable too.
+      - name: Turn host contract on the Rust executable
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.turn-host.outcome == 'success' }}
+        run: bun test server/providers/native/turn-host-contract.test.ts
+        env:
+          TOPICS_TURN_HOST_CMD: '["native/turn-host/target/release/turn-host","--pool"]'
+
       - name: Unit + integration tests of the files this pull request touches
         id: pr-unit
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && steps.turn-host.outcome == 'success' }}
         run: |
           git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main 2>/dev/null \
             || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
@@ -2752,6 +2774,10 @@ jobs:
           fi
           cat "$build_log"
 
+      - name: Prepare the Rust turn host
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
+        uses: ./.github/actions/prepare-turn-host
+
       # global-setup.ts and server/browser-service.ts auto-discover a cached
       # Chromium only under macOS's `~/Library/Caches/ms-playwright` layout,
       # so that lookup finds nothing on a Linux runner. Resolve the binary
@@ -3141,6 +3167,9 @@ jobs:
           bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
           test -x "$bin"
           echo "path=$bin" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
 
       # The pull request's diff against its base, as the PR `e2e (0)` did until 18/12/2026.
       # Exit 2 (no merge base) or 1 (a red spec) is a warning here, never the verdict.
