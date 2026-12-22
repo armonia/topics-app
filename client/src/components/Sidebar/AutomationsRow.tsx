@@ -18,6 +18,7 @@ import { useT } from '@/hooks/useT';
 import { toFixCount } from '@/lib/automations';
 import { ROW_ACTION_BOX, ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_BADGE } from '@/lib/selectionStyles';
 import { DoorRow } from './DoorRow';
+import { TileCount } from './TileCount';
 import { useInboxBadge } from './Inbox';
 
 export function AutomationsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
@@ -44,7 +45,7 @@ export function AutomationsRow({ open, focused = false, onClose }: { open: boole
         {/* How many need fixing, the DS badge hung beside the glyph's corner
             (NAV_TILE_BADGE), never over it: it survives the icon-only tile of a
             narrow column. The sentence is the title and the a11y name. */}
-        {n !== null && n > 0 && (
+        {!down && n !== null && n > 0 && (
           <NotificationBadge
             count={n}
             title={tr('automations.toFix', { n })}
@@ -53,14 +54,14 @@ export function AutomationsRow({ open, focused = false, onClose }: { open: boole
             testId="sidebar-automations-tail"
           />
         )}
+        {/* Hub down: a mark where the figure would be, the sentence in its tooltip. */}
+        {down && (
+          <TileCount tone="wait" testId="sidebar-automations-down" title={tr('automations.hubDown')} className={NAV_TILE_BADGE}>
+            !
+          </TileCount>
+        )}
       </span>
       <span className={NAV_TILE_LABEL} data-row-name="automations">{tr('automations.open')}</span>
-      {/* Hub down, said in words as on main: under the name, inside the tile. */}
-      {down && (
-        <span data-testid="sidebar-automations-down" className="max-w-full truncate text-mini text-app-text-muted">
-          {tr('automations.hubDown')}
-        </span>
-      )}
     </DoorRow>
   );
 }

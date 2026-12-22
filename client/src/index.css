@@ -2333,6 +2333,23 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+/* A TILE'S CLOSING CIRCLE sits in the corner of its full-size button: centred, it lay over the figure beside
+ * the glyph (card 76c69af7). */
+.nav-tile > .row-actions button { align-items: flex-start; justify-content: flex-end; padding: 4px 3px 0 0; }
+
+/* INSIDE AN OPEN PROJECT'S CARD (card 76c69af7). Its rows run edge to edge like the header, so their names sit on
+ * the project name's column and their times on the header's, and they stack at the row's own height: the one gap
+ * of the list stays between blocks. 3px above the first row and under the last (the card's padding). */
+[data-project-island] { --row-base: -16px; --row-base-end: 0px; }
+[data-project-island] .row-card { margin-top: 0; margin-bottom: 0; margin-right: 0; }
+[data-project-island] > :first-child { margin-bottom: 3px; }
+
+/* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
+ * whether a row shows a command or not. */
+@media (hover: none) {
+  .row-card > .row-trail { order: 1; }
+}
+
 /* THE PROJECT ROW'S SHARE OF THE WEEK, ON HOVER (HUBBR-16). The hint is a
  * direct child of the row (ProjectHub.tsx): hidden at rest, it shows on hover
  * and the quiet rail leaves the flow, so the hint ends where the command rail
