@@ -268,10 +268,9 @@ export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
 }
 
 function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
-  const byKey = new Map<string, Topic>();
-  for (const t of Object.values(topics)) if (t.sessionKey) byKey.set(t.sessionKey, t);
+  const byKey = topicsBySessionKey(topics);
   const ids = new Set<string>();
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     const parent = t.subagentOf ? byKey.get(t.subagentOf) : undefined;
     if (isAgentPath(t.projectPath) || isAgentPath(parent?.projectPath)) ids.add(t.id);
   }
