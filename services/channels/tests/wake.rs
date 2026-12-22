@@ -3527,14 +3527,20 @@ async fn a_cut_parent_reply_waits_for_the_quota_and_then_gets_its_round() {
 }
 
 /// Le forme vere di una risposta che Topics riprende da sé: il cartello sta nel blocco `error` (in terza persona per un
-/// limite, in prima per il riavvio pulito, che chiude la riga come «stopped»), o la riga è «cut-by-restart». Si aspetta
-/// senza giro e senza riga; uno «stopped» senza cartello è il Ferma di una persona e vale il ripiego di sempre.
+/// limite, in prima per il riavvio pulito, che chiude la riga come «stopped»), o la riga è «cut-by-restart» senza
+/// cartello, che si aspetta solo per `RESUME_GRACE_MS` (vedi il caso del 21/12 qui sotto). Si aspetta senza giro e senza
+/// riga; uno «stopped» senza cartello è il Ferma di una persona e vale il ripiego di sempre.
 #[tokio::test]
 async fn a_parent_reply_that_topics_promises_to_resume_is_waited_for_without_a_round() {
     let limit = "Turno interrotto: il limite di richieste dell'API è rimasto saturo per tutti i tentativi. Riprende da solo appena si libera.";
     let restart = "Turno interrotto: il server si è riavviato. Riprendo da solo: non serve che tu faccia niente.";
+    let (h, id) = cut_harness("cut-restart-short", "printf mai", cut_reply("cut-by-restart", "", None));
+    h.tick(cut_end() + 3 * MIN).await;
+    assert!(h.calls().is_empty() && h.lines().is_empty(), "{:?} {:?}", h.calls(), h.lines());
+    assert_ne!(h.state(id).0, "closed");
+    assert_eq!(h.logged("esito_attende_topics"), 1);
+    h.done();
     for (name, reply) in [
-        ("cut-restart", cut_reply("cut-by-restart", "", None)),
         ("cut-limit", cut_reply("error", "⚠️ API 429: rate_limit_error", Some(limit))),
         ("cut-clean-restart", cut_reply("stopped", "Sto preparando", Some(restart))),
     ] {
@@ -3554,6 +3560,27 @@ async fn a_parent_reply_that_topics_promises_to_resume_is_waited_for_without_a_r
     assert!(h.calls().is_empty(), "{:?}", h.calls());
     assert_eq!(h.state(id).0, "closed");
     assert!(!h.all_outbox_text().contains("La UI è fatta"), "{}", h.all_outbox_text());
+    h.done();
+}
+
+/// 21/12, WhatsApp, lavoro 3398: il padre aveva scritto l'esito del viaggio Kyiv→Salerno nella risposta al risveglio, e il
+/// cambio di release delle 19:46 l'ha tagliata («cut-by-restart», senza cartello). Topics quella riga non la riprende (la
+/// sua regola cerca il blocco del verdetto, che lì non c'è): il servizio aspettava la ripresa fino a `CAP_MS` e Attilio ha
+/// dovuto scrivere per avere un risultato già pronto. Passata la finestra della ripresa il padre ha il giro con l'esito.
+#[tokio::test]
+async fn the_21_dec_case_a_restart_cut_that_topics_never_resumes_hands_the_result_back_after_the_grace() {
+    let (h, id) = cut_harness("cut-restart-unresumed", "\"$BIN\" s 'Offerta pronta'", cut_reply("cut-by-restart", "Da Kyiv non si vola: conviene", None));
+    h.tick(cut_end() + 3 * MIN).await;
+    assert!(h.calls().is_empty(), "dentro la finestra si aspetta Topics: {:?}", h.calls());
+    assert_eq!(h.logged("esito_attende_topics"), 1);
+    h.tick(cut_end() + 7 * MIN).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "passata la finestra, un giro al padre con l'esito: {calls:?}");
+    assert!(calls[0].contains(CUT_FINAL), "{}", calls[0]);
+    assert_eq!(h.logged("esito_ripresa_mancata"), 1);
+    assert_eq!(h.state(id).0, "closed");
+    h.tick(cut_end() + 30 * MIN).await;
+    assert_eq!(h.calls().len(), 1, "un solo giro");
     h.done();
 }
 

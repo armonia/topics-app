@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-OUTCOME-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -53,4 +53,11 @@ test("the six-hour stall threshold and the resume-round grace keep their Rust te
   expect(wake).toContain("fn a_message_within_a_minute_of_the_stale_closure_is_not_a_return");
   expect(tick).toContain("STALE_STEP_MS: i64 = 6 * 3_600_000");
   expect(tick).toContain("BACK_GRACE_MS: i64 = 2 * 60_000");
+});
+
+test("the outcome cut by a restart keeps its Rust test and its grace", () => {
+  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
+  const src = readFileSync(join(SRC, "wake.rs"), "utf8");
+  expect(wake).toContain("fn the_21_dec_case_a_restart_cut_that_topics_never_resumes_hands_the_result_back_after_the_grace");
+  expect(src).toContain("RESUME_GRACE_MS: i64 = 6 * 60_000");
 });
