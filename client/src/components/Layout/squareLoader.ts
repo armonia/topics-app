@@ -39,25 +39,37 @@ const RATE_SMALL_CHANGE = 4;
 const RAMP_S = 0.3;
 const RATE_SETTLED = 10;
 
-type Particle = [number, number, number, number];
-type Shape = (t: number, n: number, pixel: boolean, age: number) => Particle[];
+/**
+ * The squares of one shape, x y alpha size each, in a buffer written over at every frame.
+ * NOTHING HERE ALLOCATES once it exists: a loader runs at 60 fps for as long as an agent
+ * works, and shapes built as fresh arrays were a quarter of all the garbage of an idle page.
+ */
+class ShapeBuffer {
+  readonly data = new Float64Array(PARTICLES * STRIDE);
+  length = 0;
+  /** The time the squares were computed for: bodies stepping at the same instant share them. */
+  at = NaN;
 
-const KO_CELLS: Record<number, string[]> = {
-  9: ['....#....', '....#....', '....#....', '....#....', '....#....', '.........', '....#....', '.........', '.........'],
-};
-
-function cells(rows: string[]): Particle[] {
-  const n = rows.length;
-  const out: Particle[] = [];
-  rows.forEach((row, y) => [...row].forEach((c, x) => {
-    if (c === '#') out.push([((x - (n - 1) / 2) / ((n - 1) / 2)) * 0.92, ((y - (n - 1) / 2) / ((n - 1) / 2)) * 0.92, 1, 1]);
-  }));
-  return out;
+  put(x: number, y: number, alpha: number, size: number): void {
+    const b = this.length * STRIDE;
+    this.data[b] = x;
+    this.data[b + 1] = y;
+    this.data[b + 2] = alpha;
+    this.data[b + 3] = size;
+    this.length++;
+  }
 }
 
+/** Writes the squares at time `t` for a grid of `n`. Pure in (t, n), and never more than PARTICLES of them. */
+type Shape = (out: ShapeBuffer, t: number, n: number) => void;
+type Point = readonly [number, number];
+
+/** An exclamation mark on the 9 grid: a bar and a dot. */
+const ERROR_MARK: readonly Point[] = [[4, 0], [4, 1], [4, 2], [4, 3], [4, 4], [4, 6]]
+  .map(([x, y]) => [((x - 4) / 4) * 0.92, ((y - 4) / 4) * 0.92]);
+
 /** A low-resolution sphere: few points, tilted axis, slow turn. */
-function orb(t: number, count: number, beam?: number): Particle[] {
-  const out: Particle[] = [];
+function orb(out: ShapeBuffer, t: number, count: number, beam?: number): void {
   const ct = Math.cos(0.42);
   const st = Math.sin(0.42);
   for (let i = 0; i < count; i++) {
@@ -75,132 +87,106 @@ function orb(t: number, count: number, beam?: number): Particle[] {
       al = 0.14 + 0.86 * lit;
       sz = 0.6 + 0.7 * lit;
     }
-    out.push([x * 0.88, y * 0.88, al, sz]);
+    out.put(x * 0.88, y * 0.88, al, sz);
   }
-  return out;
 }
 
-function ring(n: number, radius: number, alphaAt: (u: number) => number): Particle[] {
-  return Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * TAU;
-    return [Math.cos(a) * radius, Math.sin(a) * radius, alphaAt(i / n), 1] as Particle;
-  });
-}
+/** How much of the width each written line takes. */
+const LINE_LENGTHS = [1, 0.72, 0.92, 0.5];
 
-const SHAPES: Record<LoaderActivity, { hold: number; fn: Shape }> = {
-  rest: {
-    hold: 3.6,
-    fn(t) {
-      const out: Particle[] = [];
-      for (let y = -1; y <= 1; y++) {
-        for (let x = -1; x <= 1; x++) {
-          const i = (y + 1) * 3 + x + 1;
-          out.push([x * 0.3, y * 0.3, 0.28 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(t * (0.9 + i * 0.13) + i * 2.1), 2), 0.95]);
-        }
+/** Geometric tick: two strokes at 45 degrees, equal-step squares, drawn from the bottom left. */
+const TICK: readonly Point[] = [[-0.66, 0.04], [-0.2, 0.5], [0.68, -0.38]];
+const TICK_L1 = Math.hypot(TICK[1][0] - TICK[0][0], TICK[1][1] - TICK[0][1]);
+const TICK_L2 = Math.hypot(TICK[2][0] - TICK[1][0], TICK[2][1] - TICK[1][1]);
+const TICK_STEPS = Math.round((TICK_L1 + TICK_L2) / 0.217);
+
+const SHAPES: Record<LoaderActivity, Shape> = {
+  rest(out, t) {
+    for (let y = -1; y <= 1; y++) {
+      for (let x = -1; x <= 1; x++) {
+        const i = (y + 1) * 3 + x + 1;
+        out.put(x * 0.3, y * 0.3, 0.28 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(t * (0.9 + i * 0.13) + i * 2.1), 2), 0.95);
       }
-      return out;
-    },
+    }
   },
-  think: { hold: 3.2, fn: (t, n) => orb(t, n === 7 ? 14 : 30) },
-  search: { hold: 3.2, fn: (t, n) => orb(t * 0.25, n === 7 ? 16 : 34, Math.sin(t * 2.2) * 0.95) },
-  write: {
-    hold: 3.2,
-    fn(t, n) {
-      const out: Particle[] = [];
-      const rows = n === 7 ? 3 : 4;
-      const w = n;
-      const progress = (t * 5) % (rows * w + 4);
-      const lengths = [1, 0.72, 0.92, 0.5];
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < w * lengths[r]; c++) {
-          const on = r * w + c < progress;
-          out.push([((c - (w - 1) / 2) / ((w - 1) / 2)) * 0.92, (r - (rows - 1) / 2) * (n === 7 ? 0.6 : 0.46), on ? 1 : 0.1, on ? 1 : 0.8]);
-        }
+  think: (out, t, n) => orb(out, t, n === 7 ? 14 : 30),
+  search: (out, t, n) => orb(out, t * 0.25, n === 7 ? 16 : 34, Math.sin(t * 2.2) * 0.95),
+  write(out, t, n) {
+    const rows = n === 7 ? 3 : 4;
+    const progress = (t * 5) % (rows * n + 4);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < n * LINE_LENGTHS[r]; c++) {
+        const on = r * n + c < progress;
+        out.put(((c - (n - 1) / 2) / ((n - 1) / 2)) * 0.92, (r - (rows - 1) / 2) * (n === 7 ? 0.6 : 0.46), on ? 1 : 0.1, on ? 1 : 0.8);
       }
-      return out;
-    },
+    }
   },
-  tool: {
-    hold: 3.2,
-    fn(t, n) {
-      const out: Particle[] = [];
-      const k = n === 7 ? 6 : 9;
-      [[0, 0.95, 0.5], [1.05, 0.95, 0.5], [2.1, 0.95, 0.5]].forEach((q, j) => {
-        for (let i = 0; i < k; i++) {
-          const a = t * (1.5 + j * 0.3) + i * 0.22 + j * 2;
-          const x = Math.cos(a) * q[1];
-          const y = Math.sin(a) * q[2];
-          const c = Math.cos(q[0]);
-          const s = Math.sin(q[0]);
-          out.push([x * c - y * s, x * s + y * c, 1 - i / k, 0.9 - i * 0.05]);
-        }
-      });
-      return out;
-    },
-  },
-  sync: {
-    hold: 3.2,
-    fn(t, n) {
-      const head = (t * 0.55) % 1;
-      return ring(n === 7 ? 12 : 20, 0.86, (u) => {
-        const d = Math.min((u - head + 1) % 1, (u - head + 0.5 + 1) % 1);
-        return Math.max(0.1, 1 - d * 3.4);
-      });
-    },
-  },
-  wait: {
-    hold: 3.2,
-    fn(t, n) {
-      const b = 0.72 + 0.14 * Math.sin(t * 2.2);
-      return ring(n === 7 ? 10 : 16, b, () => 0.55 + 0.45 * Math.sin(t * 2.2));
-    },
-  },
-  done: {
-    hold: 2.4,
-    fn(_t, _n, _pixel, age) {
-      // Geometric tick: two strokes at 45 degrees, equal-step squares, drawn from the bottom left.
-      const P = [[-0.66, 0.04], [-0.2, 0.5], [0.68, -0.38]];
-      const step = 0.217;
-      const l1 = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]);
-      const l2 = Math.hypot(P[2][0] - P[1][0], P[2][1] - P[1][1]);
-      const k = Math.round((l1 + l2) / step);
-      const out: Particle[] = [];
-      for (let i = 0; i <= k; i++) {
-        const d = ((l1 + l2) * i) / k;
-        const on = age * 16 > i ? 1 : 0;
-        const q = d <= l1 ? d / l1 : (d - l1) / l2;
-        const A = d <= l1 ? P[0] : P[1];
-        const B = d <= l1 ? P[1] : P[2];
-        out.push([A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q, on, 1]);
+  tool(out, t, n) {
+    const k = n === 7 ? 6 : 9;
+    for (let j = 0; j < 3; j++) {
+      const c = Math.cos(j * 1.05);
+      const s = Math.sin(j * 1.05);
+      for (let i = 0; i < k; i++) {
+        const a = t * (1.5 + j * 0.3) + i * 0.22 + j * 2;
+        const x = Math.cos(a) * 0.95;
+        const y = Math.sin(a) * 0.5;
+        out.put(x * c - y * s, x * s + y * c, 1 - i / k, 0.9 - i * 0.05);
       }
-      return out;
-    },
+    }
   },
-  error: {
-    hold: 2.2,
-    fn(t, n) {
-      const shake = Math.sin(t * 22) * 0.035 * Math.max(0, 1 - (t % 3) * 2.5);
-      return cells(KO_CELLS[n]).map((p) => [p[0] + shake, p[1], p[2], p[3]] as Particle);
-    },
+  sync(out, t, n) {
+    const head = (t * 0.55) % 1;
+    const count = n === 7 ? 12 : 20;
+    for (let i = 0; i < count; i++) {
+      const u = i / count;
+      const a = u * TAU;
+      const d = Math.min((u - head + 1) % 1, (u - head + 0.5 + 1) % 1);
+      out.put(Math.cos(a) * 0.86, Math.sin(a) * 0.86, Math.max(0.1, 1 - d * 3.4), 1);
+    }
+  },
+  wait(out, t, n) {
+    const radius = 0.72 + 0.14 * Math.sin(t * 2.2);
+    const alpha = 0.55 + 0.45 * Math.sin(t * 2.2);
+    const count = n === 7 ? 10 : 16;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * TAU;
+      out.put(Math.cos(a) * radius, Math.sin(a) * radius, alpha, 1);
+    }
+  },
+  /** Here `t` is the AGE of the shape, not the clock: the tick is drawn once, from its start. */
+  done(out, t) {
+    for (let i = 0; i <= TICK_STEPS; i++) {
+      const d = ((TICK_L1 + TICK_L2) * i) / TICK_STEPS;
+      const first = d <= TICK_L1;
+      const q = first ? d / TICK_L1 : (d - TICK_L1) / TICK_L2;
+      const A = TICK[first ? 0 : 1];
+      const B = TICK[first ? 1 : 2];
+      out.put(A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q, t * 16 > i ? 1 : 0, 1);
+    }
+  },
+  error(out, t) {
+    const shake = Math.sin(t * 22) * 0.035 * Math.max(0, 1 - (t % 3) * 2.5);
+    for (let i = 0; i < ERROR_MARK.length; i++) out.put(ERROR_MARK[i][0] + shake, ERROR_MARK[i][1], 1, 1);
   },
 };
 
-/** Three squares across, on every whole cell of the small body. */
-const THREE = [-1, 0, 1];
-
-function threeByThree(sizeAt: (x: number, y: number, i: number) => number): Particle[] {
-  return THREE.flatMap((y, r) => THREE.map((x, c) => [x, y, 1, sizeAt(x, y, r * 3 + c)] as Particle));
-}
+/** The place of square `i` of three by three, on every whole cell of the small body. */
+const cellX = (i: number): number => (i % 3) - 1;
+const cellY = (i: number): number => Math.floor(i / 3) - 1;
 
 /** A line of touching squares: at small sizes they merge into one clean stroke. */
-function stroke(points: number[][], count: number, size: number): Particle[] {
-  return Array.from({ length: count }, (_, i) => {
+function stroke(out: ShapeBuffer, points: readonly Point[], count: number, size: number, dx: number): void {
+  for (let i = 0; i < count; i++) {
     const u = (i / (count - 1)) * (points.length - 1);
     const k = Math.min(points.length - 2, Math.floor(u));
     const q = u - k;
-    return [points[k][0] + (points[k + 1][0] - points[k][0]) * q, points[k][1] + (points[k + 1][1] - points[k][1]) * q, 1, size] as Particle;
-  });
+    out.put(points[k][0] + (points[k + 1][0] - points[k][0]) * q + dx, points[k][1] + (points[k + 1][1] - points[k][1]) * q, 1, size);
+  }
 }
+
+const SMALL_TICK: readonly Point[] = [[-1, 0.02], [-0.32, 0.72], [1, -0.72]];
+const SMALL_BAR: readonly Point[] = [[0, -1], [0, 0.32]];
+const CORNERS: readonly Point[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 
 /**
  * THE SHAPES UP TO 16PX. At that size a dozen squares cannot exist: there is no room, they blur into
@@ -208,37 +194,78 @@ function stroke(points: number[][], count: number, size: number): Particle[] {
  * A 20px body keeps the fine shapes and borrows only the two signs, drawn as a thicker, denser stroke.
  */
 const SMALL_SHAPES: Record<LoaderActivity, Shape> = {
-  rest: (t) => threeByThree((_x, _y, i) => 0.6 + 0.4 * Math.sin(t * (0.9 + i * 0.13) + i * 2.1) ** 2),
-  think: (t) => Array.from({ length: 4 }, (_, i) => {
-    const a = t * 1.5 + (i * TAU) / 4;
-    return [Math.cos(a) * 0.86, Math.sin(a) * 0.86, 1, 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(a))] as Particle;
-  }),
-  search: (t) => {
+  rest(out, t) {
+    for (let i = 0; i < 9; i++) out.put(cellX(i), cellY(i), 1, 0.6 + 0.4 * Math.sin(t * (0.9 + i * 0.13) + i * 2.1) ** 2);
+  },
+  think(out, t) {
+    for (let i = 0; i < 4; i++) {
+      const a = t * 1.5 + (i * TAU) / 4;
+      out.put(Math.cos(a) * 0.86, Math.sin(a) * 0.86, 1, 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(a)));
+    }
+  },
+  search(out, t) {
     const beam = Math.sin(t * 2.2) * 1.15;
-    return threeByThree((x) => 0.4 + 0.6 * Math.max(0, 1 - Math.abs(x - beam) * 1.3));
+    for (let i = 0; i < 9; i++) out.put(cellX(i), cellY(i), 1, 0.4 + 0.6 * Math.max(0, 1 - Math.abs(cellX(i) - beam) * 1.3));
   },
-  write: (t) => {
+  write(out, t) {
     const progress = (t * 3.2) % 11;
-    return threeByThree((_x, _y, i) => (i < progress ? 1 : 0.4)).slice(0, 8);
+    for (let i = 0; i < 8; i++) out.put(cellX(i), cellY(i), 1, i < progress ? 1 : 0.4);
   },
-  tool: (t) => Array.from({ length: 3 }, (_, i) => {
-    const a = t * 3.6 - i * 1.05;
-    return [Math.cos(a) * 0.92, Math.sin(a) * 0.92, 1, 1 - i * 0.28] as Particle;
-  }),
-  sync: (t) => [0, 1].map((i) => {
-    const a = t * 2.6 + i * Math.PI;
-    return [Math.cos(a) * 0.9, Math.sin(a) * 0.9, 1, 1] as Particle;
-  }),
-  wait: (t) => {
+  tool(out, t) {
+    for (let i = 0; i < 3; i++) {
+      const a = t * 3.6 - i * 1.05;
+      out.put(Math.cos(a) * 0.92, Math.sin(a) * 0.92, 1, 1 - i * 0.28);
+    }
+  },
+  sync(out, t) {
+    for (let i = 0; i < 2; i++) {
+      const a = t * 2.6 + i * Math.PI;
+      out.put(Math.cos(a) * 0.9, Math.sin(a) * 0.9, 1, 1);
+    }
+  },
+  wait(out, t) {
     const b = 0.5 + 0.5 * Math.sin(t * 2.2);
-    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x * (0.62 + 0.3 * b), y * (0.62 + 0.3 * b), 1, 0.8 + 0.2 * b] as Particle);
+    for (let i = 0; i < 4; i++) out.put(CORNERS[i][0] * (0.62 + 0.3 * b), CORNERS[i][1] * (0.62 + 0.3 * b), 1, 0.8 + 0.2 * b);
   },
-  done: (_t, n) => stroke([[-1, 0.02], [-0.32, 0.72], [1, -0.72]], n === 7 ? 16 : 9, n === 7 ? 1.1 : 0.62),
-  error: (t, n) => {
+  done: (out, _t, n) => stroke(out, SMALL_TICK, n === 7 ? 16 : 9, n === 7 ? 1.1 : 0.62, 0),
+  error(out, t, n) {
     const shake = Math.sin(t * 22) * 0.05 * Math.max(0, 1 - (t % 3) * 2.5);
-    return [...stroke([[0, -1], [0, 0.32]], n === 7 ? 8 : 4, n === 7 ? 1.1 : 0.62), [0, 1, 1, n === 7 ? 1.2 : 0.66]].map((p) => [p[0] + shake, p[1], p[2], p[3]] as Particle);
+    stroke(out, SMALL_BAR, n === 7 ? 8 : 4, n === 7 ? 1.1 : 0.62, shake);
+    out.put(shake, 1, 1, n === 7 ? 1.2 : 0.66);
   },
 };
+
+/** The ways a body draws its shapes: 16px and 20px share neither shapes nor grid, a hollow body pushes them out. */
+type BodyKind = 'tiny' | 'pixel' | 'hollow' | 'large';
+
+/** One buffer per kind and shape, made the first time it is played and shared by every body of that kind. */
+const BUFFERS: Record<BodyKind, Partial<Record<LoaderActivity, ShapeBuffer>>> = { tiny: {}, pixel: {}, hollow: {}, large: {} };
+
+/** The squares of a shape at `t`. The buffer is overwritten by the next call for another `t`: read it at once. */
+export function shapeAt(kind: BodyKind, activity: LoaderActivity, t: number): ShapeBuffer {
+  const out = (BUFFERS[kind][activity] ??= new ShapeBuffer());
+  if (out.at === t) return out;
+  out.at = t;
+  out.length = 0;
+  const small = kind === 'tiny' || (kind !== 'large' && (activity === 'done' || activity === 'error'));
+  (small ? SMALL_SHAPES : SHAPES)[activity](out, t, kind === 'tiny' ? 3 : kind === 'large' ? 9 : 7);
+  if (kind === 'hollow') pushToBorder(out);
+  return out;
+}
+
+/** Push every point out onto the border of the square, so none lands in the centre. */
+function pushToBorder(out: ShapeBuffer): void {
+  const d = out.data;
+  for (let b = 0; b < out.length * STRIDE; b += STRIDE) {
+    const m = Math.max(Math.abs(d[b]), Math.abs(d[b + 1]));
+    if (m < 1e-3) {
+      d[b] = d[b + 1] = d[b + 3] = 0;
+    } else {
+      d[b] = (d[b] / m) * 0.92;
+      d[b + 1] = (d[b + 1] / m) * 0.92;
+    }
+  }
+}
 
 /** The minimal canvas surface the body draws on, so a test can count calls. */
 export interface LoaderContext {
@@ -281,68 +308,55 @@ export class LoaderBody {
     this.pixel = size <= 20;
     this.grid = this.pixel ? 7 : 9;
     this.tiny = size <= 16;
-    this.hollow = !!opts.hollow && this.pixel && !this.tiny;
+    this.kind = this.tiny ? 'tiny' : !this.pixel ? 'large' : opts.hollow ? 'hollow' : 'pixel';
     // A new body grows out of its centre: full ink, no size.
     for (let j = 0; j < PARTICLES; j++) this.pos[j * STRIDE + 2] = 1;
   }
 
-  /** Particles sit on the border of the grid, the centre stays free (the tab number sits there). */
-  private readonly hollow: boolean;
+  /** `hollow`: particles sit on the border of the grid, the centre stays free (the tab number sits there). */
+  private readonly kind: BodyKind;
 
   get minFrameMs(): number {
     // The cap saves work on a settled body; a change of shape gets every frame, that is what makes it fluid.
     return this.size < SMALL_PX && this.settled >= 1 ? SMALL_FRAME_MS : 0;
   }
 
-  private target(activity: LoaderActivity, t: number, cache?: Map<string, Particle[]>): Particle[] {
-    const sign = activity === 'done' || activity === 'error';
-    const shape = this.tiny || (this.pixel && sign) ? SMALL_SHAPES[activity] : SHAPES[activity].fn;
-    let raw: Particle[];
-    if (activity === 'done' && !this.pixel) {
-      raw = shape(t, this.grid, this.pixel, Math.max(0, t - this.since));
-    } else {
-      // The tiny flag is part of the key: 16px and 20px bodies share a grid but not their shapes.
-      const key = `${activity}|${this.grid}|${this.pixel}|${this.tiny}`;
-      raw = cache?.get(key) ?? shape(t, this.tiny ? 3 : this.grid, this.pixel, 0);
-      cache?.set(key, raw);
-    }
-    raw = raw.length > PARTICLES ? raw.slice(0, PARTICLES) : raw;
-    if (!this.hollow) return raw;
-    // Push every point out onto the border of the square, so none lands in the centre.
-    return raw.map((p) => {
-      const m = Math.max(Math.abs(p[0]), Math.abs(p[1]));
-      if (m < 1e-3) return [0, 0, p[2], 0] as Particle;
-      return [(p[0] / m) * 0.92, (p[1] / m) * 0.92, p[2], p[3]] as Particle;
-    });
+  private target(activity: LoaderActivity, t: number): ShapeBuffer {
+    // The large tick is drawn from its start: it plays on its own age.
+    const own = activity === 'done' && !this.pixel;
+    return shapeAt(this.kind, activity, own ? Math.max(0, t - this.since) : t);
   }
 
   /** Each point of a new shape takes the nearest free square: no crossings, the shape never flips. */
-  private assign(raw: Particle[]): void {
+  private assign(raw: ShapeBuffer): void {
+    const goal = raw.data;
     const free = new Set<number>();
     for (let j = 0; j < PARTICLES; j++) free.add(j);
     this.mapping.fill(-1);
-    raw.forEach((g, i) => {
+    for (let i = 0; i < raw.length; i++) {
+      const g = i * STRIDE;
       let best = -1;
       let bd = 1e9;
       free.forEach((j) => {
         const b = j * STRIDE;
-        const d = (this.pos[b] - g[0]) ** 2 + (this.pos[b + 1] - g[1]) ** 2 + (this.pos[b + 3] < 0.05 ? 0.5 : 0);
+        const d = (this.pos[b] - goal[g]) ** 2 + (this.pos[b + 1] - goal[g + 1]) ** 2 + (this.pos[b + 3] < 0.05 ? 0.5 : 0);
         // A tie (a symmetric shape) goes to the first square: a last-bit difference in the
         // platform's sin/cos must not pick another one, or the tray's frames differ by machine.
         if (d < bd - TIE) { bd = d; best = j; }
       });
       free.delete(best);
       this.mapping[best] = i;
-    });
+    }
     // The squares left over never fade: each one shrinks away into its nearest neighbour.
     free.forEach((j) => {
       const b = j * STRIDE;
       let near = 0;
       let nd = 1e9;
-      raw.forEach((g, i) => {
-        const d = (this.pos[b] - g[0]) ** 2 + (this.pos[b + 1] - g[1]) ** 2;
+      for (let i = 0; i < raw.length; i++) {
+        const g = i * STRIDE;
+        const d = (this.pos[b] - goal[g]) ** 2 + (this.pos[b + 1] - goal[g + 1]) ** 2;
         if (d < nd - TIE) { nd = d; near = i; }
-      });
+      }
       this.mapping[j] = -1 - near;
     });
     this.mapLen = raw.length;
@@ -353,7 +367,7 @@ export class LoaderBody {
     return this.activity;
   }
 
-  step(activity: LoaderActivity, t: number, dt: number, cache?: Map<string, Particle[]>): void {
+  step(activity: LoaderActivity, t: number, dt: number): void {
     // A change never cuts a change short: the next shape waits until the current one has settled.
     // Actions can arrive every 700 ms (and a rollup of several agents faster still), the change
     // takes SETTLE_S: cut short, each one restarted from standing and the body never reached a shape.
@@ -372,7 +386,7 @@ export class LoaderBody {
       this.mapLen = -1;
     }
     activity = this.activity ?? activity;
-    const raw = this.target(activity, t, cache);
+    const raw = this.target(activity, t);
     if (this.mapLen !== raw.length) this.assign(raw);
     const age = t - this.since;
     this.settled = Math.min(1, age / SETTLE_S);
@@ -384,9 +398,9 @@ export class LoaderBody {
       const b = j * STRIDE;
       const i = this.mapping[j];
       const leaving = i < 0;
-      const g = raw[leaving ? -1 - i : i];
+      const g = (leaving ? -1 - i : i) * STRIDE;
       for (let k = 0; k < STRIDE; k++) {
-        const goal = !g || (leaving && k === 2) ? this.pos[b + k] : leaving && k === 3 ? 0 : g[k];
+        const goal = leaving && k === 2 ? this.pos[b + k] : leaving && k === 3 ? 0 : raw.data[g + k];
         this.pos[b + k] += (goal - this.pos[b + k]) * (k === 2 ? alphaRate : posRate);
       }
     }
@@ -455,31 +469,35 @@ export function createLoaderClock(env: ClockEnv) {
   const clients = new Set<ClockClient>();
   const stats: ClockStats = { frames: 0, draws: 0 };
   let id = 0;
-  let last = 0;
+  /** The frame being played. Fields and not arguments, so `play` is one function for the life of the clock. */
+  const now = { ms: 0, t: 0, dt: 0 };
+
+  const play = (cl: ClockClient): void => {
+    const b = cl.body;
+    const since = now.ms - b.lastStep;
+    if (b.minFrameMs && b.lastStep >= 0 && since < b.minFrameMs - 2) return;
+    const own = b.lastStep >= 0 ? Math.min(0.05, since / 1000) : now.dt;
+    b.lastStep = now.ms;
+    b.step(cl.activity(), now.t, own);
+    b.draw(cl.color());
+    stats.draws++;
+  };
 
   const loop = (ms: number): void => {
     id = 0;
     if (clients.size === 0 || env.hidden()) return;
     const t = ms / 1000;
-    const dt = Math.min(0.05, t - last || 0.016);
-    last = t;
+    now.dt = Math.min(0.05, t - now.t || 0.016);
+    now.t = t;
+    now.ms = ms;
     stats.frames++;
-    const cache = new Map<string, Particle[]>();
-    clients.forEach((cl) => {
-      const b = cl.body;
-      if (b.minFrameMs && b.lastStep >= 0 && ms - b.lastStep < b.minFrameMs - 2) return;
-      const own = b.lastStep >= 0 ? Math.min(0.05, (ms - b.lastStep) / 1000) : dt;
-      b.lastStep = ms;
-      b.step(cl.activity(), t, own, cache);
-      b.draw(cl.color());
-      stats.draws++;
-    });
+    clients.forEach(play);
     id = env.raf(loop);
   };
 
   const wake = (): void => {
     if (id || clients.size === 0 || env.hidden()) return;
-    last = 0;
+    now.t = 0;
     id = env.raf(loop);
   };
 
