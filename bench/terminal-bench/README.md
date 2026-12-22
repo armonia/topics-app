@@ -24,7 +24,10 @@ proxy ceiling is 1800 s, the output cap is optional and the model is
 ## Unattended run
 
 `run-pilot.sh` runs on the node under a transient systemd unit that starts
-Docker and the relay, and stops Docker when the run ends. On the machine that
+Docker and the relay, and stops Docker when the run ends. Where the node's
+firewall drops inbound TCP from containers, the relay is a container with a port
+published on the docker bridge address, forwarding through a unix socket to the
+tunnel: no firewall rule is touched. On the machine that
 holds the plan login, `keeper.sh` (a launchd job) keeps the reverse ssh tunnel
 up, pushes the plan usage of the serving accounts to the node every minute, and
 removes itself when the unit is gone. Usage that cannot be read, or older than
