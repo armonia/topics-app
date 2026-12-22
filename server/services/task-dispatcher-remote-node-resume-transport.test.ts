@@ -14,7 +14,7 @@
  *
  * @covers KANBAN-137
  */
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { report, harness, flush, dispatch } from "./task-dispatcher-remote-node-test-support";
 import { createNodeDeliveryMeter } from "./node-delivery-meter";
 
@@ -143,16 +143,64 @@ describe("ripristino al boot: una consegna di nodo a metà misura riprende il tr
 });
 
 /**
+ * A virtual clock for the timers armed with exactly `ceilingMs`; every other timer stays real. They fire only
+ * when the test advances the clock, and each one counts from the moment the product armed it.
+ */
+function manualCeilingClock(ceilingMs: number) {
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const pending = new Map<object, { due: number; fire: () => void }>();
+  let now = 0;
+  let armed = 0;
+  globalThis.setTimeout = ((fire: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== ceilingMs) return realSetTimeout(fire, ms, ...args);
+    const handle = {};
+    pending.set(handle, { due: now + ms, fire });
+    armed += 1;
+    return handle;
+  }) as unknown as typeof setTimeout;
+  globalThis.clearTimeout = ((handle: ReturnType<typeof setTimeout>) => {
+    if (!pending.delete(handle as unknown as object)) realClearTimeout(handle);
+  }) as typeof clearTimeout;
+  return {
+    /** How many ceilings the product has armed so far: zero would make the whole case vacuous. */
+    armed: () => armed,
+    advance(ms: number) {
+      now += ms;
+      for (const [handle, timer] of [...pending]) {
+        if (timer.due <= now && pending.delete(handle)) timer.fire();
+      }
+    },
+    restore() {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    },
+  };
+}
+
+/** Lets every queued continuation run, without waiting on the wall clock. */
+async function settle() {
+  for (let i = 0; i < 20; i++) {
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    await flush(60);
+  }
+}
+
+/**
  * The cause found on 18/12: the boot resumed 20+ landings at once, the meter measures three at a time
  * (`maxParallel`), and the 90 minute ceiling started before the slot. The ones queued behind the first
  * three spent their ceiling waiting and went to review unmeasured. Here: four landings resumed at one
- * boot, the real meter at three slots, a short ceiling. The fourth waits longer than the ceiling for its
- * slot, and must still be measured before it enters review.
+ * boot, the real meter at three slots, a ceiling the test expires by hand. The fourth waits longer than the
+ * ceiling for its slot, and must still be measured before it enters review. No wall clock: on a loaded runner
+ * a short real ceiling expired during the measure itself (merge group run, load 79 on 16 cores).
  */
 describe("ripristino al boot: quattro consegne riprese insieme, meter a tre slot", () => {
   const CARDS = ["card-a", "card-b", "card-c", "card-d"];
-  const CEILING_MS = 300;
-  const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+  // An odd value, so that the manual clock catches this ceiling and nothing else.
+  const CEILING_MS = 90 * 60_000 + 1;
+  let clock: ReturnType<typeof manualCeilingClock>;
+  beforeEach(() => { clock = manualCeilingClock(CEILING_MS); });
+  afterEach(() => { clock.restore(); });
 
   function setup() {
     const onOrigin = new Set<string>();
@@ -219,25 +267,27 @@ describe("ripristino al boot: quattro consegne riprese insieme, meter a tre slot
     s.mode.measure = "meter";
     const afterRestart = s.h.restart();
     await afterRestart.reconcile({ reason: "boot" });
-    await flush(60);
-    await sleep(20);
+    await settle();
 
     // Every branch is on origin with its pull request; three measures hold the slots, one waits.
     expect(s.onOrigin.size).toBe(CARDS.length);
     expect(s.pullRequests).toHaveLength(CARDS.length);
     expect(s.ci.size).toBe(3);
     const queued = CARDS.find((id) => !s.ci.has(id))!;
+    expect(clock.armed()).toBe(3); // the queued one has no ceiling running yet
 
     // The queue lasts past the ceiling: the first three finish just before theirs.
-    await sleep(CEILING_MS * 0.7);
+    clock.advance(CEILING_MS * 0.7);
     for (const id of [...s.ci.keys()]) s.ci.get(id)!();
-    await sleep(CEILING_MS * 0.7);
+    await settle();
+    clock.advance(CEILING_MS * 0.7);
+    await settle();
     // Waited for its slot longer than the ceiling, measured since a short while: still being measured.
     expect(s.ci.has(queued)).toBe(true);
     expect(s.h.svc.get(queued)!.task.status).toBe("in_progress");
+    expect(clock.armed()).toBe(CARDS.length);
     s.ci.get(queued)!();
-    await sleep(20);
-    await flush(60);
+    await settle();
 
     expect([...s.measured].sort()).toEqual([...CARDS].sort());
     expect(s.ceilingLogs).toEqual([]);
