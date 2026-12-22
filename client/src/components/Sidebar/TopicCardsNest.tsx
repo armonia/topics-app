@@ -105,7 +105,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             data-phase={phase}
             title={c.text}
             className="nested-card-row flex min-w-0"
-            style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + var(--row-px, 8px) + ${depth * SIDEBAR_INDENT_STEP - 2 * BUTTON_PAD}px)` }}
+            style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + var(--row-px, ${BUTTON_PAD}px) + ${depth * SIDEBAR_INDENT_STEP - 2 * BUTTON_PAD}px)` }}
           >
             <Button variant="ghost" size="sm" onClick={() => openCardWithChat(c.id, topicId)} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
               <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
