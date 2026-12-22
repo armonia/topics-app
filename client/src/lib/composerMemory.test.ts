@@ -118,6 +118,19 @@ describe('seedEffort', () => {
     expect(seedEffort({ topicId: 't2', store: fakeStore({ 'effort:last': 'low' }) })).toBeNull();
   });
 
+  it('rimettere il default cancella la memoria', () => {
+    const store = fakeStore({ 'effort:last': 'low' });
+    rememberEffort(store, null);
+    expect(seedEffort({ topicId: 'draft:n', store })).toBeNull();
+  });
+});
+
+describe('seedAutonomy', () => {
+  it('il valore del topic vince', () => {
+    const store = fakeStore({ 'autonomy:last': 'ask' });
+    expect(seedAutonomy({ topicId: 't1', topicAutonomy: 'yolo', store })).toBe('yolo');
+  });
+
   it('la bozza riprende la sua, non l\'ultima usata', () => {
     const own = fakeStore({ [autonomyKey('draft:a')]: 'ask', 'autonomy:last': 'yolo' });
     expect(seedAutonomy({ topicId: 'draft:a', store: own })).toBe('ask');
@@ -127,7 +140,6 @@ describe('seedEffort', () => {
   it('una chat reale senza autonomia non eredita', () => {
     expect(seedAutonomy({ topicId: 't2', store: fakeStore({ 'autonomy:last': 'yolo' }) })).toBeNull();
   });
-
 });
 
 describe('sameSelection', () => {
