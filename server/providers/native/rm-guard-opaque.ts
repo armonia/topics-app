@@ -51,6 +51,20 @@ export function testWords(expression: TestExpression): Word[] {
   return out;
 }
 
+/**
+ * The `<(…)` or `>(…)` the parser left as plain text at the end of a word
+ * (`1<(cmd)`, `{fd}<(cmd)`, `"1"<(cmd)`), as shell code to read again, or null.
+ * bash runs it, so it is judged as the substitution it is.
+ */
+export function strandedSubstitution(word: Word): string | null {
+  if (assignsArray(word.text)) return null;
+  const covered = (word.parts ?? []).map((p) => p.text).join("");
+  if (!word.text.startsWith(covered)) return null;
+  const rest = word.text.slice(covered.length);
+  const at = rest.search(/(?<!\\)[<>]\(/);
+  return at < 0 ? null : `: ${rest.slice(at)}`;
+}
+
 /** `x=(…)` or `x+=(…)` written plainly: a word that assigns an array. */
 export function assignsArray(text: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*\+?=\(/.test(text) && text.endsWith(")");
