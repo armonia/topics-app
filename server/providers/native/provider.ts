@@ -234,7 +234,19 @@ const NO_WORKSPACE_NOTE =
  *
  * Re-read on every turn, like effort and model: a language change applies
  * from the next message.
+ *
+ * THE WORKING RULES: a chat with a project runs commands on real files, and the
+ * prompt said nothing about how. In the 22/12 pilot a first command opened a
+ * database before anyone had looked at it and the engine lost the file
+ * (bench/terminal-bench/README.md).
  */
+const WORKING_RULES = [
+  "How to work with files and commands:",
+  "- Look at what a command will delete or overwrite before running it. A program that opens a file can rewrite it, even to only read it: when you could not recreate the file, inspect its bytes or work on a copy first.",
+  "- When a result can be checked by running something, check it before you state it, installing what is missing if the machine allows it.",
+  "- Report outcomes as they are: a failed step or a skipped check is said, with its output.",
+].join("\n");
+
 export function nativeSystemPrompt(args: {
   base?: string;
   /** The chat has a project: no note about missing tools. */
@@ -247,7 +259,8 @@ export function nativeSystemPrompt(args: {
 }): string {
   const note = args.workspace || args.globalOrchestrator ? undefined : NO_WORKSPACE_NOTE;
   const policy = args.delegate && args.workspace && !args.globalOrchestrator ? delegationPolicy() : undefined;
-  return [args.base, note, policy, args.language ?? languageDirective()].filter(Boolean).join("\n\n");
+  const rules = args.workspace && !args.globalOrchestrator ? WORKING_RULES : undefined;
+  return [args.base, note, rules, policy, args.language ?? languageDirective()].filter(Boolean).join("\n\n");
 }
 
 interface NativeSession {
