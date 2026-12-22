@@ -10,16 +10,6 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Chat/MessageMetaFooter.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
     "component": "client/src/components/Chat/TaskWorkAccordion.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -60,16 +50,6 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Chat/MessageBubble.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
     "component": "client/src/components/Chat/MessageList.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -98,5 +78,35 @@
       "3440": "proof.svg"
     },
     "reference": "The strip already existed; now its summary names the branch and the base and gains three actions. Diagram in proof.svg (browser unavailable on the delivery machine)."
+  },
+  {
+    "component": "client/src/components/Chat/MessageBubble.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageMetaFooter.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/StreamTokenRateIndicator.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
   }
 ]
