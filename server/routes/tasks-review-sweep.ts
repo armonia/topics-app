@@ -208,7 +208,7 @@ export function createReviewSweep(deps: ReviewSweepDeps) {
     console.warn(`[review-sweep] ${t.id.slice(0, 8)}: verde ma la PR è in conflitto con main, torna all'agente`);
     return deps.bounceWithReason(t.projectId, t.id,
       `La pull request di \`${t.deliveryBranch}\` è in conflitto con main: così non può atterrare. ` +
-      "Porta main nel tuo ramo (`git fetch origin main && git merge origin/main`), risolvi, committa e rimetti in review.");
+      "Rifai la base del ramo (`git fetch origin main && git rebase origin/main`, mai un merge di main nel ramo), risolvi durante la rebase, `git rebase --continue` e rimetti in review.");
   }
 
   /** A free slot is available for one more remeasure, within `maxConcurrent`. */

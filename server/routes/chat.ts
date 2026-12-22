@@ -45,6 +45,7 @@ import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
 import { attendedBySteer, chatTurnOrigin, isMachineBody, isPersonSender, steeredMark } from "../lib/chat-turn-origin";
+import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
@@ -950,6 +951,12 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           console.log(`[HTTP] POST /api/chat 202 — ${origin.kind === "automation" ? origin.source : "turn"} held on ${sessionKey}: the project is paused`);
           return json({ held: true, code: "project_paused", projectId }, 202);
         }
+      }
+
+      // QUIET MODE: a copy of a real DB reaches no provider, so no turn starts, whoever wrote (a click on an open-question answer included).
+      if (!adottaTurnoVivo && quietSkip("chat turns")) {
+        console.log(`[HTTP] POST /api/chat 202 — turn not started on ${sessionKey}: quiet mode`);
+        return json({ held: true, code: "quiet" }, 202);
       }
 
       // SAVING PHASE: a message the app's composer sent from a chat of a non-work project asks first.
