@@ -11,7 +11,7 @@ import { useT } from '../../hooks/useT';
 import { useTokenText } from '../../hooks/useTokenText';
 import { topicsApi } from '../../lib/api';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { BTN } from '../Agents/AgentConfigPieces';
+import { Button } from '../../ui/primitives/Button';
 import { HarnessLayer } from './HarnessLayer';
 import { openSystemPlace, type SystemSection } from './systemNav';
 
@@ -35,7 +35,7 @@ export function ChatHarness({ chatId, onAgents }: { chatId: string; onAgents: ()
   }, [reload]);
 
   const link = (label: string, section: SystemSection) => (
-    <button type="button" onClick={() => openSystemPlace(section)} className="underline hover:text-primary">{label}</button>
+    <Button variant="ghost" size="sm" onClick={() => openSystemPlace(section)}>{label}</Button>
   );
   const where: Record<ContextLayer, ReactNode> = {
     base: tr('system.harness.where.base'),
@@ -48,10 +48,9 @@ export function ChatHarness({ chatId, onAgents }: { chatId: string; onAgents: ()
 
   return (
     <section data-testid="chat-harness" className="max-w-3xl space-y-4">
-      <button type="button" data-testid="chat-harness-back" onClick={onAgents} className={`${BTN} inline-flex items-center gap-1.5`}>
-        <ArrowLeft size={13} aria-hidden="true" />
+      <Button variant="outline" size="compact" icon={ArrowLeft} testId="chat-harness-back" onClick={onAgents}>
         {tr('system.harness.chat.back')}
-      </button>
+      </Button>
       <h2 data-testid="chat-harness-title" className="break-words text-body font-semibold text-app-text">{tr('system.harness.chat.title', { name: name ?? '…' })}</h2>
       <p className="text-prose text-app-text-secondary">{tr('system.harness.chat.intro')}</p>
       {error && !layers && <p role="alert" className={`text-prose ${DANGER_TEXT}`}>{tr('system.harness.chat.failed')}</p>}

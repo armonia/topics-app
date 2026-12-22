@@ -8,8 +8,10 @@
  * pictures are theirs.
  *
  * The pictures (inspector, Harness of the chat, Harness of the agents, the
- * agent page) are written under the test's output folder, which is what the CI
- * uploads as e2e screens, and attached to the report.
+ * agent page) are attached to the report and written under
+ * `test-results/visual-proof/`, the folder the CI uploads for the design-system
+ * gate (openspec/changes/context-layers/visual-proof.json): its four widths,
+ * plus the 390 px phone.
  *
  * @covers CTX-LAYERS-01, CTX-LAYERS-02
  */
@@ -85,7 +87,7 @@ async function weights(page: Page, prefix: string): Promise<Record<ContextLayer,
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
-  const path = info.outputPath(`${name}.png`);
+  const path = `test-results/visual-proof/context-layers-${name}.png`;
   await page.screenshot({ path, animations: "disabled" });
   await info.attach(name, { path, contentType: "image/png" });
 }
@@ -97,7 +99,11 @@ async function openInspector(page: Page) {
 
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+const SIZES = [
+  { width: 375, height: 812 }, { width: 390, height: 844 }, { width: 768, height: 1024 },
+  { width: 1440, height: 900 }, { width: 3440, height: 1440 },
+];
+for (const size of SIZES) {
   test(`the inspector and Harness weigh a chat the same at ${size.width}px`, async ({ page }, info) => {
     test.info().annotations.push({ type: "spec", description: "CTX-LAYERS-01" });
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -117,6 +123,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await expect(inspector.locator('[data-testid^="context-section-"]').nth(i)).toHaveAttribute("aria-label", name);
     }
     await expect(page.getByTestId("context-layer-turn")).toContainText("cresce a ogni turno");
+    // An empty chat keeps the composer mid-page: the header must still be on screen.
+    await expect(page.getByTestId("context-open-harness")).toBeInViewport({ ratio: 1 });
     await shot(page, info, `inspector-${size.width}`);
 
     await page.getByTestId("context-open-harness").click();

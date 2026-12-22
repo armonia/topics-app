@@ -16,6 +16,7 @@ import { ContextSourceRow } from './ContextSourceRow';
 import { canSwitch, PROMPT_SOURCE } from './contextSourceView';
 import { ContextEnvelopeView } from './ContextEnvelopeView';
 import { SessionEnvironmentPanel } from './SessionEnvironmentPanel';
+import { Button } from '../../ui/primitives/Button';
 import { useToast } from '../Shared/Toast';
 import { Spinner } from '../Shared/Spinner';
 import { errMessage } from '../../lib/errMessage';
@@ -188,25 +189,22 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
         {/* «Compatta ora» sta in testa e non sepolta a metà. Prima l'unico modo di chiederla era il
             bottone dentro l'avviso di soglia, che compariva solo sopra soglia:
             proprio quando serve pianificare non c'era. */}
-        <button
-          type="button"
-          data-testid="context-open-harness"
-          onClick={() => { onClose(); openChatHarness(topic.id); }}
-          className="px-2 py-1 text-mini rounded-md border border-app-border-light text-app-text-secondary hover:text-app-text hover:bg-app-hover transition-colors inline-flex items-center gap-1.5"
+        <Button
+          variant="outline" size="compact" icon={SquareArrowOutUpRight} testId="context-open-harness"
+          // One frame later, on purpose: closing gives the focus back to the ring,
+          // and a focus inside the chat's pane brings that pane to the front.
+          // Opened in the same click, System was covered again by the chat.
+          onClick={() => { onClose(); requestAnimationFrame(() => openChatHarness(topic.id)); }}
         >
-          <SquareArrowOutUpRight size={12} aria-hidden="true" />
           {tr('system.harness.openHere')}
-        </button>
+        </Button>
         {onCompact && (
-          <button
-            type="button"
+          <Button
+            variant="outline" size="compact" icon={ChevronsDownUp} title={tr('ctxInspector.compact')}
             onClick={() => { onCompact(); onClose(); }}
-            className="px-2 py-1 text-mini rounded-md border border-app-border-light text-app-text-secondary hover:text-app-text hover:bg-app-hover transition-colors inline-flex items-center gap-1.5"
-            title={tr('ctxInspector.compact')}
           >
-            <ChevronsDownUp size={12} />
             {tr('ctxInspector.compactAction')}
-          </button>
+          </Button>
         )}
         <button
           onClick={onClose}

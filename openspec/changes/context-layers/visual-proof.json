@@ -1,0 +1,72 @@
+[
+  {
+    "component": "client/src/components/Agents/AgentConfigure.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Received context listed five layers with names of its own; now it lists the three of Harness, with the files under each. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  },
+  {
+    "component": "client/src/components/Context/ContextBudgetBar.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "The legend named raw categories (Memory, Template); now the layers of Harness, with its token format. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  },
+  {
+    "component": "client/src/components/Context/ContextInspector.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "The sections were memory, prompt, rules, templates, files and pinned; now the six layers of Harness with their totals, and a button that opens Harness on this chat. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  },
+  {
+    "component": "client/src/components/System/ChatHarness.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "New view: the six layers of Harness for one chat. Its reference is the agents view of the same page. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  },
+  {
+    "component": "client/src/components/System/HarnessLayer.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "The layer card of SystemHarness moved to its own file, same look. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  },
+  {
+    "component": "client/src/components/System/SystemPane.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Same page and sections; Harness can now be opened on one chat. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  },
+  {
+    "component": "client/src/components/Chat/ChatInput.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Only the place of the context panel changes: in an empty chat, with the composer mid-page, it ran past the top of the window with its header; now its height stops at the space it opens in. Diagram in proof.svg (no browser on the delivery machine); the real shots at these four widths come from tests/e2e/context-layers.spec.ts, in the CI artifact under visual-proof/."
+  }
+]
