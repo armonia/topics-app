@@ -38,7 +38,9 @@
  * first test is red (the hint's 38%, the missing dot on studio-x); with the
  * brake drawn before the agents again (ProjectHub.tsx `ProjectHubMark`), the
  * acme-shop check of the first test is red; with the restart time printed
- * without its day (`restartParts`), the studio-x tooltip check is red.
+ * without its day (`restartParts`), the studio-x tooltip check is red; with
+ * the long row renamed on the browser's GET alone, the pushed frame brings the
+ * real names back and the short-row case is red.
  *
  * Video on: the recording is the proof. Screenshots of the built surface go to
  * the test's output (`vero-riga-progetto-hub-*.png`, allow-italian: file names the docs expect),
@@ -52,7 +54,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { createTopic, deleteTopic } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { seedScene, type Scene } from "./helpers/shot-scene";
 import { longPress } from "./helpers/long-press";
 import { canonicalTmpRoot } from "./helpers/file-project";
@@ -118,6 +120,12 @@ async function expectWordsWholeOrHidden(week: Locator): Promise<void> {
     return [w.top < box.bottom - 0.5 && w.right <= box.right + 0.5 && w.bottom <= box.bottom + 0.5, w.top >= box.bottom - 0.5];
   });
   expect(inside || below).toBe(true);
+}
+
+/** A write through the server's bridge: it reads the hub back and pushes the change to every window. */
+async function setBudget(request: APIRequestContext, budgetPct: number): Promise<void> {
+  const res = await request.post(`${E2E_BASE}/api/hub/project-settings`, { data: { name: "acme-web", budgetPct } });
+  expect(res.ok()).toBe(true);
 }
 
 const projectRow = (page: Page, name: string) => page.locator(".group\\/proj").filter({ has: page.getByTestId(`project-toggle-${name}`) });
@@ -374,7 +382,7 @@ test.describe("project row with the hub", () => {
 
   test("a short row hides the agents' mark whole, never a sliver of it", async ({ page, request }, testInfo) => {
     // A long name with the hub's agents: the fake hub knows acme-web (three
-    // agents), renamed on the wire so the long row carries the same signals.
+    // agents), renamed at the fake hub so the long row carries the same signals.
     // The row is too short for the mark beside the share (name > arrow > share
     // > signals), and a lone mark used to stay on the visible line, clipped to
     // 1.3px: a stray dot left of «30%». Without the `::before` rule of
@@ -384,15 +392,20 @@ test.describe("project row with the hub", () => {
     mkdirSync(dir, { recursive: true });
     const id = (await createTopic(request, `Chat ${LONG}`, { projectPath: dir })).id;
     try {
-      await page.route("**/api/hub-live*", async (route) => {
-        const res = await route.fetch();
-        await route.fulfill({ response: res, body: (await res.text()).split('"acme-web"').join(`"${LONG}"`) });
-      });
+      // The long row borrows acme-web's hub data, renamed at the source: a
+      // rename of the browser's GET alone is undone by the next pushed frame,
+      // which carries the real names and leaves the row with no signals.
+      hub!.rename = { from: "acme-web", to: LONG };
+      await setBudget(request, 40);
       await page.setViewportSize({ width: 1440, height: 900 });
       await goToApp(page);
       const row = projectRow(page, LONG);
       const mark = row.getByTestId("project-hub-mark");
       await expect(mark.getByTestId("project-hub-working")).toHaveText("3", { timeout: 20_000 });
+      // Force the pushed frame a slow runner gets from the timer: a new
+      // budget changes the reading and leaves the row's geometry as it was.
+      await setBudget(request, 50);
+      await expect.poll(() => tipOf(row.getByTestId("project-hub-week"))).toContain("su 50% di budget");
       await row.hover();
       await expect(row.getByTestId("project-hub-week")).toBeVisible();
       await expect(row.getByTestId("project-hub-week").locator("> span").first()).toHaveText("30%");
@@ -407,6 +420,8 @@ test.describe("project row with the hub", () => {
       await expect.poll(painted).toEqual({ drawn: true, area: 0 });
       await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-corta.png") });
     } finally {
+      hub!.rename = null;
+      await setBudget(request, 40).catch(() => {});
       await deleteTopic(request, id).catch(() => {});
     }
   });
@@ -416,12 +431,21 @@ test.describe("project row with the hub", () => {
     mkdirSync(long, { recursive: true });
     writeFileSync(`${long}/favicon.svg`, ICON);
     const id = (await createTopic(request, "Chat acme-brand-guidelines", { projectPath: long })).id;
+    // The chat open inside its project, so the row keeps a child for the whole
+    // test. With only the top-level tab the child leaves once the app settles,
+    // the row drops to no activity, trades places with the project the case
+    // above left open and slides from under the pointer.
+    await seedProjectPane(request, long);
+    await seedProjectInnerChats(request, long, [id]);
+    await waitForPaneStoreQuiet(request);
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.emulateMedia({ colorScheme: "dark" });
       await openRows(page);
       const row = projectRow(page, "acme-brand-guidelines");
       await expect(page.getByTestId("project-toggle-acme-brand-guidelines")).toBeVisible({ timeout: 20_000 });
+      // Its chat under it: the row has its final place in the list.
+      await expect(page.getByRole("treeitem", { name: /Chat acme-brand-guidelines/ })).toBeVisible({ timeout: 20_000 });
       // The favicon lands after the row and re-renders it; WebKit only gives
       // :hover back to a re-rendered row on the next pointer move, so a hover
       // taken before that could be gone by the measure (week and rail without

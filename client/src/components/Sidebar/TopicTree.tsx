@@ -95,6 +95,7 @@ import { useGoToSpace, useSpaceCards } from './useSpaceCards';
 import { useSidebarRowFlip } from './useSidebarRowFlip';
 import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectQuotaMenu } from './ProjectQuotaMenu';
+import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
 import { useFoldMergedProjects } from './useFoldMergedProjects';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
@@ -2650,6 +2651,7 @@ export function TopicTree({
           )}
           {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
           <ProjectQuotaMenu projectPath={projectContextMenu.projectPath} />
+          <div className="border-t border-app-border px-2 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
         </ContextMenuPortal>
       )}
 

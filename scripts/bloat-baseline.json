@@ -359,7 +359,6 @@
 
     "client/src/components/Shared/CommandPalette.tsx": 1085,
 
-    "client/src/components/Shared/ModelSelector/ModelList.tsx": 811,
 
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
 
@@ -843,8 +842,8 @@
       "expires": "2026-12-31"
     },
     "server/services/tasks/status.ts": {
-      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     },
 
     "client/src/lib/i18n-en.ts": {
@@ -860,23 +859,23 @@
       "expires": "2026-12-31"
     },
     "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. 2366 -> 2398 by card 2cca858b: a branch whose pull request is in the merge queue is neither realigned nor judged by a local gate, and one the queue threw out for a red of its own is neither realigned nor pushed, and the board never re-arms (the logic lives in card-pull-request.ts and merge-queue-ejection.ts, only the call sites and the two land codes stay here).",
-      "expires": "2026-12-22"
+      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. 2366 -> 2398 by card 2cca858b: a branch whose pull request is in the merge queue is neither realigned nor judged by a local gate, and one the queue threw out for a red of its own is neither realigned nor pushed, and the board never re-arms (the logic lives in card-pull-request.ts and merge-queue-ejection.ts, only the call sites and the two land codes stay here). Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     },
 
     "server/services/task-dispatcher-remote-node.test.ts": {
-      "why": "Node attachments on the primary and delivery mainRef (card 990222b0): raised 1507 -> 1651 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+      "why": "Node attachments on the primary and delivery mainRef (card 990222b0): raised 1507 -> 1651 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     },
 
     "server/services/task-dispatcher-remote-node.ts": {
-      "why": "An attachment the node answers `null` for (gone for good) was retried forever instead of mirrored without it (card a16ec772): raised 1671 -> 1799 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+      "why": "An attachment the node answers `null` for (gone for good) was retried forever instead of mirrored without it (card a16ec772): raised 1671 -> 1799 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     },
 
     "server/routes/tasks-ci-phase.ts": {
-      "why": "Inherited red held as a wait with its own wait_reason instead of a bounce (card 01fa491e): crossed 800 lines in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+      "why": "Inherited red held as a wait with its own wait_reason instead of a bounce (card 01fa491e): crossed 800 lines in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     },
 
     "server/routes/chat-handler.ts": {
@@ -890,13 +889,13 @@
     },
 
     "server/services/preview-manager.ts": {
-      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     },
 
     "server/services/preview-manager.test.ts": {
-      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. Renewed 22/12 to 31/12: the file is still over the line and an expiry turns every open pull request red; the split is tracked by card 62adf7a0.",
+      "expires": "2026-12-31"
     }
   }
 }

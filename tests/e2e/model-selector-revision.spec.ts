@@ -18,6 +18,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { hermetic } from "./fixtures/hermetic";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { JCODE_IDS, KEYS, NO_KEYS, claudeCode, engine, mockSnapshot, row, snapshotOf } from "./fixtures/model-panels-fleet";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 hermetic(test);
 // On WebKit a page the service worker controls (from its second load on) sends
@@ -44,7 +45,7 @@ async function openSelector(page: Page, request: Parameters<typeof resetPaneStor
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
-  const picker = page.getByTestId("provider-model-picker");
+  const picker = page.getByTestId("session-profile-pill");
   await picker.waitFor({ state: "visible", timeout: 10_000 });
   await picker.click();
   await expect(panel(page)).toBeVisible();
@@ -169,9 +170,10 @@ test.describe("desktop 1440 × 900, with keys", () => {
     expect(await axeViolations(page), "dark").toEqual([]);
     await page.emulateMedia({ colorScheme: "light" });
 
-    // AC-30: after a choice the closed text is the row's label, «label · who».
+    // AC-30, as revised by card 2e4d42e3: after a choice the pill names the
+    // model alone; who runs it lives in the panel.
     await section(page, "openai").locator('[data-testid="model-row"][data-model="gpt-6.1-sol"]').click();
-    await expect(page.getByTestId("provider-model-picker")).toContainText("GPT-6.1-Sol · via Codex");
+    await expect(page.getByTestId("session-profile-pill-label")).toHaveText("GPT-6.1-Sol");
   });
 
   test("a saved Google model does not move Google first, and its row is in view (AC-05)", async ({ page, request }) => {
@@ -230,15 +232,16 @@ test.describe("desktop 1440 × 900, with keys", () => {
     }).toEqual(["gemini", null]);
   });
 
-  test("one closed text «label · who» on the chip and in the chat settings, Automatico named with who decides (AC-30, AC-31)", async ({ page, request }) => {
+  test("the pill names the model, the chat settings «label · who», Automatico named with who decides (AC-30, AC-31)", async ({ page, request }) => {
     const picker = await openSelector(page, request, KEYS, null, null);
-    const chipLabel = page.getByTestId("provider-model-picker-label");
+    const chipLabel = page.getByTestId("session-profile-pill-label");
     // AC-31: no choice reads «Automatico · <who decides>»; the compact desktop
     // panel keeps the long sentence in aria-describedby, not on screen.
     const automatic = panel(page).getByTestId("model-row-automatic");
     const automaticText = (await automatic.innerText()).replace(/\s+/g, " ").trim();
     expect(automaticText).toMatch(/^Automatico · \S/);
-    await expect(chipLabel).toHaveText(automaticText);
+    // The pill no longer repeats it: it names the model in use (card 2e4d42e3).
+    await expect(chipLabel).not.toHaveText(/Automatico|·/);
     const hint = await automatic.evaluate((el) => {
       const target = document.getElementById(el.getAttribute("aria-describedby") ?? "");
       return target ? { text: target.textContent ?? "", shown: target.getBoundingClientRect().width > 1 && getComputedStyle(target).clip === "auto" } : null;
@@ -246,19 +249,20 @@ test.describe("desktop 1440 × 900, with keys", () => {
     expect(hint?.text).toMatch(/^Usa il predefinito: \S/);
     expect(hint?.shown).toBe(false);
 
-    // AC-30: after a choice the closed text is the row's label, «label · who», no window.
+    // AC-30 (revised): after a choice the pill reads the row's label alone, no window.
     const o4 = section(page, "openai").locator('[data-testid="model-row"][data-model="o4-mini"]');
     const rowLabel = (await o4.getByTestId("model-row-label").innerText()).trim();
     await o4.click();
-    await expect(chipLabel).toHaveText(`${rowLabel} · via OpenAI API`);
+    await expect(chipLabel).toHaveText(rowLabel);
     const chipText = await chipLabel.innerText();
     expect(chipText).not.toMatch(/\d+\s?[KM]\b|≈/);
 
-    // The chat settings write the same text for the same value.
+    // The chat settings keep the full «label · who» for the same value (the
+    // pill dropped the «who» part, card 2e4d42e3).
     await page.getByTestId(`pane-tab-${topicId}`).click({ button: "right" });
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
     const trigger = page.getByTestId("topic-settings-model");
-    await expect(trigger).toHaveText(chipText);
+    await expect(trigger).toHaveText(`${rowLabel} · via OpenAI API`);
     // In the `full` variant the long sentence is on screen, under Automatico.
     await trigger.click();
     const full = page.getByTestId("topic-settings-model-popover").getByTestId("model-selector-panel");
@@ -274,6 +278,7 @@ test.describe("desktop 1440 × 900, with keys", () => {
 
   test("the panel's text: the band says who goes direct, no «≈», nothing under 10 px (AC-12, AC-32, AC-36)", async ({ page, request }) => {
     await openSelector(page, request, KEYS);
+    await unfoldProfile(page);
     await expect(page.getByTestId("model-selector-routing-line")).toContainText("Gli altri vanno diretti");
     for (const older of await panel(page).getByTestId("model-section-older").all()) await older.click();
     expect(await panel(page).innerText()).not.toContain("≈");
@@ -288,10 +293,10 @@ test.describe("desktop 1440 × 900, with keys", () => {
 
   test("axe at WCAG 2.1 AA: no serious or critical violation on the selector, light and dark", async ({ page, request }) => {
     await openSelector(page, request, KEYS);
-    expect(await seriousViolations(page, '[data-testid="provider-model-popover"]'), "light").toEqual([]);
+    expect(await seriousViolations(page, '[data-testid="session-profile-panel"]'), "light").toEqual([]);
     await page.emulateMedia({ colorScheme: "dark" });
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
-    expect(await seriousViolations(page, '[data-testid="provider-model-popover"]'), "dark").toEqual([]);
+    expect(await seriousViolations(page, '[data-testid="session-profile-panel"]'), "dark").toEqual([]);
   });
 });
 
@@ -301,8 +306,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
 
     test("the panel opens on the roomier side of its chip, whole in the window, the first section in view (AC-08, AC-10)", async ({ page, request }) => {
       const picker = await openSelector(page, request, KEYS);
-      const popover = await box(page, '[data-testid="provider-model-popover"]');
+      const popover = await box(page, '[data-testid="session-profile-panel"]');
       const sections = await box(page, '[data-testid="model-selector-sections"]');
+      await page.screenshot({ path: test.info().outputPath(`panel-${viewport.width}x${viewport.height}.png`) });
+      await test.info().attach(`panel-${viewport.width}x${viewport.height}`, { path: test.info().outputPath(`panel-${viewport.width}x${viewport.height}.png`), contentType: "image/png" });
       const chip = (await picker.boundingBox())!;
       test.info().annotations.push({ type: "measure", description: JSON.stringify({ popover, sections, chip }) });
       // Inside the window (8 px), on the roomier side of the chip, not over it.
@@ -384,20 +391,20 @@ test.describe("without keys, 1440 × 900", () => {
     await expect(section(page, "openai").getByTestId("model-connect-codex")).toContainText("Codex · Da collegare");
     await expect(section(page, "google").getByTestId("model-connect-action")).toHaveAttribute("data-provider", "gemini");
     await expect(section(page, "google").getByTestId("model-connect-action")).toHaveText("Configura ›");
-    await expect(panel(page).locator('[role="group"]')).toHaveCount(3);
+    await expect(panel(page).getByTestId("model-selector-sections").locator('[role="group"]')).toHaveCount(3);
 
     await section(page, "openai").getByTestId("model-connect-action").click();
     await expect(panel(page)).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __terminal: unknown[] }).__terminal)).toEqual([{ command: "codex login" }]);
 
-    await page.getByTestId("provider-model-picker").click();
+    await page.getByTestId("session-profile-pill").click();
     await section(page, "openai").getByTestId("model-connect-hide").click();
     await expect(section(page, "openai")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.reload();
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
-    await page.getByTestId("provider-model-picker").click();
+    await page.getByTestId("session-profile-pill").click();
     await expect(panel(page)).toBeVisible();
     await expect(section(page, "openai")).toHaveCount(0);
     await expect(section(page, "google")).toBeVisible();
@@ -500,7 +507,8 @@ test.describe("Automatico, named with the app's default (revision §3.7)", () =>
     expect(await describedText(automatic)).toBe("Usa il predefinito: Claude Code");
     await automatic.click();
     await expect.poll(() => savedChoice(request)).toEqual([null, null]);
-    await expect(page.getByTestId("provider-model-picker-label")).toHaveText("Automatico · Claude Code");
+    // The pill names the model the default engine answers with, never «Automatico · …».
+    await expect(page.getByTestId("session-profile-pill-label")).not.toHaveText(/Automatico|·/);
   });
 
   test("on a chat on Codex the chat settings' Automatico names the default, and Save writes it", async ({ page, request }) => {
@@ -516,9 +524,9 @@ test.describe("Automatico, named with the app's default (revision §3.7)", () =>
     await expect(trigger).toHaveText("Automatico · Claude Code");
   });
 
-  test("a chat on an engine with no model of its own: the chip names it, its row is the pressed one, not Automatico", async ({ page, request }) => {
+  test("a chat on an engine with no model of its own: the pill names no «Automatico», the engine row is the pressed one, not Automatico", async ({ page, request }) => {
     await openSelector(page, request, GEMINI_EMPTY, null, "gemini");
-    await expect(page.getByTestId("provider-model-picker-label")).toHaveText("Automatico · Gemini CLI");
+    await expect(page.getByTestId("session-profile-pill-label")).not.toHaveText(/Automatico|·/);
     await expect(section(page, "google").getByTestId("model-row-automatic-within")).toHaveAttribute("aria-pressed", "true");
     const automatic = panel(page).getByTestId("model-row-automatic");
     await expect(automatic).toHaveAttribute("aria-pressed", "false");
@@ -527,7 +535,7 @@ test.describe("Automatico, named with the app's default (revision §3.7)", () =>
 
   test("a chat on Gemini CLI with no model: the top Automatico is not the choice and says who it would be", async ({ page, request }) => {
     await openSelector(page, request, KEYS, null, "gemini");
-    await expect(page.getByTestId("provider-model-picker-label")).toHaveText("Automatico · Gemini CLI");
+    await expect(page.getByTestId("session-profile-pill-label")).not.toHaveText(/Automatico|·/);
     const automatic = panel(page).getByTestId("model-row-automatic");
     await expect(automatic).toHaveAttribute("aria-pressed", "false");
     await expect(automatic).toHaveText("Automatico · Claude Code");
@@ -544,12 +552,12 @@ test.describe("Automatico, named with the app's default (revision §3.7)", () =>
     });
     await page.getByTestId("pane-add-menu-trigger").first().click();
     await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-new-chat").click();
-    const picker = page.getByTestId("provider-model-picker").last();
+    const picker = page.getByTestId("session-profile-pill").last();
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await picker.click();
     await section(page, "google").getByTestId("model-row-automatic-within").click();
     await expect(panel(page)).toHaveCount(0);
-    await expect(picker.getByTestId("provider-model-picker-label")).toHaveText("Automatico · Gemini CLI");
+    await expect(picker.getByTestId("session-profile-pill-label")).not.toHaveText(/Automatico|·/);
     await picker.click();
     await expect(section(page, "google").getByTestId("model-row-automatic-within")).toHaveAttribute("aria-pressed", "true");
     await expect(panel(page).getByTestId("model-row-automatic")).toHaveAttribute("aria-pressed", "false");
@@ -618,9 +626,24 @@ test.describe("a window that shrinks with the panel open", () => {
   test("the panel shrinks with it and stays in the window", async ({ page, request }) => {
     await openSelector(page, request, KEYS);
     await page.setViewportSize({ width: 1440, height: 560 });
-    await expect.poll(async () => (await box(page, '[data-testid="provider-model-popover"]')).bottom).toBeLessThanOrEqual(560 - 8 + 0.5);
-    const r = await box(page, '[data-testid="provider-model-popover"]');
+    await expect.poll(async () => (await box(page, '[data-testid="session-profile-panel"]')).bottom).toBeLessThanOrEqual(560 - 8 + 0.5);
+    const r = await box(page, '[data-testid="session-profile-panel"]');
     expect(r.top).toBeGreaterThanOrEqual(8 - 0.5);
     await expect(page.getByTestId("ai-selector-providers")).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test.describe("phone, 375 wide, full catalog", () => {
+  test.use({ viewport: { width: 375, height: 700 } });
+
+  test("the models stay readable and the profile folds into one row", async ({ page, request }) => {
+    await openSelector(page, request, KEYS);
+    const out = test.info().outputPath("panel-375.png");
+    await page.screenshot({ path: out });
+    await test.info().attach("panel-375", { path: out, contentType: "image/png" });
+    const list = await box(page, '[data-testid="model-selector-sections"]');
+    expect(list.height).toBeGreaterThanOrEqual(200);
+    const anthropic = await visibleStops(page, "anthropic");
+    expect(anthropic.visible).toBeGreaterThanOrEqual(3);
   });
 });
