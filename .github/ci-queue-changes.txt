@@ -156,3 +156,11 @@ push: gates step Typecheck (client + server ratchet + e2e) changed
 # The PR-only screens job hands the red-spec lookup its token and PR number; the queue and push do not run it.
 merge_group: pr-screens step touched changed
 push: pr-screens step touched changed
+
+# Click-to-ink on a self-hosted node annotates instead of failing (load noise); the PR job ink-budget no longer waits for light-placement.
+merge_group: gates step Click-to-ink budget changed
+merge_group: gates step Click-to-ink budget (spec-flow check-perf) changed
+merge_group: ink-budget waits for other jobs
+push: gates step Click-to-ink budget changed
+push: gates step Click-to-ink budget (spec-flow check-perf) changed
+push: ink-budget waits for other jobs

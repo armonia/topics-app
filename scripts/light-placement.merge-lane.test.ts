@@ -35,7 +35,7 @@ type Event = "pull_request" | "merge_group";
 type Runner = { status: "online" | "offline"; busy: boolean; labels: string[] };
 
 /** The light jobs of ci.yml, a FIXED list (not read from the file under test, so a mutated ci.yml cannot drop one from the check). */
-const LIGHT_JOBS = ["changes", "pr-unit", "unit-shard", "process-groups", "gates", "gates-2", "growth", "ink-budget", "living-doc", "tauri"];
+const LIGHT_JOBS = ["changes", "pr-unit", "unit-shard", "process-groups", "gates", "gates-2", "growth", "living-doc", "tauri"];
 
 const merge = (n: number, busy = false, label = "permanent-merge"): Runner[] =>
   Array.from({ length: n }, () => ({ status: "online" as const, busy, labels: [label] }));
