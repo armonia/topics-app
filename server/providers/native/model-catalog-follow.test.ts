@@ -140,7 +140,7 @@ describe("nessun predefinito Opus o Sonnet sotto il milione", () => {
   for (const [name, id] of Object.entries(defaults)) {
     test(`${name} = ${id} gira a 1M`, () => {
       expect(id).not.toBeNull();
-      expect(["opus", "sonnet"]).toContain(parseClaudeModelId(id!)?.family);
+      expect(["opus", "sonnet"]).toContain(parseClaudeModelId(id!)?.family ?? "");
       expect(contextWindowFor(id).tokens).toBeGreaterThanOrEqual(1_000_000);
     });
   }

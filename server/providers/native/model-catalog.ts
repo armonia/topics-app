@@ -16,7 +16,7 @@
  * sibling when the newest tested id of its family has one: the long window is
  * a property of the family on this subscription (Haiku never had it).
  *
- * FAILURE. No token, a network error, a non-200, a shape we do not know: the
+ * FAILURE. Missing token, network error, error status, unexpected payload: the
  * catalog is the hand list, as before. Never empty, never blocking a turn.
  */
 
@@ -28,28 +28,28 @@ import { isTestProcess } from "../../lib/data-dir";
 import { parseClaudeModelId } from "../../../shared/claude-model-id";
 
 /**
- * I modelli che questo runtime sa usare.
+ * Model ids the native engine accepts.
  *
  * This is the TESTED floor of the catalog, not the whole catalog: since
  * 22/12/2026 `/v1/models` answers on the OAuth endpoint (16 ids, each with its
  * family), and `nativeCatalog()` below adds every release newer than the ids
  * here. The old note said the endpoint had no catalog; it has one now.
  *
- * ── Perché la famiglia 5 è arrivata in ritardo, e cosa è costata ──────────
- * Questa lista non è cosmetica: `routes/chat.ts` la usa come GUARDIA. Un
- * modello richiesto che non compare qui viene scartato con
- * `Dropping stale model override`, e la sessione cade su {@link DEFAULT_MODEL}.
+ * ── Why the 5 family arrived late, and what it cost ───────────────────────
+ * This list is not cosmetic: `routes/chat.ts` uses it as a GUARD. A requested
+ * model missing here is dropped with `Dropping stale model override`, and the
+ * session falls back to {@link DEFAULT_MODEL}.
  *
- * Finché la lista si è fermata alla generazione 4-6, ogni card della board che
- * chiedeva `claude-opus-5[1m]` — cioè tutte — è girata in silenzio su
- * `claude-sonnet-4-6`. Il picker diceva Opus 5, la barra sotto al composer
- * diceva Opus 5, e il turno era Sonnet. Il 18/08 quella riga di scarto compare
- * a raffica nel log, e `agent-loop.ts` sapeva già eseguire il suffisso `[1m]`
- * (vedi `long-window.ts`, atterrato il 17/08): mancava solo il permesso.
+ * While the list stopped at generation 4-6, every board card asking for
+ * `claude-opus-5[1m]` (that is, all of them) silently ran on
+ * `claude-sonnet-4-6`. The picker said Opus 5, the bar under the composer said
+ * Opus 5, and the turn was Sonnet. On 18/08 that drop line showed up in bursts
+ * in the log, while `agent-loop.ts` could already run the `[1m]` suffix (see
+ * `long-window.ts`, landed 17/08): only the permission was missing.
  *
- * Gli id qui sotto sono PROVATI, non dedotti: una richiesta da 1 token per id
- * sull'endpoint OAuth con gli stessi header del loop, tutti 200 (19/08/2026).
- * Se un domani se ne aggiunge uno, si prova allo stesso modo prima di scriverlo.
+ * The ids below are PROVEN, not deduced: a 1-token request per id on the OAuth
+ * endpoint with the loop's own headers, all 200 (19/08/2026). If one is added
+ * later, probe it the same way before writing it.
  * The 5.5 family was probed on 2026-09-23 through runAgentTurn: 200 once the
  * user-agent follows the installed CLI (cli-user-agent.ts), 400 at 2.1.0.
  *
