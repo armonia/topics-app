@@ -27,9 +27,10 @@ let router: (req: Request, url: URL, pathname: string, method: string) => Promis
 let frames: Array<{ type: string; key?: string }>;
 let ids: { gone: string; kept: string };
 
-function call(method: string, path: string) {
+function call(method: string, path: string, body?: unknown) {
   const url = new URL(`http://x${path}`);
-  return router(new Request(url, { method }), url, path, method);
+  const init: RequestInit = body === undefined ? { method } : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  return router(new Request(url, init), url, path, method);
 }
 
 function pinned(): string[] {
@@ -42,7 +43,7 @@ beforeEach(() => {
   db.run(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT NOT NULL DEFAULT 'accorpa', publish_mode TEXT NOT NULL DEFAULT 'github'
+    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT NOT NULL DEFAULT 'accorpa', publish_mode TEXT NOT NULL DEFAULT 'github', channel_chat TEXT
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
   db.run(`CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, payload_version INTEGER, server_seq INTEGER, updated_at TEXT)`);
@@ -94,5 +95,20 @@ describe("archived or deleted project leaves the pinned sidebar", () => {
     await call("POST", `/api/projects/${ids.gone}/archive`);
     expect(pinned()).toEqual(["terminal:t1", "project:/w/shop"]);
     expect(frames.filter((f) => f.type === "ui-state:updated")).toEqual([]);
+  });
+});
+
+describe("project channel binding", () => {
+  /** @covers PROJECT-CHANNEL-01 */
+  test("PATCH channelChat binds a chat id, clears with null, refuses anything else", async () => {
+    const ok = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat: "900" });
+    expect(ok!.status).toBe(200);
+    expect(((await ok!.json()) as { channelChat: string | null }).channelChat).toBe("900");
+    const bad = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat: "a b/../c" });
+    expect(bad!.status).toBe(400);
+    const stored = db.query("SELECT channel_chat FROM projects WHERE id = ?").get(ids.kept) as { channel_chat: string | null };
+    expect(stored.channel_chat).toBe("900");
+    const cleared = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat: null });
+    expect(((await cleared!.json()) as { channelChat: string | null }).channelChat).toBeNull();
   });
 });

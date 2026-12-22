@@ -102,3 +102,40 @@ export function readAgentTurns(path: string, days = 7, now = Date.now(), limit =
     db.close();
   }
 }
+
+export interface ChannelMessage {
+  id: number;
+  thread: string | null;
+  text: string;
+  state: "working" | "failed" | "done";
+  created: number;
+  sender: string | null;
+}
+
+/**
+ * The latest messages the bridge received in one chat, oldest first (read-only).
+ * These are the inbound turns: the agent's replies are not stored there, so the
+ * view shows what was asked, not the whole conversation.
+ */
+export function readChannelMessages(path: string, chat: string, limit = 50): ChannelMessage[] {
+  if (!existsSync(path) || !chat) return [];
+  const db = new Database(path, { readonly: true });
+  try {
+    const rows = db.query(
+      `SELECT id, thread, text, status, created, json_extract(meta, '$.sender_name') AS sender
+       FROM turns WHERE chat = ? ORDER BY id DESC LIMIT ?`,
+    ).all(chat, Math.min(Math.max(limit, 1), 200)) as { id: number; thread: string | null; text: string; status: string; created: number; sender: string | null }[];
+    return rows.reverse().map((r) => ({
+      id: r.id,
+      thread: r.thread || null,
+      text: String(r.text).slice(0, 2000),
+      state: r.status === "pending" ? "working" : r.status === "failed" ? "failed" : "done",
+      created: Number(r.created),
+      sender: r.sender ? String(r.sender) : null,
+    }));
+  } catch {
+    return [];
+  } finally {
+    db.close();
+  }
+}
