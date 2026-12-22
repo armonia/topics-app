@@ -147,7 +147,7 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     expect((await create(false, { signed: true, caller: { signed: true } })).enabled).toBe(false);
   });
 
-  test("PERSON-SIG-13: with auto, an unsigned job starts as asked, with a delivery too", async () => {
+  test("with auto, an unsigned job starts as asked, with a delivery too", async () => {
     mode = "auto";
     for (const extra of [{}, { enabled: true }, { deliver: { to: "owner" } }]) {
       const job = await create(false, { createdBy: "jarvis-channels", ...extra });
@@ -158,7 +158,7 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     expect(told).toEqual([]);
   });
 
-  test("PERSON-SIG-13: with auto, an unsigned PATCH turns a job on, a waiting one included, and never a scheduled card", async () => {
+  test("with auto, an unsigned PATCH turns a job on, a waiting one included, and never a scheduled card", async () => {
     const job = await create(false);
     mode = "auto";
     const patch = (id: string) => enter(router, "PATCH", `/api/scheduled-jobs/${id}`, { body: { enabled: true }, headers: DAEMON_TOKEN });
