@@ -28,5 +28,55 @@
       "3440": "review-markdown-3440.jpg"
     },
     "reference": "before-markdown-1440.jpg"
+  },
+  {
+    "component": "client/src/components/PersonKeyNotice.tsx",
+    "widths": {
+      "375": "review-key-waiting-375.jpg",
+      "768": "review-key-waiting-768.jpg",
+      "1440": "review-key-waiting-1440.jpg",
+      "3440": "review-key-waiting-3440.jpg"
+    },
+    "reference": "before-key-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SidebarUpdateBanner.tsx",
+    "widths": {
+      "375": "review-key-offer-375.jpg",
+      "768": "review-key-offer-768.jpg",
+      "1440": "review-key-offer-1440.jpg",
+      "3440": "review-key-offer-3440.jpg"
+    },
+    "reference": "before-key-1440.jpg"
+  },
+  {
+    "component": "client/src/app/FirstRunAndUpdates.tsx",
+    "widths": {
+      "375": "review-key-expired-375.jpg",
+      "768": "review-key-expired-768.jpg",
+      "1440": "review-key-expired-1440.jpg",
+      "3440": "review-key-expired-3440.jpg"
+    },
+    "reference": "before-key-1440.jpg"
+  },
+  {
+    "component": "client/src/app/AppSidebar.tsx",
+    "widths": {
+      "375": "review-key-alarm-375.jpg",
+      "768": "review-key-alarm-768.jpg",
+      "1440": "review-key-alarm-1440.jpg",
+      "3440": "review-key-alarm-3440.jpg"
+    },
+    "reference": "before-key-1440.jpg"
+  },
+  {
+    "component": "client/src/App.tsx",
+    "widths": {
+      "375": "review-key-closed-375.jpg",
+      "768": "review-key-closed-768.jpg",
+      "1440": "review-key-closed-1440.jpg",
+      "3440": "review-key-closed-3440.jpg"
+    },
+    "reference": "before-key-1440.jpg"
   }
 ]
