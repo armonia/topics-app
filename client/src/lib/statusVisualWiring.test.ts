@@ -159,9 +159,11 @@ describe('statusVisual wiring', () => {
     expect(lines).toContain('tint: STATUS_INK.working');
     expect(lines).not.toMatch(GREEN);
 
-    const row = elementAround(read('Sidebar/AgentsRow.tsx'), "tr('agents.working', { n: working })");
-    expect(row).toContain('STATUS_INK.working');
+    // The Agents tile says it in a pill tinted by its tone (card 76c69af7).
+    const row = read('Sidebar/AgentsRow.tsx');
+    expect(row).toContain("tone: 'working' as const, text: tr('agents.working', { n: working })");
     expect(row).not.toMatch(GREEN);
+    expect(read('Sidebar/TileCount.tsx')).toContain('STATUS_CHIP[tone]');
 
     const tree = read('Sidebar/TopicTree.tsx');
     expect(objectOf(tree, 'STATE_SECTIONS')).toMatch(/key: 'working', icon: STATUS_ICON\.working\b/);
