@@ -39,7 +39,7 @@ Requisiti nuovi, uno per punto e uno per difetto. La colonna «riquadro» rimand
 | P2 | CHAT-USAB-02 | Comando di shell in cima, spiegazione tipo IntelliSense all'hover | P2 |
 | P2 | CHAT-USAB-03 | Percorso di file: anteprima, «Apri», «Vai alla cartella» | P2 |
 | P3 | CHAT-USAB-04 | Ragionamento subito, aperto, al suo posto; «Originale» solo all'hover | P3 |
-| P4 | CHAT-USAB-05 | Barra «4m ago · …» solo all'hover | P4 |
+| P4 | CHAT-USAB-05 | Riga «4m ago · …» sempre visibile e coerente | P4 |
 | P5 | LAYOUT-USAB-01 | Stima rivista come prima → dopo, con il progresso | (da codice: `workLine.ts`, `etaText.ts`) |
 | P6 | CHAT-USAB-07 | Sotto-agente: tipo, modello, durata, token, la sua linea di azioni | P6 |
 | P7 | CHAT-USAB-08 | File modificati: rispetto a cosa, e cosa farne | P7 (1440, 375) |
