@@ -52,7 +52,6 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { cpus, loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..");
@@ -180,8 +179,6 @@ function main(): number {
   const excluded = budgetFile.excluded ?? {};
   const result = JSON.parse(readFileSync(RESULT_PATH, "utf8")) as Result;
 
-  const loadSlack = inkLoadSlack();
-  if (loadSlack > 1) console.log(`check:ink: machine under load, limits x${loadSlack}`);
   const rows: string[] = [];
   const failures: string[] = [];
   const missing: string[] = [];
@@ -193,10 +190,7 @@ function main(): number {
     // An excluded gesture without a ceiling is not judged; with one, it is judged
     // against it so it cannot get worse unnoticed while the cure is pending.
     if (gesture.key in excluded && !ceiling) continue;
-    const base = ceiling ?? budget;
-    // A loaded runner stretches wall-clock time: the limit widens by the measured load, capped
-    // so that a real regression of twice the budget still fails. Quiet machine: factor 1.
-    const limit = { ...base, medianMs: base.medianMs * loadSlack, maxMs: base.maxMs * loadSlack };
+    const limit = ceiling ?? budget;
     const measured = result.gestures[gesture.key];
     if (!measured) {
       missing.push(gesture.label);
@@ -299,15 +293,6 @@ function main(): number {
 
 function pad(s: string, n: number): string {
   return s.length >= n ? s + " " : s + " ".repeat(n - s.length);
-}
-
-/** Widening of the latency limits for the load of this machine: 1 when quiet, never above 2 (a 2x regression stays red). */
-function inkLoadSlack(load = loadavg()[0], cores = cpus().length): number {
-  // Same arithmetic as shared/test-time-slack.ts (twice the load per core), inlined because the
-  // exit-code test runs a copy of this script alone in a temp folder.
-  const forced = Number(process.env.TOPICS_TEST_TIME_SLACK);
-  const factor = forced > 0 ? forced : (load / Math.max(1, cores)) * 2;
-  return Number.isFinite(factor) ? Math.round(Math.min(2, Math.max(1, factor)) * 10) / 10 : 1;
 }
 
 /**

@@ -135,12 +135,10 @@ function measurement(
 }
 
 /** Run the copied gate with `--no-run` (no Playwright) and report its exit. */
-function runGate(extraArgs: string[] = [], slack = "1"): { code: number; out: string } {
+function runGate(extraArgs: string[] = []): { code: number; out: string } {
   const run = spawnSync(process.execPath, [join(root, SCRIPT_REL), "--no-run", ...extraArgs], {
     cwd: root,
     encoding: "utf8",
-    // Pinned: the limits widen with the machine's load, and a verdict test must not depend on it.
-    env: { ...process.env, TOPICS_TEST_TIME_SLACK: slack },
   });
   return { code: run.status ?? -1, out: `${run.stdout ?? ""}${run.stderr ?? ""}` };
 }
@@ -176,14 +174,6 @@ describe("check:ink: i tre esiti si vedono ESEGUENDOLO", () => {
     const { code, out } = runGate();
     expect(code).toBe(1);
     expect(out).toContain("Over budget:");
-  });
-
-  it("a loaded machine widens the limits (x2 at most), a stall of twice the budget stays red", () => {
-    measurement({ card: gesture(140), tab: gesture(14), send: gesture(12) }, greenStream());
-    expect(runGate([], "1").code).toBe(1);
-    expect(runGate([], "2").code).toBe(0);
-    measurement({ card: gesture(250), tab: gesture(14), send: gesture(12) }, greenStream());
-    expect(runGate([], "9").code).toBe(1);
   });
 
   it("un solo campione oltre il tetto: rosso (1) anche con la mediana buona", () => {
