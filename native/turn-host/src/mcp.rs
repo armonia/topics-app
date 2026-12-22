@@ -210,7 +210,13 @@ fn asked_again(name: &str, input: &Value) -> bool {
 /// An attempt that lasted this long was held by a live server: its loss starts a new outage.
 const HELD_FOR: Duration = Duration::from_secs(5);
 
-/// A tool call to the server at `path`, retried while it provably never left, or while it is one that may be `asked_again`.
+/// How long a refused token is worth sending again. A restarted server listens
+/// before it writes its new token (`boot/post-listen.ts`), and refuses the old
+/// one meanwhile; past this the refusal is about something else.
+const REFUSED_FOR: Duration = Duration::from_secs(60);
+
+/// A tool call to the server at `path`, retried while it provably never left, while it is one that may be `asked_again`,
+/// or while the server refuses the token: that check comes before any tool runs, so nothing is done twice.
 async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut abort: watch::Receiver<Option<String>>) -> McpOut {
     let base = spec["server"]["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
     let url = format!("{base}{path}");
@@ -218,6 +224,7 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
     let repeatable = path == "/api/topics-tools/call" && asked_again(name, &body["input"]);
     // The budget is for the outage, not for the call: a question can wait for hours before a restart.
     let mut down_since: Option<Instant> = None;
+    let mut refused_since: Option<Instant> = None;
     let mut wait: u64 = 250;
     loop {
         if abort.borrow().is_some() {
@@ -241,7 +248,14 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
             }
             sent = exchange => sent,
         };
+        let refused = matches!(&sent, Ok((status, _)) if status.as_u16() == 401);
+        if !refused {
+            refused_since = None;
+        }
         let not_ready: String = match sent {
+            Ok(_) if refused && refused_since.get_or_insert_with(Instant::now).elapsed() <= REFUSED_FOR.min(max_wait()) => {
+                "daemon token refused (401)".to_string()
+            }
             Ok((status, _)) if status.as_u16() == 502 || status.as_u16() == 503 => {
                 format!("server unavailable ({})", status.as_u16())
             }
