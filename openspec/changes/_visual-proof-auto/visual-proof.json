@@ -548,5 +548,15 @@
       "3440": "review-3440.jpg"
     },
     "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectBoardChip.tsx",
+    "widths": {
+      "375": "board-chip-375.jpg",
+      "768": "board-chip-768.jpg",
+      "1440": "board-chip-1440.jpg",
+      "3440": "board-chip-3440.jpg"
+    },
+    "reference": "board-chip-before-1440.jpg"
   }
 ]

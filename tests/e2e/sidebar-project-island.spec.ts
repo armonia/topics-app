@@ -408,7 +408,13 @@ test.describe("sidebar: an open project is one card", () => {
       for (let i = 1; i <= 12; i++) {
         const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `${status} ${i}`, status } });
         expect(res.ok(), `card ${status} ${i} created`).toBe(true);
-        tasks.push([board, ((await res.json()) as { id: string }).id]);
+        const id = ((await res.json()) as { id: string }).id;
+        tasks.push([board, id]);
+        // A queued card counts as pending only while it waits on something.
+        if (status === "todo") {
+          const bound = await request.post(`${E2E_BASE}/api/test/tasks/${id}/bind-topic`, { data: { topicId: ids[OPEN]![0]!, dispatchState: "waiting" } });
+          expect(bound.ok(), `card ${status} ${i} set waiting`).toBe(true);
+        }
       }
     }
     await resetPaneStore(request, []);
