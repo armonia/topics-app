@@ -39,6 +39,7 @@ import { modelTriggerText } from '../../lib/modelLabel';
 import { HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, OPEN_MODEL_SELECTOR_EVENT, type OpenModelSelectorDetail } from '../../lib/openHome';
 import type { ProvidersTarget } from '../Settings/AIProvidersSection';
 import { Spinner } from '../Shared/Spinner';
+import { Button } from '../../ui/primitives/Button';
 
 export interface ProviderModelOverride {
   provider: string;
@@ -293,16 +294,17 @@ export function SessionProfilePill({
   const footer = (
     <>
       {!roomy && (
-        <button
-          type="button"
-          data-testid="session-profile-more"
-          aria-expanded={profileShown}
+        <Button
+          variant="ghost"
+          size="sm"
+          testId="session-profile-more"
+          expanded={profileShown}
           onClick={() => setProfileOpen(!profileShown)}
-          className="flex h-8 w-full shrink-0 items-center gap-2 border-t border-app-border px-3 text-left text-mini text-app-text-secondary hover:bg-app-hover coarse:h-11"
+          trailing={<ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${profileShown ? 'rotate-180' : ''}`} aria-hidden="true" />}
+          className="!h-8 w-full shrink-0 justify-between !rounded-none border-t border-app-border px-3 coarse:!h-11"
         >
-          <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-app-text">{tr('chat.profile.more')}</span>{' · '}{summary}</span>
-          <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${profileShown ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </button>
+          <span className="min-w-0 flex-1 truncate text-left"><span className="font-semibold text-app-text">{tr('chat.profile.more')}</span>{' · '}{summary}</span>
+        </Button>
       )}
       {profileShown && (
         <>
