@@ -12,6 +12,7 @@ import type { ThreadLine } from "./scheduled-review-nocode";
 import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { runGit } from "../lib/run-git";
+import { spawnCapped } from "./ci-evidence";
 import { PR_MARK, type SenseOptions, type SenseVerdict } from "./scheduled-review";
 import { newestClaudeId } from "../providers/native/model-catalog";
 
@@ -228,11 +229,11 @@ export async function deliveryDiff(repoPath: string, commit: string): Promise<st
 }
 
 /** The body of the branch's pull request. `null` = it could not be read (no PR, no `gh`, no answer). */
-export async function deliveryPrBody(repoPath: string, branch: string, spawn: typeof runBounded = runBounded): Promise<string | null> {
-  const run = await spawn(["gh", "pr", "view", branch, "--json", "body"], { cwd: repoPath, timeoutMs: SPAWN_TIMEOUT.write, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
-  if (run.spawnFailed || run.timedOut || run.exitCode !== 0) return null;
+export async function deliveryPrBody(repoPath: string, branch: string, run: typeof spawnCapped = spawnCapped): Promise<string | null> {
+  const got = await run(["gh", "pr", "view", branch, "--json", "body"], repoPath);
+  if (got.code !== 0) return null;
   try {
-    const { body } = JSON.parse(run.stdout) as { body?: unknown };
+    const { body } = JSON.parse(got.out) as { body?: unknown };
     return typeof body === "string" ? body : null;
   } catch { return null; }
 }
