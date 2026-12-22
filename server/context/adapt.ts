@@ -224,18 +224,52 @@ function withoutProjectListing(block: SystemBlock): SystemBlock {
   return block.adapterHints?.projectListing ? { ...block, adapterHints: undefined } : block;
 }
 
+ * The native runtime's split: documents that two chats on the same project
+ * share go to the system prompt, where the API caches them as a prefix. In the
+ * first user message each new chat paid to write them again.
+ *
+ * The project-awareness sentence stays inline with everything per chat: it
+ * names the chat's own worktree, and one differing byte in the system prompt
+ * would lose the whole shared prefix.
+ */
+function splitStableContext(blocks: SystemBlock[]): { stable: string; rest: SystemBlock[] } {
+  const isProjectFile = (b: SystemBlock) =>
+    b.category === "template" && b.id !== "template:project-awareness" && b.id !== "user:CLAUDE.md";
+  const files = blocks.filter((b) => b.enabled && b.injectedByTopicsApp && isProjectFile(b));
+  const parts = composeSystemSlots(blocks.filter((b) => NATIVE_ONLY_BLOCKS.has(b.id))).map((s) => s.content);
+  if (files.length > 0) {
+    parts.push(`Project context files:\n\n${files.map((f) => `--- Project file: ${f.label} ---\n${f.content}`).join("\n\n")}`);
+  }
+  const rest = blocks.filter((b) => !NATIVE_ONLY_BLOCKS.has(b.id) && !isProjectFile(b));
+  return { stable: parts.join("\n\n---\n\n"), rest };
+}
+
 export function adaptEnvelope(envelope: ContextEnvelope, opts?: AdaptOptions): ProviderPayload {
-  const blocks = envelope.providerName === "topics"
+  const visible = envelope.providerName === "topics"
     ? envelope.systemBlocks.map(withoutProjectListing)
     : envelope.systemBlocks.filter((b) => !NATIVE_ONLY_BLOCKS.has(b.id));
+  const split = envelope.providerName === "topics" && envelope.providerStrategy === "inline-system"
+    ? splitStableContext(visible)
+    : null;
+  const blocks = split ? split.rest : visible;
   const slots = composeSystemSlots(blocks);
   const composedSystem = slots.map((s) => sys(s.content));
 
   switch (envelope.providerStrategy) {
     case "history-aware":
       return adaptHistoryAware(envelope, composedSystem);
-    case "inline-system":
-      return adaptInlineSystem(envelope, slots, opts?.alreadySent, opts?.isSlashCommand);
+    case "inline-system": {
+      const payload = adaptInlineSystem(envelope, slots, opts?.alreadySent, opts?.isSlashCommand);
+      if (!split) return payload;
+      return {
+        ...payload,
+        stableContext: split.stable,
+        adaptationNotes: [
+          ...payload.adaptationNotes,
+          `Stable context (~${estimateTokens(split.stable)} tokens) sent in the cached system prompt`,
+        ],
+      };
+    }
     default: {
       // Exhaustiveness guard. If a new strategy is added without updating
       // this switch, TypeScript will surface the unhandled case here.

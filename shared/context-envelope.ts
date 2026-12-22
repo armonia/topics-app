@@ -381,4 +381,13 @@ export interface ProviderPayload<TTool = unknown> {
    * it, never concatenated into it. Absent on every other message.
    */
   slashContext?: string;
+
+  /**
+   * Native runtime only: the context that is the same for every chat on a
+   * project (user rules, skills, memory index, project files). It travels in
+   * the system prompt, inside the cached prefix, never in the user message.
+   * Always a string there (empty when every block is off), so that a turn can
+   * replace what the session remembered. Absent for every other provider.
+   */
+  stableContext?: string;
 }
