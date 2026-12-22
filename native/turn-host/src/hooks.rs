@@ -65,10 +65,37 @@ fn topics_home() -> PathBuf {
     }
 }
 
+fn log(msg: &str) {
+    eprintln!("[lifecycle-hooks] {msg}");
+}
+
+/// One warning per broken file, not one per event; a file that reads clean again re-arms it.
+fn warn_once(problem: Option<String>) {
+    static WARNED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let mut warned = crate::lock(&WARNED);
+    if let Some(p) = problem.as_ref().filter(|p| warned.as_ref() != Some(p)) {
+        log(p);
+    }
+    *warned = problem;
+}
+
 /// Tolerant on purpose: whatever is not the expected shape costs the entry, not the file.
 fn load() -> Vec<Entry> {
-    let Ok(raw) = std::fs::read_to_string(topics_home().join("hooks.json")) else { return Vec::new() };
-    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else { return Vec::new() };
+    let file = topics_home().join("hooks.json");
+    let parsed = match std::fs::read_to_string(&file) {
+        Ok(raw) if raw.trim().is_empty() => return Vec::new(),
+        Ok(raw) => crate::json_text::parse(&raw).map_err(|e| format!("{}: hooks.json is not valid JSON: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => Err(format!("cannot read {}: {e}", file.display())),
+    };
+    let parsed = match parsed {
+        Ok(v) => v,
+        Err(problem) => {
+            warn_once(Some(problem));
+            return Vec::new();
+        }
+    };
+    warn_once(None);
     let list = match &parsed {
         Value::Array(a) => a.clone(),
         other => other["hooks"].as_array().cloned().unwrap_or_default(),
@@ -106,7 +133,7 @@ fn stdout_object(stdout: &str) -> Option<Value> {
     if !t.starts_with('{') || !t.ends_with('}') {
         return None;
     }
-    serde_json::from_str::<Value>(t).ok().filter(Value::is_object)
+    crate::json_text::parse(t).ok().filter(Value::is_object)
 }
 
 fn updated_input(stdout: &str) -> Option<Value> {
@@ -124,14 +151,6 @@ fn capped(bytes: Vec<u8>) -> String {
     s.chars().take(MAX_CAPTURE).collect()
 }
 
-fn kill_group(pid: u32) {
-    // SAFETY: a plain signal to the process group the hook leads.
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-}
-
 async fn read_all<R: AsyncReadExt + Unpin>(pipe: Option<R>) -> Vec<u8> {
     let mut buf = Vec::new();
     if let Some(mut p) = pipe {
@@ -143,16 +162,24 @@ async fn read_all<R: AsyncReadExt + Unpin>(pipe: Option<R>) -> Vec<u8> {
 /// Runs ONE command under its ceiling.
 async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
     let label = format!("{} hook `{}`", entry.event.name(), entry.cmd);
-    let mut cmd = tokio::process::Command::new("/bin/sh");
-    cmd.arg("-lc").arg(&entry.cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
+    let mut cmd = tokio::process::Command::new(crate::platform::sh_program());
+    cmd.arg("-lc").arg(&entry.cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::platform::isolate(&mut cmd);
     if let Some(cwd) = payload["cwd"].as_str().filter(|c| !c.is_empty()) {
         cmd.current_dir(cwd);
     }
     if entry.event == Event::PreTool {
         cmd.env("TOPICS_HOOK_REWRITE", "1");
     }
-    let Ok(mut child) = cmd.spawn() else { return Outcome::default() };
-    let pid = child.id().unwrap_or(0);
+    let proceed = |why: String| {
+        log(&format!("{label} did not answer ({why}); the action proceeds"));
+        Outcome::default()
+    };
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => return proceed(format!("could not start: {e}")),
+    };
+    let tree = crate::platform::Tree::of(&child);
     let mut stdin = child.stdin.take();
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
@@ -172,7 +199,8 @@ async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
         Ok(r) => r,
         Err(_) => {
             // The ceiling answers by itself: kill the whole tree, then let the action go.
-            kill_group(pid);
+            log(&format!("{label} exceeded {}ms and was killed; the action proceeds", entry.timeout_ms));
+            tree.stop();
             tokio::time::sleep(Duration::from_millis(GRACE_AFTER_KILL_MS.min(entry.timeout_ms).min(100))).await;
             return Outcome::default();
         }
@@ -185,12 +213,12 @@ async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
         };
     }
     // These two only inform: a failing one is a warning, never a veto.
+    let said = [err.trim(), out.trim()].into_iter().find(|s| !s.is_empty());
+    let exited = code.map_or("by signal".to_string(), |c| c.to_string());
     if entry.event != Event::PreTool {
-        return Outcome::default();
+        return proceed(format!("exited {exited}: {}", said.unwrap_or("").chars().take(200).collect::<String>()));
     }
-    let reason = [err.trim(), out.trim()].into_iter().find(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| {
-        format!("{label} exited {} with no message", code.map(|c| c.to_string()).unwrap_or_else(|| "by signal".into()))
-    });
+    let reason = said.map_or_else(|| format!("{label} exited {exited} with no message"), str::to_string);
     Outcome { veto: Some(reason), ..Outcome::default() }
 }
 
@@ -208,7 +236,18 @@ pub async fn run(event: Event, session: &str, cwd: &str, tool: Option<(&str, &Va
     let mut rewritten: Option<Value> = None;
     let mut contexts: Vec<String> = Vec::new();
     for h in &hooks {
+        let started = std::time::Instant::now();
         let o = run_one(h, &payload).await;
+        // One line per hook run: without it nothing proves a hook fired.
+        log(&format!(
+            "ran {} `{}`{} ok={} context={} {}ms",
+            h.event.name(),
+            h.cmd,
+            tool.map_or(String::new(), |(name, _)| format!(" tool={name}")),
+            o.veto.is_none(),
+            if o.additional_context.is_some() { "yes" } else { "no" },
+            started.elapsed().as_millis()
+        ));
         if o.veto.is_some() {
             return o;
         }

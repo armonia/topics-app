@@ -21,6 +21,7 @@
 import type { SteerItem } from "../../lib/turn-steer";
 import type { DelegationState } from "../../lib/delegation-policy";
 import { StringDecoder } from "node:string_decoder";
+import { detectUserInputRequest } from "../ask-user-detector";
 import type { StreamHandler } from "../types";
 import type { ToolSpec } from "./tools";
 
@@ -42,7 +43,7 @@ export type JournalEvent =
   | { e: "tool_activity"; id: string }
   | { e: "retry"; info: { attempt: number; maxAttempts: number; delayMs: number; reason: string } }
   | { e: "tool_result"; id: string; r: string; err?: boolean }
-  | { e: "ask"; id: string; name: string; schema: unknown }
+  | { e: "ask"; id: string; name: string; schema?: unknown; input?: unknown }
   | { e: "compaction"; m: unknown }
   | { e: "usage"; u: RoundUsage }
   | { e: "done"; m?: unknown }
@@ -240,7 +241,12 @@ export function journalReader(
       case "tool_activity": h.onToolActivity?.(ev.id); return;
       case "retry": h.onRetry?.(ev.info); return;
       case "tool_result": h.onToolResult(ev.id, ev.r, ev.err); return;
-      case "ask": h.onUserInputRequired?.(ev.id, ev.name, ev.schema as never); return;
+      case "ask": {
+        // The Rust host sends the raw input: the schema comes from the same detector the in-process loop uses.
+        const schema = ev.schema ?? detectUserInputRequest({ name: ev.name, input: ev.input ?? {} });
+        if (schema) h.onUserInputRequired?.(ev.id, ev.name, schema as never);
+        return;
+      }
       case "compaction": h.onCompaction?.(ev.m as never); return;
       case "done": h.onDone(ev.m as never); return;
       case "aborted": h.onAborted?.(ev.m as never); return;

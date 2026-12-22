@@ -428,9 +428,15 @@ export async function pingPromptCache(
     ...m,
     content: Array.isArray(m.content) ? m.content.map((b) => ({ ...b })) : m.content,
   }));
+  // The tools as the turn sent them: `runAgentTurn` defers the MCP schemas
+  // behind `tool_search`, and a ping with them loaded is another prefix, a
+  // cache write instead of a read. Callers pass the offered list, as the turn
+  // receives it.
+  const offered = opts.tools;
+  const tools = () => withDeferredMcp(offered?.() ?? CODING_TOOLS, history);
   // max_tokens is not part of the cache key; a legacy thinking budget keeps
   // it above the budget, as the loop does.
-  const { body, longWindow } = buildRoundRequest({ ...opts, history, maxTokens: 1 });
+  const { body, longWindow } = buildRoundRequest({ ...opts, history, tools, maxTokens: 1 });
   body.messages = [...history, { role: "user", content: KEEP_ALIVE_PROMPT }];
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), KEEP_ALIVE_TIMEOUT_MS);
