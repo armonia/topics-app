@@ -5,6 +5,7 @@ A card said "decide and write it in the PR" about a technical choice. The pull r
 
 ## What changes
 - The review prompt asks one line per request (done, not done, discarded, with proof), the reason of a choice the card asked for, and the test of the way out of a new waiting state.
+- Only what blocks sends back; anything else is listed as minor.
 - The reviewer is given the pull request body, which it could not see before.
 - Note and reason are kept up to 4000 characters instead of 400.
 
