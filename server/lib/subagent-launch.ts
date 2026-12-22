@@ -168,7 +168,7 @@ export function resolveSubagentLaunch(input: {
   // convention's Sonnet, say) is tuned for a human-watched chat, not for the
   // work a card hands a sub-agent. An explicit call model still wins over it.
   const configuredTaskModel = str(input.taskSubagentModel);
-  const taskModel = parent.belongsToTask && configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
+  const taskModel = configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
   const taste = isTasteWork(input.prompt, { strict: !parent.belongsToTask });
   if (callModel && callModel !== "inherit") {
     model = callModel;
