@@ -1,26 +1,23 @@
 /**
- * La scala dell'effort e la risoluzione del provider attivo, in UN posto solo.
+ * The effort scale and the resolution of the active provider, in ONE place.
  *
- * Prima l'effort si cambiava da DUE superfici — il popover del modello e il
- * SessionConfigPopover — ognuna con la sua copia di `EFFORT_TIERS`, la sua
- * grafica e la sua idea di cosa significhi "default". Ora il picker lo mostra
- * e basta (badge di sola lettura); a cambiarlo è il SessionConfigPopover, e la
- * scala + la risoluzione del tier di default vivono qui, condivise.
+ * The effort used to be changed from two surfaces, each with its own copy of
+ * `EFFORT_TIERS` and its own idea of "default". It is now set in one place,
+ * the effort section of the composer's session profile panel
+ * (`SessionProfilePill`), and the scale and the default tier live here.
  *
- * `EFFORT_TIERS` rispecchia VALID_CLAUDE_EFFORTS sul server (migration 033):
- * è una scala ORDINATA, ed è il motivo per cui l'UI è uno slider e non cinque
- * pill affiancate — cinque pill non dicono che `max` sta dopo `xhigh`.
+ * `EFFORT_TIERS` mirrors VALID_CLAUDE_EFFORTS on the server (migration 033):
+ * an ORDERED scale, drawn left to right from `low` to `max`.
  */
 import type { ProviderSnapshotEntry } from '../types';
 
 // La scala vive in `shared/effort.ts`, letta dai due lati del filo. Ri-esportata
 // qui perché i chiamanti del client la prendono da questo modulo (dove stanno
-// anche `effortIndex` e il resto della risoluzione del provider attivo).
+// anche il resto della risoluzione del provider attivo).
 // Niente alias `EffortTier`: i chiamanti passano stringhe che vengono
 // convalidate contro `EFFORT_TIERS`, e l'alias non ha mai avuto un uso. Se
 // serve, `(typeof EFFORT_TIERS)[number]` è la stessa riga sul posto.
 export { EFFORT_TIERS } from '../../../shared/effort';
-import { EFFORT_TIERS } from '../../../shared/effort';
 
 export interface ProviderSelection {
   provider: string;
@@ -65,12 +62,6 @@ export function providerEffortTier(
   const name = effective?.provider ?? override?.provider;
   if (!name) return null;
   return entries.find((e) => e.name === name)?.effortTier ?? null;
-}
-
-/** Posizione sulla scala, o -1 se il tier non è uno dei cinque. */
-export function effortIndex(tier: string | null | undefined): number {
-  if (!tier) return -1;
-  return (EFFORT_TIERS as readonly string[]).indexOf(tier);
 }
 
 /**

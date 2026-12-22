@@ -43,11 +43,11 @@ test.describe.serial("Composer — memoria del modello sulle chat nuove", () => 
 
     await openNewChat(page);
 
-    const picker = page.getByTestId("provider-model-picker").last();
+    const picker = page.getByTestId("session-profile-pill").last();
     await expect(picker).toBeVisible({ timeout: 15_000 });
     await picker.click();
 
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible({ timeout: 5000 });
     // `claude-code` is the engine the isolated test server always has ready
     // (scripts/start-test-server.sh); "the first button" is "Claude (API)",
@@ -81,7 +81,7 @@ test.describe.serial("Composer — memoria del modello sulle chat nuove", () => 
 
     // (b) La chat nuova successiva parte gia' con quel modello.
     await openNewChat(page);
-    const nextPicker = page.getByTestId("provider-model-picker").last();
+    const nextPicker = page.getByTestId("session-profile-pill").last();
     await expect(nextPicker).toBeVisible({ timeout: 15_000 });
     await expect(nextPicker).toHaveAttribute("data-model", chosen!, { timeout: 5000 });
   });

@@ -1480,7 +1480,11 @@ pub(crate) fn public_dir_signature(dir: &std::path::Path) -> (u128, u64) {
     };
     let (mut newest, mut count) = (0u128, 0u64);
     for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
+        // Not `entry.metadata()`: on Windows that is the copy in the parent's listing, which
+        // NTFS refreshes late for a subdirectory's mtime. This asks the entry itself.
+        let Ok(meta) = std::fs::metadata(entry.path()) else {
+            continue;
+        };
         count += 1;
         if let Ok(dur) = meta.modified().map(|m| m.duration_since(std::time::UNIX_EPOCH)) {
             if let Ok(dur) = dur {
@@ -2950,7 +2954,6 @@ mod contaminated_marker_cold_boot_tests {
     /// 222s (2026-09-14). Closing it immediately, the same stranger is recognised
     /// in milliseconds and the daemon behind it on IPv6 is found.
     #[test]
-    #[ignore = "quarantena fino al 2026-12-28: cadono sui runner condivisi (::1 non assegnabile, AddrNotAvailable), vedi run 50716529332"]
     fn a_stranger_that_serves_one_connection_at_a_time_is_still_recognised() {
         rt().block_on(async {
             let squatted = bind_loopback(Loopback::V4, 0);
@@ -3002,7 +3005,6 @@ mod contaminated_marker_cold_boot_tests {
     /// stranger, the IPv6 probe must find Topics, and the shell must end up
     /// talking to IPv6 instead of starting an empty sidecar.
     #[test]
-    #[ignore = "quarantena fino al 2026-12-28: cadono sui runner condivisi (::1 non assegnabile, AddrNotAvailable), vedi run 50716529332"]
     fn an_ipv4_squatter_does_not_hide_the_daemon_on_ipv6() {
         rt().block_on(async {
             let squatted = bind_loopback(Loopback::V4, 0);
@@ -3223,13 +3225,27 @@ mod public_dir_signature_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Sets the mtime of a file or directory, so the test never waits on the clock.
+    fn set_mtime(path: &std::path::Path, time: std::time::SystemTime) {
+        let mut options = std::fs::OpenOptions::new();
+        // Windows opens a directory only with FILE_FLAG_BACKUP_SEMANTICS; Unix only read-only.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(options.write(true), 0x0200_0000);
+        #[cfg(not(windows))]
+        options.read(true);
+        options.open(path).unwrap().set_modified(time).unwrap();
+    }
+
     /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
     #[test]
-    #[ignore = "quarantena fino al 2027-01-04: su Windows la mtime della cartella assets/ non si aggiorna subito dopo la scrittura, cade 4 volte su 4 nei gruppi della merge queue, vedi run 50923120628"]
     fn new_asset_changes_the_signature() {
         let dir = scratch("new-asset");
+        // Both top-level entries are backdated and their number stays the same, so only
+        // the mtime of `assets/` itself can move the signature.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        set_mtime(&dir.join("index.html"), old);
+        set_mtime(&dir.join("assets"), old);
         let before = public_dir_signature(&dir);
-        std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(dir.join("assets").join("chunk-1.js"), "x").unwrap();
         assert_ne!(before, public_dir_signature(&dir));
         let _ = std::fs::remove_dir_all(&dir);

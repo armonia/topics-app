@@ -18,7 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_IT from './i18n-spend-it';
 import CHAT_IT from './i18n-chat-it';
 import CHAT_MOVE_IT from './i18n-chat-move-it';
-import FIND_IT from './i18n-find-it'; import TASK_MODEL_IT from './i18n-task-model-it';
+import FIND_IT from './i18n-find-it'; import SESSION_DEFAULTS_IT from './i18n-session-defaults-it';
 import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
@@ -27,7 +27,7 @@ const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
   ...CHAT_MOVE_IT,
-  ...FIND_IT, ...TASK_MODEL_IT,
+  ...FIND_IT, ...SESSION_DEFAULTS_IT,
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
@@ -146,8 +146,8 @@ const IT: Dict = {
   'free.usage.leftTokens': '{n} token rimasti',
   'free.usage.leftRequests': '{n} richieste rimaste',
   'free.usage.benched': 'in pausa',
-  'ai.selector.older': 'Precedenti ({n})',
-  'ai.selector.olderHide': 'Nascondi i precedenti',
+  'ai.selector.older': 'Altri modelli ({n})',
+  'ai.selector.olderHide': 'Nascondi gli altri modelli',
   'ai.selector.retires': 'Si ritira il {date}',
   'ai.selector.longWindow': 'Finestra da 1M token',
   'ai.selector.engine': 'Motore di {maker}',
@@ -631,15 +631,6 @@ const IT: Dict = {
   'tool.freeMode.by': ' · da {who}',
   'tool.freeMode.post': ': da qui in poi esegue senza chiedere. Si torna indietro dal selettore di autonomia, accanto al campo di testo.',
 
-  'chat.effort.set': 'Effort: {effort} · impostato per questa chat{fallback}',
-  'chat.effort.providerDefaultIs': ' (default del provider: {tier})',
-  'chat.effort.fromProvider': 'Effort: {tier} · default del provider',
-  'chat.config.effort': 'Configurazione della chat: effort',
-  'chat.config.aria': 'Configurazione della chat, effort {tier}{how}',
-  'chat.effort.setSuffix': ' impostato per questa chat',
-  'chat.effort.defaultSuffix': ' di default',
-  'chat.config': 'Configurazione della chat',
-  'chat.effort.reset': 'Torna al default del provider',
   'changelog.title': 'Novità',
   'changelog.subtitle': 'cosa è cambiato, versione per versione',
   'changelog.unavailable': 'Changelog non disponibile.',
@@ -2665,6 +2656,11 @@ const IT: Dict = {
   'sidebar.incognito.hide': 'Rendi incognito',
   'sidebar.incognito.showFailed': 'Non sono riuscito a mostrare il progetto al gruppo: resta incognito.',
   'sidebar.incognito.hideFailed': 'Non sono riuscito a rendere incognito il progetto: il gruppo lo vede ancora.',
+  'projectChannel.section': 'Canale',
+  'projectChannel.none': 'Nessun canale',
+  'projectChannel.empty': 'Nessun messaggio ricevuto in questo canale.',
+  'projectChannel.failed': 'fallito',
+  'projectChannel.readOnly': 'Sola lettura: gli ultimi messaggi ricevuti dal ponte dei canali.',
   'family.section': 'Progetto padre',
   'family.merge': 'Accorpa nel progetto…',
   'family.suggested': 'Suggeriti',

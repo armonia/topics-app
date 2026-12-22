@@ -443,8 +443,8 @@
     "client/src/components/Chat/ResumePicker.tsx": {
       "raw-control": 2
     },
-    "client/src/components/Chat/SessionConfigPopover.tsx": {
-      "raw-control": 3
+    "client/src/components/Chat/SessionProfilePill.tsx": {
+      "raw-control": 4
     },
     "client/src/components/Chat/SideQuestionPanel.tsx": {
       "raw-control": 1

@@ -1,5 +1,5 @@
 /**
- * @covers AICTRL-01, AICTRL-02, MSEL-01, MSEL-02, MSEL-04, MSEL-05, MSEL-07, MSEL-08
+ * @covers AICTRL-01, AICTRL-02, MSEL-01, MSEL-02, MSEL-04, MSEL-05, MSEL-07, MSEL-08, SPROF-02
  *
  * THE BODY OF THE ONE SELECTOR, ON THE CATALOG MEASURED ON 2026-10-02.
  *
@@ -81,10 +81,10 @@ describe('every company in one view (MSEL-02, AICTRL-02)', () => {
     expect(markup).toContain('data-testid="model-section-openai"');
   });
 
-  test('gpt-5.5 is folded under «Precedenti (4)», and comes back selected when it is the value', () => {
+  test('gpt-5.5 is folded under «Altri modelli (4)», and comes back selected when it is the value', () => {
     const markup = draw();
     expect(rowOf(markup, 'gpt-5.5')).toBe('');
-    expect(markup).toContain('Precedenti (4)');
+    expect(markup).toContain('Altri modelli (4)');
     const chosen = draw({ value: { provider: 'codex', model: 'gpt-5.5' } });
     expect(rowOf(chosen, 'gpt-5.5')).toContain('aria-pressed="true"');
     expect(rowOf(chosen, 'gpt-5.5')).toContain('Si ritira il 14/10');
@@ -223,7 +223,7 @@ describe('Automatic and the footer (revision §3.7, §4.1)', () => {
 describe('the chat surfaces open the one selector (MSEL-01)', () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, path), 'utf8');
   test('the composer and the chat settings use ModelSelector', () => {
-    expect(read('../../Chat/ProviderModelPicker.tsx')).toContain('variant="compact"');
+    expect(read('../../Chat/SessionProfilePill.tsx')).toContain('variant="compact"');
     const settings = read('../../Modals/TopicSettingsModal.tsx');
     expect(settings).toContain('<ModelSelector');
     expect(settings).toContain('variant="full"');
@@ -237,3 +237,24 @@ describe('the chat surfaces open the one selector (MSEL-01)', () => {
   });
 });
 
+
+describe('the session profile panel reads the model in use (SPROF-02)', () => {
+  const checks = (markup: string) => markup.match(/data-testid="session-profile-model-check"/g)?.length ?? 0;
+  test('a chat that follows its default gets the check on the model that answers, not on Automatic', () => {
+    const markup = draw({ inUse: { provider: 'claude-code', model: 'claude-opus-5-5' } });
+    expect(checks(markup)).toBe(1);
+    const row = /<button[^>]*data-model="claude-opus-5-5"[^>]*>.*?<\/button>/s.exec(markup)?.[0] ?? '';
+    expect(row).toContain('session-profile-model-check');
+    const automatic = /<button[^>]*data-testid="model-row-automatic"[^>]*>.*?<\/button>/s.exec(markup)?.[0] ?? '';
+    expect(automatic).not.toContain('lucide-check');
+  });
+  test('the band leaves the top when the surface draws it elsewhere, the footer closes the panel', () => {
+    const markup = draw({
+      topicsRouting: { enabled: true, onToggle: () => {} }, hideRoutingBand: true, sectionTestId: 'session-profile-section-model',
+      footer: <div data-testid="extra-section" />,
+    });
+    expect(markup).not.toContain('data-testid="model-selector-routing"');
+    expect(markup).toContain('data-testid="session-profile-section-model"');
+    expect(markup.indexOf('ai-selector-providers')).toBeLessThan(markup.indexOf('extra-section'));
+  });
+});

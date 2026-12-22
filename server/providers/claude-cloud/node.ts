@@ -18,7 +18,7 @@ import { decideCloudPermission } from "./permission-policy";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
 import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
-import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
+import { newestClaudeId } from "../native/model-catalog";
 
 /**
  * The Mac bridge as the cloud node sees it (`services/mac-bridge.ts`): present only while it is on.
@@ -45,19 +45,18 @@ export function isCloudBaseUrl(baseUrl: string | null | undefined): boolean {
   return !!baseUrl && baseUrl.startsWith(CLOUD_NODE_BASE_URL);
 }
 
-const MODEL_ALIASES: Record<string, string> = {
-  opus: CLAUDE_NEWEST.opus,
-  sonnet: CLAUDE_NEWEST.sonnet,
-  haiku: CLAUDE_NEWEST.haiku,
+/** The newest id of each family (live list, `CLAUDE_NEWEST` as the floor): a release needs no edit here. */
+const MODEL_ALIASES: Record<string, () => string> = {
+  opus: () => newestClaudeId("opus"),
+  sonnet: () => newestClaudeId("sonnet"),
+  haiku: () => newestClaudeId("haiku"),
 };
-/** Quality first: without an explicit Claude model on the card, Opus. */
-export const CLOUD_DEFAULT_MODEL: string = CLAUDE_NEWEST.opus;
-
-/** «claude-code:sonnet», «sonnet», «claude-sonnet-5-6» → full id; a non-Claude model → default. */
+/** «claude-code:sonnet», «sonnet», «claude-sonnet-5-6» → full id; a non-Claude model → the newest Opus (quality first). */
 export function cloudModelFor(selection: string | null | undefined): string {
   const raw = (selection ?? "").split(":").at(-1)!.trim().toLowerCase();
-  if (MODEL_ALIASES[raw]) return MODEL_ALIASES[raw];
-  return raw.startsWith("claude-") ? raw : CLOUD_DEFAULT_MODEL;
+  const alias = MODEL_ALIASES[raw];
+  if (alias) return alias();
+  return raw.startsWith("claude-") ? raw : newestClaudeId("opus");
 }
 
 /**

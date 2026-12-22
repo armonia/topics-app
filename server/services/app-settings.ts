@@ -127,6 +127,10 @@ const EMPTY: AppSettings = {
   subagentChainCap: null,
   subagentParentCap: null,
   taskSubagentModel: null,
+  sessionDefaultProvider: null,
+  sessionDefaultModel: null,
+  sessionDefaultEffort: null,
+  sessionDefaultFast: null,
   ownerNames: null,
   reservedAskClasses: null,
   dockCount: null,
@@ -195,6 +199,10 @@ interface Row {
   subagent_chain_cap: number | null;
   subagent_parent_cap: number | null;
   task_subagent_model: string | null;
+  session_default_provider: string | null;
+  session_default_model: string | null;
+  session_default_effort: string | null;
+  session_default_fast: number | null;
   owner_names_json: string | null;
   reserved_ask_classes_json: string | null;
   dock_count: string | null;
@@ -273,6 +281,10 @@ function rowToSettings(r: Row): AppSettings {
     subagentChainCap: r.subagent_chain_cap ?? null,
     subagentParentCap: r.subagent_parent_cap ?? null,
     taskSubagentModel: r.task_subagent_model ?? null,
+    sessionDefaultProvider: r.session_default_provider ?? null,
+    sessionDefaultModel: r.session_default_model ?? null,
+    sessionDefaultEffort: r.session_default_effort ?? null,
+    sessionDefaultFast: r.session_default_fast == null ? null : r.session_default_fast === 1,
     ownerNames: r.owner_names_json ?? null,
     reservedAskClasses: r.reserved_ask_classes_json ?? null,
     dockCount: r.dock_count ?? null,
@@ -317,6 +329,7 @@ export function readAppSettings(): AppSettings {
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
+                session_default_provider, session_default_model, session_default_effort, session_default_fast,
                 owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders,
                 mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
@@ -394,6 +407,10 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   subagentChainCap: "subagent_chain_cap",
   subagentParentCap: "subagent_parent_cap",
   taskSubagentModel: "task_subagent_model",
+  sessionDefaultProvider: "session_default_provider",
+  sessionDefaultModel: "session_default_model",
+  sessionDefaultEffort: "session_default_effort",
+  sessionDefaultFast: "session_default_fast",
   ownerNames: "owner_names_json",
   reservedAskClasses: "reserved_ask_classes_json",
   dockCount: "dock_count",
@@ -412,6 +429,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
   "claudeCodeEnabled", "discordPresenceEnabled", "profilePublishCost", "turnCheckpointsEnabled",
   "keepAwakeEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
+  "sessionDefaultFast",
 ]);
 
 /** Patch the singleton row: only keys in `patch` change, `null` clears one (back to env/default). */
