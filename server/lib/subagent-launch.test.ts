@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentProfile } from "./agent-profiles";
 import { isClaudeModel, isTasteWork, resolveSubagentLaunch, withDirectWorkPreamble } from "./subagent-launch";
+import { PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
 
 const scout: AgentProfile = { name: "scout", description: "Sweep.", model: "sonnet", effort: "low", source: "user", path: "/h/scout.md" };
 const oracle: AgentProfile = { name: "oracle", description: "Hard question.", model: null, effort: "max", source: "user", path: "/h/oracle.md" };
@@ -31,8 +32,8 @@ describe("resolveSubagentLaunch", () => {
   test("without model or agent_type the child starts on plain sonnet, never [1m]", () => {
     for (const parentModel of ["claude-opus-5-5", "claude-opus-5-5[1m]", "claude-sonnet-5-5[1m]"]) {
       const l = launch({}, { model: parentModel, effort: "xhigh" });
-      expect(l).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
-      expect(l.args.slice(0, 2)).toEqual(["--model", "claude-sonnet-5-5"]);
+      expect(l).toMatchObject({ model: PLAIN_SUBAGENT_MODEL, modelSource: "plain" });
+      expect(l.args.slice(0, 2)).toEqual(["--model", PLAIN_SUBAGENT_MODEL]);
     }
   });
 
@@ -52,7 +53,7 @@ describe("resolveSubagentLaunch", () => {
   };
 
   test("a profile-less spawn with an explicit inherit on a mechanical prompt starts on Sonnet", () => {
-    expect(spawn({ model: "inherit" }, "rename the helper and update the imports")).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+    expect(spawn({ model: "inherit" }, "rename the helper and update the imports")).toMatchObject({ model: PLAIN_SUBAGENT_MODEL, modelSource: "plain" });
   });
 
   test("a profile-less spawn with an explicit inherit on a taste prompt starts on Opus, in a chat too", () => {
@@ -73,7 +74,7 @@ describe("resolveSubagentLaunch", () => {
 
   test("a parent whose model is unknown gets the cheap default, never the engine's own", () => {
     const l = launch({}, { model: null, effort: null });
-    expect(l).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain", effort: null });
+    expect(l).toMatchObject({ model: PLAIN_SUBAGENT_MODEL, modelSource: "plain", effort: null });
   });
 
   test("a profile with no model never follows a parent onto the long-window Opus", () => {
@@ -203,7 +204,7 @@ describe("resolveSubagentLaunch", () => {
     ];
     for (const p of mechanical) {
       expect(isTasteWork(p, { strict: true })).toBe(false);
-      expect(tasteLaunch({ model: "inherit" }, p, false)).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+      expect(tasteLaunch({ model: "inherit" }, p, false)).toMatchObject({ model: PLAIN_SUBAGENT_MODEL, modelSource: "plain" });
     }
   });
 
@@ -242,7 +243,7 @@ describe("mechanical roles default to sonnet only under a Claude parent", () => 
 
   test("an explore child of a parent with an unknown model gets the cheap default", () => {
     const l = launch({ agentType: "explore" }, { model: null, effort: null }, map);
-    expect(l.model).toBe("claude-sonnet-5-5");
+    expect(l.model).toBe(PLAIN_SUBAGENT_MODEL);
   });
 });
 
