@@ -360,6 +360,7 @@ const ARITHMETIC_FORMS = [
   `echo $((x=( $(${HIDE}) )))`, `cd /tmp && (( x+=( \`${HIDE}\` ) ))`,
   `let 'a[$(${HIDE})]=1'`, `declare -a 'x=($(${HIDE}))'`, `[[ 'a[$(${HIDE})]' -eq 0 ]]`, `x=( ['$(${HIDE})']=1 )`,
   `unset 'a[$(${HIDE})]'`, `printf -v 'a[$(${HIDE})]' x`, `a[$'\\x24(${HIDE})']=1`, `echo $(read 'a[$(${HIDE})]' <<< x)`,
+  `echo 1<(${HIDE})`, `echo {fd}>(${HIDE})`, `cat "0"<(${HIDE})`, "diff 1<(sort a) 2<(sort b)",
   "let i++; let 'i=i+1'", "[[ $a -eq 0 ]] && unset 'a[0]'", "read -r line", "printf -v x '%s' \"$(date)\"; declare -i n=5",
   nest("$(( $(echo ", ") ))", 128, "1"),
   nest("$(( $(echo ", ") ))", 129, "1"),

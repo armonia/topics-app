@@ -576,3 +576,43 @@ describe("text bash evaluates again is refused, code in it is judged", () => {
     });
   }
 });
+
+/**
+ * `1<(cmd)`, `{fd}<(cmd)`, `"1"<(cmd)`: the parser keeps a process substitution
+ * stuck to a number, a `{name}` or quotes as plain text, and bash runs it. It gets
+ * the verdict and the message it gets standing alone, as on the Rust host.
+ */
+describe("a process substitution stuck to a word is judged as code", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-stuck", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+  const STUCK = [
+    `echo 1<(${HIDE})`,
+    `echo 12>(${HIDE})`,
+    `cat 0<(${HIDE})`,
+    `echo {fd}<(${HIDE})`,
+    `echo "1"<(${HIDE})`,
+    `echo '1'<(${HIDE})`,
+    `echo 1<(echo hi) 2<(${HIDE})`,
+    `echo $(echo 1<(${HIDE}))`,
+    `[[ -n 1<(${HIDE}) ]]`,
+  ];
+  for (const cmd of STUCK) {
+    test(`refused as outside: ${cmd}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+  test("an rm in it gets the rm verdict it gets outside", () => {
+    expect(verdict("echo 1<(rm -rf /opt/x)")).toBe(verdict("rm -rf /opt/x"));
+  });
+  const HARMLESS = ["echo 1<(ls)", "diff 1<(sort a) 2<(sort b)", "echo '1<(x)'", "echo \"a<(b)\"", "echo a\\<\\(b\\)"];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
+});

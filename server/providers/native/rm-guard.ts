@@ -15,7 +15,7 @@ import { parse, type Command, type Node, type Script, type Word, type WordPart }
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
-import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, testArithmeticWords, testWords, plainEscapes, wordSkeleton } from "./rm-guard-opaque";
+import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
@@ -290,15 +290,16 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   return allowed ? null : REASON_FORCED;
 }
 
-/**
- * Every `$(…)`, backtick and `<(…)` inside these words runs too, arithmetic and
- * `[[ ]]` included: each is judged in a subshell, as it would be on its own.
- */
+/** Every `$(…)`, backtick and `<(…)` in these words runs too, in arithmetic and `[[ ]]` as well: each judged as on its own. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
   for (const word of words) if (word) nestedScripts(word.parts, scripts);
   for (const script of scripts) {
     const verdict = judgeScript(script, { ...state });
+    if (verdict) return verdict;
+  }
+  for (const source of words.map((w) => w && strandedSubstitution(w))) {
+    const verdict = source ? judgeSource(source, state) : null;
     if (verdict) return verdict;
   }
   if (words.some((w) => w && hiddenCode(w.parts))) return REASON_UNPARSED;
