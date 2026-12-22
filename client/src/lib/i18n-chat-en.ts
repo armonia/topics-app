@@ -124,6 +124,7 @@ const CHAT_EN: Dict = {
   'chat.profile.delegate': 'Delegate to',
   'chat.profile.delegateProject': "The project's sub-agents",
   'chat.profile.delegateGlobal': 'No project: set in Settings',
+  'chat.profile.more': 'Effort, Fast, delegate',
   'chat.profile.delegateInherit': 'Same as chat',
   'chat.picker.title': 'Provider & model',
   'chat.picker.menuFailed': 'The model menu did not load: reload the window',

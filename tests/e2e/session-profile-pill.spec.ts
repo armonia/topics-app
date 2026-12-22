@@ -82,6 +82,9 @@ async function openPanel(page: Page) {
   if ((await pill.getAttribute("aria-expanded")) !== "true") await pill.click();
   const panel = page.getByTestId("session-profile-panel");
   await panel.waitFor({ state: "visible", timeout: 10_000 });
+  // With little room the profile sections fold under one row: open it.
+  const more = panel.getByTestId("session-profile-more");
+  if ((await more.count()) > 0 && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
   return panel;
 }
 
@@ -157,6 +160,25 @@ test.describe("session profile pill", () => {
     const sections = await panel.evaluate((root) =>
       ["model", "effort", "fast", "delegate"].map((s) => root.querySelector(`[data-testid="session-profile-section-${s}"]`)!.getBoundingClientRect().top));
     expect([...sections].sort((x, y) => x - y)).toEqual(sections);
+  });
+
+  test("(h) with little room the profile folds under one row, and opens in place", async ({ page, request }) => {
+    await openChat(page, request);
+    const pill = page.getByTestId("session-profile-pill");
+    const room = await pill.evaluate((el) => { const r = el.getBoundingClientRect(); return Math.max(r.top, window.innerHeight - r.bottom); });
+    await pill.click();
+    const panel = page.getByTestId("session-profile-panel");
+    await panel.waitFor({ state: "visible", timeout: 10_000 });
+    const more = panel.getByTestId("session-profile-more");
+    if (room >= 560) {
+      await expect(more).toHaveCount(0);
+      await expect(panel.getByTestId("session-profile-section-effort")).toBeVisible();
+      return;
+    }
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(panel.getByTestId("session-profile-section-effort")).toHaveCount(0);
+    await more.click();
+    for (const section of ["effort", "fast", "delegate"]) await expect(panel.getByTestId(`session-profile-section-${section}`)).toBeVisible();
   });
 
   test("(c) the panel background is opaque", async ({ page, request }) => {

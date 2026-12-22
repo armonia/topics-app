@@ -123,12 +123,10 @@ test.describe("desktop 1440 × 900, with keys", () => {
     await expect(section(page, "anthropic").locator('[data-model="claude-opus-5-5"]').getByTestId("model-row-via")).toHaveCount(0);
     await expect(section(page, "anthropic").locator('[data-model="claude-opus-5-5"]')).toHaveAccessibleName(/Claude Code, via Topics/);
 
-    // AC-09: the first section's heading and first row in view; the list scrolls; at the bottom the last section whole.
-    // The composer panel also carries the profile sections (effort, Fast, delegate), so on this
-    // mid-screen chip the list is shorter than the old 5 rows: the first stops must be in view.
+    // AC-09: the first section whole in view; the list scrolls; at the bottom the last section whole.
     const sections = panel(page).getByTestId("model-selector-sections");
     const anthropic = await visibleStops(page, "anthropic");
-    expect(anthropic.visible).toBeGreaterThanOrEqual(2);
+    expect(anthropic.visible).toBe(anthropic.total);
     expect(await sections.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
     await sections.evaluate((el) => { el.scrollTop = el.scrollHeight; });
     const last = await visibleStops(page, "xai");
@@ -308,6 +306,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       const picker = await openSelector(page, request, KEYS);
       const popover = await box(page, '[data-testid="session-profile-panel"]');
       const sections = await box(page, '[data-testid="model-selector-sections"]');
+      await page.screenshot({ path: test.info().outputPath(`panel-${viewport.width}x${viewport.height}.png`) });
+      await test.info().attach(`panel-${viewport.width}x${viewport.height}`, { path: test.info().outputPath(`panel-${viewport.width}x${viewport.height}.png`), contentType: "image/png" });
       const chip = (await picker.boundingBox())!;
       test.info().annotations.push({ type: "measure", description: JSON.stringify({ popover, sections, chip }) });
       // Inside the window (8 px), on the roomier side of the chip, not over it.
@@ -333,9 +333,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
         // that room (§4.2) and its fixed chrome must leave 280 of 400, that is
         // at most 120 px, so a panel of 400 or more has 280 px of list.
         expect(popover.height).toBeGreaterThanOrEqual(Math.min(456, Math.max(above, below) - 16) - 1);
-        // The panel of the composer pill also holds effort, Fast, delegate and routing
-        // (about 230 px), so the list takes what is left, not 70 % of it.
-        expect(sections.height).toBeGreaterThanOrEqual(80);
+        expect(popover.height - sections.height).toBeLessThanOrEqual(400 - 280);
+        expect(sections.height / popover.height).toBeGreaterThanOrEqual(0.7);
+        const anthropic = await visibleStops(page, "anthropic");
+        expect(anthropic.visible).toBe(anthropic.total);
       }
     });
 
@@ -627,5 +628,20 @@ test.describe("a window that shrinks with the panel open", () => {
     const r = await box(page, '[data-testid="session-profile-panel"]');
     expect(r.top).toBeGreaterThanOrEqual(8 - 0.5);
     await expect(page.getByTestId("ai-selector-providers")).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test.describe("phone, 375 wide, full catalog", () => {
+  test.use({ viewport: { width: 375, height: 700 } });
+
+  test("the models stay readable and the profile folds into one row", async ({ page, request }) => {
+    await openSelector(page, request, KEYS);
+    const out = test.info().outputPath("panel-375.png");
+    await page.screenshot({ path: out });
+    await test.info().attach("panel-375", { path: out, contentType: "image/png" });
+    const list = await box(page, '[data-testid="model-selector-sections"]');
+    expect(list.height).toBeGreaterThanOrEqual(200);
+    const anthropic = await visibleStops(page, "anthropic");
+    expect(anthropic.visible).toBeGreaterThanOrEqual(3);
   });
 });

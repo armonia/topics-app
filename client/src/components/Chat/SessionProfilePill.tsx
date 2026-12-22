@@ -50,6 +50,8 @@ export type ProfileSection = 'model' | 'effort' | 'fast';
 
 /** Tall enough for the models and the three sections under them. */
 const PANEL_MAX_PX = 640;
+/** Room (px) on the roomier side of the pill from which the profile sections open spread out. */
+const ROOMY_PX = 560;
 
 const SECTION = 'shrink-0 border-t border-app-border px-3 py-1.5';
 const SECTION_TITLE = 'text-mini font-semibold uppercase tracking-wider text-app-text-tertiary';
@@ -121,6 +123,9 @@ export function SessionProfilePill({
 }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  const [roomy, setRoomy] = useState(true);
+  const [profileOpen, setProfileOpen] = useState<boolean | null>(null);
+  const profileShown = profileOpen ?? roomy;
   // The providers and keys are a level of this panel (revision 2026-10-04, §5.1):
   // the doors outside it (the palette, the plan-limit notice, a typed
   // `/usage`) open it on that level, and the focus goes back where the door
@@ -191,6 +196,11 @@ export function SessionProfilePill({
   // it. A chunk that fails leaves the panel closed but not the click
   // unanswered: the loader raises the reload prompt, the pill turns to a warning.
   const show = () => {
+    // Tight room (a mid-screen chip, a short window): the models keep the
+    // height and the profile sections fold into one summary row.
+    const rect = buttonRef.current?.getBoundingClientRect();
+    setRoomy(!rect || Math.max(rect.top, window.innerHeight - rect.bottom) >= ROOMY_PX);
+    setProfileOpen(null);
     if (modelListReady()) { setOpen(true); return; }
     setLoadState('loading');
     loadModelList().then(() => { setLoadState('idle'); setOpen(true); }, onLoadError);
@@ -274,8 +284,28 @@ export function SessionProfilePill({
       .finally(() => setDelegateSaving(false));
   };
 
+  const summary = [
+    effortBadgeLabel(shownTier),
+    fast?.pressed ? tr('chat.profile.fast') : null,
+    delegate ? delegate.charAt(0).toUpperCase() + delegate.slice(1) : tr('chat.profile.delegateInherit'),
+  ].filter(Boolean).join(' · ');
+
   const footer = (
     <>
+      {!roomy && (
+        <button
+          type="button"
+          data-testid="session-profile-more"
+          aria-expanded={profileShown}
+          onClick={() => setProfileOpen(!profileShown)}
+          className="flex h-8 w-full shrink-0 items-center gap-2 border-t border-app-border px-3 text-left text-mini text-app-text-secondary hover:bg-app-hover coarse:h-11"
+        >
+          <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-app-text">{tr('chat.profile.more')}</span>{' · '}{summary}</span>
+          <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${profileShown ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+      )}
+      {profileShown && (
+        <>
       {onEffortChange && (
         <div data-testid="session-profile-section-effort" className={SECTION}>
           <div className="mb-1 flex items-baseline justify-between gap-2">
@@ -362,6 +392,8 @@ export function SessionProfilePill({
             onToggle={() => onTopicsRoutingChange(!routingEnabled)}
           />
         </div>
+      )}
+        </>
       )}
     </>
   );
