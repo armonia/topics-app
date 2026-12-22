@@ -68,6 +68,8 @@ describe("scheduled review: the decision", () => {
     const { deps, calls } = harness({ kind: "conflict", files: ["server/a.ts"] });
     expect(await reviewScheduled(card(), deps)).toBe("bounced");
     expect(calls.bounced[0]).toContain("server/a.ts");
+    expect(calls.bounced[0]).toContain("git rebase origin/main");
+    expect(calls.bounced[0]).not.toContain("Porta main");
   });
 
   test("a delivery touching what a person must see is left to that person", async () => {
