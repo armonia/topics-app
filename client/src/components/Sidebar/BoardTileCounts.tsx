@@ -10,6 +10,7 @@ import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useDispatchBrakes } from '../../state/dispatchBrakes';
 import { holdingBrakes } from '../Board/brakeText';
 import { BoardBrakeTag } from './BoardBrakeTag';
+import { TileCount } from './TileCount';
 
 /** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
 function useTileCounts() {
@@ -33,22 +34,28 @@ export function BoardTileBadge({ className }: { className: string }) {
 }
 
 /**
- * The tile's status line under its name, there only when it has something to
- * say (an empty line took a row's height): what works and what waits, then
- * the brake tag. The per-project chips the old Board row drew are gone
- * (LAYOUT-43): each project's own Board sub-tab says whose tasks they are.
+ * What runs behind the Board, on the glyph's line at its left (card 76c69af7): the brake while a provider's wall holds
+ * cards, else the cards in work, else the ones waiting on their own work. The rest is in the pill's tooltip.
  */
-export function BoardTileDetail({ className }: { className: string }) {
-  const counts = useTileCounts().filter((c) => c.kind !== 'needsYou');
-  const holding = holdingBrakes(useDispatchBrakes());
-  if (counts.length === 0 && holding.length === 0) return null;
+export function BoardTileWork({ className }: { className: string }) {
+  const tr = useT();
+  const counts = useTileCounts();
+  const state = useDispatchBrakes();
+  const holding = holdingBrakes(state);
+  if (holding.length > 0) return <BoardBrakeTag className={className} />;
+  const work = counts.find((c) => c.kind === 'working') ?? counts.find((c) => c.kind === 'pending');
+  if (!work) return null;
+  const working = work.kind === 'working';
   return (
-    <span data-testid="sidebar-board-tail" className={className}>
-      <span className="inline-flex max-w-full items-center gap-1">
-        <WorkCountChips counts={counts} testIdPrefix="board" />
-        <BoardBrakeTag />
-      </span>
-    </span>
+    <TileCount
+      tone={working ? 'working' : 'pending'}
+      state={working ? 'working' : 'pending'}
+      testId={`board-${TEST_ID[work.kind]}`}
+      title={tr(working ? 'board.counts.working' : 'board.counts.pending', { n: work.n })}
+      className={className}
+    >
+      {work.n}
+    </TileCount>
   );
 }
 

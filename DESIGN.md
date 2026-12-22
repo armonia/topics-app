@@ -316,3 +316,7 @@ barra dei menu.
   il menù» → nel piede ogni numero è icona più valore con una frase che dice di chi è (Topics o il
   Mac), la fluidità ha il suo storico, e Sistema è una voce del menu utente col conto dei problemi
   che resta visibile sulla card. Per Sistema supera la riga-porta nel piede del 10/12.
+- 22/12 «non mi sembra fatta così bene impaginata e armoniosa, lascia spazi vuoti» (76c69af7) → la
+  colonna non riserva spazio a ciò che non c'è: tessere di due righe (glifo e nome, centrati), numeri
+  sulla riga del glifo; dentro la card di un progetto le righe vanno da bordo a bordo, impilate alla
+  loro altezza, col nome sulla colonna del nome del progetto e «ora» su una sola colonna.

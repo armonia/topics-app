@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -37,7 +37,7 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardTileBadge, BoardTileDetail, ProjectBoardCounts } from './BoardTileCounts';
+import { BoardTileBadge, BoardTileWork, ProjectBoardCounts } from './BoardTileCounts';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
@@ -60,7 +60,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_DETAIL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -1002,7 +1002,7 @@ export function TopicTree({
 
   /**
    * `depth` è il LIVELLO di annidamento, e va passato: ogni riga lo traduce in
-   * `ROW_INSET + depth * SIDEBAR_INDENT_STEP`, che è la stessa aritmetica dei
+   * `rowIndent(depth)`, che è la stessa aritmetica dei
    * figli di un progetto nell'albero e dei sotto-agenti di un terminale. Chi
    * disegna righe dentro un contenitore proprio (la fascia di una tessera
    * fissata) DEVE dichiararlo, o quelle righe escono a filo del bordo mentre le
@@ -1778,14 +1778,8 @@ export function TopicTree({
           // La classe dichiara mezzo passo per lato e il rendering ne dava uno
           // solo: una spaziatura giusta nel codice e sbagliata sullo schermo.
           <div className="flex flex-col">
-            {/* ONE LEVEL = ONE STEP. These rows are one nesting level under the
-                project header, so they pay ONE {@link SIDEBAR_INDENT_STEP} and
-                not two. Measured before this change: the project row started at
-                6px and its tabs at 6 + 2×16 = 38, i.e. 32px of indent for a
-                single level, while the same tabs under a pinned tile and the
-                sub-agents of a terminal pay 16. Two of the three surfaces that
-                draw the SAME nesting disagreed, and the extra step read as air
-                nobody had asked for on the left of the names. */}
+            {/* The card says these rows belong to the project: the first level starts on the project name's
+                column (`rowIndent`, index.css), and only deeper levels step in. */}
             {renderProjectChildren(children, pp, 1)}
           </div>
         )}
@@ -1798,10 +1792,9 @@ export function TopicTree({
             data-testid={`project-board-${item.name}`}
             data-sidebar-flip=""
             onClick={() => onAddProjectPane(pp, 'kanban')}
-            // A child row of the project, so the child rows' arithmetic and card
-            // (ROW_INSET + one SIDEBAR_INDENT_STEP, as TopicItem): no own numbers.
-            className={`flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
-            style={{ marginLeft: ROW_INSET + SIDEBAR_INDENT_STEP }}
+            // A child row of the project, so the child rows' arithmetic and card (as TopicItem): no own numbers.
+            className={`${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
+            style={{ marginLeft: rowIndent(1) }}
           >
             <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
               <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
@@ -1820,7 +1813,8 @@ export function TopicTree({
           // Same one-step indent as the expanded accordion above: this row is
           // the same child, shown while the accordion is closed, and it must
           // not jump sideways when the project opens.
-          return renderChatItem(activeChild, 1);
+          // No card around it here: its base puts the name on the folded header's name column.
+          return <div className="flex flex-col" style={{ '--row-base': `${ROW_INSET - SIDEBAR_INDENT_STEP}px` } as CSSProperties}>{renderChatItem(activeChild, 1)}</div>;
         })()}
       </div>
     );
@@ -2206,16 +2200,14 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            {/* The same three layers as Automazioni and Agenti (card 76c69af7,
-                18/12): the glyph with its badge beside the corner, the name,
-                then the status line. Beside the glyph, the counts and the
-                «Frenato» tag crowded into the closing circle's corner. */}
+            {/* The same two layers as Automazioni and Agenti (card 76c69af7): the glyph with its figures
+                beside it, then the name. */}
             <span className="relative flex">
               <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
+              <BoardTileWork className={NAV_TILE_SIDE} />
               <BoardTileBadge className={NAV_TILE_BADGE} />
             </span>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
-            <BoardTileDetail className={NAV_TILE_DETAIL} />
             {/* Its cell in the split, like every row that stands for a pane:
                 top left, the closing circle owns the top right. */}
             <span className="absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
@@ -2778,7 +2770,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         `group/terminal ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
       ].filter(Boolean).join(' ')}
-      style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP }}
+      style={{ marginLeft: rowIndent(depth) }}
       // Dragged into the grid like a tab of the strip: onto a cell, into a
       // group card. Only an open top-level tab, the one the grid can place.
       draggable={!isTouch && depth === 0}
@@ -3226,7 +3218,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
         `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} cursor-pointer select-none ${TAB_LABEL_TYPE} ${ROW_PX}`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
-      style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP }}
+      style={{ marginLeft: rowIndent(depth) }}
       draggable={depth === 0}
       onDragStart={(e) => startPaneDrag(e, `browser:${bc.id}`, isOpen || isFocused)}
       data-pinned={pinned ? 'true' : undefined}
