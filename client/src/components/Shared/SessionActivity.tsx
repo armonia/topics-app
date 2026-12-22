@@ -22,7 +22,7 @@ import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { useSharedNow } from '../../state/useSharedNow';
 import { deriveSubjectTime, formatElapsedShort, formatElapsedCompact, WORK_ELAPSED_AFTER_MS } from '../../state/workLongevity';
-import { useTopicPreview } from '../../state/topicPreviews';
+import { useTopicPreview, usePreviewsSettled } from '../../state/topicPreviews';
 import type { WaitingOn } from '../../state/backgroundWork';
 import { agentsAtWorkText, useAgentsAtWorkBreakdown } from '../../state/childWork';
 import type { AgentsAtWork } from '../../../../shared/live-work';
@@ -216,6 +216,7 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
   className?: string;
 }) {
   const preview = useTopicPreview(topicId);
+  const settled = usePreviewsSettled();
   // NIENTE DA DIRE ≠ NIENTE SPAZIO. Rendendo `null` il blocco nome+subline si
   // accorciava da 31px a 17, e il nome si ri-centrava: al boot ogni riga della
   // sidebar muoveva il proprio nome di 7px nell'istante in cui l'anteprima
@@ -229,9 +230,9 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
   // occupies exactly 12px of margin box. A placeholder of any other height
   // would move the name above it by the difference, which is the very jump the
   // paragraph above exists to prevent.
-  // Owner feedback (card 76c69af7): a row with nothing to preview keeps its name on the same line as the time,
-  // so it renders nothing and the column centres the name.
-  if (!preview) return null;
+  // While the boot load runs the line stays reserved (no jump when the preview lands, the paragraph above); once it
+  // has finished and the row has nothing to preview, the name takes the middle of the row, on the time's line (card 76c69af7).
+  if (!preview) return settled ? null : <span aria-hidden="true" className="block h-3" />;
   // Il marcatore dei messaggi TUOI. Senza, un «ok, procedi» sotto al nome si
   // legge come una risposta dell'agente, ed è il contrario: è la convenzione
   // delle app di messaggistica («Tu: …»), due lettere e i due punti. Non
