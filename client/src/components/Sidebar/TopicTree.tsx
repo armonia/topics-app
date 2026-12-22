@@ -44,7 +44,7 @@ import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
-import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
+import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
 import { agentsAtWorkUnder } from '../../../../shared/live-work';
@@ -594,6 +594,9 @@ export function TopicTree({
   // renderProjectItem closure can derive a project's rollup synchronously: the
   // same rows the tab bar and every row read.
   const attention = useAttentionRows();
+  // What the tree is BUILT from: badges come from lit rows only, and most frames
+  // move the background work of a row that is not lit.
+  const litAttention = useLitAttentionRows();
   // The live sub-agents, for the number the accordion header says at work.
   const liveChildren = useChildren();
   /** A project's chats with something to see: what «Mark all read» sends to the seen door. */
@@ -701,7 +704,7 @@ export function TopicTree({
     showArchived,
     openPanels,
     projectOpenPanes,
-    attention,
+    attention: litAttention,
     pinnedIds,
     detachedTopicIds,
     paneTitleById,
@@ -709,7 +712,7 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, attention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
