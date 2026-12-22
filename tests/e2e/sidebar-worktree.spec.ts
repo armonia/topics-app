@@ -212,3 +212,4 @@ test.describe("Sidebar — worktree of a topic", () => {
     await expect(page.getByRole("treeitem", { name: "E2E-WT-Base" }).locator("[data-worktree-chip]")).toHaveCount(0);
   });
 });
+// scratch: run me

@@ -207,3 +207,4 @@ test.describe("sidebar: the name column", () => {
     await cleanupAll(request, { topics: [topic.id] });
   });
 });
+// scratch: run me

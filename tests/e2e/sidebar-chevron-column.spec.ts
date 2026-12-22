@@ -115,3 +115,4 @@ test.describe("sidebar: the accordion column", () => {
     }
   });
 });
+// scratch: run me

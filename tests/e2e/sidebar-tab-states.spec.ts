@@ -508,3 +508,4 @@ test.describe("@sidebar-tab-states closed rows and door rows", () => {
     await expect(pageRow).toHaveCount(0, { timeout: 15_000 });
   });
 });
+// scratch: run me

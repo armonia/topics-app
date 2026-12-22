@@ -198,3 +198,4 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     if (video) copyFileSync(await video.path(), test.info().outputPath("open-close.webm"));
   }
 });
+// scratch: run me
