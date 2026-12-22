@@ -897,6 +897,8 @@ jobs:
         timeout-minutes: 15
         env:
           GOMAXPROCS: '4'
+          # At most 2 compilers at once: 5 together at ~1.5 GB each starved the runner slice.
+          PARALLEL_JOBS: '2'
         run: bun run typecheck
 
       # The ROOT `lint`, run from the repo root, and both halves of that matter.
@@ -2799,6 +2801,8 @@ jobs:
           bun run check:e2e-touched --base="$GROUP_BASE"
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          E2E_PR_NUMBER: ${{ github.event.merge_group.head_ref }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_STOP_TOKEN: ${{ github.token }}
 
@@ -3005,6 +3009,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v5
 
@@ -3091,6 +3096,8 @@ jobs:
           git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}"
           bun run check:e2e-touched --base="origin/${{ github.base_ref }}"
         env:
+          GH_TOKEN: ${{ github.token }}
+          E2E_PR_NUMBER: ${{ github.event.pull_request.number }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
 
       - name: Warn on a red touched spec

@@ -10,7 +10,7 @@ import { describe, test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readDispatcherSource } from "../../tests/helpers/dispatcher-source";
-import { GENERIC_PRODUCT_RULE } from "./task-dispatcher-support";
+import { GENERIC_PRODUCT_RULE, TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
 
 const REPO = join(import.meta.dir, "..", "..");
 const dispatcher = readDispatcherSource();
@@ -24,8 +24,9 @@ describe("regola Topics generica nel kickoff", () => {
     expect(GENERIC_PRODUCT_RULE).toContain("empty default that works");
   });
 
-  test("buildKickoff la inserisce nell'envelope (riga dell'array delle regole)", () => {
-    expect(dispatcher).toMatch(/^\s+GENERIC_PRODUCT_RULE,$/m);
+  test("viaggia nelle kickoffRules di topics-app, non nel kickoff generico", () => {
+    expect(TOPICS_APP_KICKOFF_RULES).toContain(GENERIC_PRODUCT_RULE);
+    expect(dispatcher).not.toMatch(/^\s+GENERIC_PRODUCT_RULE,$/m);
   });
 
   test("docs/board-protocol.md porta la stessa regola per gli umani", () => {

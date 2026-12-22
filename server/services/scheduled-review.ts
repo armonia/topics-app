@@ -193,7 +193,7 @@ export function scheduledReviewDue(card: ScheduledReviewCard, nowMs: number, eve
 export function scheduledReviewMessage(commit: string, report: Extract<InspectionReport, { kind: "conflict" | "red" }>): string {
   const head = `Ripasso a orario su \`${short(commit)}\`:`;
   if (report.kind === "conflict") {
-    return `${head} il merge con main non è pulito, conflitto in ${report.files.slice(0, 5).join(", ")}. Porta main nel tuo ramo, risolvi e rimetti in review.`;
+    return `${head} il merge con main non è pulito, conflitto in ${report.files.slice(0, 5).join(", ")}. Rifai la base: \`git fetch origin main && git rebase origin/main\`, risolvi i conflitti e rimetti in review.`;
   }
   const named = report.failures.slice(0, 5).map((f) => (f.test ? `${f.file} (test: ${f.test})` : f.file));
   return `${head} i test toccati dalla consegna sono rossi in ${named.join("; ")}. Correggi il codice o il test nel tuo ramo e rimetti in review.`;

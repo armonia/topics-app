@@ -185,3 +185,17 @@ describe("Continua releases every held chat at once", () => {
     expect(turnsStarted).toBe(2);
   });
 });
+
+describe("quiet mode starts no turn", () => {
+  test("TOPICS_QUIET=1: a person's message gets 202 and zero provider turns", async () => {
+    const { sessionKey } = chatInProject(false);
+    process.env.TOPICS_QUIET = "1";
+    try {
+      const resp = await post(sessionKey, "Answer to open question 6e156e41 «Q?»: yes");
+      expect(resp.status).toBe(202);
+      expect(await resp.json()).toMatchObject({ held: true, code: "quiet" });
+      await settle();
+      expect(turnsStarted).toBe(0);
+    } finally { delete process.env.TOPICS_QUIET; }
+  });
+});

@@ -188,7 +188,7 @@ const FURNITURE_AT = 8;
  * of other features in front of `sidebar-chevron-column.spec.ts`, which is the
  * one that went red in the nightly of 27/08.
  */
-const RANK = { spec: 0, imported: 1, area: 2, testid: 3 } as const;
+const RANK = { failed: -1, spec: 0, imported: 1, area: 2, testid: 3 } as const;
 
 export interface SpecPick {
   file: string;
@@ -201,12 +201,18 @@ export function selectSpecs(
   changed: string[],
   all: { file: string; text: string }[],
   read: (file: string) => string = (f) => readFileSync(f, "utf8"),
+  failed: string[] = [],
 ): SpecPick[] {
   const picks = new Map<string, SpecPick>();
   const keep = (file: string, why: string, rank: number) => {
     const had = picks.get(file);
     if (!had || rank < had.rank) picks.set(file, { file, why, rank });
   };
+  // Specs red in the PR's last merge group come first, whatever the diff says.
+  for (const f of failed) {
+    const spec = all.find((s) => s.file === f || basename(s.file) === basename(f));
+    if (spec) keep(spec.file, "red in the last merge group of this PR", RANK.failed);
+  }
 
   for (const file of changed) {
     if (file.startsWith(E2E_DIR) && file.endsWith(".spec.ts")) {
@@ -273,6 +279,31 @@ export function selectSpecs(
   }
 
   return [...picks.values()].sort((a, b) => a.rank - b.rank || a.file.localeCompare(b.file));
+}
+
+/** Spec paths of the FAILED tests in a job log: only the lines marked red, passed specs are not named. */
+export function specsInLog(log: string): string[] {
+  const red = log.split("\n").filter((l) => /✘|\u2718|^\S*\s+\d+\) \[/.test(l));
+  return [...new Set(red.join("\n").match(/tests\/e2e\/[\w./-]+\.spec\.ts/g) ?? [])];
+}
+
+/**
+ * Specs that failed in the latest merge-group run of this branch's PR.
+ * Best effort: without `gh`, a PR or a merge-group run it is empty.
+ */
+function failedInLastMergeGroup(): string[] {
+  // CI has a detached checkout: the workflow hands the PR number over, `gh pr view` is the local fallback.
+  // In a merge group the number comes from the queue branch name (`.../pr-<n>-<sha>`).
+  const given = process.env.E2E_PR_NUMBER ?? "";
+  const pr = (/pr-(\d+)-/.exec(given)?.[1] ?? (given || sh(["gh", "pr", "view", "--json", "number", "-q", ".number"]))).trim();
+  if (!/^\d+$/.test(pr)) return [];
+  const runs = sh([
+    "gh", "run", "list", "--workflow", "ci.yml", "--event", "merge_group", "--limit", "200",
+    "--json", "databaseId,headBranch,conclusion", "-q",
+    `[.[] | select(.headBranch | contains("/pr-${pr}-")) | select(.conclusion == "failure") | select((.databaseId | tostring) != "${process.env.GITHUB_RUN_ID ?? ""}")][0].databaseId`,
+  ]).trim();
+  if (!/^\d+$/.test(runs)) return [];
+  return specsInLog(sh(["gh", "run", "view", runs, "--log-failed"]));
 }
 
 /**
@@ -391,7 +422,7 @@ function main(): number {
 
   // A spec in the quarantine (scripts/e2e-quarantine.json) is not run by the merge queue, this step included.
   const quarantined = quarantinedSpecs();
-  const picked = selectSpecs(changed, specs()).filter((p) => !quarantined.has(basename(p.file)));
+  const picked = selectSpecs(changed, specs(), undefined, failedInLastMergeGroup()).filter((p) => !quarantined.has(basename(p.file)));
   if (picked.length === 0) {
     console.log(
       `check:e2e-touched: ${changed.length} changed file(s), no spec names any of their testids, ` +
@@ -403,8 +434,11 @@ function main(): number {
   // OVER BUDGET IT RUNS THE STRONGEST LINKS, it does not give up. Skipping
   // altogether is how a wide change gets no gate at all, which is the state
   // this script was written to leave.
-  const run = picked.slice(0, MAX_SPECS);
-  const left = picked.slice(MAX_SPECS);
+  // Red specs of the merge group run even past the cap.
+  const redCount = picked.filter((p) => p.rank === RANK.failed).length;
+  const cut = Math.max(MAX_SPECS, redCount);
+  const run = picked.slice(0, cut);
+  const left = picked.slice(cut);
   console.log(`check:e2e-touched: ${picked.length} spec(s) related to ${changed.length} changed file(s).`);
   for (const p of run) console.log(`  ${p.file}  (${p.why})`);
   if (left.length) {

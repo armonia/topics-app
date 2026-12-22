@@ -157,6 +157,37 @@ test.describe("Open question pinned in chat", () => {
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
+  /** The chat body carries the messages list: the answer is the last user text in it. */
+  const answerText = (body: string): string => {
+    try {
+      const messages = JSON.parse(body)?.messages as { content: string }[] | undefined;
+      return messages?.at(-1)?.content ?? body;
+    } catch {
+      return body;
+    }
+  };
+
+  /** @covers OPENQ-07 */
+  test("after the click the sidebar preview reads question and choice, not the raw answer text", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-07" });
+    const sent = await stubChat(page);
+    expect((await pose(request, "Ship it today?")).status()).toBe(201);
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toHaveCount(1, { timeout: 10_000 });
+    await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
+    await expect(question).toHaveCount(0, { timeout: 2_000 });
+    // The stubbed chat stores nothing: persist the exact text the click sent, as the server would.
+    await expect.poll(() => sent.length).toBe(1);
+    await seedMessage(request, { sessionKey, role: "user", content: answerText(sent[0]) });
+    await page.reload();
+    await page.keyboard.press("Escape");
+    const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
+    await expect(row).toContainText("Ship it today? → Yes", { timeout: 10_000 });
+    await expect(row).not.toContainText("Answer to open question");
+    await row.screenshot({ path: "test-results/open-question-sidebar-preview.png" });
+  });
+
   /** @covers OPENQ-03 */
   test("composer messages leave the question open; the strip answer cites it", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-03" });
@@ -235,4 +266,49 @@ test.describe("Open question pinned in chat", () => {
     await expect(page.getByTestId("open-question")).toHaveCount(0);
     expect(sent.at(-1)).toContain("EU");
   });
+
+  /** @covers OPENQ-08 */
+  test("a withdrawal that beats the chat's first read leaves the strip empty without a reload", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-08" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
+    const posed = await request.post(base, { data: { question: "Which road should I take?", options: [{ label: "A" }, { label: "B" }] } });
+    expect(posed.status()).toBe(201);
+    const { id } = (await posed.json()).question as { id: string };
+
+    // The chat's first read is held on the wire with the list as it was before
+    // the withdrawal (card 553cbd7d): it answers only after the empty frame.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let readStarted!: () => void;
+    const started = new Promise<void>((r) => { readStarted = r; });
+    await page.route(new RegExp(`/api/topics/${topicId}/open-questions$`), async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const stale = await route.fetch();
+      const body = await stale.text();
+      readStarted();
+      await gate;
+      await route.fulfill({ status: stale.status(), headers: stale.headers(), body });
+    });
+
+    await openChat(page, chatPage);
+    await started;
+    const withdrawn = await request.delete(`${base}/${id}`);
+    expect(withdrawn.ok()).toBe(true);
+    // Let the empty frame reach the page, then the stale read.
+    await expect.poll(async () => (await (await request.get(`/api/topics/${topicId}/open-questions`)).json()).questions?.length ?? 0).toBe(0);
+    await nextFrames(page);
+    const lateRead = page.waitForResponse((r) => r.url().endsWith(`/api/topics/${topicId}/open-questions`) && r.request().method() === "GET");
+    release();
+    await lateRead;
+
+    await expect(page.getByTestId("open-question")).toHaveCount(0, { timeout: 10_000 });
+    // And it stays empty: the late read must not pin it again.
+    await nextFrames(page);
+    await expect(page.getByTestId("open-question")).toHaveCount(0);
+    await expect(page.getByTestId("questions-deck-counter")).toHaveCount(0);
+  });
 });
+
+/** Two paint frames: whatever the page was handed has been rendered. */
+const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
