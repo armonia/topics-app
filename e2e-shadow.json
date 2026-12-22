@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "tab-sheet.spec.ts",
-      "title": "a level carries out its command: Layout splits a browser tab, Tab renames a chat",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-layout-menu').getByTestId('tab-sheet-split-right')\n    - locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-sheet-split-right\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py-1.5 text-compact coarse:py-3 coarse:text-body-lg  \">…</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is not stable\n  - retrying click action\n    - waiting for element to be vis…",
-      "sha": "91e9780eb4904e8ccafb5edf8b72c733f27139e2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50593315830",
-      "shard": "2",
-      "at": "2026-12-20T07:13:29.621Z"
-    },
-    {
-      "file": "board-column-volume.spec.ts",
-      "title": "COLVOL-03: le colonne di LAVORO tengono un bersaglio per ogni card, e la card in fondo si trascina",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"backlog\"\nReceived: \"todo\"\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
-      "sha": "91e9780eb4904e8ccafb5edf8b72c733f27139e2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50593315830",
-      "shard": "7",
-      "at": "2026-12-20T07:20:43.317Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "91e9780eb4904e8ccafb5edf8b72c733f27139e2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50593315830",
-      "shard": "3",
-      "at": "2026-12-20T07:20:44.957Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "91e9780eb4904e8ccafb5edf8b72c733f27139e2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50593315830",
-      "shard": "1",
-      "at": "2026-12-20T07:08:40.604Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"931ae2f9-e677-472b-9936-079e9306defc\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797750193120\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "91e9780eb4904e8ccafb5edf8b72c733f27139e2",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50593315830",
-      "shard": "5",
-      "at": "2026-12-20T07:10:56.630Z"
-    },
-    {
       "file": "board-columns-scroll-edges.spec.ts",
       "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
       "project": "webkit",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50993500485",
       "shard": "6",
       "at": "2026-12-22T07:02:54.292Z"
+    },
+    {
+      "file": "chat-silent-tool-live-relight.spec.ts",
+      "title": "a viewer that took a live turn for over is lit again by its next line and by its next tool",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 240000ms exceeded.",
+      "sha": "faddf2f747a39c66511c3f4d02a3bbfbd14250a5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50999315112",
+      "shard": "2",
+      "at": "2026-12-22T07:41:22.068Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "faddf2f747a39c66511c3f4d02a3bbfbd14250a5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50999315112",
+      "shard": "2",
+      "at": "2026-12-22T07:41:22.068Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "faddf2f747a39c66511c3f4d02a3bbfbd14250a5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50999315112",
+      "shard": "2",
+      "at": "2026-12-22T07:41:22.068Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "faddf2f747a39c66511c3f4d02a3bbfbd14250a5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50999315112",
+      "shard": "4",
+      "at": "2026-12-22T07:37:08.842Z"
+    },
+    {
+      "file": "background-callback-budget.spec.ts",
+      "title": "timer callbacks sleep while the app is hidden, and the data is fresh on return",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: timer callbacks while document.hidden\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 16\nReceived:    52",
+      "sha": "faddf2f747a39c66511c3f4d02a3bbfbd14250a5",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50999315112",
+      "shard": "6",
+      "at": "2026-12-22T07:37:33.437Z"
     }
   ]
 }
