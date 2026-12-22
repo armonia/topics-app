@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "right-click-menus.spec.ts",
-      "title": "RC-08 editor tab: the file tab has its own menu",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
-      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
-      "shard": "8",
-      "at": "2026-12-20T12:42:35.550Z"
-    },
-    {
-      "file": "browser-own-layout.spec.ts",
-      "title": "the mirror stays put when the Mac has the other row of the pair at its reading point",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Test timeout of 30000ms exceeded.",
-      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
-      "shard": "4",
-      "at": "2026-12-20T12:55:17.598Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"8879b8d1-e7d4-43d8-b898-544def6f0380\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797770045521\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
-      "shard": "3",
-      "at": "2026-12-20T12:42:34.749Z"
-    },
-    {
-      "file": "board-column-volume.spec.ts",
-      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"66f23a8a-d58e-43c4-964f-edebd1f6cdbb\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"66f23a8a-d58e-43c4-964f-edebd1f6cdbb\"]')",
-      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
-      "shard": "5",
-      "at": "2026-12-20T12:43:09.292Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "f16958fb608ca45999baffcb8db1735f3744f2c9",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50624983230",
-      "shard": "5",
-      "at": "2026-12-20T12:43:09.292Z"
-    },
-    {
       "file": "sidebar-tab-states.spec.ts",
       "title": "a closed row shows no command at rest and the archive glyph with Shift",
       "project": "chromium",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51035952468",
       "shard": "6",
       "at": "2026-12-22T10:54:53.857Z"
+    },
+    {
+      "file": "chat-stream-phone-still.spec.ts",
+      "title": "a finger that drags the transcript down mid-stream owns it: nothing slides under it, nothing moves once it lifts",
+      "project": "chromium-phone",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByRole('treeitem', { name: /phone-stream-1797939335065/ })\n    - locator resolved to <div tabindex=\"-1\" role=\"treeitem\" draggable=\"false\" aria-selected=\"false\" data-tab-state=\"open\" aria-label=\"phone-stream-1797939335065\" data-row-exit=\"topic:cedcf4f1-ed24-46dc-b866-80e4e8cfefb4\" class=\"group row-card flex items-center gap-2 h-11 md:h-[34px] coarse:h-11 px-2 cursor-pointer text-body-lg md:text-prose font-medium leading-5 select-none mx-1.5 my-[3px] rounded-lg overflow-hidden transition-colors duration-instant r…",
+      "sha": "5158cb94cf943f0c23ea8308924e8dab1aac63af",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51041803109",
+      "shard": "2",
+      "at": "2026-12-22T11:41:29.508Z"
+    },
+    {
+      "file": "tab-sheet.spec.ts",
+      "title": "TABSHEET-01: right click, click and the door that closes, on one surface grown out of the tab",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeFocused() failed\n\nLocator:  locator('[data-testid=\"tab-sheet-commands\"] [role=\"menuitem\"]').first()\nExpected: focused\nReceived: inactive\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toBeFocused\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"tab-sheet-commands\"] [role=\"menuitem\"]').first()\n    24 × locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-menu-find\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py-1.5 text-compact coarse:py-3 coarse:text-body-lg  \">…</button>\n       - unexpec…",
+      "sha": "5158cb94cf943f0c23ea8308924e8dab1aac63af",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51041803109",
+      "shard": "5",
+      "at": "2026-12-22T11:32:34.546Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "a reasoning block that never carries text reserves no row, so none vanishes",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: sender: 258 frames, row 0.00 px, text 195.34 px, meta 195.34 px, above 195.34 px, scroll 195.00 px\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 195.34375",
+      "sha": "5158cb94cf943f0c23ea8308924e8dab1aac63af",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51041803109",
+      "shard": "1",
+      "at": "2026-12-22T11:41:35.954Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "an answer that ends right behind its last word is drawn before the loader goes, and nothing moves",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: sender: 79 frames, row 248.34 px, text 248.34 px, meta 248.34 px, above 248.34 px, scroll 248.00 px\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 248.34375",
+      "sha": "5158cb94cf943f0c23ea8308924e8dab1aac63af",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51041803109",
+      "shard": "1",
+      "at": "2026-12-22T11:41:35.954Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "5158cb94cf943f0c23ea8308924e8dab1aac63af",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51041803109",
+      "shard": "1",
+      "at": "2026-12-22T11:41:35.954Z"
     }
   ]
 }
