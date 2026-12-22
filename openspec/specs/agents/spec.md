@@ -1405,7 +1405,7 @@ Rows written before this change carry no `byPerson` and no `tool-budget-resume` 
 ### Requirement: PERSONKEY-ALARM-01 — The signing-key alarm is read in full and stays until the key is resolved
 When the shell's verdict on the person's signing key is not `ok`, the app SHALL show a banner (not a toast) with the whole remedy text wrapped on as many lines as it needs, with no ellipsis, and no close button. The banner SHALL stay until the verdict becomes `ok` (after the "replace the key" action or a `person-key:changed` frame with a key).
 
-One case is not an alarm: the app holds no key (`missing`) AND the server answers that none is registered. No key was lost, none was ever made. The app SHALL then show nothing at start and SHALL NOT create or register a key by itself; it SHALL offer the registration, with a way to put it off, when an action of the person is refused for want of the signature. A server that gives no answer does not count as "none registered".
+One case is not an alarm: the app holds no key (`missing`) AND the server answers that none is registered. No key was lost, none was ever made. The app SHALL then show nothing at start and SHALL NOT create or register a key by itself; it SHALL offer the registration, with a way to put it off, when an action of the person is refused for want of the signature. A server that gives no answer does not count as "none registered". Each question to it SHALL have its own deadline, so that a server that accepts and never answers ends in the alarm and not in silence. Once put off, the offer SHALL NOT come back in that window for ten minutes.
 
 #### Scenario: No key was ever registered
 - **GIVEN** the shell says `missing` and `GET /api/person-key` answers `enrolled: false`

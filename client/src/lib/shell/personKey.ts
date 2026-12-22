@@ -183,8 +183,13 @@ export function subscribeEnrollNeed(listener: (need: EnrollNeed) => void): () =>
   };
 }
 
-/** The person puts off the proposal: the next refused action makes it again. */
+/** How long "Not now" holds in this window: a refused action does not bring the proposal back before. */
+export const NOT_NOW_MS = 10 * 60_000;
+let notNowUntil = 0;
+
+/** The person puts off the proposal. The refused actions keep their own message meanwhile. */
 export function dismissEnrollNeed(): void {
+  notNowUntil = Date.now() + NOT_NOW_MS;
   setEnrollNeed(null);
 }
 
@@ -212,14 +217,20 @@ function isSecureEnclaveKey(publicKey: string): boolean {
   }
 }
 
-/** Whether the server holds a registered key. It may still be starting: null when it never said within the wait. */
+/**
+ * Whether the server holds a registered key. It may still be starting: null when it never said within the wait.
+ * One pause is both the deadline of an attempt and the gap before the next: a server that takes the connection
+ * and never answers must not hold the wait open, or the alarm behind it would never show.
+ */
 async function serverHoldsKey(send: Send): Promise<boolean | null> {
   for (let asked = 0; asked * PHONE_WAIT.everyMs < PHONE_WAIT.forMs; asked++) {
-    if (asked > 0) await pause(PHONE_WAIT.everyMs);
-    const answer = await send('/api/person-key')
-      .then((r) => r.json() as Promise<{ enrolled?: unknown }>)
-      .catch(() => null);
+    const turn = pause(PHONE_WAIT.everyMs);
+    const answer = await Promise.race([
+      send('/api/person-key').then((r) => r.json() as Promise<{ enrolled?: unknown }>).catch(() => null),
+      turn.then(() => null),
+    ]);
     if (typeof answer?.enrolled === 'boolean') return answer.enrolled;
+    await turn;
   }
   return null;
 }
@@ -241,7 +252,9 @@ export async function enrollAtStart(send: Send): Promise<boolean> {
 
 /** An action was refused for want of a signature: when no key was ever registered, offers to register one. */
 export async function proposeFirstKey(send: Send): Promise<void> {
-  if ((await neverEnrolled(send, await readPersonKeyStatus())) && !enrollNeed) setEnrollNeed({ kind: 'first_key', fingerprint: '' });
+  const never = await neverEnrolled(send, await readPersonKeyStatus());
+  // Read after the wait: a "Not now" pressed meanwhile counts too.
+  if (never && !enrollNeed && Date.now() >= notNowUntil) setEnrollNeed({ kind: 'first_key', fingerprint: '' });
 }
 
 let phoneWait: Promise<boolean> | null = null;
