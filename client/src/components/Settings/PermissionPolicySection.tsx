@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { appSettingsApi, projectsApi } from '../../lib/api';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
@@ -21,6 +21,9 @@ export function PermissionPolicySection() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ key: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Closed at rest: the form is tall, and on a phone it would push its controls
+  // under the home indicator at the foot of the tools sheet.
+  const [open, setOpen] = useState(false);
 
   const project = projects.find((p) => p.id === projectId) ?? projects[0] ?? null;
   // The draft belongs to one saved value of one project; any other value starts clean.
@@ -69,14 +72,20 @@ export function PermissionPolicySection() {
 
   return (
     <div className="space-y-3" data-testid="settings-permission-policy">
-      <div>
-        <h3 className="flex items-center gap-1.5 text-prose font-medium text-app-text mb-1">
-          <ShieldCheck size={14} />
-          {tr('permissionPolicy.section.title')}
-        </h3>
-        <p className="text-compact leading-snug text-app-text-muted">{tr('permissionPolicy.section.blurb')}</p>
-      </div>
-      {error && <div className="rounded px-2 py-1 text-compact text-red-500 bg-red-500/5">{error}</div>}
+      <button
+        type="button"
+        data-testid="settings-permission-policy-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-11 w-full items-center gap-1.5 text-left text-prose font-medium text-app-text"
+      >
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <ShieldCheck size={14} />
+        {tr('permissionPolicy.section.title')}
+      </button>
+      {open && <p className="text-compact leading-snug text-app-text-muted">{tr('permissionPolicy.section.blurb')}</p>}
+      {open && error && <div className="rounded px-2 py-1 text-compact text-red-500 bg-red-500/5">{error}</div>}
+      {open && (<>
       <SettingSelect
         label={tr('permissionPolicy.global.label')}
         hint={tr(policyBlurbKey(globalPolicy ?? 'review'))}
@@ -120,6 +129,7 @@ export function PermissionPolicySection() {
           </Button>
         </div>
       )}
+      </>)}
     </div>
   );
 }

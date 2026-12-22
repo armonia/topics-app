@@ -107,6 +107,7 @@ test.describe.serial("Permission policy", () => {
     const tools = await openHomePanel(page, "tools");
     const section = tools.getByTestId("settings-permission-policy");
     await expect(section).toBeVisible({ timeout: 15_000 });
+    await section.getByTestId("settings-permission-policy-toggle").click();
 
     // Tightening only: a looser app-wide default is the verified person's, an anonymous test client gets 403.
     await choose(page, section.getByRole("combobox", { name: IT["permissionPolicy.global.label"], exact: true }), IT["permissionPolicy.ask.label"]);
