@@ -24,7 +24,7 @@
  */
 
 import type { UserInputSchema, AskUserQuestionItem } from "../types";
-import { MAX_QUESTION_IMAGES } from "../../shared/ask-images";
+import { cleanImageRef, cleanImageRefs } from "../../shared/ask-images";
 import { cleanApproveTaskIds } from "../lib/chat-card-approval";
 
 export interface ToolUseLike {
@@ -126,7 +126,7 @@ function sanitiseQuestion(raw: unknown): AskUserQuestionItem | null {
           const label = typeof rec.label === "string" ? rec.label : "";
           if (!label) return null;
           const description = typeof rec.description === "string" ? rec.description : undefined;
-          const image = typeof rec.image === "string" && rec.image.trim() ? rec.image.trim() : undefined;
+          const image = cleanImageRef(rec.image);
           // The cards picking it approves travel to the panel, which names them under the option.
           const approveTaskIds = cleanApproveTaskIds(rec.approve_task_ids);
           return {
@@ -145,12 +145,6 @@ function sanitiseQuestion(raw: unknown): AskUserQuestionItem | null {
   if (options.length < 2) return null;
   const clamped = options.slice(0, 4);
   const multiSelect = r.multiSelect === true;
-  // Pictures of the question: strings only, at most `MAX_QUESTION_IMAGES`.
-  const images = Array.isArray(r.images)
-    ? r.images
-        .filter((i): i is string => typeof i === "string" && i.trim().length > 0)
-        .map((i) => i.trim())
-        .slice(0, MAX_QUESTION_IMAGES)
-    : [];
+  const images = cleanImageRefs(r.images);
   return { question, header, ...(images.length ? { images } : {}), options: clamped, multiSelect };
 }
