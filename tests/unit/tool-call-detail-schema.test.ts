@@ -125,7 +125,7 @@ const validDetails: ToolCallDetail[] = [
   { type: 'artifact', action: 'publish', title: 'Report', url: 'https://x/r', filePath: '/tmp/r.html', result: 'ok' },
 
   { type: 'browser', url: 'http://localhost:5173/' },
-  { type: 'browser', url: 'https://app.test/', contextId: 'task-12345678-napp', title: 'App', name: 'App', visible: false, result: 'Browser context ready at https://app.test/' },
+  { type: 'browser', url: 'https://app.test/', contextId: 'task-12345678-napp', title: 'App', name: 'App', visible: false, media: '/m/a b.png', result: 'Browser context ready at https://app.test/' },
 
   { type: 'view', view: { view: 'compare', title: 'T', options: [{ title: 'A' }, { title: 'B', recommended: true }] } },
   { type: 'view', viewId: '0123456789abcdef', result: 'page /v/0123456789abcdef', view: { view: 'compare', title: 'T', options: [{ title: 'A', price: { amount: 184, currency: 'EUR' }, metrics: [{ label: 'to centre', value: 3, unit: 'min', better: 'lower' }] }, { title: 'B' }] } },

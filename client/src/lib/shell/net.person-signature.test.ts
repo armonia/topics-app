@@ -35,6 +35,8 @@ let invokes: Array<{ cmd: string; args?: Record<string, unknown> }>;
 let signFails = false;
 /** What the shell says about who publishes the public key: true = macOS keychain. */
 let managed = false;
+/** The shell's verdict on its key. */
+let shellState = 'ok';
 /** The public key the shell hands out: 10 bytes by default (a software key), 64 for a Secure Enclave one. */
 let publicKey = 'cHVibGljLWtleQ==';
 const SE_KEY = Buffer.alloc(64, 7).toString('base64');
@@ -84,6 +86,7 @@ beforeEach(() => {
   invokes = [];
   signFails = false;
   managed = false;
+  shellState = 'ok';
   publicKey = 'cHVibGljLWtleQ==';
   key.__setEnrollPauseForTests(async () => {});
   w.window = {
@@ -94,7 +97,7 @@ beforeEach(() => {
         invokes.push({ cmd, args });
         if (signFails) return Promise.reject(new Error('no keychain'));
         if (cmd === 'person_sign') return Promise.resolve(SIGNED);
-        if (cmd === 'person_key_status') return Promise.resolve({ state: 'ok', remedy: null, managed });
+        if (cmd === 'person_key_status') return Promise.resolve({ state: shellState, remedy: null, managed });
         if (cmd === 'person_public_key') return Promise.resolve(publicKey);
         if (cmd === 'person_sign_enroll') return Promise.resolve('ZW5yb2xs');
         return Promise.reject(new Error(`unknown command ${cmd}`));
@@ -332,6 +335,43 @@ describe('enrollPersonKey', () => {
     expect(sent[0]!.path).toBe('/api/person-key/approve');
     expect((sent[0]!.init?.headers as Record<string, string>)['X-Topics-Action-Origin']).toBe('interface');
     expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ fingerprint: 'abcdef0123456789' });
+  });
+
+  test('no key here and none on the server: nothing at start, and an offer only on a refusal', async () => {
+    shellState = 'missing';
+    const sent: string[] = [];
+    const send = (answer: string) => async (path: string, init?: RequestInit) => {
+      sent.push(`${init?.method ?? 'GET'} ${path}`);
+      return new Response(answer);
+    };
+    const none = send('{"enrolled":false}');
+    expect(await key.neverEnrolled(none, await key.readPersonKeyStatus())).toBe(true);
+    expect(await key.enrollAtStart(none)).toBe(false);
+    expect(sent).toEqual(['GET /api/person-key', 'GET /api/person-key']);
+    // Asking for the public key would CREATE it on macOS.
+    expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(false);
+
+    const seen: Array<string | null> = [];
+    const off = key.subscribeEnrollNeed((n) => seen.push(n?.kind ?? null));
+    await key.proposeFirstKey(send('{"enrolled":true}'));
+    expect(seen.at(-1)).not.toBe('first_key');
+    key.dismissEnrollNeed();
+    await key.proposeFirstKey(none);
+    expect(seen.at(-1)).toBe('first_key');
+    key.dismissEnrollNeed();
+    expect(seen.at(-1)).toBeNull();
+    off();
+  });
+
+  test('the alarm stays when the server holds a key, never answers, or the key here is another one', async () => {
+    shellState = 'missing';
+    const missing = await key.readPersonKeyStatus();
+    expect(await key.neverEnrolled(async () => new Response('{"enrolled":true}'), missing)).toBe(false);
+    let asked = 0;
+    expect(await key.neverEnrolled(async () => { asked += 1; throw new Error('down'); }, missing)).toBe(false);
+    expect(asked).toBe(key.PHONE_WAIT.forMs / key.PHONE_WAIT.everyMs);
+    shellState = 'mismatch';
+    expect(await key.neverEnrolled(async () => new Response('{"enrolled":false}'), await key.readPersonKeyStatus())).toBe(false);
   });
 
   test('without the command it sends nothing and says false', async () => {
