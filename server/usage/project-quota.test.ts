@@ -451,6 +451,15 @@ describe("sharedProjectQuota", () => {
     expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 2)?.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
   });
 
+  test("a database closed while the run was in flight resolves null, it never rejects", async () => {
+    const db = makeDb();
+    setProjectQuotaRunnerForTests(async () => {
+      db.close(); // the run finishes after the database is gone: applying the limits then throws
+      return { quotaHistory: false, projects: [{ projectId: "p1", projectPath: "/proj/p1" } as never] };
+    });
+    expect(await refreshProjectQuota(db, 1_800_000_000_000)).toBeNull();
+  });
+
   test("a fresh reading is reused, one per database", async () => {
     const db = makeDb();
     const calls = { n: 0 };

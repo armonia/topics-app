@@ -16,7 +16,7 @@ import { fallbackHooks } from "../services/task-dispatcher-fallback-wiring";
 import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
-import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
+import { createDispatchResourceBlockFromInputs, pinMemoryForE2E } from "../services/dispatch-memory-inputs";
 import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
@@ -389,7 +389,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       // The fullest volume among the node's worktree roots, not a bare statfs of the current root
       // (null while that folder does not exist yet): the same figure the heartbeat reports.
       readFreeGB: () => nodeWorktreeFreeGb(ctx),
-      inputs: dispatchMemoryInputs,
+      inputs: pinMemoryForE2E(dispatchMemoryInputs, process.env),
       memoryOwners: () => memoryOwners.latest(),
       memoryPressure: macMemoryPressure,
     }),
