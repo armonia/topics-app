@@ -652,6 +652,37 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
     expect(prompt).toContain("OGNI stringa vecchia");
   });
 
+  const base = { title: "t", description: "", thread: "", humanAsk: "", diff: "d", nonce: "n" };
+
+  test("a multi line list of requests is read whole and recorded past the old 400 characters", async () => {
+    const list = Array.from({ length: 12 }, (_, i) => `fatta: request ${i} (prova: server/a.test.ts, the case number ${i})`).join("\n");
+    const why = `write the reason in the PR\n${list}`;
+    const parsed = parseSense(JSON.stringify({ nonce: "n", verdict: "reject", why }), "n");
+    expect(parsed).toEqual({ kind: "reject", why });
+    const green: InspectionReport = { kind: "green", tested: [] };
+    const rows: OutcomeRecord[] = [];
+    await reviewScheduled(card(), harness(green, undefined, { sense: async () => parsed, record: (e) => { rows.push(e); } }).deps);
+    expect(rows[0]!.reason).toBe(why);
+  });
+
+  test("the prompt asks one line per request of the card, the reason of a choice and the way out of a wait", () => {
+    const prompt = buildSensePrompt({ ...base, prBody: "<!-- template -->\nWhy: one call." });
+    expect(prompt).toContain("UNA riga per richiesta");
+    expect(prompt).toContain('"fatta|non fatta|scartata');
+    expect(prompt).toContain('("oppure") conta come "fatta"');
+    expect(prompt).toContain("né nella consegna, né nella PR (PR-BODY), né nel thread");
+    expect(prompt).toContain("l'USCITA da quello stato");
+    expect(prompt).toContain("<<<PR-BODY-n\nWhy: one call.\nPR-BODY-n>>>");
+    expect(prompt).not.toContain("non è stata letta");
+  });
+
+  test("an unread PR body and a piece of a diff are not held against the delivery; an answer-only call lists nothing", () => {
+    expect(buildSensePrompt(base)).toContain("non è stata letta");
+    expect(buildSensePrompt(base)).not.toContain("<<<PR-BODY");
+    expect(buildSensePrompt({ ...base, options: { chunk: { index: 1, of: 2 } } })).toContain("non visto qui");
+    expect(buildSensePrompt({ ...base, options: { mustAnswer: true } })).not.toContain("UNA riga per richiesta");
+  });
+
   test("threadLinesOf tells a person from the card's writer and from the system", () => {
     const lines = threadLinesOf([
       { author: "user", content: "ok?", kind: "comment", createdAt: "2026-11-25T10:00:00Z" },
