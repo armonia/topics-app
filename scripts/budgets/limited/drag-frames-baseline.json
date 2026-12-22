@@ -19,12 +19,11 @@
     "aggregation": "median of the 3 timed passes"
   },
   "measured": {
-    "p95_frame_ms": 9.5,
-    "p50_frame_ms": 8.3,
-    "worst_frame_ms": 10.1,
-    "longtask_count": 0,
-    "longtask_ms": 0,
-    "calibration_gap_ms": 8.3,
+    "_": "Median of 19 healthy ink-budget CI jobs under the 1 CPU / 2 GB quota (in-quota.sh branch systemd-user), 2026-12-22, run ids 51062325999 to 51100142014. Ranges: p95_frame_ms 49.9-83.3, worst_frame_ms 83.2-116.7, longtask_count 0-8. The log does not print p50 or long task milliseconds.",
+    "p95_frame_ms": 66.7,
+    "worst_frame_ms": 100,
+    "longtask_count": 5,
+    "calibration_gap_ms": 16.7,
     "cards_rendered": 33
   },
   "budget": {
@@ -34,9 +33,9 @@
     "longtask_count": 16
   },
   "budget_why": {
-    "p95_frame_ms": "16.7 ms is 60 FPS, which is the number the goal states. The 95th percentile and not the median: a median hides the one frame in twenty that a hand feels as the card lagging behind the pointer. On a machine whose display runs slower than 60 Hz this bar is unreachable by construction, and that is what the `calibration_gap_ms_ceiling` guard is for: it turns that case into exit 2 instead of a red that speaks about the screen.",
-    "worst_frame_ms": "100 ms. A single stall while the overlay mounts is invisible in a p95 over 60 frames, and it is exactly what a hand notices as the drag catching. 100 ms is the same instant/not-instant boundary the ink budget uses.",
-    "longtask_count": "16 = 2 x the worst healthy pass seen under the 1 CPU quota (8 long tasks; the same job gave 2,1,1,3 before main moved and 7,6,4,8 after, runner noise included). The 16 ms per frame probe gave 71 and 92, so it stays red. A ceiling of 4 separated nothing."
+    "p95_frame_ms": "125 ms = about 1.5 x the worst healthy run under the quota (83.3 ms over 19 runs, median 66.7). The 50 ms per frame probe gave 100 ms, so this number alone does not catch it: the long task count does.",
+    "worst_frame_ms": "250 ms: a stall guard, twice the worst healthy run under the quota (116.7 ms over 19 runs). The 50 ms per frame probe gave 150 ms, so the long task count is what catches it.",
+    "longtask_count": "16 = 2 x the worst healthy run under the quota (8 long tasks, again the worst over 19 later runs, median 5). The 16 ms per frame probe gave 71 and 92, the 50 ms one 309 (run 51102586825): both stay red."
   },
   "guards": {
     "_": "Not quality thresholds: the conditions under which the measurement MEANS anything. Outside them the gate exits 2 (not measurable) instead of a red that speaks about the machine rather than the product.",
