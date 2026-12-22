@@ -242,7 +242,7 @@ type BodyKind = 'tiny' | 'pixel' | 'hollow' | 'large';
 const BUFFERS: Record<BodyKind, Partial<Record<LoaderActivity, ShapeBuffer>>> = { tiny: {}, pixel: {}, hollow: {}, large: {} };
 
 /** The squares of a shape at `t`. The buffer is overwritten by the next call for another `t`: read it at once. */
-export function shapeAt(kind: BodyKind, activity: LoaderActivity, t: number): ShapeBuffer {
+function shapeAt(kind: BodyKind, activity: LoaderActivity, t: number): ShapeBuffer {
   const out = (BUFFERS[kind][activity] ??= new ShapeBuffer());
   if (out.at === t) return out;
   out.at = t;
