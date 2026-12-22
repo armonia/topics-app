@@ -13,7 +13,7 @@ import { contextWindowFor } from "../../../shared/context-window";
 import { CLAUDE_NEWEST, parseClaudeModelId } from "../../../shared/claude-model-id";
 import {
   TESTED_MODELS,
-  idsFromModelsBody,
+  modelsFromBody,
   mergeCatalog,
   nativeCatalog,
   servedModelId,
@@ -109,8 +109,8 @@ describe("il catalogo segue /v1/models", () => {
       ],
       has_more: false,
     };
-    expect(idsFromModelsBody(body)).toEqual(["claude-sonnet-5-6"]);
-    expect(idsFromModelsBody({ error: "x" })).toBeNull();
+    expect(modelsFromBody(body)?.map((m) => m.id)).toEqual(["claude-sonnet-5-6"]);
+    expect(modelsFromBody({ error: "x" })).toBeNull();
   });
 });
 

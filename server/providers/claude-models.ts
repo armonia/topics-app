@@ -237,7 +237,7 @@ function collectFrom(buf: Buffer, final: boolean, into: CliScan): void {
 }
 
 /** What one pass over the binary found: the ids it parsed, and the raw bytes after every `claude-`. */
-interface CliScan {
+export interface CliScan {
   ids: Set<string>;
   hits: Set<string>;
 }
@@ -272,11 +272,7 @@ export function cliCatalog(scan: { ids: Iterable<string>; hits: Iterable<string>
  * text instead costs ~18s on the 256MB native binary — long enough that the
  * first provider-snapshot request would visibly hang.
  */
-export async function scanCliForModelIds(cliPath: string): Promise<string[]> {
-  return [...(await scanCli(cliPath)).ids];
-}
-
-async function scanCli(cliPath: string): Promise<CliScan> {
+export async function scanCli(cliPath: string): Promise<CliScan> {
   const found: CliScan = { ids: new Set(), hits: new Set() };
 
   await new Promise<void>((resolve) => {
