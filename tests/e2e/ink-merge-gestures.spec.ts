@@ -98,6 +98,23 @@ test.describe("INK: click to ink on the everyday gestures", () => {
           await fresh2.getByTestId("pane-add-menu-trigger").first().click();
           const row = fresh2.getByTestId("pane-add-menu-dashboard");
           await expect(row).toBeVisible({ timeout: 10_000 });
+          // Wait for a quiet main thread: the previous sample's context is still tearing down on a two-core
+          // runner, and that load (not the pane's mount) read as ~100 ms on every sample after the first.
+          await fresh2.evaluate(
+            () =>
+              new Promise<void>((done) => {
+                const deadline = performance.now() + 5000;
+                let last = performance.now();
+                let calm = 0;
+                const tick = (now: number) => {
+                  calm = now - last <= 24 ? calm + 1 : 0;
+                  last = now;
+                  if (calm >= 60 || now > deadline) done();
+                  else requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+              }),
+          );
           paneOpen.push(
             await measureInk(fresh2, {
               gesture: "pointerdown",

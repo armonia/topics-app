@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Dashboard/DashboardPane.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Same Dashboard layout; only the loading of its two lazy boxes changes (card f69a0e01). Diagram in proof.svg. No visual change."
+  }
+]
