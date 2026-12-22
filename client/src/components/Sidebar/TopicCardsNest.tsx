@@ -5,7 +5,7 @@ import { openTaskInApp } from '@/lib/openTaskLink';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
 import { PHASE_GLYPH, taskCardPhase } from '@/lib/taskCardState';
 import { STATUS_INK } from '../../lib/statusVisual';
-import { COLUMN_GAP, ROW_INSET, SIDEBAR_INDENT_STEP, rowIndent } from '@/lib/selectionStyles';
+import { COLUMN_GAP, ROW_INSET, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 import { cn } from '@/lib/utils';
 import { Button } from '../../ui/primitives/Button';
 import { TaskActionLoader } from '@/components/Layout/StreamingIndicator';
@@ -106,7 +106,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             data-phase={phase}
             title={c.text}
             className="flex min-w-0"
-            style={{ marginLeft: rowIndent(0), marginRight: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: depth * SIDEBAR_INDENT_STEP - BUTTON_PAD }}
+            style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + ${depth * SIDEBAR_INDENT_STEP - BUTTON_PAD}px)` }}
           >
             <Button variant="ghost" size="sm" onClick={() => openCardWithChat(c.id, topicId)} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
               <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
