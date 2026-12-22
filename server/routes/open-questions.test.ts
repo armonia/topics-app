@@ -1,7 +1,9 @@
 /**
  * Open questions through the real router: an agent pins questions by session key,
- * they persist, and answering or withdrawing closes them.
+ * they persist, and withdrawing closes them (an answer closes them from the chat
+ * route: `chat.open-question-answer.test.ts`).
  * @covers OPENQ-01
+ * @covers OPENQ-09
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -70,13 +72,18 @@ describe("open questions", () => {
     expect(broadcasts.at(-1)).toMatchObject({ type: "open-questions:updated", topicId: "t1" });
   });
 
-  test("answering closes the question; withdrawing closes another; an unknown id is 404", async () => {
+  test("withdrawing closes the question by whole or short id; a closed, unknown or ambiguous one is 404", async () => {
     const a = (await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "A?" })).body.question.id;
     const b = (await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "B?" })).body.question.id;
-    expect((await call("POST", `/api/topics/t1/open-questions/${a}/answer`, {})).status).toBe(200);
-    expect((await call("DELETE", `/api/sessions/topic:aaaaaaaa/open-questions/${b}`)).status).toBe(200);
+    const withdraw = async (id: string) => (await call("DELETE", `/api/sessions/topic:aaaaaaaa/open-questions/${id}`)).status;
+    expect(await withdraw(a.slice(0, 7))).toBe(404);
+    expect(await withdraw(a.slice(0, 8))).toBe(200);
+    expect(await withdraw(b)).toBe(200);
     expect((await call("GET", "/api/topics/t1/open-questions")).body.questions).toEqual([]);
-    expect((await call("POST", `/api/topics/t1/open-questions/${a}/answer`, {})).status).toBe(404);
+    expect(await withdraw(a.slice(0, 8))).toBe(404);
+    for (const tail of ["1", "2"]) db.run("INSERT INTO open_questions (id, topic_id, question, created_at) VALUES (?, 't1', ?, '2026-12-22')", [`cccccccc-${tail}`, `C${tail}?`]);
+    expect(await withdraw("cccccccc")).toBe(404);
+    expect(await withdraw("cccccccc-1")).toBe(200);
   });
 
   test("a session with no topic is refused", async () => {
