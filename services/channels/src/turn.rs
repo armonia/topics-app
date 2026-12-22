@@ -200,7 +200,7 @@ pub struct TurnQueue {
     // ombra: si registra cosa si farebbe, senza lanciare il motore
     pub log_only: AtomicBool,
     // conferme di Topics girate nella chat, per chiave del turno: il «sì» del proprietario le chiude
-    confirms: Mutex<HashMap<String, crate::engine::Waiting>>,
+    confirms: Mutex<HashMap<String, Confirm>>,
     // chiavi con un turno del proprietario in volo su Topics, e quelle che lui ha fermato con «stop»
     running: Mutex<std::collections::HashSet<String>>,
     // true: a turn of its own was about too, so the stop counts only for a run Topics closed as stopped (`closed_stopped`)
@@ -949,6 +949,16 @@ pub fn streamed_final_text(text: &str) -> Option<String> {
     }
 }
 
+/// A question relayed to a chat. It is kept until its turn ends, so that the same one is never sent twice.
+struct Confirm {
+    w: crate::engine::Waiting,
+    turn: i64,
+    channel: String,
+    chat: String,
+    // an answer written in the chat still goes to it: false once the call ended with nobody answering
+    open: bool,
+}
+
 /// «sì» o «no» detto da solo: la risposta a una conferma girata nella chat. Altro testo non lo è.
 pub fn answer_word(text: &str) -> Option<bool> {
     let t = text.trim().trim_end_matches(['.', '!', ' ']).to_lowercase();
@@ -1562,28 +1572,27 @@ impl TurnQueue {
         let key = format!("{}:{}:{}", channel, m.chat, m.thread.as_deref().unwrap_or(""));
         // il «sì» a una conferma girata nella chat non entra in coda: dietro il turno che la aspetta non partirebbe mai
         if a.owner {
-            let waiting = self.confirms.lock().unwrap().get(&key).cloned();
-            if let Some(w) = waiting {
+            if let Some((ckey, w)) = self.confirm_for(&key, &channel, m) {
                 if w.options.len() > 2 {
                     if let Some(label) = choice_of(&m.text, &w.options).filter(|_| m.media.is_empty()) {
-                        self.answer_choice(&key, &channel, m, w, label);
+                        self.answer_choice(&ckey, &channel, m, w, label);
                         return true;
                     }
                 }
                 match answer_word(&m.text).filter(|_| m.media.is_empty() && w.options.len() <= 2) {
                     Some(yes) => {
-                        self.answer_confirm(&key, &channel, m, w, yes);
+                        self.answer_confirm(&ckey, &channel, m, w, yes);
                         return true;
                     }
                     // altro testo non è un sì: la conferma si annulla, il turno che la aspettava finisce e questo
                     // messaggio riceve risposta (03/11: «ok quindi siamo ok con il calendario?» restava in coda per sempre)
-                    None => self.cancel_confirm(&key, w),
+                    None => self.cancel_confirm(&ckey, w),
                 }
             }
         }
         // «stop» a turno in volo: si ferma su Topics come col tasto Stop; con altro testo dopo, quel testo diventa il turno nuovo
-        if a.owner && m.media.is_empty() && (self.running.lock().unwrap().contains(&key) || self.own_turn_on(&key)) {
-            if let Some(more) = stop_word(&m.text) {
+        if let Some(more) = stop_word(&m.text).filter(|_| a.owner && m.media.is_empty()) {
+            if let Some(key) = self.in_flight_for(&key, &channel, m) {
                 // Topics aborts the one turn really in flight on the chat. With a turn of its own about, that may be it (Topics
                 // started it because it ran nothing else there) or a lane turn sent after it finished on Topics, which its
                 // run has not read yet: each run, marked here, counts as stopped only if Topics closed it so. The other
@@ -1678,7 +1687,45 @@ impl TurnQueue {
 
     /// Una conferma di Topics che aspetta il proprietario in questa chat (la mette il giro del turno, e i test).
     pub fn wait_confirm(&self, key: &str, w: crate::engine::Waiting) {
-        self.confirms.lock().unwrap().insert(key.into(), w);
+        self.confirms.lock().unwrap().insert(key.into(), Confirm { w, turn: 0, channel: String::new(), chat: String::new(), open: true });
+    }
+
+    /// The question this message answers: the one of its own conversation, or else the one shown in the thread it is
+    /// written in. The turn that opens a thread keeps the key of the channel (22/12: the «sì» in the thread became a
+    /// turn of its own and the first one waited for two hours).
+    fn confirm_for(&self, key: &str, channel: &str, m: &Inbound) -> Option<(String, crate::engine::Waiting)> {
+        let mut here: Vec<(i64, String, crate::engine::Waiting)> = {
+            let confirms = self.confirms.lock().unwrap();
+            if let Some(c) = confirms.get(key).filter(|c| c.open) {
+                return Some((key.into(), c.w.clone()));
+            }
+            confirms.iter().filter(|(_, c)| c.open && c.channel == channel && c.chat == m.chat).map(|(k, c)| (c.turn, k.clone(), c.w.clone())).collect()
+        };
+        let thread = m.thread.as_deref().filter(|t| !t.is_empty())?;
+        here.sort_by_key(|(turn, ..)| std::cmp::Reverse(*turn));
+        let db = self.db.lock().unwrap();
+        here.into_iter()
+            .find(|(turn, ..)| {
+                let shown: Option<String> = db.query_row("SELECT thread FROM outbox WHERE origin = ?1 ORDER BY id DESC LIMIT 1", [format!("conferma:{turn}")], |r| r.get(0)).ok().flatten();
+                shown.as_deref() == Some(thread)
+            })
+            .map(|(_, key, w)| (key, w))
+    }
+
+    /// The key of the turn in flight a «stop» written here is for: this conversation's, or that of the turn which
+    /// opened the thread it is written in.
+    fn in_flight_for(&self, key: &str, channel: &str, m: &Inbound) -> Option<String> {
+        let busy = |k: &str| self.running.lock().unwrap().contains(k) || self.own_turn_on(k);
+        if busy(key) {
+            return Some(key.into());
+        }
+        let thread = m.thread.as_deref().filter(|t| !t.is_empty())?;
+        let keys: Vec<String> = {
+            let db = self.db.lock().unwrap();
+            let mut q = db.prepare("SELECT key FROM turns WHERE channel = ?1 AND chat = ?2 AND thread = ?3 ORDER BY id DESC LIMIT 20").ok()?;
+            q.query_map([channel, m.chat.as_str(), thread], |r| r.get(0)).ok()?.filter_map(Result::ok).collect()
+        };
+        keys.into_iter().find(|k| busy(k))
     }
 
     fn cancel_confirm(self: &Arc<Self>, key: &str, w: crate::engine::Waiting) {
@@ -1855,26 +1902,58 @@ impl TurnQueue {
         self.own_turn_on(key) || (own && self.running.lock().unwrap().contains(key))
     }
 
-    /// Relays a question waiting for a click to the chat, once: false if it is already there. A lane turn waiting behind
-    /// a turn of its own (409 `stream_in_flight`) follows that turn's answer too, and both relayed the same question
-    /// (11/12, review: «Mando la mail a Mario?» twice). Only the turn that relayed it drops it (`drop_confirm`).
+    /// Relays a question waiting for a click to the chat, once: false if another run of this conversation already did.
+    /// A lane turn waiting behind a turn of its own (409 `stream_in_flight`) follows that turn's answer too, and both
+    /// relayed the same question (11/12, review: «Mando la mail a Mario?» twice). The same question of the same turn,
+    /// never answered, is not sent again: the answer written later goes to the call waiting now.
     fn relay_confirm(&self, r: &TurnRow, thread: Option<&str>, w: &crate::engine::Waiting) -> bool {
         {
             let mut confirms = self.confirms.lock().unwrap();
-            if confirms.get(&r.key).is_some_and(|x| x.tool_call_id == w.tool_call_id) {
-                return false;
+            if let Some(c) = confirms.get_mut(&r.key) {
+                if c.open && c.w.tool_call_id == w.tool_call_id {
+                    return false;
+                }
+                if c.turn == r.id && c.w.question == w.question && c.w.options == w.options {
+                    (c.w, c.open) = (w.clone(), true);
+                    return true;
+                }
             }
-            confirms.insert(r.key.clone(), w.clone());
+            confirms.insert(r.key.clone(), Confirm { w: w.clone(), turn: r.id, channel: r.channel.clone(), chat: r.chat.clone(), open: true });
         }
         self.outbox.enqueue(Message { channel: &r.channel, chat: &r.chat, thread, text: &confirm_text(w), origin: &format!("conferma:{}", r.id), media: None });
         true
     }
 
-    /// Drops the question waiting for a click only if it is this run's: a turn of its own and the lane turn of the same
-    /// chat each ask their own.
-    fn drop_confirm(&self, key: &str, tool_call_id: &str) {
+    /// What one look at the answer in flight says about its question. A call that merely stops reading as waiting is
+    /// not over: after a restart of Topics it reads as running until its next leg paints the question again (22/12,
+    /// the same question sent twice, an hour apart).
+    fn follow_confirm(&self, r: &TurnRow, thread: Option<&str>, l: &crate::engine::Live, asked: &mut Option<String>) {
+        if let Some(w) = &l.waiting {
+            if asked.as_deref() != Some(w.tool_call_id.as_str()) && self.relay_confirm(r, thread, w) {
+                *asked = Some(w.tool_call_id.clone());
+            }
+            return;
+        }
+        let Some(id) = asked.clone() else { return };
+        let answered = l.answered.contains(&id);
+        if !answered && !l.unanswered.contains(&id) {
+            return;
+        }
         let mut confirms = self.confirms.lock().unwrap();
-        if confirms.get(key).is_some_and(|w| w.tool_call_id == tool_call_id) {
+        if confirms.get(&r.key).is_some_and(|c| c.w.tool_call_id == id) {
+            if answered {
+                confirms.remove(&r.key);
+            } else if let Some(c) = confirms.get_mut(&r.key) {
+                c.open = false;
+            }
+        }
+        *asked = None;
+    }
+
+    /// The turn is over: nothing of what it asked stays, whether still open or only remembered.
+    fn forget_confirms(&self, key: &str, turn: i64) {
+        let mut confirms = self.confirms.lock().unwrap();
+        if confirms.get(key).is_some_and(|c| c.turn == turn) {
             confirms.remove(key);
         }
     }
@@ -2596,32 +2675,12 @@ impl TurnQueue {
                 let (home, key, row) = (crate::home_dir(), crate::engine::conv_key(&r.key, r.meta.owner, &r.chat_type).to_string(), own.then_some(r.id));
                 let Ok(Some(l)) = tokio::task::spawn_blocking(move || crate::engine::live(&home, &key, row)).await else { continue };
                 if own {
-                    if let Some(w) = l.waiting.as_ref().filter(|w| asked.as_deref() != Some(w.tool_call_id.as_str())) {
-                        if self.relay_confirm(&r, thread.as_deref(), w) {
-                            asked = Some(w.tool_call_id.clone());
-                        }
-                    } else if l.waiting.is_none() {
-                        if let Some(id) = asked.take() {
-                            self.drop_confirm(&r.key, &id);
-                        }
-                    }
+                    self.follow_confirm(&r, thread.as_deref(), &l, &mut asked);
                     continue;
                 }
                 crate::voice::progress_ready(&r.channel, &r.chat, r.meta.msg_id.as_deref(), &l.tools);
-                match &l.waiting {
-                    // la conferma compariva solo in Topics: dal telefono il turno restava fermo (03/11, 20 minuti)
-                    Some(w) if asked.as_deref() != Some(w.tool_call_id.as_str()) => {
-                        if self.relay_confirm(&r, thread.as_deref(), w) {
-                            asked = Some(w.tool_call_id.clone());
-                        }
-                    }
-                    None => {
-                        if let Some(id) = asked.take() {
-                            self.drop_confirm(&r.key, &id);
-                        }
-                    }
-                    _ => {}
-                }
+                // la conferma compariva solo in Topics: dal telefono il turno restava fermo (03/11, 20 minuti)
+                self.follow_confirm(&r, thread.as_deref(), &l, &mut asked);
                 let text = if in_channel { String::new() } else { progress_view(&l, stream, &r.channel, &self.outbox) };
                 if !text.is_empty() {
                     if text != shown {
@@ -2645,10 +2704,8 @@ impl TurnQueue {
         };
         // dall'esito del motore al turno chiuso: un SIGTERM aspetta che questo tratto finisca (vedi `closing_drained`)
         let closing = Closing::enter(r.id, self.cfg.cmd.is_empty());
-        // la chiude solo il turno che l'ha girata nella chat
-        if let Some(id) = &asked {
-            self.drop_confirm(&r.key, id);
-        }
+        // only what this turn asked: a turn of its own and the lane turn of the same chat each ask their own
+        self.forget_confirms(&r.key, r.id);
         // a turn of its own leaves `own_turns` before settling: what is still steered into it is its own to settle.
         // Its «stop» is its own too (see `receive`): marked, and closed by Topics as stopped
         let own_stopped = own && self.own_turns.lock().unwrap().remove(&r.id).is_some_and(|o| o.stopped) && closed_stopped(&res);
