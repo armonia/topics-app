@@ -2321,9 +2321,11 @@ input[type="range"]::-webkit-slider-thumb {
    * above centres the rail on the row's right edge, which on a 77px tile is
    * over the name («Agenti» read «Agent○»): on a tile it stays where the
    * tile's own classes put it, top right, the same place as with a finger.
+   * The -4px repeats DoorRow's `-top-1`, which this unlayered rule would beat:
+   * at 0 the 12px circle sat under 1px from the name.
    * The badge beside the glyph reaches that corner, so it gives way to the
    * command the way a row's quiet signals do. */
-  .nav-tile > .row-actions { top: 0; right: 0; transform: none; }
+  .nav-tile > .row-actions { top: -4px; right: 0; transform: none; }
   .row-card:hover:has(> .row-actions) .nav-tile-badge,
   .row-card:focus-within:has(> .row-actions) .nav-tile-badge,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
