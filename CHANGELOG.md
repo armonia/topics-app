@@ -2,6 +2,46 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.158 — 2026-12-22
+
+### Sotto il cofano
+- topics/prompt-buffalo (card 162b9a37) (#5045)
+- Override parse5 to 8.1.1 in client and landing (GHSA-wp8c-jm64-5g84) (#5059)
+- topics/royal-stitch (card 89609fdb) (#5042)
+- topics/vigilant-primrose (card 3ac85938) (#5030)
+- topics/fiery-millet (card fa009e72) (#5023)
+- topics/seething-cipher (card ba455dbe) (#5053)
+- Palette filter back in the ink budget's excluded list, judged on its own ceiling (#5069)
+- Chat nativa: un messaggio di soli caratteri di controllo non blocca più la chat (#5068)
+- click-to-ink on a self-hosted node annotates instead of failing the merge group (#5075)
+- una cartella ignorata identica a quella del checkout principale non tiene il worktree (#5076)
+- topics/mammoth-horn (card 8f43b445) (#5046)
+- Release mirror drops stale chunks the release no longer has and copies the generations ledger (#5078)
+- Topics follows new Claude releases: Opus/Sonnet 5.6, live model catalog, same-tier fallbacks (#5067)
+- Composer stops queueing a React update per socket frame (renderer memory) (#5081)
+- topics/global-cascade (card 8aec66f2) (#5031)
+- topics/earthy-hummingbird (card 6570019c) (#5074)
+- topics/primrose-earring (card f69a0e01) (#5022)
+- topics/ashen-tremor (card 1c7fd76b) (#5070)
+- Stop memoized callbacks from retaining old topics maps (renderer memory) (#5088)
+- Unblock the gates: bloat exceptions expiring on 22/12 and the eager bundle ceiling (#5090)
+- **e2e** · the project row cases hold their data and their place (#5074, #5083 groups) (#5093)
+- Count the comment rows per loop turn in the sweep-lag test, not milliseconds (#5094)
+- topics/valiant-muse (card 2e4d42e3) (#4990)
+- topics/orange-flicker (card 81afdcea) (#5051)
+- Saved model choices follow the successor model on every engine (#5083)
+- Train 22/12: eight approved PRs in one merge group (#5103)
+- topics/olden-sigil (card e7c2d05d) (#5099)
+- Show chat images in the desktop shell and stop the false signing-key alarm (#5102)
+- The default model follows the setting live, and the selector recognises chats on the Topics engine (#5113)
+- Native engine: no project file listing, working rules for chats with a project; causes of the three lost Terminal-Bench tasks (#5104)
+- Per-frame topic scans share one topic list per map (#5115)
+- la conferma risponde dal thread e non viene rimandata (#5117)
+- topics/glassy-dawn (card bf70eede) (#5063)
+- Sidebar index: one pass, no copy of the archive at every topic change (#5119)
+- Desktop app: open the card or chat named by a Topics link (#5121)
+- Questions show their pictures large, pinned ones included (#5123)
+
 ## 2.5.153 — 2026-12-21
 
 ### Novità
@@ -134,6 +174,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/cheery-bobcat (card 67b79973) (#4512)
 - topics/sepia-ingot (card e1a4c6e4) (#5047)
 - il cancello review_needs_commit accetta un ramo già in main (card 24128ecd) (#4941)
+- topics/malt-hailstone (card 553cbd7d) (#5054)
+- Quarantena del test della firma di public/ che cade su Windows (#5064)
+- topics/helpful-lyre (card 6d5d2aed) (#5034)
 
 ## 2.5.152 — 2026-12-19
 
