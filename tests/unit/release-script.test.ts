@@ -12,7 +12,7 @@
  */
 import { afterEach, describe, expect, it } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -405,4 +405,54 @@ describe("release.sh smoke under the production environment", () => {
     const log = existsSync(env.RELEASE_LOG) ? readFileSync(env.RELEASE_LOG, "utf-8") : "";
     expect({ code, log }).toEqual({ code: 0, log: "" });
   }, 240_000);
+});
+
+describe("release-mirror-public.sh sweep", () => {
+  const SH = join(SCRIPTS, "release-mirror-public.sh");
+  const old = new Date(Date.now() - 2 * 3600_000);
+  function setup(withAssets = true) {
+    const root = mkdtempSync(join(tmpdir(), "mirror-"));
+    tmps.push(root);
+    const src = join(root, "src");
+    const dest = join(root, "dest");
+    mkdirSync(join(dest, "assets"), { recursive: true });
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, "index.html"), "new");
+    if (withAssets) {
+      mkdirSync(join(src, "assets"));
+      writeFileSync(join(src, "assets", "keep-new.js"), "x");
+    }
+    return { src, dest };
+  }
+  const put = (dest: string, name: string, aged: boolean) => {
+    const f = join(dest, "assets", name);
+    writeFileSync(f, "x");
+    if (aged) utimesSync(f, old, old);
+  };
+  const run = (src: string, dest: string) => spawnSync("/bin/bash", [SH, src, dest]).status;
+
+  it("drops old chunks the release lacks, keeps old ones it has and recent ones", () => {
+    const { src, dest } = setup();
+    writeFileSync(join(src, "assets", "shared.js"), "x");
+    put(dest, "gone.js", true);
+    put(dest, "shared.js", true);
+    put(dest, "fresh-open.js", false);
+    expect(run(src, dest)).toBe(0);
+    expect(readdirSync(join(dest, "assets")).sort()).toEqual(["fresh-open.js", "keep-new.js", "shared.js"]);
+  });
+
+  it("drops nothing when the release has no assets", () => {
+    const { src, dest } = setup(false);
+    put(dest, "old.js", true);
+    expect(run(src, dest)).toBe(0);
+    expect(existsSync(join(dest, "assets", "old.js"))).toBe(true);
+  });
+
+  it("copies the dotfile generations ledger", () => {
+    const { src, dest } = setup();
+    writeFileSync(join(src, ".bundle-generations.json"), "new");
+    writeFileSync(join(dest, ".bundle-generations.json"), "old");
+    expect(run(src, dest)).toBe(0);
+    expect(readFileSync(join(dest, ".bundle-generations.json"), "utf-8")).toBe("new");
+  });
 });
