@@ -416,7 +416,11 @@ export function createAppContext(baseDir: string): AppContext {
         $session_key: topic.sessionKey,
         $color: topic.color,
         $icon: topic.icon,
-        $system_prompt: topic.systemPrompt || null,
+        // A list-shape topic carries `hasSystemPrompt` and no prompt: saving
+        // it must keep the stored one, not write NULL over it (DBSLOW-07).
+        $system_prompt: (topic.systemPrompt ?? (topic.hasSystemPrompt
+          ? (stmts.getTopicSystemPrompt.get(topic.id) as { system_prompt: string | null } | null)?.system_prompt
+          : null)) || null,
         $project_path: topic.projectPath || null,
         $sort_order: topic.sortOrder ?? 0,
         // Di base la chat AGISCE. Con `|| 'ask'` un topic senza scelta veniva
