@@ -251,7 +251,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       try { return recentCardMemPeaksGB(); } catch { return []; }
     },
     cardCheckPeakGB: cardMemPeakGB,
-    cardWeightStore: fileCardWeightStore(join(ctx.APP_DATA_DIR, "card-weights.json")),
+    cardWeightStore: fileCardWeightStore(join(ctx.APP_DATA_DIR, "data", "card-weights.json")),
     cardLiveTreeGB,
     // The live weight of the card's session (sampled on the governor's beat):
     // what it holds now, the most it held, and how many readings stand behind it.
