@@ -43,7 +43,7 @@ jobs:
           cd desktop-tauri/src-tauri
           triple="$(rustc -vV | sed -n 's/host: //p')"
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge; do
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple"
           done
 
