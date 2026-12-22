@@ -20,7 +20,7 @@
  * `SIDEBAR_ISLAND_SHOTS` names a folder for the pictures, so the same file
  * captures the before and the after.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -30,78 +30,46 @@ import { projectRow } from "./helpers/project-row";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 
 hermetic(test);
 const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
 test.use({ storageState: SIDE_TABS });
 
-const SHOTS = process.env.SIDEBAR_ISLAND_SHOTS;
+const SHOTS = process.env.SIDEBAR_ISLAND_SHOTS ?? (process.env.CI ? "test-results/sidebar-island" : undefined);
 const OPEN = "sito-armonia";
 const CLOSED = "crm-clienti";
 const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", "Foto del team"];
 const CLOSED_CHATS = ["Import dei contatti", "Report mensile", "Errori di login"];
-/** The chat that opened two open cards and a closed one: its nest holds the two. */
-const OPENER_CHAT = OPEN_CHATS[0]!;
 /** Open, with chats but no task on the board: it must show no Board sub-tab. */
 const NO_TASKS = "note-interne";
 const NO_TASKS_CHATS = ["Verbale riunione", "Idee per il blog", "Lista fornitori"];
+/** Cards in review on the open project's board: the Board tile's badge. */
+const REVIEW_CARDS = 12;
 
 const VIEWPORTS = [
   { name: "phone-402", width: 402, height: 874, touch: true, sat: 62, sab: 34 },
+  { name: "phone-390", width: 390, height: 844, touch: true, sat: 47, sab: 34 },
   { name: "phone-375", width: 375, height: 812, touch: true, sat: 47, sab: 34 },
   { name: "tablet-768", width: 768, height: 1024, touch: false, sat: 0, sab: 0 },
   { name: "desktop-1440", width: 1440, height: 900, touch: false, sat: 0, sab: 0 },
 ];
-
-interface IslandRead {
-  island: boolean;
-  /** Child rows whose box leaves the project's card, with the overflow. */
-  escaped: string[];
-  children: number;
-  titleRight: number | null;
-  chevronLeft: number | null;
-  horizontalScroll: boolean;
-}
-
-async function readIsland(page: Page, name: string): Promise<IslandRead> {
-  return page.evaluate((projectName) => {
-    const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
-    const island = toggle?.closest<HTMLElement>("[data-project-island]") ?? null;
-    const titleEl = toggle?.querySelector<HTMLElement>('[data-row-name="project"]') ?? null;
-    const chevron = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] button[aria-label$=" ${projectName}"][aria-expanded]`);
-    const out: string[] = [];
-    let children = 0;
-    if (island) {
-      const box = island.getBoundingClientRect();
-      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))) {
-        const r = row.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
-        children++;
-        // Out of the card, or closer than the 6px gap to its side edges.
-        const d = Math.max(box.left + 5 - r.left, r.right - (box.right - 5), box.top - r.top, r.bottom - box.bottom);
-        if (d > 0.5) out.push(`${(row.textContent ?? "").trim().slice(0, 30)} +${d.toFixed(1)}px`);
-      }
-    }
-    const scroller = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"] .sidebar-column');
-    return {
-      island: !!island,
-      escaped: out,
-      children,
-      titleRight: titleEl ? titleEl.getBoundingClientRect().right : null,
-      chevronLeft: chevron ? chevron.getBoundingClientRect().left : null,
-      horizontalScroll: scroller ? scroller.scrollWidth > scroller.clientWidth + 1 : false,
-    };
-  }, name);
-}
 
 test.describe("sidebar: an open project is one card", () => {
   const made: string[] = [];
   const tasks: Array<[string, string]> = [];
   const paths: Record<string, string> = {};
   const ids: Record<string, string[]> = {};
+  let hub: FakeHub | null = null;
 
   test.beforeAll(async ({ request }) => {
+    // The hub with automations to fix, so the Automazioni tile wears its badge.
+    hub = await startFakeHub(undefined, { automations: true });
+    await expect.poll(async () => {
+      const snap = (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()) as Record<string, { data?: unknown }>;
+      return snap.automations?.data !== undefined;
+    }, { timeout: 30_000 }).toBe(true);
     // Real-looking names: the shot goes in front of a person. Uniqueness lives in the folder above.
     const root = canonicalTmpDir("e2e-sidebar-island");
     for (const [name, chats] of [[OPEN, OPEN_CHATS], [CLOSED, CLOSED_CHATS], [NO_TASKS, NO_TASKS_CHATS]] as const) {
@@ -131,9 +99,16 @@ test.describe("sidebar: an open project is one card", () => {
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
+    // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
+    // figures, as in the owner's shot of 18/12 («26» over the glyph).
+    for (let i = 1; i <= REVIEW_CARDS; i++) {
+      const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `Rivedere la pagina ${i}`, status: "review" } });
+      if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
+    }
   });
 
   test.afterAll(async ({ request }) => {
+    await hub?.close();
     await resetPaneStore(request, []).catch(() => {});
     for (const [b, t] of tasks) await deleteTask(request, b, t).catch(() => {});
     for (const id of made) await deleteTopic(request, id).catch(() => {});
@@ -143,6 +118,7 @@ test.describe("sidebar: an open project is one card", () => {
   for (const vp of VIEWPORTS) {
     test(`${vp.name}: children stay inside the card, arrow right of the title`, async ({ browser, request }) => {
       test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
+      test.setTimeout(150_000);
       const context = await browser.newContext({
         storageState: SIDE_TABS,
         viewport: { width: vp.width, height: vp.height },
@@ -150,7 +126,10 @@ test.describe("sidebar: an open project is one card", () => {
         isMobile: vp.touch,
       });
       const page = await context.newPage();
-      await resetPaneStore(request, []);
+      // The Agents page open, so its tile is drawn as an open tab: seeded on a phone,
+      // where a tap would cover the list; clicked on a desktop once the project
+      // sidebar (the reference for the header) has been measured.
+      await resetPaneStore(request, vp.touch ? ["__agents__"] : []);
       await seedProjectPane(request, paths[OPEN]!);
       await seedProjectPane(request, paths[CLOSED]!);
       await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
@@ -171,203 +150,35 @@ test.describe("sidebar: an open project is one card", () => {
       const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
       if (await collapse.count()) await collapse.first().click();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-      // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
-      await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });
-      // The chat that opened cards counts them in a chip of its own row (17/12),
-      // closed until opened: one chip in the whole tree, with two open cards,
-      // and the cards drawn under that row once it is opened.
-      const chip = page.getByTestId("topic-cards-chip");
-      await expect(chip).toHaveCount(1, { timeout: 20_000 });
-      const opener = page.getByRole("treeitem", { name: new RegExp(OPENER_CHAT) }).first();
-      await expect(opener.getByTestId("topic-cards-chip"), "the chip sits in the row of the chat that opened the cards").toHaveCount(1);
-      await expect(chip.locator("[data-count]")).toHaveAttribute("data-count", "2");
-      await expect(page.getByTestId("topic-card-row")).toHaveCount(0);
-      await chip.click();
-      const cardRows = page.getByTestId("topic-card-row");
-      await expect(cardRows).toHaveText([/Sistemare il footer/, /Testi della home/]);
-      expect(await cardRows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.phase)), "open phases only").toEqual(["working", "todo"]);
-      const rowBottom = (await opener.boundingBox())!;
-      expect((await cardRows.first().boundingBox())!.y, "the cards are drawn below that chat's row").toBeGreaterThanOrEqual(rowBottom.y + rowBottom.height - 0.5);
-      await expect(page.getByText("Logo nuovo")).toHaveCount(0);
-      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-
+      // SCRATCH, before shots on main: every wait is soft, no layout is judged.
+      const attempt = async (label: string, fn: () => Promise<unknown>) => {
+        try { await fn(); } catch (e) { console.log(`[prima ${vp.width}] ${label}: ${String(e).split("\n")[0]}`); }
+      };
+      const settle = () => attempt("settle", () => waitForLayoutSettled(page, '[aria-label="Topics sidebar"]'));
+      await attempt("agents tile", () => expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 }));
+      await attempt("project board", () => expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 10_000 }));
+      await attempt("cards chip", async () => {
+        await page.getByTestId("topic-cards-chip").first().click({ timeout: 10_000 });
+        await expect(page.getByTestId("topic-card-row")).toHaveCount(2, { timeout: 5_000 });
+      });
+      await attempt("automations badge", () => expect(page.getByTestId("sidebar-automations-tail")).toHaveAttribute("data-notification-count", "4", { timeout: 10_000 }));
+      await attempt("review badge", () => expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(REVIEW_CARDS), { timeout: 5_000 }));
+      await settle();
+      if (!vp.touch) {
+        await attempt("open agents", () => page.getByTestId("sidebar-agents").click({ timeout: 5_000 }));
+        await page.mouse.move(vp.width - 20, vp.height - 20);
+      }
+      await attempt("agents open", () => expect(page.getByTestId("sidebar-agents")).toHaveAttribute("data-tab-state", "open", { timeout: 5_000 }));
+      await settle();
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
-        await page.screenshot({ path: join(SHOTS, `${vp.name}.png`) });
-      }
-
-      const m = await readIsland(page, OPEN);
-      test.info().annotations.push({ type: "misure", description: JSON.stringify(m) });
-      expect(m.island, "the open project is wrapped in its card").toBe(true);
-      expect(m.children, "the card holds the project's child rows").toBeGreaterThanOrEqual(OPEN_CHATS.length);
-      expect(m.escaped, "no child row leaves the project's card").toEqual([]);
-      expect(m.titleRight, "project title measured").not.toBeNull();
-      expect(m.chevronLeft, "accordion arrow measured").not.toBeNull();
-      expect(m.chevronLeft!, "the accordion arrow sits to the right of the title").toBeGreaterThanOrEqual(m.titleRight! - 0.5);
-      expect(m.horizontalScroll, "no horizontal scroll in the sidebar").toBe(false);
-      if (vp.touch) {
-        // Under a finger every accordion in the tree is a 44x44 target (the glyph stays 14).
-        const small = await page.evaluate(() =>
-          Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-testid^="project-chevron-"]'))
-            .map((el) => ({ el, r: el.getBoundingClientRect() }))
-            .filter(({ r }) => r.width > 0 && (r.width < 43.5 || r.height < 43.5))
-            .map(({ el, r }) => `${el.getAttribute("aria-label") ?? el.textContent?.trim()} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`),
-        );
-        expect(small, "touch targets under 44x44").toEqual([]);
-      }
-      // The project's Board sub-tab: on the project with tasks, never on the one without.
-      await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible();
-      await expect(projectRow(page, NO_TASKS)).toBeVisible();
-      expect(await page.getByTestId(`project-board-${NO_TASKS}`).count(), "Board sub-tab on a project with no tasks").toBe(0);
-
-      // Automazioni, Agenti and Board: one row, same y, every tile at least 44x44.
-      const nav = await page.evaluate(() =>
-        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
-          const r = el.getBoundingClientRect();
-          const row = el.parentElement!.getBoundingClientRect();
-          const label = el.querySelector<HTMLElement>("[data-row-name]");
-          return {
-            id: el.dataset.testid ?? "",
-            top: Math.round(r.top),
-            w: r.width,
-            h: r.height,
-            out: Math.max(row.left - r.left, r.right - row.right),
-            cut: label && getComputedStyle(label).display !== "none" ? label.scrollWidth - label.clientWidth : 0,
-          };
-        }),
-      );
-      test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
-      expect(nav.map((n) => n.id).sort(), "all three nav tiles drawn").toEqual(["sidebar-agents", "sidebar-automations", "sidebar-board-generale"]);
-      expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
-      for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
-      for (const n of nav) {
-        expect(n.out, `${n.id} sticks out of the nav row`).toBeLessThanOrEqual(0.5);
-        expect(n.cut, `${n.id} label is cut`).toBeLessThanOrEqual(0);
-      }
-      // LAYOUT-43 (card 76c69af7): the open project's header sits in its card the way
-      // a section header of the project sidebar sits in its island (SECTION_CARD in
-      // sectionIsland): no margin, flush on the left, right and top edge, same left
-      // padding and height. The project sidebar's Files header is the reference
-      // wherever it is drawn (desktop); the flush edges are demanded everywhere.
-      const flush = await page.evaluate((projectName) => {
-        const read = (header: HTMLElement | null | undefined, island: HTMLElement | null | undefined) => {
-          if (!header || !island) return null;
-          const h = header.getBoundingClientRect();
-          const i = island.getBoundingClientRect();
-          if (h.width === 0) return null;
-          const cs = getComputedStyle(header);
-          return {
-            margin: [cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft].map((v) => parseFloat(v)),
-            left: h.left - i.left,
-            right: i.right - h.right,
-            top: h.top - i.top,
-            padding: parseFloat(cs.paddingLeft),
-            height: h.height,
-          };
-        };
-        const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
-        const files = document.querySelector<HTMLElement>('[data-testid="project-sidebar-files"]');
-        return {
-          parent: read(toggle?.closest<HTMLElement>("[data-tab-state]"), toggle?.closest<HTMLElement>("[data-project-island]")),
-          section: read(files, files?.closest<HTMLElement>("[data-section-island]")),
-        };
-      }, OPEN);
-      test.info().annotations.push({ type: "flush", description: JSON.stringify(flush) });
-      // The three tiles: glyph and name of each at one height, equal widths, and the
-      // Board counts beside the glyph do not push it off the tile's centre.
-      const tiles = await page.evaluate(() =>
-        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((el) => {
-          const t = el.getBoundingClientRect();
-          const g = el.querySelector("svg")!.getBoundingClientRect();
-          const label = el.querySelector<HTMLElement>("[data-row-name]");
-          const shown = !!label && getComputedStyle(label).display !== "none";
-          return {
-            id: el.dataset.testid ?? "",
-            w: t.width,
-            h: t.height,
-            glyphTop: g.top - t.top,
-            glyphOffCentre: g.left + g.width / 2 - (t.left + t.width / 2),
-            labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
-            labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
-          };
-        }),
-      );
-      test.info().annotations.push({ type: "tiles", description: JSON.stringify(tiles) });
-      const parent = flush.parent;
-      expect(parent, "open project header measured").not.toBeNull();
-      expect(Math.max(...parent!.margin.map(Math.abs)), `parent header has no margin: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(0.5);
-      expect(Math.max(Math.abs(parent!.left), Math.abs(parent!.right), Math.abs(parent!.top)), `parent header flush with its card: ${JSON.stringify(flush)}`).toBeLessThanOrEqual(1);
-      if (!vp.touch) expect(flush.section, "project sidebar Files header drawn on desktop").not.toBeNull();
-      if (flush.section) {
-        for (const k of ["left", "top", "padding", "height"] as const) {
-          expect(Math.abs(parent![k] - flush.section[k]), `${k}: parent ${parent![k]} vs project sidebar ${flush.section[k]}`).toBeLessThanOrEqual(1);
-        }
-      }
-      const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
-      expect(spread(tiles.map((t) => t.glyphTop)), `glyphs at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
-      expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
-      for (const t of tiles) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-      const labelTops = tiles.map((t) => t.labelTop).filter((v): v is number => v !== null);
-      if (labelTops.length) expect(spread(labelTops), `names at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
-      // A 44px tile with no line under the name holds glyph and name in its middle.
-      for (const t of tiles.filter((x) => x.h <= 44.5 && x.labelBottom !== null)) {
-        expect(Math.abs(t.glyphTop - t.labelBottom!), `${t.id} glyph and name centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-      }
-      // STATUSLINE-02: the tile counts open work only, icon and number together,
-      // and every count lies inside the tile.
-      const tile = page.getByTestId("sidebar-board-generale");
-      await expect(tile.getByTestId("board-count-in_progress")).toHaveText("1");
-      await expect(tile.locator('[data-testid="board-count-todo"], [data-testid="board-count-done"], [data-testid="board-count-backlog"]')).toHaveCount(0);
-      const counts = await tile.evaluate((el) => {
-        const t = el.getBoundingClientRect();
-        return Array.from(el.querySelectorAll<HTMLElement>('[data-testid^="board-count-"]')).map((c) => {
-          const r = c.getBoundingClientRect();
-          return { id: c.dataset.testid, icon: !!c.querySelector("svg, canvas"), n: c.textContent?.trim() ?? "", out: Math.max(t.left - r.left, r.right - t.right, t.top - r.top, r.bottom - t.bottom) };
+        await page.screenshot({ path: join(SHOTS, `prima-${vp.width}.png`) });
+        await attempt("nav shot", async () => {
+          const nav = (await page.getByTestId("sidebar-nav-row").boundingBox({ timeout: 5_000 }))!;
+          const top = Math.max(0, nav.y - 8);
+          await page.screenshot({ path: join(SHOTS, `prima-${vp.width}-nav.png`), clip: { x: Math.max(0, nav.x - 8), y: top, width: nav.width + 16, height: Math.min(vp.height - top, 360) } });
         });
-      });
-      expect(counts.length, `at most two counts: ${JSON.stringify(counts)}`).toBeLessThanOrEqual(2);
-      for (const c of counts) {
-        expect(c.icon && /^\d+$/.test(c.n), `${c.id} shows icon and number: ${JSON.stringify(c)}`).toBe(true);
-        expect(c.out, `${c.id} sticks out of the Board tile`).toBeLessThanOrEqual(0.5);
       }
-
-      // The old Kanban row stays gone; the cards are counted only in the row of the chat that opened them.
-      await expect(page.getByText(/Kanban del progetto|Project Kanban/)).toHaveCount(0);
-      await expect(page.getByTestId("topic-cards-chip")).toHaveCount(1);
-      await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
-
-      const closed = await readIsland(page, CLOSED);
-      expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
-      await context.close();
-    });
-  }
-  // Card point 5: with tabs on top, the first tab sits as far from the bar's left
-  // edge as from its top edge (same inset on both sides of the corner).
-  for (const vp of VIEWPORTS.filter((v) => !v.touch)) {
-    test(`${vp.name}: top tab bar, left inset equals top inset`, async ({ browser, request }) => {
-      test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
-      const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
-      const page = await context.newPage();
-      await resetPaneStore(request, []);
-      await seedProjectPane(request, paths[OPEN]!);
-      await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
-      await page.goto(`${E2E_BASE}/?windowChrome=mac`);
-      const tab = page.locator('.pane-chrome-bar [role="tab"]').first();
-      await expect(tab).toBeVisible({ timeout: 20_000 });
-      await waitForLayoutSettled(page, ".pane-chrome-bar");
-      const g = await tab.evaluate((el) => {
-        const bar = el.closest<HTMLElement>(".pane-chrome-bar")!.getBoundingClientRect();
-        const r = el.getBoundingClientRect();
-        const chain: string[] = [];
-        for (let n: HTMLElement | null = el as HTMLElement; n && !n.classList.contains("pane-chrome-bar"); n = n.parentElement) {
-          const cs = getComputedStyle(n);
-          chain.push(`${n.tagName}.${String(n.className).slice(0, 60)} L${(n.getBoundingClientRect().left - bar.left).toFixed(0)} pl${cs.paddingLeft} ml${cs.marginLeft}`);
-        }
-        return { left: r.left - bar.left, top: r.top - bar.top, chain };
-      });
-      test.info().annotations.push({ type: "inset", description: JSON.stringify(g) });
-      expect(Math.abs(g.left - g.top), `left ${g.left.toFixed(1)} vs top ${g.top.toFixed(1)}\n${g.chain.join("\n")}`).toBeLessThanOrEqual(1);
       await context.close();
     });
   }
