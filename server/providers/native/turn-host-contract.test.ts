@@ -1764,6 +1764,64 @@ describe("turn host pool protocol, Topics tools", () => {
     expect(names).toContain("aborted");
   }, 40_000);
 
+  // A stand-in for the Topics server that holds the question the way `heldJson` does: headers and a byte, then nothing.
+  const holdingServer = (port: number, calls: unknown[], answer: string | null) => Bun.serve({
+    hostname: "127.0.0.1", port, idleTimeout: 60,
+    async fetch(req) {
+      calls.push(await req.json());
+      if (answer !== null) return Response.json({ result: { content: answer } });
+      return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(" ")) }));
+    },
+  });
+  const askSpec = (baseUrl: string) => fullSpec("topic:tt-ask", "tt-ask", newWorkspace(), {
+    tools: [...FILE_TOOLS, ...topicsToolSpecs().filter((t) => t.name === "ask_user_question")],
+    topics: { baseUrl, sessionKey: "topic:tt-ask", topicsHome: home },
+    topicsTools: topicsToolNames(),
+    server: { baseUrl, topicsHome: home },
+  });
+
+  test("a question survives the server restarting under it: asked again once the server is back, however long it had already waited", async () => {
+    const calls: unknown[] = [];
+    let server = holdingServer(0, calls, null);
+    const port = server.port!;
+    const url = server.url.origin;
+    // The wait budget is for the outage alone: the question below is older than it when the server goes.
+    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "1500" } });
+    try {
+      h.send(`t1\t${askSpec(url)}`);
+      await h.until(() => calls.length === 1);
+      await new Promise((r) => setTimeout(r, 2000));
+      server.stop(true);
+      await new Promise((r) => setTimeout(r, 600));
+      server = holdingServer(port, calls, "answered after the restart");
+      const ev = await finishTurn(h);
+      expect(resultsOf(ev)[0]).toMatchObject({ r: "answered after the restart" });
+      expect(resultsOf(ev)[0]!.err).toBeUndefined();
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toEqual(calls[0]);
+    } finally {
+      h.close();
+      server.stop(true);
+    }
+  }, 40_000);
+
+  test("a Stop on a question whose answer has started to arrive still ends the turn", async () => {
+    const calls: unknown[] = [];
+    const server = holdingServer(0, calls, null);
+    const h = startHost({ fakeApi: fake });
+    try {
+      h.send(`t1\t${askSpec(server.url.origin)}`);
+      await h.until(() => calls.length === 1);
+      await new Promise((r) => setTimeout(r, 500));
+      h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+      const ev = await finishTurn(h);
+      expect(ev.map((e) => e.e)).toContain("aborted");
+    } finally {
+      h.close();
+      server.stop(true);
+    }
+  }, 40_000);
+
   test("a Stop while the tool waits ends the turn aborted at once and closes the request the tool held open", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${topicsSpec("tt-stop")}`);
