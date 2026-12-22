@@ -24,7 +24,7 @@ describe("turn host in the app package", () => {
 
   test("the release builds it once per system, before bundling", () => {
     const workflow = read(".github/workflows/tauri-release.yml");
-    const bundling = workflow.indexOf("uses: tauri-apps/tauri-action");
+    const packaged = workflow.indexOf("uses: tauri-apps/tauri-action");
     for (const os of ["macos", "windows", "linux"]) {
       const step = `run: ./scripts/build-turn-host-sidecar.sh ${os}`;
       expect(workflow.split(step)).toHaveLength(2);
