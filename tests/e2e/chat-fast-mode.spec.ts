@@ -3,6 +3,7 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -10,10 +11,12 @@ hermetic(test);
 
 // openspec change: chat-fast-mode
 //
-// Verifies the composer's Fast Mode toggle (⚡), positioned between Plan mode
-// and the Context ring in the left tool cluster. We assert:
-//   1. The toggle is rendered with data-testid="chat-input-fast-mode".
-//   2. Clicking it flips `aria-pressed` and the amber visual.
+// Verifies the Fast Mode switch. Since card 2e4d42e3 it is no longer a
+// lightning button in the composer row: it is the `session-profile-fast`
+// switch in the session profile panel, and the pill shows a lightning only
+// when the chat departs from its default profile. We assert:
+//   1. The row has no Fast button; the panel has the switch.
+//   2. Clicking it flips `aria-checked` and the pill gains its Fast mark.
 //   3. The next /api/chat POST carries `fastMode: true` in its body.
 //   4. PUT /api/topics/:id fires with `{ fastMode: true }` so the toggle
 //      survives refresh + cross-window.
@@ -78,6 +81,16 @@ async function dichiaraFastMode(
 /** La fast mode è servibile: nessun motivo la blocca. */
 const FAST_SERVIBILE = { state: "off", reason: null, costMultiplier: 2 } as const;
 
+/** Opens the session profile panel and returns its Fast switch. */
+async function openFastSwitch(page: Page) {
+  const pill = page.getByTestId("session-profile-pill");
+  if ((await pill.getAttribute("aria-expanded")) !== "true") await pill.click();
+  const panel = page.getByTestId("session-profile-panel");
+  await panel.waitFor({ state: "visible", timeout: 10_000 });
+  await unfoldProfile(page);
+  return panel.getByTestId("session-profile-fast");
+}
+
 test.describe.serial("Chat — Fast Mode toggle", () => {
   let topicId: string;
   let topicName: string;
@@ -94,14 +107,14 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     }
   });
 
-  // Il toggle ⚡ è per-composer: con le pane dei file precedenti ancora aperte,
-  // `data-testid="chat-input-fast-mode"` risolve a più elementi. Reset dello
+  // La pillola è per-composer: con le pane dei file precedenti ancora aperte,
+  // `data-testid="session-profile-pill"` risolve a più elementi. Reset dello
   // store condiviso al solo topic seminato qui.
   test.beforeEach(async ({ request }) => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("toggle sits between the + menu and the context ring, flips on click", async ({ page }) => {
+  test("Fast is a switch in the profile panel, and marks the pill when on", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "FAST-MODE-01" });
     await dichiaraFastMode(page, FAST_SERVIBILE);
     await goToApp(page);
@@ -111,44 +124,30 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     const textarea = page.getByRole("textbox", { name: /Campo del messaggio/ });
     await textarea.waitFor({ state: "visible", timeout: 15_000 });
 
-    const fastBtn = page.getByTestId("chat-input-fast-mode");
-    await expect(fastBtn).toBeVisible();
-
-    // Ordine sulla riga: «+» → Fast (⚡) → anello del contesto. La graffetta
-    // stava qui in mezzo ed è finita DENTRO il «+», con il microfono; il
-    // vecchio interruttore «Plan» è sparito prima ancora — il piano è un
-    // LIVELLO di autonomia (`composer-autonomy`, in coda alla riga), non un
-    // flag di prompt.
-    const addMenu = page.getByTestId("composer-add-menu");
-    const ringBtn = page.getByTestId("chat-input-context-ring");
-    await expect(addMenu).toBeVisible();
-    await expect(ringBtn).toBeVisible();
+    // The row lost its lightning button: the old order check (+ / Fast / ring)
+    // has nothing to measure any more, Fast lives in the panel.
+    const row = page.getByTestId("composer-controls");
+    await expect(row.getByTestId("chat-input-fast-mode")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /toggle plan mode/i })).toHaveCount(0);
-    // La graffetta non è più un bottone della riga: è una voce del «+».
     await expect(page.getByRole("button", { name: /Allega un file/i })).toHaveCount(0);
-    const positions = await Promise.all(
-      [addMenu, fastBtn, ringBtn].map(async (loc) => {
-        const box = await loc.boundingBox();
-        return box?.x ?? -1;
-      }),
-    );
-    expect(positions[0]).toBeLessThan(positions[1]);
-    expect(positions[1]).toBeLessThan(positions[2]);
 
-    // Initial state: OFF
-    await expect(fastBtn).toHaveAttribute("aria-pressed", "false");
+    const pill = page.getByTestId("session-profile-pill");
+    // Fast off is the default profile here: nothing about it on the pill.
+    await expect(pill.getByTestId("session-profile-pill-fast")).toHaveCount(0);
 
-    // Flip ON
-    await fastBtn.click();
-    await expect(fastBtn).toHaveAttribute("aria-pressed", "true");
+    const fastSwitch = await openFastSwitch(page);
+    await expect(fastSwitch).toHaveAttribute("role", "switch");
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "false");
 
-    // Visual hint: amber color class is applied. We check for the bg token.
-    const cls = await fastBtn.getAttribute("class");
-    expect(cls).toContain("bg-amber-500/10");
+    await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "true");
+    await expect(pill.getByTestId("session-profile-pill-fast")).toBeVisible();
+    await expect(pill).toHaveAttribute("data-fast", "true");
 
-    // Flip OFF
-    await fastBtn.click();
-    await expect(fastBtn).toHaveAttribute("aria-pressed", "false");
+    await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(pill.getByTestId("session-profile-pill-fast")).toHaveCount(0);
+    await page.keyboard.press("Escape");
   });
 
   test("sending a message with Fast ON includes fastMode:true in /api/chat body", async ({ page }) => {
@@ -181,10 +180,11 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
       });
     });
 
-    // Toggle Fast ON
-    const fastBtn = page.getByTestId("chat-input-fast-mode");
-    await fastBtn.click();
-    await expect(fastBtn).toHaveAttribute("aria-pressed", "true");
+    // Toggle Fast ON, then close the panel to get back to the field.
+    const fastSwitch = await openFastSwitch(page);
+    await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
 
     // Send a message
     await textarea.fill("ciao veloce");
@@ -236,10 +236,11 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     await expect(autonomy).toHaveAttribute("data-level", "ask");
 
     // Fast ON (potrebbe già esserlo dal test precedente: è una pagina nuova).
-    const fastBtn = page.getByTestId("chat-input-fast-mode");
-    if ((await fastBtn.getAttribute("aria-pressed")) !== "true") {
-      await fastBtn.click();
+    const fastSwitch = await openFastSwitch(page);
+    if ((await fastSwitch.getAttribute("aria-checked")) !== "true") {
+      await fastSwitch.click();
     }
+    await page.keyboard.press("Escape");
 
     await textarea.fill("piano + veloce");
     await textarea.press("Enter");
@@ -250,7 +251,7 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     expect(captured.planMode).toBeUndefined();
   });
 
-  test("FAST-MODE-04: quando la CLI dice che non si può, il bottone NON c'è", async ({ page }) => {
+  test("FAST-MODE-04: quando la CLI dice che non si può, la sezione Fast NON c'è", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "FAST-MODE-04" });
     // Il caso vero di oggi: le chat girano `claude --print --input-format
     // stream-json`, cioè la via Agent SDK, e la CLI risponde
@@ -264,14 +265,19 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     await openTopic(page, new RegExp(topicName));
     await page.getByRole("textbox", { name: /Campo del messaggio/ }).waitFor({ state: "visible", timeout: 15_000 });
 
-    const fastBtn = page.getByTestId("chat-input-fast-mode");
     // Non c'è proprio: un comando che non si può usare non occupa una riga.
-    await expect(fastBtn).toHaveCount(0);
+    await page.getByTestId("session-profile-pill").click();
+    const panel = page.getByTestId("session-profile-panel");
+    await unfoldProfile(page);
+    await expect(panel.getByTestId("session-profile-section-effort")).toBeVisible({ timeout: 10_000 });
+    await expect(panel.getByTestId("session-profile-section-fast")).toHaveCount(0);
+    await expect(page.getByTestId("session-profile-fast")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     // E gli altri controlli della riga restano al loro posto.
     await expect(page.getByTestId("chat-input-context-ring")).toBeVisible();
   });
 
-  test("FAST-MODE-05: quando si può, sotto il ⚡ c'è quanto costa", async ({ page }) => {
+  test("FAST-MODE-05: quando si può, lo switch Fast dice quanto costa", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "FAST-MODE-05" });
     // 2× = 10$/50$ della fast mode contro i 5$/25$ di Opus standard, listino
     // che la CLI scrive nei suoi stessi documenti. «Più veloce» da solo non è
@@ -283,15 +289,20 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     await openTopic(page, new RegExp(topicName));
     await page.getByRole("textbox", { name: /Campo del messaggio/ }).waitFor({ state: "visible", timeout: 15_000 });
 
-    const fastBtn = page.getByTestId("chat-input-fast-mode");
-    await expect(fastBtn).toBeVisible();
-    await expect(fastBtn).toBeEnabled();
-    const badge = page.getByTestId("fast-mode-cost");
-    await expect(badge).toHaveText("2×");
-    // Il numero sta anche nel tooltip: il badge da solo non dice DI COSA è il doppio.
-    expect(await fastBtn.getAttribute("title")).toContain("2×");
-    // Il badge non è un bersaglio tattile a sé, e il bottone resta alto 32.
-    await expect(badge).toHaveCSS("pointer-events", "none");
-    expect(Math.round((await fastBtn.boundingBox())!.height)).toBe(32);
+    // The cost is in the switch's text («costa 2×») and, once Fast is on, next
+    // to the lightning on the pill. The old 32px button with its own badge is gone.
+    const fastSwitch = await openFastSwitch(page);
+    await expect(fastSwitch).toBeEnabled();
+    await expect(fastSwitch).toContainText(/(costa|costs) 2×/);
+    // Earlier serial tests may leave Fast on for this topic: start from off.
+    if ((await fastSwitch.getAttribute("aria-checked")) === "true") await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "false");
+    await fastSwitch.click();
+    await expect(fastSwitch).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("session-profile-pill-fast")).toContainText("2×");
+    // Leave the topic as it was for the next serial test.
+    await (await openFastSwitch(page)).click();
+    await page.keyboard.press("Escape");
   });
 });

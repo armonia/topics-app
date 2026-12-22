@@ -424,7 +424,7 @@ describe("`/mcp` and `/config` open where Topics keeps those things (SETHOME-01)
     // «Provider e chiavi» is a level of the chip's own selector (model-selector
     // design §9.3): `/usage` opens Claude Code's detail there, and the focus
     // goes back to the field on close.
-    const picker = read("client/src/components/Chat/ProviderModelPicker.tsx");
+    const picker = read("client/src/components/Chat/SessionProfilePill.tsx");
     expect(picker).toContain("openProvidersRef.current = (returnFocus) => openOnLevel.current({ account: 'claude-code' }, returnFocus ?? null)");
   });
 });
