@@ -14,7 +14,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 const NOT_ANSWERED = Symbol("not answered");
 const answeredBeforeTheLoad = <T>(read: Promise<T>): Promise<T | typeof NOT_ANSWERED> =>
-  Promise.race([read, (async () => { for (let i = 0; i < 50; i++) await sleep(0); return NOT_ANSWERED; })()]);
+  Promise.race([read, (async (): Promise<typeof NOT_ANSWERED> => { for (let i = 0; i < 50; i++) await sleep(0); return NOT_ANSWERED; })()]);
 const gate = () => { let open!: () => void; const shut = new Promise<void>((r) => { open = r; }); return { shut, open }; };
 
 describe("createStaleCache", () => {
