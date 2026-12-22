@@ -213,9 +213,20 @@ export interface AdaptOptions {
  */
 const NATIVE_ONLY_BLOCKS = new Set(["user:CLAUDE.md", "synthetic:skills", "user:MEMORY.md"]);
 
+/**
+ * The native runtime has tools to list the folder, and file names handed to it
+ * up front let the first command act on a file before looking at it: on a
+ * database recovery, 4 runs out of 4 with the listing opened the database in
+ * that first command and lost the log, 3 out of 3 without it did not
+ * (bench/terminal-bench/README.md).
+ */
+function withoutProjectListing(block: SystemBlock): SystemBlock {
+  return block.adapterHints?.projectListing ? { ...block, adapterHints: undefined } : block;
+}
+
 export function adaptEnvelope(envelope: ContextEnvelope, opts?: AdaptOptions): ProviderPayload {
   const blocks = envelope.providerName === "topics"
-    ? envelope.systemBlocks
+    ? envelope.systemBlocks.map(withoutProjectListing)
     : envelope.systemBlocks.filter((b) => !NATIVE_ONLY_BLOCKS.has(b.id));
   const slots = composeSystemSlots(blocks);
   const composedSystem = slots.map((s) => sys(s.content));
