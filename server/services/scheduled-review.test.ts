@@ -693,7 +693,7 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
   });
 
   test("a PR body that could not be read is not an empty one, and the body has a ceiling", async () => {
-    const answers = (exitCode: number, stdout: string) => deliveryPrBody("/repo", "b", async () => ({ spawnFailed: false, timedOut: false, exitCode, stdout, stderr: "" }) as never);
+    const answers = (exitCode: number, stdout: string) => deliveryPrBody("/repo", "b", async () => ({ code: exitCode, out: stdout, err: "" }));
     expect(await answers(1, "")).toBeNull();
     expect(await answers(0, "not json")).toBeNull();
     expect(await answers(0, '{"body":""}')).toBe("");
