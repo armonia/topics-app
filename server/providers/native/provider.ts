@@ -1555,9 +1555,16 @@ function readTopicAutonomy(sessionKey: string): string | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
     const { getDatabase } = require("../../db");
     const row = getDatabase()
-      .prepare("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1")
-      .get(sessionKey) as { autonomy_level?: string | null } | undefined;
-    return row?.autonomy_level ?? null;
+      .prepare("SELECT autonomy_level, permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
+      .get(sessionKey) as { autonomy_level?: string | null; permission_policy?: string | null; project_path?: string | null } | undefined;
+    if (!row) return null;
+    // The permission policy (topic, project, app default) sits above the level.
+    // «Approva per me» has no reviewer channel in this engine: it keeps the
+    // topic's own level, which already carries the engine's fixed refusals.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded at the first call, like the database
+    const { effectivePolicyForTopic } = require("../../lib/permission-policy");
+    const policy = effectivePolicyForTopic(getDatabase(), row);
+    return policy === "review" ? row.autonomy_level ?? null : policy;
   } catch {
     return null;
   }

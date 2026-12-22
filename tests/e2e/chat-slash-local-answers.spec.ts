@@ -90,10 +90,10 @@ test.describe("slash commands answered in the composer", () => {
     expect(received(), "the CLI was handed a command it can only refuse").toEqual([]);
   });
 
-  test("/permissions opens the autonomy selector, /vim says it is the terminal's and offers one; nothing reaches the CLI", async ({ page, chatPage }) => {
+  test("/permissions answers with text, /vim says it is the terminal's and offers one; nothing reaches the CLI", async ({ page, chatPage }) => {
     await type(chatPage, page, "/permissions");
-    await expect(page.getByTestId("composer-autonomy-panel")).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
+    await expect(result(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("composer-autonomy-panel")).toHaveCount(0);
     await type(chatPage, page, "/vim");
     await expect(result(page)).toContainText(/\/vim è un comando del terminale/i, { timeout: 10_000 });
     await expect(result(page).getByTestId("chat-command-action")).toHaveText("Apri un terminale");

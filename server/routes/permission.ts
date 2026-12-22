@@ -17,7 +17,10 @@ import {
   PermissionWaitError,
   permissionAgeMs,
 } from "../lib/permission-bridge";
-import { decideGrantForTool, addToolGrant, listToolGrants, removeToolGrant } from "../lib/tool-grants";
+import { decideGrantForToolInProject, addProjectToolGrant, addToolGrant, listToolGrants, removeToolGrant } from "../lib/tool-grants";
+import { effectivePolicyForTopic, permissionRulesForPath, projectForPath } from "../lib/permission-policy";
+import { reviewPermission, type ReviewResult } from "../lib/permission-reviewer";
+import { readDispatchBinding } from "../services/agent-job-quota";
 import { decidePermissionPaint, toolNameOnRow as toolNameOnPaintRow } from "../lib/permission-paint";
 import { cliDecisionFor, decisionFreesSession, isPermissionDecision } from "../../shared/permission-decision";
 import { sessionIsFree, switchSessionToFree } from "../lib/session-free-mode";
@@ -73,7 +76,13 @@ export function permissionLabel(toolName: string, input: unknown): string {
   return toolName.replace(/^mcp__/, "").replace(/__/g, " ");
 }
 
+/** The reviewer's verdict per open request: legs come back every few seconds and must not call the model again. */
+const reviewedRequests = new Map<string, ReviewResult>();
+const MAX_REVIEWED_REQUESTS = 500;
+
 export interface PermissionRouterOptions {
+  /** Injected by the test: the reviewer's model call. */
+  reviewAsk?: (prompt: string) => Promise<string>;
   /**
    * The board writer. Defaults to the real task service; injected by the test,
    * which has no board to write on and everything to check about WHEN a
@@ -381,7 +390,14 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    una richiesta di permesso è arrivata proprio su
         //    `ask_user_question` — serviva il permesso di mostrare un pannello
         //    per poter mostrare un pannello.
-        if (decideGrantForTool(toolName) === "allow") {
+        const topicRow = (() => {
+          try {
+            return ctx.db.prepare("SELECT permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
+              .get(sk) as { permission_policy: string | null; project_path: string | null } | undefined;
+          } catch { return undefined; }
+        })();
+        const projectId = projectForPath(ctx.db as never, topicRow?.project_path)?.id ?? null;
+        if (decideGrantForToolInProject(toolName, projectId) === "allow") {
           return json({ decision: "allow" });
         }
 
@@ -398,8 +414,46 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //
         //    Vale per QUESTA sessione, letta dal suo topic: nessuna regola
         //    globale, nessuna altra chat toccata.
-        if (sessionIsFree(getTopicBySessionKey(sk)?.autonomyLevel)) {
+        //    «Approva per me» wins over a leftover `yolo` level: the spawn mode
+        //    follows the policy, so the reviewer must see the request too.
+        const liveTopic = getTopicBySessionKey(sk);
+        const reviewing = !!topicRow && effectivePolicyForTopic(ctx.db as never, { ...topicRow, permission_policy: liveTopic?.permissionPolicy ?? topicRow.permission_policy }) === "review";
+        if (!reviewing && sessionIsFree(liveTopic?.autonomyLevel)) {
           return json({ decision: "allow" });
+        }
+
+        // 1-quater. «Approva per me»: the reviewer answers in the person's place.
+        //    allow and deny are final (a deny goes back to the agent with its
+        //    reason); a flag falls through to the person, or, when nobody can
+        //    be asked (a board card, an automatic wake), becomes a deny with the
+        //    reason the agent reads. Fixed refusals live inside the reviewer.
+        let reviewerNote: string | undefined;
+        if (topicRow && reviewing) {
+          const reviewKey = `${sk}\u0000${toolUseId}`;
+          let reviewed = reviewedRequests.get(reviewKey);
+          if (!reviewed) {
+            reviewed = await reviewPermission({
+              toolName,
+              input: body?.input,
+              cwd: topicRow.project_path,
+              projectRules: permissionRulesForPath(ctx.db as never, topicRow.project_path),
+            }, options.reviewAsk ? { ask: options.reviewAsk } : {});
+            if (reviewedRequests.size >= MAX_REVIEWED_REQUESTS) reviewedRequests.delete(reviewedRequests.keys().next().value as string);
+            reviewedRequests.set(reviewKey, reviewed);
+          }
+          if (reviewed.verdict === "allow") return json({ decision: "allow" });
+          if (reviewed.verdict === "deny") {
+            return json({ cancelled: true, reason: `permission for ${toolName} refused by the reviewer: ${reviewed.reason}` });
+          }
+          // An automatic wake falls through to the unattended refusal below.
+          const automaticWake = ctx.isStreaming?.(sk)?.unattended === true;
+          if (!automaticWake && readDispatchBinding(ctx.db as never, sk).dispatched) {
+            return json({
+              cancelled: true,
+              reason: `permission for ${toolName} was flagged by the reviewer and nobody can approve it here: ${reviewed.reason}. Do it another way, or say in your reply what you need and why`,
+            });
+          }
+          reviewerNote = reviewed.reason;
         }
 
         // 1-ter. A turn a machine wake opened (or a nudge after one) has nobody
@@ -444,6 +498,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
             toolName,
             input: (body?.input ?? {}) as Record<string, unknown>,
             requestedAt: Date.now(),
+            ...(reviewerNote ? { reviewerNote } : {}),
           };
           // Quale riga, e ci sta già: è politica, e ora vive in
           // `lib/permission-paint.ts` con i suoi test (ripiego per nome, i
@@ -557,7 +612,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         // A standing grant or a switch to free mode widens what the agents may do: only the person
         // concedes it (card 3d385474). A plain allow/deny of this one request stays open. The check
         // comes first so a refusal leaves the request pending.
-        if ((decision === "allow_always" || decisionFreesSession(decision)) && !(await isVerifiedPerson(req, ctx.db))) {
+        if ((decision === "allow_always" || decision === "allow_always_project" || decisionFreesSession(decision)) && !(await isVerifiedPerson(req, ctx.db))) {
           return json({ ...personOnlyBody("a standing permission or free mode"), code: "person_only" }, 403);
         }
 
@@ -608,6 +663,16 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
           // Se la riga è illeggibile, la concessione di QUESTA volta vale comunque.
           const name = toolNameOnRow();
           if (name) addToolGrant(name, sk);
+        }
+
+        if (decision === "allow_always_project") {
+          // Scoped to the project of this chat: the same pattern rule as the global grant.
+          const name = toolNameOnRow();
+          const projectPath = (() => {
+            try { return (ctx.db.prepare("SELECT project_path FROM topics WHERE session_key = ? LIMIT 1").get(sk) as { project_path: string | null } | undefined)?.project_path; } catch { return null; }
+          })();
+          const pid = projectForPath(ctx.db as never, projectPath)?.id;
+          if (name && pid) addProjectToolGrant(pid, name, sk);
         }
 
         const outcome: ToolPermissionOutcome = { decision, decidedAt };

@@ -21,6 +21,7 @@ import { hasPriorMessagesInDB } from "./claude/history-replay";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import type { PersistentProcess } from "./claude-code";
 import { gatewayServerSpec } from "../mcp/gateway/session-spec";
+import { effectivePolicyForTopic } from "../lib/permission-policy";
 
 // ============ MCP Config Generation ============
 //
@@ -309,8 +310,8 @@ export function peekClaudeSessionId(sessionKey: string): string | null {
 export function getTopicSpawnOverridesForSession(sessionKey: string): { effort: string | null; model: string | null; mcpPolicy: string | null; autonomy: string | null; dispatched: boolean } {
   try {
     const row = getDatabase()
-      .prepare("SELECT id, effort, model, provider, mcp_policy, autonomy_level FROM topics WHERE session_key = ? LIMIT 1")
-      .get(sessionKey) as { id?: string; effort?: string | null; model?: string | null; provider?: string | null; mcp_policy?: string | null; autonomy_level?: string | null } | undefined;
+      .prepare("SELECT id, effort, model, provider, mcp_policy, autonomy_level, permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
+      .get(sessionKey) as { permission_policy?: string | null; project_path?: string | null; id?: string; effort?: string | null; model?: string | null; provider?: string | null; mcp_policy?: string | null; autonomy_level?: string | null } | undefined;
     if (!row) return { effort: null, model: null, mcpPolicy: null, autonomy: null, dispatched: false };
     // «Questo topic è l'agente di un task?» Risponde a DUE domande insieme: il
     // cancello sulle immagini (la chat di una persona può volerne aprire una,
@@ -335,7 +336,7 @@ export function getTopicSpawnOverridesForSession(sessionKey: string): { effort: 
     const model = providerIsUs && typeof row.model === "string" && /^[A-Za-z0-9._[\]-]{1,64}$/.test(row.model)
       ? row.model
       : null;
-    return { effort: row.effort ?? null, model, mcpPolicy: row.mcp_policy ?? null, autonomy: row.autonomy_level ?? null, dispatched };
+    return { effort: row.effort ?? null, model, mcpPolicy: row.mcp_policy ?? null, autonomy: effectivePolicyForTopic(getDatabase(), row), dispatched };
   } catch {
     return { effort: null, model: null, mcpPolicy: null, autonomy: null, dispatched: false };
   }

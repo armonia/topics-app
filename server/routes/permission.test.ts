@@ -34,7 +34,7 @@ function makeHarness(row: Row = undefined, options: { rawGlobalSessions?: Iterab
    * ciò che «passa a libero» va a scrivere, ed è l'unico modo di provare che
    * scrive sulla chat GIUSTA e su nessun'altra.
    */
-  const topics = new Map<string, { id: string; sessionKey: string; autonomyLevel: string }>();
+  const topics = new Map<string, { id: string; sessionKey: string; autonomyLevel: string; permissionPolicy?: string | null }>();
   const topicFor = (key: string) => {
     let t = topics.get(key);
     if (!t) {
@@ -91,8 +91,8 @@ function makeHarness(row: Row = undefined, options: { rawGlobalSessions?: Iterab
     },
     broadcastToAll: (msg: { type: string } & Record<string, unknown>) => { broadcasts.push(msg); },
     getTopicBySessionKey: (key: string) => topicFor(key),
-    saveSingleTopic: (t: { id: string; sessionKey: string; autonomyLevel: string }) => {
-      topics.set(t.sessionKey, { id: t.id, sessionKey: t.sessionKey, autonomyLevel: t.autonomyLevel });
+    saveSingleTopic: (t: { id: string; sessionKey: string; autonomyLevel: string; permissionPolicy?: string | null }) => {
+      topics.set(t.sessionKey, { id: t.id, sessionKey: t.sessionKey, autonomyLevel: t.autonomyLevel, permissionPolicy: t.permissionPolicy });
     },
     updateToolCallFields: (sessionKey: string, toolCallId: string, fields: Record<string, unknown>) => {
       toolCallWrites.push({ sessionKey, toolCallId, fields });
