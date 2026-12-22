@@ -372,6 +372,8 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib
 
 With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: the 90th percentile of the card trees of the last 24 hours, children included, with their check peaks, from the fifth card; a median would under-price half the cards), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Known lag: the growth of the server tree is split among the cards running together and becomes a vote only when a card ends, so the price follows a heavy card late; the fresh two-minute RAM reading of the floor is what corrects it meanwhile. Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
 
+The votes SHALL survive a server restart: they are written to a file in the data directory, with each check peak folded into its vote. The idle baseline and the readings of turns in flight stay in memory.
+
 MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
 
 #### Scenario: measured machine
@@ -381,6 +383,11 @@ MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/di
 #### Scenario: nothing measured yet
 - **GIVEN** fewer than five measured cards in the last 24 hours
 - **THEN** the price SHALL stay the list's
+
+#### Scenario: the server restarts
+- **GIVEN** a board measured from three cards, one of them with a check peak
+- **WHEN** the server restarts
+- **THEN** the board SHALL keep the same measured weight without waiting for new cards
 
 ### Requirement: MACHINE-45 - A card that names a coding runtime leaves the Mac only for a node that reports that runtime ready
 
