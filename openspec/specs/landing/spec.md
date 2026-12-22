@@ -855,7 +855,7 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 #### Scenario: PR espulsa dalla coda, la board non tocca il ramo
 - **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita, qualunque ne sia il motivo (`failed_checks`, `manual`), e la testa della PR è la punta del ramo
 - **WHEN** il land o i check prima della review ripartono
-- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`
+- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`, salvo il primo rosso su test non toccati (LAND-31)
 - **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale e il land SHALL restare in attesa
 - **AND** con i job illeggibili il land SHALL restare in attesa; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
 
@@ -944,3 +944,16 @@ Il branch di integrazione di un repo è `git config topics.mainBranch`, altrimen
 - **GIVEN** `topics.mainBranch` impostato a `release`
 - **WHEN** si chiede il branch di integrazione
 - **THEN** SHALL essere `release`, anche con `origin/HEAD` su `trunk`
+
+### Requirement: LAND-31 — Un primo rosso su test non toccati rimette la PR in coda una volta
+
+Una PR uscita dalla merge queue per `failed_checks` SHALL tornare in coda (mutation `enqueuePullRequest`) invece di tornare alla card quando insieme: i log dei job rossi del gruppo nominano dei test falliti, la PR non tocca nessuno di quei file, la CI sulla testa della PR è verde e la testa non era già uscita per `failed_checks`. Il riaccodamento SHALL avvenire una sola volta per testa; in ogni altro caso vale LAND-23. La coda scarta il gruppo rosso, quindi il rilancio è un gruppo nuovo.
+
+#### Scenario: primo rosso su un test non toccato
+- **GIVEN** un gruppo di merge rosso su un test che la PR non tocca, con la CI della PR verde
+- **WHEN** il land rilegge la PR uscita dalla coda
+- **THEN** SHALL rimetterla in coda, restare in attesa e scriverlo nel thread della card
+
+#### Scenario: secondo rosso sulla stessa testa
+- **GIVEN** la stessa testa esce di nuovo per `failed_checks`
+- **THEN** la card SHALL tornare all'agente con job, step e log, come oggi
