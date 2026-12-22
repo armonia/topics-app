@@ -277,7 +277,10 @@ export async function runDetachedTurn(
   for (const [k, v] of Object.entries(extra.env ?? process.env)) if (typeof v === "string") env[k] = v;
   try {
     const host = hostChoice(spec, env);
-    await client.spawn(id, { cliPath: host.cliPath, args: host.args, cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env, host.poolKey) });
+    const started = await client.spawn(id, { cliPath: host.cliPath, args: host.args, cwd: spec.workspace || env.HOME || "/", env, pool: hostPool(env, host.poolKey) });
+    // One line per turn naming the host process: the only trace in the server
+    // log of where a turn ran (the broker logs nothing about its children).
+    console.log(`[native-detached] ${id}: turn host ${host.args[0] ?? host.cliPath} pid ${started.pid}`);
     client.write(id, JSON.stringify(spec) + "\n");
     f.armReconnect();
     extra.onStarted?.();

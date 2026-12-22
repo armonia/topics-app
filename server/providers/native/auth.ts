@@ -62,7 +62,7 @@ const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
  * che la usa alza un server finto su 127.0.0.1, quindi il vincolo non gli costa
  * niente; a un attaccante toglie tutto.
  */
-function tokenUrlFromEnv(raw: string | undefined): string | null {
+function tokenUrlFromEnv(raw: string | undefined, name = "OAUTH_TOKEN_URL_OVERRIDE", secret = "il refresh token"): string | null {
   if (!raw) return null;
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
@@ -70,8 +70,8 @@ function tokenUrlFromEnv(raw: string | undefined): string | null {
   const loopback = host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "localhost";
   if (!loopback) {
     console.warn(
-      `[auth] OAUTH_TOKEN_URL_OVERRIDE ignorata: "${raw}" non punta al loopback. ` +
-      "Quell'indirizzo riceverebbe il refresh token.",
+      `[auth] ${name} ignorata: "${raw}" non punta al loopback. ` +
+      `Quell'indirizzo riceverebbe ${secret}.`,
     );
     return null;
   }

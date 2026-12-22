@@ -1,16 +1,16 @@
 //! The `bash` tool of the native runtime. Port of the `bash` arm of
 //! `executeTool` and of `runCommand` (`tools.ts`), with `bash-timeout.ts` and
 //! the signal guard (`signal-guard.ts`, whose scripts live in `src/shell/` and
-//! are compared with the Bun ones by `signal-guard-parity.test.ts`).
+//! are compared with the server's by `signal-guard-parity.test.ts`).
 //!
-//! The command runs in its own process group, so a timeout or a Stop kills the
+//! The command runs in its own process group, so a timeout or a Stop stops the
 //! whole tree, not the shell alone. Output is merged in arrival order and kept
-//! as head plus tail while it comes in. The deadline can be frozen and thawed
+//! as head plus tail while it comes in; its last part goes out live on the
+//! journal (`tool_update`) while the command runs. The deadline can be frozen and thawed
 //! by pid (the swap freezer of the server).
 //!
 //! Not ported: the machine-wide slot of heavy commands (the broker fails open
-//! on any trouble, so skipping it only drops the queueing) and the live tail
-//! of the output (`onOutput`, which the pool journal does not carry).
+//! on any trouble, so skipping it only drops the queueing).
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -23,15 +23,24 @@ use tokio::time::Instant;
 const DEFAULT_TIMEOUT_MS: u64 = 120_000;
 const MAX_TIMEOUT_MS: u64 = 600_000;
 const TIMEOUT_HINT: &str = "Pass a larger \"timeout\" (milliseconds, up to 600000), or start a longer command with run_command and follow it with wait_for_process. A background command is capped too (10 minutes by default): if that is not enough, shorten the work or schedule it.";
+/// Windows with no Git Bash: said plainly instead of a spawn error naming a missing file.
+const NO_BASH: &str = "bash is not available on this machine: install Git for Windows (it ships Git Bash), then run the command again.";
 const CANCELLED: &str = "[comando interrotto: il turno è stato annullato mentre girava]";
 const HEAD_CHARS: usize = 4_000;
 const TAIL_CHARS: usize = 10_000;
 const MAX_OUTPUT_CHARS: usize = 30_000;
+/// How much of a running command's output the live tail keeps, in bytes: the last part, whatever it prints.
+const LIVE_TAIL_BYTES: usize = 16 * 1024;
+/// The live tail goes out at most this often.
+const LIVE_TAIL_EVERY: Duration = Duration::from_millis(250);
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
 const GRACE_AFTER_KILL: Duration = Duration::from_millis(2_000);
 /// Same limit as `MAX_BY_CWD` in `signal-guard.ts`.
+#[cfg(unix)]
 const GUARD_MAX_BY_CWD: &str = "20";
+#[cfg(unix)]
 const GUARD: &str = include_str!("shell/guard.sh");
+#[cfg(unix)]
 const PREAMBLE: &str = include_str!("shell/preamble.sh");
 
 /// The variables an agent's command inherits (`agent-env.ts`, `ENV_ALLOWLIST`).
@@ -39,6 +48,16 @@ const ENV_ALLOWLIST: &[&str] = &[
     "PATH", "HOME", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "NODE_ENV", "TZ", "USER", "SHELL", "TMPDIR",
     "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "ANTHROPIC_API_KEY",
 ];
+/// Windows only, as in `agent-env.ts`: where a CLI keeps its login and finds the
+/// system (without APPDATA `gh` reads no hosts.yml). Paths and machine facts, no secrets.
+#[cfg(windows)]
+const ENV_ALLOWLIST_WINDOWS: &[&str] = &[
+    "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SystemRoot", "SystemDrive", "windir", "ComSpec",
+    "PATHEXT", "TEMP", "TMP", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles",
+    "USERNAME", "USERDOMAIN", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+];
+#[cfg(not(windows))]
+const ENV_ALLOWLIST_WINDOWS: &[&str] = &[];
 const ENV_DENY: &[&str] = &["API_KEY", "TOKEN", "SECRET", "PASSWORD", "PRIVATE_KEY", "CREDENTIAL", "AUTH"];
 
 /// What reaches a running command from the pipe, besides a Stop.
@@ -53,10 +72,10 @@ pub struct Outcome {
     pub is_error: bool,
 }
 
-/// The agent's environment: the allowlist that passes the blocklist, the session key, the browser preload.
-fn agent_env(session: &str, home: &Path) -> Vec<(String, String)> {
+/// The agent's environment: the allowlist that passes the blocklist, the browser preload, and the session key when there is one.
+pub(crate) fn agent_env(session: Option<&str>, home: &Path) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = Vec::new();
-    for key in ENV_ALLOWLIST {
+    for key in ENV_ALLOWLIST.iter().chain(ENV_ALLOWLIST_WINDOWS) {
         let Ok(value) = std::env::var(key) else { continue };
         if value.is_empty() {
             continue;
@@ -73,7 +92,9 @@ fn agent_env(session: &str, home: &Path) -> Vec<(String, String)> {
             env.push(("NODE_OPTIONS".into(), format!("--require={}", preload.to_string_lossy())));
         }
     }
-    env.push(("TOPICS_SESSION_KEY".into(), session.to_string()));
+    if let Some(session) = session {
+        env.push(("TOPICS_SESSION_KEY".into(), session.to_string()));
+    }
     env
 }
 
@@ -82,6 +103,7 @@ fn single_quote(s: &str) -> String {
 }
 
 /// FNV-1a, enough to name a directory by the content of the scripts.
+#[cfg(unix)]
 fn fnv(parts: &[&str]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for p in parts {
@@ -94,6 +116,7 @@ fn fnv(parts: &[&str]) -> u64 {
 }
 
 /// Writes the guard scripts once per content version and returns their directory.
+#[cfg(unix)]
 fn signal_guard_dir() -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let guard = GUARD.replace("__MAX__", GUARD_MAX_BY_CWD);
@@ -110,6 +133,14 @@ fn signal_guard_dir() -> Option<PathBuf> {
     }
     std::fs::write(dir.join("preamble.sh"), PREAMBLE).ok()?;
     Some(dir)
+}
+
+/// No guard on Windows: it reads the process table with `ps -axo` and `lsof`, which
+/// Git Bash does not have, and a Windows process outside Git Bash is ended with
+/// `taskkill`, which the guard never covered on any platform.
+#[cfg(windows)]
+fn signal_guard_dir() -> Option<PathBuf> {
+    None
 }
 
 /// The agent's command with the guard sourced in front, on the same line.
@@ -173,13 +204,48 @@ impl HeadTail {
     }
 }
 
+/// The last `LIVE_TAIL_BYTES` of the output and when they are next due. Bytes,
+/// decoded only when they go out, so a character split across two reads is whole.
+struct LiveTail {
+    bytes: Vec<u8>,
+    sent_at: Instant,
+    due: Option<Instant>,
+}
+
+impl LiveTail {
+    fn new() -> Self {
+        Self { bytes: Vec::new(), sent_at: Instant::now(), due: None }
+    }
+
+    fn append(&mut self, chunk: &[u8]) {
+        self.bytes.extend_from_slice(chunk);
+        if self.bytes.len() > LIVE_TAIL_BYTES {
+            self.bytes.drain(..self.bytes.len() - LIVE_TAIL_BYTES);
+            // Cut at a line start when a line follows it. One line longer than the
+            // buffer (a `\r` progress bar) has none, even once closed by its newline:
+            // cutting there would send an empty tail, so it goes from a whole character.
+            let line_start = self.bytes.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1);
+            let from = if line_start < self.bytes.len() { line_start } else { 0 };
+            let split = self.bytes[from..].iter().take_while(|b| **b & 0xc0 == 0x80).count();
+            self.bytes.drain(..from + split);
+        }
+        self.due.get_or_insert(self.sent_at + LIVE_TAIL_EVERY);
+    }
+
+    fn take_due(&mut self) -> String {
+        self.due = None;
+        self.sent_at = Instant::now();
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+}
+
 /// Number of UTF-16 units, what JavaScript calls a string's length.
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
 /// `truncate` of `tools.ts`: the first `max` units and a count of the rest.
-fn truncate(s: &str, max: usize) -> String {
+pub(crate) fn truncate(s: &str, max: usize) -> String {
     let total = utf16_len(s);
     if total <= max {
         return s.to_string();
@@ -234,17 +300,12 @@ impl Utf8Stream {
     }
 }
 
-fn kill_group(pid: u32) {
-    // SAFETY: a plain signal to the process group the command leads.
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-}
-
-/// The argv of the command at agent priority (`lowPriorityArgv`).
-fn priority_argv(argv: Vec<String>) -> Vec<String> {
+/// The argv of the command at agent priority (`lowPriorityArgv`). Unchanged on Windows, as there.
+pub(crate) fn priority_argv(argv: Vec<String>) -> Vec<String> {
     let mut out = argv;
+    if cfg!(windows) {
+        return out;
+    }
     if Path::new("/usr/bin/nice").exists() {
         out = [vec!["/usr/bin/nice".into(), "-n".into(), "15".into()], out].concat();
     }
@@ -254,23 +315,46 @@ fn priority_argv(argv: Vec<String>) -> Vec<String> {
     out
 }
 
-struct Ran {
-    out: String,
-    code: Option<i32>,
-    cancelled: bool,
+pub(crate) struct Ran {
+    pub out: String,
+    pub code: Option<i32>,
+    pub cancelled: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_command(
-    command: &str,
-    cwd: &Path,
-    timeout: u64,
-    session: &str,
-    home: &Path,
+/// One process run by `run_command`: what `runCommand` of `tools.ts` takes.
+pub(crate) struct Job<'a> {
+    /// The argv as it is spawned (priority wrapper already applied).
+    pub argv: Vec<String>,
+    pub cwd: &'a Path,
+    pub timeout: u64,
+    pub env: Vec<(String, String)>,
+    /// The command line announced on the journal (`cmd_start`/`cmd_end`); none for a search the server runs.
+    pub announce: Option<&'a str>,
+    /// The tool call its running output is shown under (`tool_update`); none = nothing goes out live.
+    pub live: Option<&'a str>,
+    /// The line added after the kill notice when the deadline expires.
+    pub kill_note: Option<&'a str>,
+}
+
+/// Reads a pipe to its end, also past the answer: closed earlier, it would kill
+/// what the command left in the background at its next line.
+async fn pump(mut pipe: impl tokio::io::AsyncRead + Unpin, is_err: bool, tx: mpsc::UnboundedSender<(bool, Vec<u8>)>) {
+    let mut buf = vec![0u8; 16 * 1024];
+    while let Ok(n) = pipe.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let _ = tx.send((is_err, buf[..n].to_vec()));
+    }
+}
+
+pub(crate) async fn run_command(
+    job: Job<'_>,
     mut abort: watch::Receiver<Option<String>>,
     mut ctl: mpsc::UnboundedReceiver<CmdControl>,
     emit: &mut (dyn FnMut(Value) + Send),
 ) -> Ran {
+    let Job { argv, cwd, timeout, env, announce, live, kill_note } = job;
     if abort.borrow().is_some() {
         return Ran { out: CANCELLED.into(), code: None, cancelled: true };
     }
@@ -286,45 +370,32 @@ async fn run_command(
             }
         }
     }
-    let argv = priority_argv(vec!["/bin/bash".into(), "-lc".into(), guarded_command(command, cwd)]);
     let mut cmd = tokio::process::Command::new(&argv[0]);
-    cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(agent_env(session, home));
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
+    cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::platform::isolate(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return Ran { out: e.to_string(), code: None, cancelled: false },
     };
-    let pid = child.id().unwrap_or(0);
-    emit(json!({"e":"cmd_start","pid":pid,"command":command,"at":crate::turn::now_ms()}));
+    let tree = crate::platform::Tree::of(&child);
+    let pid = tree.pid();
+    if let Some(command) = announce {
+        emit(json!({"e":"cmd_start","pid":pid,"command":command,"at":crate::turn::now_ms()}));
+    }
 
     // Both pipes feed one channel, so the output keeps its arrival order.
     let (tx, mut rx) = mpsc::unbounded_channel::<(bool, Vec<u8>)>();
-    let mut readers = Vec::new();
-    if let Some(mut out) = child.stdout.take() {
-        let tx = tx.clone();
-        readers.push(tokio::spawn(async move {
-            let mut buf = vec![0u8; 16 * 1024];
-            while let Ok(n) = out.read(&mut buf).await {
-                if n == 0 || tx.send((false, buf[..n].to_vec())).is_err() {
-                    break;
-                }
-            }
-        }));
+    if let Some(out) = child.stdout.take() {
+        tokio::spawn(pump(out, false, tx.clone()));
     }
-    if let Some(mut err) = child.stderr.take() {
-        let tx = tx.clone();
-        readers.push(tokio::spawn(async move {
-            let mut buf = vec![0u8; 16 * 1024];
-            while let Ok(n) = err.read(&mut buf).await {
-                if n == 0 || tx.send((true, buf[..n].to_vec())).is_err() {
-                    break;
-                }
-            }
-        }));
+    if let Some(err) = child.stderr.take() {
+        tokio::spawn(pump(err, true, tx.clone()));
     }
     drop(tx);
 
     let mut collected = HeadTail::new();
+    let mut tail = LiveTail::new();
     let mut decoders = [Utf8Stream::default(), Utf8Stream::default()];
     let mut cancelled = false;
     let mut code: Option<i32> = None;
@@ -349,27 +420,38 @@ async fn run_command(
                 None => std::future::pending::<()>().await,
             }
         };
+        let wait_tail = async {
+            match tail.due {
+                Some(d) => tokio::time::sleep_until(d).await,
+                None => std::future::pending::<()>().await,
+            }
+        };
         tokio::select! {
+            _ = wait_tail, if live.is_some() => {
+                emit(json!({"e":"tool_update","id":live,"r":tail.take_due()}));
+            }
             chunk = rx.recv(), if streams_open => match chunk {
                 Some((is_err, bytes)) => {
+                    if live.is_some() {
+                        tail.append(&bytes);
+                    }
                     let text = decoders[is_err as usize].push(&bytes);
                     collected.append(&text);
                 }
                 None => {
                     streams_open = false;
-                    // Every pipe is closed: nothing more can come.
-                    if exited || finish_at.is_some() {
+                    // Every pipe is closed: nothing more can come. A killed command still
+                    // has to be seen exiting: the pipes close before the process is gone.
+                    // `finish_at` caps the wait.
+                    if exited {
                         break;
                     }
                 }
             },
             status = child.wait(), if !exited => {
                 exited = true;
-                use std::os::unix::process::ExitStatusExt;
-                code = status.ok().and_then(|s| s.code().or_else(|| s.signal().map(|_| i32::MIN)));
-                if code == Some(i32::MIN) {
-                    code = None;
-                }
+                // Killed by a signal: no exit code, which the caller reports as `[exit null]`.
+                code = status.ok().and_then(|s| s.code());
                 if !streams_open {
                     break;
                 }
@@ -378,8 +460,8 @@ async fn run_command(
             }
             _ = wait_deadline, if deadline.is_some() => {
                 deadline = None;
-                kill_group(pid);
-                collected.append(&format!("\n[comando ucciso dopo {timeout}ms]\n{TIMEOUT_HINT}"));
+                tree.stop();
+                collected.append(&format!("\n[comando ucciso dopo {timeout}ms]{}", kill_note.map(|n| format!("\n{n}")).unwrap_or_default()));
                 finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
             }
             changed = abort.changed(), if abort_open => {
@@ -388,7 +470,7 @@ async fn run_command(
                 } else if abort.borrow().is_some() && !cancelled {
                     cancelled = true;
                     deadline = None;
-                    kill_group(pid);
+                    tree.stop();
                     collected.append(&format!("\n{CANCELLED}"));
                     finish_at = Some(Instant::now() + GRACE_AFTER_KILL);
                     abort_open = false;
@@ -411,21 +493,22 @@ async fn run_command(
             _ = wait_finish, if finish_at.is_some() => break,
         }
     }
-    for r in readers {
-        r.abort();
-    }
     if !exited {
-        // A grace that ran out: reap what can be reaped, so nothing stays a zombie.
-        kill_group(pid);
-        let _ = tokio::time::timeout(Duration::from_millis(500), child.wait()).await;
+        // The grace ran out and the answer goes: the signals already under way end it, this reaps it.
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
     }
-    emit(json!({"e":"cmd_end","pid":pid}));
+    if announce.is_some() {
+        emit(json!({"e":"cmd_end","pid":pid}));
+    }
     Ran { out: collected.text(), code, cancelled }
 }
 
-/// One `bash` call. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
+/// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
+    call: &str,
     input: &Value,
     workspace: &Path,
     home: &Path,
@@ -442,7 +525,19 @@ pub async fn run(
         None => crate::tools::normalized(workspace),
     };
     let command = input["command"].as_str().unwrap_or("");
-    let ran = run_command(command, &cwd, timeout_ms(&input["timeout"]), session, home, abort, ctl, emit).await;
+    let Some(shell) = crate::platform::bash_program() else {
+        return Outcome { content: NO_BASH.into(), is_error: true };
+    };
+    let job = Job {
+        argv: priority_argv(vec![shell.to_string_lossy().into_owned(), "-lc".into(), guarded_command(command, &crate::tools::normalized(workspace))]),
+        cwd: &cwd,
+        timeout: timeout_ms(&input["timeout"]),
+        env: agent_env(Some(session), home),
+        announce: Some(command),
+        live: Some(call),
+        kill_note: Some(TIMEOUT_HINT),
+    };
+    let ran = run_command(job, abort, ctl, emit).await;
     let trimmed = ran.out.trim();
     let body = truncate(if trimmed.is_empty() { "(nessun output)" } else { trimmed }, MAX_OUTPUT_CHARS);
     // A cancelled command did not fail: `[exit null]` would send the model looking for a fault that never was.
@@ -485,6 +580,41 @@ mod tests {
         assert_eq!(timeout_ms(&json!(-1)), 120_000);
         assert_eq!(timeout_ms(&json!(null)), 120_000);
         assert_eq!(timeout_ms(&json!(600)), 600);
+    }
+
+    /// One `bash` call on this machine's real shell (Git Bash on Windows).
+    fn run_here(input: Value) -> (Outcome, Duration) {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let dir = std::env::temp_dir();
+        let (_abort_tx, abort) = watch::channel(None);
+        let (_ctl_tx, ctl) = mpsc::unbounded_channel();
+        let started = std::time::Instant::now();
+        let out = rt.block_on(run("call", &input, &dir, &dir, "s", abort, ctl, &mut |_: Value| {}));
+        // The drop counts: on Windows it waits for the blocking pipe readers, so a
+        // survivor still holding the output shows up as time here.
+        drop(rt);
+        (out, started.elapsed())
+    }
+
+    #[test]
+    fn a_command_runs_in_bash_and_its_exit_code_is_reported() {
+        let (out, _) = run_here(json!({"command": "echo \"$((40 + 2))\"; exit 3"}));
+        assert!(out.is_error);
+        assert_eq!(out.content, "[exit 3]\n42");
+    }
+
+    #[test]
+    fn a_command_past_its_deadline_is_killed_with_its_children() {
+        // A background child that would write a file after the deadline: only a
+        // kill of the whole tree stops it, killing the shell alone does not.
+        let marker = std::env::temp_dir().join(format!("turn-host-tree-kill-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let late = marker.to_string_lossy().replace('\\', "/");
+        let (out, took) = run_here(json!({"command": format!("(sleep 2; echo late > '{late}') & sleep 30"), "timeout": 500}));
+        assert!(out.content.contains("[comando ucciso dopo 500ms]"), "{}", out.content);
+        assert!(took < Duration::from_secs(10), "the call or its pipes outlived the kill: {took:?}");
+        std::thread::sleep(Duration::from_secs(3));
+        assert!(!marker.exists(), "a child outlived the kill");
     }
 
     #[test]
