@@ -45,7 +45,7 @@ import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
-import { AutonomyPicker } from './AutonomyPicker';
+import { PermissionPolicyLabel } from './PermissionPolicyLabel';
 import { fastModeUi } from '../../lib/fastMode';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { shortcut } from '../../lib/shortcutLabel';
@@ -358,8 +358,7 @@ interface ChatInputProps {
   onTopicsRoutingChange?: (next: boolean) => void;
   /** Quanto può fare da sé la chat. Sempre in vista nel composer: decide
    *  `--permission-mode` della sessione, cioè se l'agente può toccare i file. */
-  autonomy?: import('../../types').AutonomyLevel | null;
-  onAutonomyChange?: (level: import('../../types').AutonomyLevel) => void;
+  onPermissionPolicyChange?: (policy: import('../../../../shared/types').PermissionPolicy | null) => void;
   /** Per-topic effort-tier override (migration 033). null = provider default. */
   effort?: string | null;
   onEffortChange?: (effort: string | null) => void;
@@ -388,8 +387,6 @@ export interface ComposerControls {
   openModel: () => void;
   openEffort: () => void;
   openContext: () => void;
-  /** The autonomy selector (`/permissions`). */
-  openAutonomy: () => void;
   /** The fast-mode switch, focused (`/fast`). */
   openFast: () => void;
   /** The «/» menu, whole (`/help`). */
@@ -447,8 +444,7 @@ export function ChatInput({
   onProviderOnlyChange,
   topicsRouting,
   onTopicsRoutingChange,
-  autonomy,
-  onAutonomyChange,
+  onPermissionPolicyChange,
   effort,
   onEffortChange,
   defaultProviderLabel,
@@ -630,7 +626,6 @@ export function ChatInput({
   const openModelRef = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
   // `/context` puts the focus inside the inspector it opens (CMDUI-02).
   const focusContextOnOpenRef = useRef(false);
-  const openAutonomyRef = useRef<(() => void) | null>(null);
   // `/help`, `/resume` and the «Comandi /» row of the «+» open the «/» menu
   // from outside the field: the field is given the text and the focus.
   const openSlashMenuRef = useRef<((text: string) => void) | null>(null);
@@ -641,7 +636,6 @@ export function ChatInput({
     controlsRef.current = {
       openModel: () => openModelRef.current?.(),
       openEffort: () => openModelRef.current?.('open', 'effort'),
-      openAutonomy: () => openAutonomyRef.current?.(),
       openFast: () => openModelRef.current?.('open', 'fast'),
       openCommands: () => openSlashMenuRef.current?.('/'),
       openResume: (filter) => openSlashMenuRef.current?.(`/resume ${filter ?? ''}`),
@@ -1811,8 +1805,8 @@ export function ChatInput({
                   pastiglia in fondo alla fila. Le altre tre dicono COME
                   risponde (veloce, quale modello, quanto ci pensa) e stanno
                   dietro, nell'ordine in cui le si cambia. */}
-              {onAutonomyChange && (
-                <AutonomyPicker value={autonomy ?? null} onChange={onAutonomyChange} openRef={openAutonomyRef} />
+              {onPermissionPolicyChange && (
+                <PermissionPolicyLabel policy={topic.permissionPolicy} onReset={() => onPermissionPolicyChange(null)} />
               )}
               {/* Il «Plan Mode» stava QUI, ed era il secondo modo di fare la
                   stessa cosa: un interruttore in localStorage che iniettava

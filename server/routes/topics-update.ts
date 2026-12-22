@@ -13,6 +13,7 @@ import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { PERMISSION_POLICY_VALUES, isPermissionPolicy, legacyAutonomyForPolicy } from "../lib/permission-policy";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
@@ -187,6 +188,29 @@ export function createTopicUpdateRoutes(
           // un'impostazione che non fa niente.
           if (next !== topic.autonomyLevel) spawnConfigChanged = true;
           topic.autonomyLevel = next;
+          // The explicit level wins over the default: it is now the topic's own policy.
+          topic.permissionPolicy = next ?? null;
+        }
+        // «Approva per me» and the other policies: null puts the topic back on the
+        // project / global default. Loosening is the person's, like the autonomy level.
+        if (body.permissionPolicy !== undefined) {
+          const next = body.permissionPolicy;
+          if (next !== null && !isPermissionPolicy(next)) {
+            return json({ error: `permissionPolicy must be null or one of ${PERMISSION_POLICY_VALUES.join(', ')}`, code: 'invalid_permission_policy' }, 400);
+          }
+          const prev = topic.permissionPolicy ?? null;
+          // ask < review < auto-apply < yolo in how much control stays with the person
+          const control = ['ask', 'review', 'auto-apply', 'yolo'];
+          const looser = control.indexOf(next ?? 'review') > control.indexOf(prev ?? 'review');
+          if (looser && !(await isVerifiedPerson(req, db))) {
+            return json(personOnlyBody('loosening the permissions of a chat'), 403);
+          }
+          if (next !== prev) {
+            spawnConfigChanged = true;
+            topic.permissionPolicy = next;
+            // Keep the legacy level in step for the readers that predate the policy.
+            if (next) topic.autonomyLevel = legacyAutonomyForPolicy(next);
+          }
         }
         if (body.provider !== undefined) {
           const prev = topic.provider ?? null;

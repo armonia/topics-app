@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { Topic, UpdateTopicRequest } from '../../types';
 import { topicsApi } from '../../lib/api';
+import { useT } from '../../hooks/useT';
 import { cacheFastMode } from './fastModeCache';
 import {
   autonomyKey,
@@ -28,6 +29,7 @@ interface ComposerPicksParams {
 
 /** The composer's per-chat choices (fast mode, engine and model, effort, routing, autonomy) and how they persist. */
 export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksParams) {
+  const tr = useT();
   // "Plan Mode" used to live here: a per-device localStorage state that sent a
   // per-turn flag and ended up in a prompt block nobody enforced. The plan is
   // now ONE autonomy level (`ask`), persisted on the topic and handed to the
@@ -370,9 +372,18 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
       toast.error('Non sono riuscito a cambiare l\'autonomia.');
     }
   }, [isDraftTopic, topic.id, topic.autonomyLevel, toast]);
+  /** Hands the chat back to the default (or sets its own) permission policy; the PATCH respawns the session. */
+  const handlePermissionPolicyChange = useCallback(async (policy: import('../../../../shared/types').PermissionPolicy | null) => {
+    if (isDraftTopic) return;
+    try {
+      await topicsApi.update(topic.id, { permissionPolicy: policy });
+    } catch {
+      toast.error(tr('permission.policy.changeFailed'));
+    }
+  }, [isDraftTopic, topic.id, toast, tr]);
   return {
     fastMode, providerOverride, providerOnly, effort, topicsRouting, autonomy, setAutonomy, isDraftTopic,
     handleTopicsRoutingChange, handleProviderOverrideChange, handleProviderOnlyChange, handleEffortChange,
-    defaultProviderLabel, pinnedModel, toggleFastMode, handleAutonomyChange,
+    defaultProviderLabel, pinnedModel, toggleFastMode, handleAutonomyChange, handlePermissionPolicyChange,
   };
 }
