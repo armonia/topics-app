@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/MarkdownImage.tsx",
+    "widths": {
+      "375": "review-chat-375.jpg",
+      "768": "review-chat-768.jpg",
+      "1440": "review-chat-1440.jpg",
+      "3440": "review-chat-3440.jpg"
+    },
+    "reference": "before-chat-1440.jpg"
+  },
+  {
+    "component": "client/src/components/ChatMarkdown.tsx",
+    "widths": {
+      "375": "review-comment-375.jpg",
+      "768": "review-comment-768.jpg",
+      "1440": "review-comment-1440.jpg",
+      "3440": "review-comment-3440.jpg"
+    },
+    "reference": "before-comment-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/MarkdownPreview.tsx",
+    "widths": {
+      "375": "review-markdown-375.jpg",
+      "768": "review-markdown-768.jpg",
+      "1440": "review-markdown-1440.jpg",
+      "3440": "review-markdown-3440.jpg"
+    },
+    "reference": "before-markdown-1440.jpg"
+  }
+]
