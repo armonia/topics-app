@@ -22,6 +22,10 @@
  * long one costs materially more per chunk, that is the defect, and this
  * command says so.
  *
+ * WHAT THE RATIO IS MADE OF. The page delivers the burst to the app's own socket,
+ * so the number is the client's and not the driver's, and it does not change with
+ * the order of the two transcripts (`tests/e2e/helpers/bench-streaming-feed.ts`).
+ *
  * WHERE EACH PIECE LIVES.
  *   the probe + the drive   tests/e2e/bench-streaming.spec.ts
  *   the measurement         test-results/bench-streaming.json
