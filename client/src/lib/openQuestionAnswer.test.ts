@@ -20,3 +20,24 @@ describe('open question answer text', () => {
     expect(parseOpenQuestionAnswer('please answer the open question')).toBeNull();
   });
 });
+
+describe('answerOpenQuestion does not wait for the end of the agent turn', () => {
+  test('a send that never settles still closes the question', async () => {
+    const calls: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown) => { calls.push(String(url)); return new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }); }) as typeof fetch;
+    try {
+      const { answerOpenQuestion } = await import('./openQuestionAnswer');
+      const ok = await answerOpenQuestion(q, 'topic:x', 'Postgres', () => new Promise<boolean>(() => {}));
+      expect(ok).toBe(true);
+      expect(calls.some((u) => u.includes('open-questions'))).toBe(true);
+    } finally { globalThis.fetch = real; }
+  });
+});
+
+describe('topic preview of an answer', () => {
+  test('reads question → choice, without the id', async () => {
+    const { cleanPreviewText } = await import('../state/topicPreviews');
+    expect(cleanPreviewText(openQuestionAnswerText(q, 'Postgres'))).toBe('Which database? → Postgres');
+  });
+});
