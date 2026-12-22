@@ -117,7 +117,9 @@ export function buildTopicSettingsUpdate(
   return {
     ...presentation,
     projectPath: values.projectPath.trim() || undefined,
-    ...(values.autonomy ? { autonomyLevel: values.autonomy } : {}),
+    // Only when it changed: the server mirrors the level into the policy, so an
+    // unchanged level echoed back would pin a topic that follows the default.
+    ...(values.autonomy && values.autonomy !== (topic.autonomyLevel ?? null) ? { autonomyLevel: values.autonomy } : {}),
     ...(values.permissionPolicy !== undefined && values.permissionPolicy !== (topic.permissionPolicy ?? null) ? { permissionPolicy: values.permissionPolicy } : {}),
     ...(values.promptLoaded ? { systemPrompt: values.systemPrompt } : {}),
     contextFiles: values.contextFiles,
@@ -286,6 +288,10 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     // refreshes it after a save. Without this line the form stayed dirty -
     // Save enabled, "unsaved changes" on close - right after saving.
     if (promptLoaded) setLoadedPrompt(systemPrompt);
+    // The server derives the legacy level from the policy (and the policy from the
+    // level): take both back, or the form stays dirty against the saved topic.
+    setAutonomy(result.autonomyLevel ?? null);
+    setPermissionPolicy(result.permissionPolicy ?? null);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };

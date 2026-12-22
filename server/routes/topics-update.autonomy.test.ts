@@ -54,6 +54,14 @@ describe("PATCH /api/topics/:id autonomyLevel", () => {
     expect(h.ctx.getTopicById(h.topic.id)?.autonomyLevel).toBe(to);
   });
 
+  test("echoing the current level back does not pin a topic that follows the default", async () => {
+    const h = await rig("auto-apply");
+    expect((await h.patch({ autonomyLevel: "auto-apply", permissionPolicy: null })).status).toBe(200);
+    expect(h.ctx.getTopicById(h.topic.id)?.permissionPolicy ?? null).toBeNull();
+    expect((await h.patch({ autonomyLevel: "auto-apply" })).status).toBe(200);
+    expect(h.ctx.getTopicById(h.topic.id)?.permissionPolicy ?? null).toBeNull();
+  });
+
   test("tightening passes without a signature", async () => {
     const h = await rig("yolo");
     expect((await h.patch({ autonomyLevel: "ask" })).status).toBe(200);

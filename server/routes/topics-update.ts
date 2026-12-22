@@ -187,9 +187,11 @@ export function createTopicUpdateRoutes(
           // effetto finché la chat non riparte da sola — cioè sembrerebbe
           // un'impostazione che non fa niente.
           if (next !== topic.autonomyLevel) spawnConfigChanged = true;
+          // The explicit level wins over the default, but only when it CHANGES:
+          // a client echoing the current level back must not pin a topic that
+          // follows the project default.
+          if (next !== topic.autonomyLevel) topic.permissionPolicy = next ?? null;
           topic.autonomyLevel = next;
-          // The explicit level wins over the default: it is now the topic's own policy.
-          topic.permissionPolicy = next ?? null;
         }
         // «Approva per me» and the other policies: null puts the topic back on the
         // project / global default. Loosening is the person's, like the autonomy level.
