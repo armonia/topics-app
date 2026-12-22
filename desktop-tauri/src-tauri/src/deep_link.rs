@@ -158,6 +158,7 @@ pub fn take_deep_link_tokens() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    // @covers OSLINK-01
     use super::*;
 
     const ID: &str = "3fc64270-1a2b-4c3d-8e9f-0123456789ab";
