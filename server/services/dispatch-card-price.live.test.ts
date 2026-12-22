@@ -53,6 +53,33 @@ describe("reservedMemGB with live weights", () => {
     expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
   });
 
+  it("an unmeasured burst on a board with a measured card weight reserves that weight, not the 4 GB floor", () => {
+    const p = prices({
+      live: { a: { nowGB: 0.5, peakGB: 0.6 }, b: { nowGB: 0.5, peakGB: 0.6 } },
+      burst: { a: null, b: null },
+      peaks: [0.2, 0.5, 0.7],
+      extra: { measured: () => 0.7 },
+    });
+    expect(p.reservedMemGB([["a", AT], ["b", AT]], NOW)).toBeCloseTo(1.4, 6);
+    expect(p.reservationPerCard([["a", AT], ["b", AT]], NOW).map(([, gb]) => gb)).toEqual([0.7, 0.7]);
+  });
+
+  it("a heavy card keeps the full price whatever the board measured: an 11 GB shard stays held", () => {
+    const tasks: Record<string, CardPriceTask> = { a: { projectId: "repo", dispatchWeight: "heavy" } };
+    const p = createCardPrices({
+      peaks: () => [0.2, 0.5, 0.7], isCliRuntime: () => true, board: () => REPO, taskOf: (id) => tasks[id],
+      liveGB: () => ({ nowGB: 0.5, peakGB: 0.6, samples: 5 }), burstGB: () => null,
+      measured: () => 0.7, measuredPeaks: () => [11, 11, 11],
+    });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeGreaterThanOrEqual(4);
+    // A burst measured on this card's own rounds is never overridden by the board's weight.
+    const own = createCardPrices({
+      peaks: () => [], isCliRuntime: () => true, board: () => REPO, taskOf: (id) => tasks[id],
+      liveGB: () => ({ nowGB: 0.5, peakGB: 0.6, samples: 5 }), burstGB: () => 11, measured: () => 0.7,
+    });
+    expect(own.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(11, 6);
+  });
+
   it("a card never read keeps its price: the conservative answer on the first beat", () => {
     const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: 0.05 } });
     expect(p.reservedMemGB([["a", AT], ["b", AT]], NOW)).toBeCloseTo(0.1 + 4, 6);
