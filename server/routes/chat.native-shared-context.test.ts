@@ -6,13 +6,13 @@
  * stubbed API.
  * @covers CTX-STABLE-02
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "fs";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
 import { NativeProvider } from "../providers/native/provider";
-import { claudeMemoryDir } from "../lib/native-parity";
+import * as parity from "../lib/native-parity";
 import type { Topic } from "../types";
 
 const ROOT = testTmpDir("chat-native-shared-context");
@@ -20,6 +20,12 @@ const HOME = join(ROOT, "home");
 const WORKSPACE = join(ROOT, "ws");
 const REAL_HOME = process.env.HOME;
 const realFetch = globalThis.fetch;
+// The index is read under `os.homedir()`, which ignores `HOME` on macOS: the
+// test points the reader at its own file, never at the real memory.
+const INDEX = join(ROOT, "MEMORY.md");
+const memorySpy = spyOn(parity, "readClaudeMemoryIndex").mockImplementation(
+  () => ({ path: INDEX, content: readFileSync(INDEX, "utf8") }),
+);
 
 const answer = [
   { type: "message_start", message: { usage: { input_tokens: 10 } } },
@@ -44,6 +50,7 @@ beforeAll(() => {
 
 afterAll(() => {
   globalThis.fetch = realFetch;
+  memorySpy.mockRestore();
   if (REAL_HOME === undefined) delete process.env.HOME; else process.env.HOME = REAL_HOME;
   cleanupTestDataDir(ROOT);
 });
@@ -74,9 +81,7 @@ describe("the shared context of a live native chat", () => {
       archived: false, provider: "topics", projectPath: WORKSPACE,
     } as Topic);
 
-    const memoryDir = claudeMemoryDir(WORKSPACE, HOME);
-    mkdirSync(memoryDir, { recursive: true });
-    writeFileSync(join(memoryDir, "MEMORY.md"), "- INDEX-BEFORE\n");
+    writeFileSync(INDEX, "- INDEX-BEFORE\n");
 
     const bodies: Body[] = [];
     globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
@@ -104,7 +109,7 @@ describe("the shared context of a live native chat", () => {
     expect(JSON.stringify(first.system)).toContain("INDEX-BEFORE");
     expect(lastMessage(first)).not.toContain("INDEX-BEFORE");
 
-    writeFileSync(join(memoryDir, "MEMORY.md"), "- INDEX-AFTER\n");
+    writeFileSync(INDEX, "- INDEX-AFTER\n");
     const second = await turn("second");
     expect(JSON.stringify(second.system)).toBe(JSON.stringify(first.system));
     expect(lastMessage(second)).toContain("INDEX-AFTER");
