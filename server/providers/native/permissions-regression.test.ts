@@ -252,7 +252,9 @@ describe("RT-12: the floor, the proof and the opaque parts each decide their sha
     };
     expect(reason("echo rm -rf /")).toContain("radice o sulla home");
     expect(reason("echo rm -rf x")).toContain("ricorsivo o forzato");
-    expect(reason("[[ -n $(rm --recursive ~/Projects) ]]")).toContain("non si risolve");
+    // Code inside `[[ ]]` is judged as it would be on its own line.
+    expect(reason("[[ -n $(rm --recursive ~/Projects) ]]")).toContain("ricorsivo o forzato");
+    expect(reason("[[ -n $(echo rm) ]]")).toContain("non si risolve");
   });
 });
 
@@ -335,4 +337,282 @@ describe("command word that is not a literal (card 62c7550d finding)", () => {
     expect(refused("$X /etc/passwd")).toBe(true);
     expect(refused("$X ../other")).toBe(true);
   });
+});
+
+/**
+ * Code in a substitution inside arithmetic, `[[ ]]`, `let`, an index, a slice or a
+ * replacement runs before bash evaluates them. It gets the verdict and the message
+ * it gets written on its own; what the parser reads as text there is refused.
+ */
+describe("code inside arithmetic and [[ ]] is judged as code", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-arith", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+  const HIDDEN = [
+    `[[ -n $(${HIDE}) ]]`,
+    `x=$(echo $(( $(${HIDE}) )))`,
+    `echo $(( $(${HIDE}) + 1 ))`,
+    `echo $(( $(( $(${HIDE}) )) * 2 ))`,
+    `echo "$(( $(${HIDE}) ))"`,
+    `echo $(( \`${HIDE}\` ))`,
+    `echo $[ $(${HIDE}) ]`,
+    `(( $(${HIDE}) ))`,
+    `(( x = $(${HIDE}) )) || true`,
+    `[[ $(${HIDE}) == y ]]`,
+    `[[ -f x && -n \`${HIDE}\` ]]`,
+    `[[ ( -z a || ! -n $(${HIDE}) ) ]]`,
+    `[[ x =~ ^$(${HIDE}) ]]`,
+    `let "a=$(${HIDE})"`,
+    `let a=$(${HIDE})+1`,
+    `for ((i=$(${HIDE}); i<1; i++)); do :; done`,
+    `echo \${a[$(${HIDE})]}`,
+    `echo \${#a[$(${HIDE})]}`,
+    `echo \${x:$(${HIDE})}`,
+    `echo \${x:0:$(${HIDE})}`,
+    `echo \${x/a/$(${HIDE})}`,
+    `a[$(${HIDE})]=1`,
+    `echo $(( \${x:-$(${HIDE})} ))`,
+  ];
+
+  test("the payload alone is refused as an opaque command", () => {
+    expect(OUTSIDE).toContain("comando dal nome non letterale");
+  });
+  for (const cmd of HIDDEN) {
+    test(`refused as outside: ${cmd}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+
+  test("an rm inside them gets the rm verdict it gets outside", () => {
+    expect(verdict("[[ -n $(rm -rf /opt/x) ]]")).toBe(verdict("rm -rf /opt/x"));
+    expect(verdict("echo $(( $(rm -rf /) ))")).toBe(verdict("rm -rf /"));
+  });
+
+  test("a single-quoted substitution where quotes do not quote is refused as unreadable", () => {
+    expect(verdict(`echo $(( '$(${HIDE})' ))`)).toContain("non si riesce ad analizzare");
+    expect(verdict(`echo "\${x:-'$(${HIDE})'}"`)).toContain("non si riesce ad analizzare");
+    // Unquoted, the single quotes do quote: that is text, as written.
+    expect(verdict(`echo \${x:-'$(${HIDE})'}`)).toBeNull();
+  });
+
+  const HARMLESS = [
+    "[[ -f x ]]",
+    "echo $((1+2))",
+    "[[ $(git rev-parse HEAD) == abc ]]",
+    "i=$((i+1))",
+    "[[ -n $(ls) ]]",
+    "(( i++ ))",
+    "let i=i+1",
+    "for ((i=0; i<3; i++)); do echo $i; done",
+    "[[ -d dist && $(( $(ls dist | wc -l) )) -gt 0 ]]",
+    "echo ${x:0:3} ${a[$((i+1))]} ${x/a/b}",
+    "echo \"it's $(date)\"",
+    "a[i+1]=2",
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
+});
+
+/**
+ * The elements of an array assignment are expanded when it runs, written before a
+ * command or handed to `declare`, `local`, `export` and the like: the code in them
+ * gets the verdict and the message it gets on its own line.
+ */
+describe("code inside an array assignment is judged as code", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-array", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+  const HIDDEN = [
+    `x=($(${HIDE}))`,
+    `x+=($(${HIDE}))`,
+    `x=(a "$(${HIDE})" b)`,
+    `x=(\`${HIDE}\`)`,
+    `x=(<(${HIDE}))`,
+    `x=([0]=$(${HIDE}))`,
+    `x=(\n  a\n  $(${HIDE})\n)`,
+    `x=(a b) y=($(${HIDE})) echo hi`,
+    `declare -a x=($(${HIDE}))`,
+    `local x=($(${HIDE}))`,
+    `export x=($(${HIDE}))`,
+    `typeset -a x=(\`${HIDE}\`)`,
+    `readonly x+=(<(${HIDE}))`,
+    `f() { local -a x=(a $(${HIDE})); }`,
+    `echo $(declare x=($(${HIDE})))`,
+  ];
+
+  test("the payload alone is refused as an opaque command", () => {
+    expect(OUTSIDE).toContain("comando dal nome non letterale");
+  });
+  for (const cmd of HIDDEN) {
+    test(`refused as outside: ${JSON.stringify(cmd)}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+
+  test("an rm in an element gets the rm verdict it gets outside", () => {
+    expect(verdict("x=($(rm -rf /opt/x))")).toBe(verdict("rm -rf /opt/x"));
+    expect(verdict("declare -a x=($(rm -rf /))")).toBe(verdict("rm -rf /"));
+  });
+
+  test("arrays nested past four levels are refused as unreadable", () => {
+    const nested = (n: number, payload: string) => "declare x=($(".repeat(n) + payload + "))".repeat(n);
+    expect(verdict(nested(4, HIDE))).toBe(OUTSIDE);
+    expect(verdict(nested(4, "echo hi"))).toBeNull();
+    expect(verdict(nested(5, "echo hi"))).toContain("non si riesce ad analizzare");
+  });
+
+  const HARMLESS = [
+    "x=($(ls))",
+    "files=(*.ts)",
+    "arr=(a b c)",
+    "arr+=(d)",
+    "declare -a arr=(a b c)",
+    "local -a files=($(git ls-files '*.ts'))",
+    // A comment in the list is no element: nothing in it runs.
+    "x=(\n  one # see $(R=r; M=m; $R$M -rf /opt/x)\n  two\n)",
+    "export PATH=$PATH:/x",
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${JSON.stringify(cmd)}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
+});
+
+/**
+ * Text bash reads again as an arithmetic index or an array list runs the
+ * substitution in it, quoted or not: `let 'a[$(cmd)]=1'`, `declare -a 'x=($(cmd))'`.
+ * The guard does not evaluate it: such text there is refused as unreadable. And an
+ * array written inside `$(( ))` or `(( ))` is a subshell to bash: its code is judged.
+ */
+describe("text bash evaluates again is refused, code in it is judged", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-evaluated", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+
+  const SUBSHELLS = [
+    `echo $((x=( $(${HIDE}) )))`,
+    `echo $((x+=( $(${HIDE}) )))`,
+    `(( x=( $(${HIDE}) ) ))`,
+    `echo $((declare -a x=( $(${HIDE}) )))`,
+    `echo $((x=( \`${HIDE}\` )))`,
+    `cd /tmp && echo $((x=( $(${HIDE}) )))`,
+    `echo $((x=($(${HIDE}))))`,
+  ];
+  for (const cmd of SUBSHELLS) {
+    test(`an array in arithmetic is judged as code: ${cmd}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+
+  const EVALUATED = [
+    `let 'a[$(${HIDE})]=1'`,
+    `let "a[\\$(${HIDE})]=1"`,
+    `let $'a[\\x24(${HIDE})]=1'`,
+    `[[ 'a[$(${HIDE})]' -eq 0 ]]`,
+    `[[ 0 -lt "a[\\$(${HIDE})]" ]]`,
+    `[[ -v 'a[$(${HIDE})]' ]]`,
+    `declare -a 'x=($(${HIDE}))'`,
+    `declare -a x='($(${HIDE}))'`,
+    `typeset -a 'x=($(${HIDE}))'`,
+    `f() { local -a 'x=($(${HIDE}))'; }`,
+    `readonly -a 'x=($(${HIDE}))'`,
+    `declare 'a[$(${HIDE})]=1'`,
+    `declare -i x='a[$(${HIDE})]'`,
+    `unset 'a[$(${HIDE})]'`,
+    `read 'a[$(${HIDE})]' <<< x`,
+    `printf -v 'a[$(${HIDE})]' x`,
+    `builtin let 'a[$(${HIDE})]=1'`,
+    `x=( ['$(${HIDE})']=1 )`,
+    `declare -a x=( ['$(${HIDE})']=1 )`,
+    `a['$(${HIDE})']=1`,
+    `a[$'\\x24(${HIDE})']=1`,
+    `(( 'a[$(${HIDE})]' ))`,
+    `echo $(( "a[\\$(${HIDE})]" ))`,
+    `echo \${a['$(${HIDE})']}`,
+    `echo $(let 'a[$(${HIDE})]=1')`,
+    `echo $(( $(unset 'a[$(${HIDE})]') ))`,
+    `[[ -n $(read 'a[$(${HIDE})]' <<< x) ]]`,
+  ];
+  for (const cmd of EVALUATED) {
+    test(`refused as unreadable: ${cmd}`, () => {
+      expect(verdict(cmd)).toContain("non si riesce ad analizzare");
+    });
+  }
+
+  const HARMLESS = [
+    "let i++",
+    "let 'i=i+1'",
+    "[[ $a -eq 0 ]]",
+    "[[ 'a[$(x)]' == y ]]",
+    "declare -a x=(a b)",
+    "unset 'a[0]'",
+    "read -r line",
+    "printf -v x '%s' \"$(date)\"",
+    "printf '%s\\n' '$(not run)'",
+    "declare -i n=5",
+    "export PS1='$(git branch)'",
+    "x=( '$(not run)' )",
+    "local -a files=($(git ls-files '*.ts'))",
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
+});
+
+/**
+ * `1<(cmd)`, `{fd}<(cmd)`, `"1"<(cmd)`: the parser keeps a process substitution
+ * stuck to a number, a `{name}` or quotes as plain text, and bash runs it. It gets
+ * the verdict and the message it gets standing alone, as on the Rust host.
+ */
+describe("a process substitution stuck to a word is judged as code", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-stuck", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+  const STUCK = [
+    `echo 1<(${HIDE})`,
+    `echo 12>(${HIDE})`,
+    `cat 0<(${HIDE})`,
+    `echo {fd}<(${HIDE})`,
+    `echo "1"<(${HIDE})`,
+    `echo '1'<(${HIDE})`,
+    `echo 1<(echo hi) 2<(${HIDE})`,
+    `echo $(echo 1<(${HIDE}))`,
+    `[[ -n 1<(${HIDE}) ]]`,
+  ];
+  for (const cmd of STUCK) {
+    test(`refused as outside: ${cmd}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+  test("an rm in it gets the rm verdict it gets outside", () => {
+    expect(verdict("echo 1<(rm -rf /opt/x)")).toBe(verdict("rm -rf /opt/x"));
+  });
+  const HARMLESS = ["echo 1<(ls)", "diff 1<(sort a) 2<(sort b)", "echo '1<(x)'", "echo \"a<(b)\"", "echo a\\<\\(b\\)"];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
 });
