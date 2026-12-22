@@ -11,7 +11,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
 import { events, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync, rmSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
 import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, estimateImageTokensTotal, COMPACT_AT, COMPACT_TO } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
@@ -2553,6 +2553,67 @@ describe("turn host pool protocol, Topics tools", () => {
       }
     }, 40_000);
   }
+
+  // The server listens before it writes its new token (`boot/post-listen.ts`): until then it refuses the old one.
+  const guardedServer = (port: number, token: string, seen: string[], answer: string) => Bun.serve({
+    hostname: "127.0.0.1", port, idleTimeout: 60,
+    fetch(req) {
+      const ok = req.headers.get("x-daemon-token") === token;
+      seen.push(ok ? "served" : "refused");
+      return ok ? Response.json({ result: { content: answer } }) : Response.json({ error: "daemon token required" }, { status: 401 });
+    },
+  });
+  const tokenHome = (token: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "turn-host-token-"));
+    const write = (t: string) => writeFileSync(join(dir, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: t, startedAt: "x" }));
+    write(token);
+    return { dir, write };
+  };
+
+  for (const [name, scen] of [["ask_user_question", "tt-ask"], ["send_mail", "tt-mail"], ["google_call", "tt-google"], ["update_task", "tt-deliver"], ["wait_for_process", "tt-ok"]] as const) {
+    test(`${name} refused by a restarted server that has not written its token yet is sent again with the new one`, async () => {
+      const seen: string[] = [];
+      const { dir, write } = tokenHome("a".repeat(64));
+      const server = guardedServer(0, "b".repeat(64), seen, "answered with the new token");
+      const h = startHost({ fakeApi: fake });
+      try {
+        const spec = JSON.parse(scen === "tt-ok" ? topicsSpec(scen) : waitingSpec(server.url.origin, scen));
+        spec.server = { baseUrl: server.url.origin, topicsHome: dir };
+        spec.topics = { ...spec.topics, baseUrl: server.url.origin, topicsHome: dir };
+        h.send(`t1\t${JSON.stringify(spec)}`);
+        await h.until(() => seen.length >= 2);
+        write("b".repeat(64));
+        const ev = await finishTurn(h);
+        expect(resultsOf(ev)[0]).toMatchObject({ r: "answered with the new token" });
+        expect(resultsOf(ev)[0]!.err).toBeUndefined();
+        expect(seen.filter((s) => s === "served")).toHaveLength(1);
+      } finally {
+        h.close();
+        server.stop(true);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }, 40_000);
+  }
+
+  test("a token that stays refused ends the call with the server's reason, within the limit", async () => {
+    const seen: string[] = [];
+    const { dir } = tokenHome("a".repeat(64));
+    const server = guardedServer(0, "b".repeat(64), seen, "never");
+    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "1200" } });
+    try {
+      const spec = JSON.parse(waitingSpec(server.url.origin, "tt-ask"));
+      spec.server.topicsHome = dir;
+      h.send(`t1\t${JSON.stringify(spec)}`);
+      const ev = await finishTurn(h);
+      expect(resultsOf(ev)[0]).toMatchObject({ r: "daemon token required", err: true });
+      expect(seen.length).toBeGreaterThan(1);
+      expect(seen).not.toContain("served");
+    } finally {
+      h.close();
+      server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40_000);
 
   test("two identical mails in one round are two calls with two keys", async () => {
     const calls: Array<{ callId?: string }> = [];
