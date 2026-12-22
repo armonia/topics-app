@@ -196,6 +196,17 @@ async fn stream_round(
 }
 
 /// The directory a `bash` call runs in: its `cwd` under the workspace, else the workspace.
+/// `detectUserInputRequest`'s names: the server builds the form's schema from the raw input.
+fn asks_the_person(spec: &Value, name: &str, input: &Value) -> bool {
+    if spec["policy"].is_object() {
+        return false;
+    }
+    name == "AskUserQuestion"
+        || name == "ask_user_question"
+        || name.ends_with("__ask_user_question")
+        || (crate::mcp::is_mcp(name) && input.get("requestedSchema").is_some())
+}
+
 fn bash_cwd(input: &Value, workspace: &Path) -> std::path::PathBuf {
     match input["cwd"].as_str().filter(|c| !c.is_empty()) {
         Some(c) => tools::absolute_in(workspace, c),
@@ -559,6 +570,10 @@ async fn agent_loop(
             for t in tool_uses {
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
+                // A tool that asks the person needs its form on screen before the call blocks; a sub-agent's chat is never watched.
+                if asks_the_person(spec, name, &t["input"]) {
+                    emit(json!({"e":"ask","id":id,"name":name,"input":t["input"]}));
+                }
                 // The verdict comes first: a hook speaks after the permission, never instead of it.
                 // `tool_search` loads schemas and runs nothing: the profile already filtered what it searches.
                 let search = name == crate::deferral::TOOL_SEARCH_NAME;
