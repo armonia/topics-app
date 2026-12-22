@@ -8,6 +8,10 @@
  * "ok", shows a long-lived toast with the remedy and its button. It also says
  * when the server's registered key changes (`person-key:changed`).
  *
+ * No key on this Mac AND none on the server is not an alarm: nothing was lost, one
+ * was never registered. Then nothing shows at start, and the registration is offered
+ * when an action is refused for want of the signature (`first_key`).
+ *
  * Registering a key on macOS needs the paired phone (card b08e24b5): the app
  * shows the fingerprint it is registering while it asks again, and the phone,
  * told by `person-key:enroll-requested`, shows the same fingerprint with an
@@ -23,7 +27,9 @@ import { isTauri } from '@/lib/shell';
 import { apiFetch } from '@/lib/shell/net';
 import {
   approvePersonKey,
+  dismissEnrollNeed,
   enrollPersonKey,
+  neverEnrolled,
   readPersonKeyStatus,
   replacePersonKey,
   requestPersonKeyCode,
@@ -44,6 +50,7 @@ const NEED_KEY = {
   no_channel: 'personKey.need.channel',
   phone: 'personKey.need.phone',
   phone_expired: 'personKey.need.phoneExpired',
+  first_key: 'personKey.need.first',
 } as const;
 
 const FINGERPRINT = /^[0-9a-f]{16}$/;
@@ -80,7 +87,11 @@ function PersonKeyAlarm() {
 
   useEffect(() => {
     // The verdict is the shell's: only the desktop app has a key to judge.
-    if (isTauri) void readPersonKeyStatus().then(show);
+    if (isTauri) {
+      void readPersonKeyStatus().then(async (status) => {
+        if (!(await neverEnrolled(apiFetch, status))) show(status);
+      });
+    }
     const offNeed = subscribeEnrollNeed(setNeed);
     const off = subscribeFrames(
       (frame) => {
@@ -169,6 +180,28 @@ function PersonKeyAlarm() {
         },
         createElement(ShieldAlert, { size: 14, className: 'flex-shrink-0' }),
         createElement('span', { 'data-testid': 'person-key-alarm-text', className: 'flex-1 min-w-0 break-words' }, tr(NEED_KEY[need.kind], { fingerprint: groupFingerprint(need.fingerprint) })),
+        need.kind === 'first_key'
+          ? createElement(
+              Fragment,
+              null,
+              createElement(Button, {
+                variant: 'ghost',
+                size: 'sm',
+                testId: 'person-key-register-first',
+                className: 'flex-shrink-0 !text-amber-900 underline dark:!text-amber-100',
+                onClick: () => void enrollPersonKey(apiFetch).then((ok) => { if (!ok) info(tr('personKey.first.failed'), CHANGED_MS); }),
+                children: tr('personKey.action.register'),
+              }),
+              createElement(Button, {
+                variant: 'ghost',
+                size: 'sm',
+                testId: 'person-key-not-now',
+                className: 'flex-shrink-0 !text-amber-900 dark:!text-amber-100',
+                onClick: dismissEnrollNeed,
+                children: tr('personKey.action.notNow'),
+              }),
+            )
+          : null,
         need.kind === 'phone_expired'
           ? createElement(Button, {
               variant: 'ghost',
