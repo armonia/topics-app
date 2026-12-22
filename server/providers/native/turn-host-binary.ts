@@ -103,6 +103,7 @@ const BUILD_DEADLINE_MS = 20 * 60_000;
 
 function runEnsureScript(script: string, tree: string): Promise<void> {
   return new Promise((resolve) => {
+    // runtime-dep-ok: only in a source checkout, where the script exists (existsSync in bootTurnHost); an install has none.
     const child = spawn("/bin/bash", [script, tree], { stdio: ["ignore", "pipe", "inherit"], timeout: BUILD_DEADLINE_MS });
     child.stdout.on("data", (d: Buffer) => process.stdout.write(d));
     child.on("error", (err) => { console.error(`[turn-host] ${script} did not run: ${err.message}`); resolve(); });
