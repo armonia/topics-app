@@ -474,6 +474,12 @@ export interface BoardSettings {
    */
   reviewChecks: ReviewCheck[];
   /**
+   * Project-specific rules appended to the kickoff of every card of this board
+   * (its gates, script names, repo conventions). Empty by default: the kickoff
+   * itself carries only rules that hold for any project.
+   */
+  kickoffRules: string;
+  /**
    * Modalità notturna: dispaccia la coda solo mentre la macchina è scarica, e
    * si ferma a `nightModeUntil`. La accende una PERSONA — il senso è «vado
    * via», e nessuna euristica lo sa. Default spento.
