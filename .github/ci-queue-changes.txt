@@ -189,3 +189,7 @@ push: tauri step Stub sidecar binaries (cargo check existence gate) changed
 # Shard 0 also runs the crate's own `cargo test`, only when native/turn-host changed.
 merge_group: unit-shard step Prepare the Rust turn host changed
 push: unit-shard step Prepare the Rust turn host changed
+merge_group: ink-budget step Frame and idle budgets (full speed) changed
+merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
+push: ink-budget step Frame and idle budgets (full speed) changed
+push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed

@@ -93,6 +93,7 @@ function makeHarness(role: "owner" | "guest" = "owner") {
     getTopicById: (id: string) => topics.get(id) ?? null,
     saveSingleTopic: saveTopic,
     loadTopics: () => ({ topics: Object.fromEntries(topics) }),
+    countTopics: () => topics.size,
     broadcastToAll: (message: { type: string } & Record<string, unknown>) => { broadcasts.push(message); },
     requestIdentity: () => role === "guest" ? { role: "guest" as const, deviceId: "guest-device" } : null,
   } as unknown as AppContext;

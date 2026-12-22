@@ -133,6 +133,7 @@ const PASSAGES = new Set([
   "server/utils.ts", "server/services/tasks.ts", "server/services/tasks/shared.ts", "server/services/tasks/status.ts",
   "server/services/tasks/shared-task-mapping.ts", // row -> task mapping, moved out of tasks/shared.ts
   "server/routes/topics.ts", "server/routes/topics-update.ts", "server/routes/tasks-board.ts",
+  "server/routes/tasks-board-settings.ts", // board settings routes, moved out of tasks-board.ts
   "server/services/task-dispatcher-types.ts", // dispatcher contract types, moved out of task-dispatcher.ts
   "server/routes/task-patch.ts", "server/routes/chat.ts", "server/routes/chat-provider.ts", "server/services/task-shapes.ts", "server/boot/dispatcher.ts",
   "shared/board.ts", "shared/board-contract.ts", "shared/types.ts", "client/src/types/index.ts", "client/src/lib/board.ts",
