@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { filesApi } from '../lib/api';
 import type { FileNode, WSMessage } from '../types';
+import { isDocumentVisible, subscribeDocumentVisibility } from '../state/documentVisibility';
+import { usePaneAlive } from '../state/paneLiveness';
 
 /**
  * L'albero dei file di un progetto, in uno store che SOPRAVVIVE al pannello.
@@ -68,14 +70,19 @@ export interface ProjectFilesSnapshot {
   expandedDirs: string[];
   loading: boolean;
   error: string | null;
-  /** Il filesystem è cambiato mentre nessuno guardava: si revalida al ritorno. */
-  stale: boolean;
 }
 
 type Store = {
   snapshot: ProjectFilesSnapshot;
   listeners: Set<() => void>;
   subscribers: number;
+  /** Subscribers mounted inside a hidden pane: they keep the data, they do not look at it. */
+  parked: number;
+  /** A read came due while nobody was looking: one read pays it on the way back. */
+  stale: boolean;
+  /** ETag of the listing `snapshot.tree` was built from; null = the next read is a full one. */
+  etag: string | null;
+  stopVisibility: (() => void) | null;
   timer: ReturnType<typeof setInterval> | null;
   currentInterval: number;
   fetching: boolean;
@@ -126,10 +133,13 @@ export function getStore(path: string): Store {
         // sto revalidando, che è un'altra cosa e non si mostra.
         loading: !cached,
         error: null,
-        stale: false,
       },
       listeners: new Set(),
       subscribers: 0,
+      parked: 0,
+      stale: false,
+      etag: null,
+      stopVisibility: null,
       timer: null,
       currentInterval: POLL_NO_WS,
       fetching: false,
@@ -152,11 +162,32 @@ function patch(store: Store, next: Partial<ProjectFilesSnapshot>) {
     merged.tree === store.snapshot.tree &&
     merged.expandedDirs === store.snapshot.expandedDirs &&
     merged.loading === store.snapshot.loading &&
-    merged.error === store.snapshot.error &&
-    merged.stale === store.snapshot.stale
+    merged.error === store.snapshot.error
   ) return;
   store.snapshot = merged;
   for (const l of store.listeners) l();
+}
+
+/**
+ * Is anybody looking at this tree: a subscriber in a shown pane, in a window
+ * that is on screen. `document.hidden` and not `isWindowAwake`, as in
+ * `useGlobalBoard`: a window merely behind another still shows its tree.
+ */
+function isWatched(store: Store): boolean {
+  return store.subscribers > store.parked && isDocumentVisible();
+}
+
+/** The safety-net poll. Unwatched, it only owes a read when no push would have announced the change. */
+function poll(path: string): void {
+  const store = getStore(path);
+  if (isWatched(store)) void load(path);
+  else if (store.wsChannels === 0 || store.errorStreak > 0) store.stale = true;
+}
+
+/** Somebody may be looking again: pay the read that came due meanwhile, once. */
+function resumeWatching(path: string): void {
+  const store = getStore(path);
+  if (store.stale && isWatched(store)) scheduleWatchRead(path, store);
 }
 
 /** Il passo desiderato: rilassato col WS, corto dopo un errore. */
@@ -175,7 +206,7 @@ function retime(path: string, store: Store) {
   if (store.timer && want === store.currentInterval) return;
   store.currentInterval = want;
   if (store.timer) clearInterval(store.timer);
-  store.timer = setInterval(() => { void load(path); }, want);
+  store.timer = setInterval(() => poll(path), want);
 }
 
 /**
@@ -194,6 +225,9 @@ async function load(path: string, esplicita = false): Promise<void> {
     return;
   }
   store.fetching = true;
+  // Cleared at the START: a push that lands while this read is in flight
+  // marks it again, because this answer may predate that change.
+  store.stale = false;
   // Solo senza dati. Con un albero in mano si revalida in silenzio: è la
   // differenza fra «non ho niente da mostrarti» e «sto controllando».
   if (!store.snapshot.tree) patch(store, { loading: true });
@@ -201,9 +235,16 @@ async function load(path: string, esplicita = false): Promise<void> {
   const controller = new AbortController();
   store.abort = controller;
   try {
-    const listed = await filesApi.list(path, ROOT_DEPTH, controller.signal);
+    const answer = await filesApi.listIfChanged(path, ROOT_DEPTH, store.snapshot.tree ? store.etag : null, controller.signal);
     if (controller.signal.aborted) return;
     store.errorStreak = 0;
+    if (!answer) {
+      // 304: the tree on screen is this very listing. Only a leftover error goes.
+      patch(store, { loading: false, error: null });
+      return;
+    }
+    const listed = answer.data;
+    store.etag = answer.etag;
     // Every answer is a brand-new object graph, even when nothing on disk
     // changed: sharing the unchanged nodes with the tree on screen is what lets
     // an identical refresh publish nothing and the memoized rows skip.
@@ -215,7 +256,7 @@ async function load(path: string, esplicita = false): Promise<void> {
     const expandedDirs = store.snapshot.tree
       ? store.snapshot.expandedDirs
       : tree.filter(f => f.type === 'dir').map(f => f.path);
-    patch(store, { tree, expandedDirs, loading: false, error: null, stale: false });
+    patch(store, { tree, expandedDirs, loading: false, error: null });
     if (!unchanged) filesCache.set(path, { tree, expandedDirs });
   } catch (err: unknown) {
     if (controller.signal.aborted) return;
@@ -297,20 +338,27 @@ function shareNode(old: FileNode, n: FileNode): FileNode {
  * trasmette a OGNI modifica del filesystem, e camminare l'albero a tre livelli
  * per un pannello che nessuno sta guardando sarebbe carico puro — su questa
  * macchina, con gli agenti che scrivono di continuo, parecchio. Chiuso si segna
- * `stale` e si revalida al ritorno.
+ * `stale` e si revalida al ritorno. The same goes for a panel in a hidden pane
+ * and for a hidden window (`isWatched`).
  */
 export function applyWSMessage(msg: WSMessage) {
   if (msg.type !== 'files:changed' || !msg.projectPath) return;
   const path = msg.projectPath as string;
   const store = stores.get(path);
   if (!store) return;
-  if (store.subscribers === 0) { patch(store, { stale: true }); return; }
+  if (!isWatched(store)) { store.stale = true; return; }
+  scheduleWatchRead(path, store);
+}
+
+function scheduleWatchRead(path: string, store: Store): void {
   // Coalesce bursts: one read now if the gap has passed, else a single
   // trailing read when it does; further pushes meanwhile add nothing.
   if (store.watchTimer) return;
   const delay = watchReloadDelayMs(Date.now(), store.lastWatchLoadAt);
   const run = () => {
     store.watchTimer = null;
+    // Hidden or closed while the trailing read was waiting.
+    if (!isWatched(store)) { store.stale = true; return; }
     store.lastWatchLoadAt = Date.now();
     void load(path);
   };
@@ -334,18 +382,38 @@ export function useProjectFiles({ projectPath, onMessage }: UseProjectFilesOptio
     if (store.subscribers === 1) {
       // Al ritorno si revalida sempre: costa una richiesta e toglie il dubbio
       // che l'albero mostrato sia vecchio. Senza spinner, perché i dati ci sono.
-      void load(projectPath);
+      // It also covers a trailing push read left over from before the closing.
+      if (store.watchTimer) { clearTimeout(store.watchTimer); store.watchTimer = null; }
+      if (store.snapshot.tree && !isDocumentVisible()) store.stale = true;
+      else void load(projectPath);
       retime(projectPath, store);
+      store.stopVisibility = subscribeDocumentVisibility(() => resumeWatching(projectPath));
     }
     return () => {
       store.listeners.delete(listener);
       store.subscribers--;
-      if (store.subscribers === 0) retime(projectPath, store);
+      if (store.subscribers === 0) {
+        retime(projectPath, store);
+        store.stopVisibility?.();
+        store.stopVisibility = null;
+      }
     };
   }, [projectPath]);
 
   const getSnapshot = useCallback(() => getStore(projectPath).snapshot, [projectPath]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
+  // A project tab in the background stays mounted, so it stays subscribed.
+  const alive = usePaneAlive();
+  useEffect(() => {
+    if (alive) return;
+    const store = getStore(projectPath);
+    store.parked++;
+    return () => {
+      store.parked--;
+      resumeWatching(projectPath);
+    };
+  }, [alive, projectPath]);
 
   useEffect(() => {
     if (!onMessage) return;
@@ -389,6 +457,9 @@ export function useProjectFiles({ projectPath, onMessage }: UseProjectFilesOptio
   const graft = useCallback((dir: string, children: FileNode[]) => {
     const store = getStore(projectPath);
     if (!store.snapshot.tree) return;
+    // The root listing does not reach these children, so its ETag cannot vouch
+    // for them: the next read must be a full one, or Refresh would keep them old.
+    store.etag = null;
     patch(store, { tree: graftChildren(store.snapshot.tree, dir, children) });
   }, [projectPath]);
 

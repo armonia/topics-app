@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { gitApi } from '../lib/api';
 import type { GitStatus, WSMessage } from '../types';
 import { startVisibleInterval } from '../state/documentVisibility';
+import { subscribeReconnect } from '../lib/wsFrameBus';
 
 const POLL_VISIBLE = 15000;
 const POLL_BACKGROUND = 60000;
@@ -70,6 +71,8 @@ type Store = {
   snapshot: Snapshot;
   listeners: Set<() => void>;
   timer: (() => void) | null;
+  /** Stops the re-read on socket reconnect; held while somebody is subscribed. */
+  stopReconnect: (() => void) | null;
   subscribers: number;
   fetching: boolean;
   /** Una richiesta arrivata mentre un'altra era in volo, da rieseguire dopo. */
@@ -116,6 +119,7 @@ function getStore(path: string): Store {
       },
       listeners: new Set(),
       timer: null,
+      stopReconnect: null,
       subscribers: 0,
       fetching: false,
       refetchQueued: false,
@@ -329,11 +333,19 @@ export function useGitStatus({ projectPath, onMessage }: UseGitStatusOptions) {
       void load(projectPath);
       retime(projectPath, store);
       retimeFetch(projectPath, store);
+      // The server does not repeat a status it already broadcast, so a frame
+      // lost while the socket was down would never come back by itself.
+      store.stopReconnect = subscribeReconnect(() => { void load(projectPath); });
     }
     return () => {
       store.listeners.delete(listener);
       store.subscribers--;
-      if (store.subscribers === 0) { retime(projectPath, store); retimeFetch(projectPath, store); }
+      if (store.subscribers === 0) {
+        retime(projectPath, store);
+        retimeFetch(projectPath, store);
+        store.stopReconnect?.();
+        store.stopReconnect = null;
+      }
     };
   }, [projectPath]);
   const getSnapshot = useCallback(() => getStore(projectPath).snapshot, [projectPath]);

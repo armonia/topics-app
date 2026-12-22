@@ -73,12 +73,12 @@ export function apiErrorCode(err: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
-export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function send(endpoint: string, options: RequestInit): Promise<Response> {
   const headers = {
     'Content-Type': 'application/json',
     ...options.headers,
   };
-  const response = await apiFetch(`${API_BASE}${endpoint}`, {
+  return apiFetch(`${API_BASE}${endpoint}`, {
     ...options,
     headers,
     // Il cookie di sessione viaggia da solo, ma solo se lo si chiede
@@ -87,7 +87,9 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
     // percorso identico ovunque invece di dipendere dall'ospite.
     credentials: 'same-origin',
   });
+}
 
+async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const { message, extra } = readErrorBody(await response.text(), response.statusText);
     // An identity refusal (401 with a code) has already flipped the pairing
@@ -97,6 +99,22 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
   }
 
   return response.json();
+}
+
+export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  return readJson<T>(await send(endpoint, options));
+}
+
+/**
+ * A GET that sends back the ETag of the answer the caller already holds, and
+ * gets `null` when the server says nothing changed (304): no body, no parse.
+ * `no-store` keeps the browser from answering the 304 with a 200 of its own.
+ */
+export async function requestIfChanged<T>(endpoint: string, etag: string | null, options: RequestInit = {}): Promise<{ data: T; etag: string | null } | null> {
+  const headers = etag ? { ...options.headers, 'If-None-Match': etag } : options.headers;
+  const response = await send(endpoint, { ...options, headers, cache: 'no-store' });
+  if (etag && response.status === 304) return null;
+  return { data: await readJson<T>(response), etag: response.headers.get('ETag') };
 }
 
 // ─── Response-envelope convention ─────────────────────────────────────────────
