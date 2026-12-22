@@ -2365,31 +2365,36 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /* INSIDE AN OPEN PROJECT'S CARD (card 76c69af7). Its rows run edge to edge like the header, so their names sit on
- * the project name's column and their times on the header's, and they stack at the row's own height: the one gap
- * of the list stays between blocks. 3px above the first row and under the last (the card's padding). */
-[data-project-island] { --row-base: -16px; --row-base-end: 0px; }
+ * the project name's column and their times on the header's.
+ * ONE GAP, the column's own (`--row-gap`, COLUMN_GAP from TopicTree): what is drawn is as far from its neighbour here
+ * as two cards are, or the tiles and the first card. It holds under the header, between any two rows (chat, card
+ * nested under a chat, worktree, Board, «show more») and under the last one.
+ * A row pays part of it with its own transparent edge (`--row-hair`, above and below), which is still the row's
+ * target, and the rest with its margin. Every rule below is that one sum. With a finger the edge pays all of it: the
+ * rows stack every 44px, all of it target. */
+[data-project-island] { --row-base: -16px; --row-base-end: 0px; --row-hair: 3px; padding-bottom: calc(var(--row-gap) - var(--row-hair)); }
 [data-project-island] .row-card { margin-top: 0; margin-bottom: 0; margin-right: 0; }
-[data-project-island] > :first-child + * { margin-top: 3px; }
-/* Stacked rows keep a hair between their grounds (two open tabs read as two), with the whole row still the target. */
-[data-project-island] > :not(:first-child) .row-card { border-block: 1px solid transparent; background-clip: padding-box; }
+[data-project-island] > :not(:first-child) .row-card,
+[data-project-island] > .row-card:not(:first-child),
+[data-project-island] .nested-card-row,
+[data-project-island] .archived-more-row { margin-block: calc(var(--row-gap) - 2 * var(--row-hair)) 0; }
+/* The header has no transparent edge: what follows it makes up for it, the list of rows or a lone Board row. */
+[data-project-island] > :first-child + * { margin-top: var(--row-hair); }
+[data-project-island] > :first-child + .row-card { margin-top: calc(var(--row-gap) - var(--row-hair)); }
+[data-project-island] > :not(:first-child) .row-card,
+[data-project-island] > .row-card:not(:first-child),
+[data-project-island] .nested-card-row > *,
+[data-project-island] .archived-more-row { border-block: var(--row-hair) solid transparent; background-clip: padding-box; }
+/* «Show more» is a row of the first level: its words on the names' column. */
+[data-project-island] .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
 
 /* ON THE DESKTOP a row's box is 4px inside the card and lighter than the header: as wide and as grey as it, a chat
  * read as another project. The 4px come off the row's own padding, so the names stay on the project name's column.
- * One gap everywhere, 4px between grounds: a row's hair (1 + 1) plus its 2px margin, and under the header 1px more
- * for the hair the header does not have. */
+ * Two lines of text need the 32px drawn here, so the transparent edge is 1px and the margin pays the rest. */
 @media (min-width: 768px) {
-  [data-project-island] { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; }
-  [data-project-island] > :not(:first-child) .row-card,
-  [data-project-island] > .row-card:not(:first-child),
-  [data-project-island] > :not(:first-child) .nested-card-row {
-    margin-top: 2px;
-    border-block: 1px solid transparent;
-    background-clip: padding-box;
-  }
+  [data-project-island] { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; --row-hair: 1px; }
   [data-project-island] > :not(:first-child) .row-card,
   [data-project-island] > .row-card:not(:first-child) { margin-right: 4px; padding-inline: var(--row-px); }
-  [data-project-island] > :first-child + * { margin-top: 1px; }
-  [data-project-island] > :first-child + .row-card { margin-top: 3px; }
   [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.5); }
   .dark [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */

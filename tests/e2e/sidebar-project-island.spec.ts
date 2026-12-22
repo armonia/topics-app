@@ -9,7 +9,7 @@
  * The open cards a chat opened nest under that chat's row (owner, 15/12: they
  * come back after the redesign had dropped them), closed ones never.
  *
- * @covers STATUSLINE-02
+ * @covers STATUSLINE-02, LAYOUT-43
  * The Board tile's counts stay inside the tile at every width measured (the project chips it once fitted are gone with the old row).
  *
  * Two things are demanded of the real layout, at the phone, tablet and desktop
@@ -32,6 +32,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
@@ -352,10 +353,34 @@ test.describe("sidebar: an open project is one card", () => {
         const cards = Array.from(bar.querySelectorAll<HTMLElement>("[data-project-island]")).map((c) => c.getBoundingClientRect());
         const times = Array.from(island.querySelectorAll<HTMLElement>(".row-trail .tabular-nums")).map((t) => card.right - t.getBoundingClientRect().right);
         const round = (x: number) => Math.round(x * 10) / 10;
-        // The drawn box of a row: its rectangle less the transparent hair that keeps two grounds apart.
-        const drawn = Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))
-          .map((el) => ({ el, r: el.getBoundingClientRect(), cs: getComputedStyle(el) })).filter(({ r }) => r.height > 0)
+        // The drawn box of a row: its rectangle less the transparent edge that keeps two grounds apart. A card nested
+        // under a chat draws its button, not the line that indents it.
+        const drawnRows = (inside: Element) => Array.from(inside.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))
+          .map((el) => ({ el, box: el.dataset.testid === "topic-card-row" ? el.firstElementChild! : el }))
+          .map(({ el, box }) => ({ el, r: box.getBoundingClientRect(), cs: getComputedStyle(box) })).filter(({ r }) => r.height > 0)
           .map(({ el, r, cs }) => ({ el, left: r.left, right: r.right, top: r.top + parseFloat(cs.borderTopWidth), bottom: r.bottom - parseFloat(cs.borderBottomWidth) }));
+        const drawn = drawnRows(island);
+        // Every distance the eye meets going down the list, each with its two ends: the tiles, the projects (an open
+        // one is its card, a folded one its row), and inside every open card its header, its rows and its bottom edge.
+        const gaps: Array<{ from: string; to: string; px: number }> = [];
+        const projects = Array.from(bar.querySelectorAll<HTMLElement>('[data-testid^="project-toggle-"]'))
+          .map((t) => ({ name: t.dataset.testid!.replace("project-toggle-", ""), el: t.closest<HTMLElement>("[data-project-island]") ?? t.closest<HTMLElement>(".row-card")! }))
+          .map((p) => ({ ...p, r: p.el.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+        let above = { name: "tiles", bottom: nav.bottom };
+        for (const p of projects) {
+          gaps.push({ from: above.name, to: `project ${p.name}`, px: round(p.r.top - above.bottom) });
+          above = { name: `project ${p.name}`, bottom: p.r.bottom };
+          if (!p.el.matches("[data-project-island]")) continue;
+          let row = { name: `${p.name} header`, bottom: p.el.firstElementChild!.getBoundingClientRect().bottom };
+          for (const d of drawnRows(p.el)) {
+            const name = d.el.querySelector("[data-row-name]")?.textContent?.trim() || d.el.title || "Board";
+            gaps.push({ from: row.name, to: name, px: round(d.top - row.bottom) });
+            row = { name, bottom: d.bottom };
+          }
+          gaps.push({ from: row.name, to: `${p.name} bottom edge`, px: round(p.r.bottom - row.bottom) });
+        }
+        const nested = drawn.filter(({ el }) => el.dataset.testid === "topic-card-row");
+        const opener = drawn[drawn.indexOf(nested[0]!) - 1]!;
         // What a ground looks like over the card: 0 black, 255 white.
         const shade = (el: Element) => {
           const ctx = document.createElement("canvas").getContext("2d")!;
@@ -364,8 +389,12 @@ test.describe("sidebar: an open project is one card", () => {
         };
         const openChats = drawn.filter(({ el }) => el.classList.contains("open-tab-row") && el.querySelector('[data-row-name="chat"]'));
         return {
-          rowGaps: drawn.map((d, i) => round(d.top - (i ? drawn[i - 1]!.bottom : header.bottom))),
-          lastGap: round(card.bottom - drawn[drawn.length - 1]!.bottom),
+          gaps,
+          // The sides: every row of the card ends on one line, the first level starts on one line, and a nested card
+          // starts under the name of the chat that opened it.
+          rightInsets: drawn.map((d) => round(card.right - d.right)),
+          leftInsets: drawn.filter((d) => !nested.includes(d)).map((d) => round(d.left - card.left)),
+          nestedOffName: nested.map((d) => round(nameLeft(d.el.querySelector("button > span"))! - nameLeft(opener.el.querySelector('[data-row-name="chat"]'))!)),
           openChatInset: openChats.map((d) => [round(d.left - card.left), round(card.right - d.right)]),
           openChatShade: openChats.map((d) => shade(d.el)),
           headerShade: shade(island.firstElementChild!),
@@ -384,13 +413,23 @@ test.describe("sidebar: an open project is one card", () => {
       // eslint-disable-next-line no-console -- the measurement is the proof the card asks for, read from the CI log
       console.log(`[rhythm ${vp.name}] ${JSON.stringify(rhythm)}`);
       if (SHOTS) writeFileSync(join(SHOTS, `${vp.name}.json`), JSON.stringify(rhythm, null, 2));
-      // One row, one height: the row's own, 44 under a finger; with a mouse 34 and 2px to the next one.
+      // One row, one height: the row's own, 44 under a finger and no more to the next one; with a mouse 34 (32 drawn,
+      // what two lines of text need) and 4px to the next one.
       expect(Math.max(...rhythm.rowHeights), `row heights ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(vp.touch ? 44.5 : 34.5);
-      expect(Math.max(...rhythm.rowPitch), `row pitch ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(vp.touch ? 44.5 : 36.5);
-      // Owner, 22/12 (desktop): as wide and as grey as the header, the chats read as projects, and the gap under
-      // the header was twice the one between them. One gap, header and card edge included; 4px in; a lighter ground.
+      expect(Math.max(...rhythm.rowPitch), `row pitch ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(vp.touch ? 44.5 : 38.5);
+      // Owner, 22/12: "the spaces are not even". One distance, the column's own, down the whole list and at every
+      // width: tiles, projects, header, rows (open, closed, with a preview, nested cards, Board) and the card's edge.
+      expect(rhythm.gaps.filter((g) => Math.abs(g.px - COLUMN_GAP) > 0.5), `one gap of ${COLUMN_GAP}px everywhere ${JSON.stringify(rhythm.gaps)}`).toEqual([]);
+      const measured = new Set(rhythm.gaps.flatMap((g) => [g.from, g.to]));
+      for (const block of ["tiles", `project ${OPEN}`, `project ${CLOSED}`, `project ${NO_TASKS}`, `${OPEN} header`, ...OPEN_CHATS, ...NO_TASKS_CHATS, "Sistemare il footer", "Testi della home", `${OPEN} bottom edge`]) {
+        expect([...measured], "the block is among the measured ones").toContain(block);
+      }
+      expect(Math.max(...rhythm.rightInsets) - Math.min(...rhythm.rightInsets), `rows end on one line ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(0.5);
+      expect(Math.max(...rhythm.leftInsets) - Math.min(...rhythm.leftInsets), `first-level rows start on one line ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(0.5);
+      expect(rhythm.nestedOffName.length, "nested cards measured").toBe(2);
+      expect(Math.max(...rhythm.nestedOffName.map(Math.abs)), `nested cards under their chat's name ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(1);
+      // Owner, 22/12 (desktop): as wide and as grey as the header, the chats read as projects. 4px in; a lighter ground.
       if (!vp.touch) {
-        for (const g of [...rhythm.rowGaps, rhythm.lastGap]) expect(Math.abs(g - 4), `one gap of 4px between all rows ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(0.5);
         expect(rhythm.openChatInset.length, "open chats measured").toBe(OPEN_CHATS.length);
         for (const side of rhythm.openChatInset.flat()) expect(Math.abs(side - 4), `open chats 4px inside the card ${JSON.stringify(rhythm)}`).toBeLessThanOrEqual(0.5);
         for (const s of rhythm.openChatShade) expect(s, `open chats lighter than the header ${JSON.stringify(rhythm)}`).toBeGreaterThan(rhythm.headerShade + 8);

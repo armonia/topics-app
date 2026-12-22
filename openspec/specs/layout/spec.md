@@ -4698,12 +4698,18 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
 card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto). Le
 figlie SHALL avere il nome sulla colonna del nome del progetto, «ora» su una sola
-colonna destra e lo stesso margine sopra la prima e sotto l'ultima. Sul telefono
-vanno da bordo a bordo come l'intestazione, impilate all'altezza della riga (44 px).
-Da 768 px in su il riquadro di una chat SHALL stare 4 px dentro la card per lato ed
-essere più chiaro dell'intestazione in tema chiaro (più tenue in tema scuro), e fra
-tutte le righe SHALL esserci la stessa distanza di 4 px, compresa quella sotto
-l'intestazione e quella sotto l'ultima. La freccia dell'accordion SHALL stare a
+colonna destra. Lungo tutta la lista SHALL esserci UNA sola distanza fra ciò che è
+disegnato, il passo della colonna (`COLUMN_GAP`, 6 px), a ogni larghezza: fra le
+tessere di navigazione e il primo progetto, fra un progetto e l'altro, sotto
+l'intestazione di un progetto aperto, fra due righe qualsiasi (aperta, chiusa, con
+anteprima, card annidata sotto una chat, Board) e sotto l'ultima riga. Sul telefono
+le righe vanno da bordo a bordo come l'intestazione e il passo resta quello della riga
+(44 px), tutto bersaglio. Da 768 px in su il riquadro di una riga SHALL essere alto
+32 px e stare 4 px dentro la card per lato, e quello di una chat aperta SHALL essere
+più chiaro dell'intestazione in tema chiaro (più tenue in tema scuro). Le righe della
+card SHALL finire tutte sulla stessa linea a destra, quelle di primo livello iniziare
+sulla stessa linea a sinistra, e una card annidata iniziare sotto il nome della sua
+chat. La freccia dell'accordion SHALL stare a
 destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
 Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
 aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
@@ -4752,9 +4758,18 @@ numero.
 - **AND** glifo e nome di Automazioni, Agenti e Board stanno alla stessa altezza
   e i due numeri di Board stanno a destra del glifo a 402, 768 e 1440 px, e il
   cerchio di chiusura di Agenti sta accanto al suo glifo
-- **AND** a 768 e 1440 px la distanza fra intestazione, righe e fondo della card è
-  sempre 4 px, le chat aperte stanno 4 px dentro la card e hanno un fondo più chiaro
-  dell'intestazione
+- **AND** a 768 e 1440 px le chat aperte stanno 4 px dentro la card e hanno un fondo
+  più chiaro dell'intestazione
+
+#### Scenario: una sola distanza
+
+- **GIVEN** tre progetti nella barra laterale, con chat aperte, chiuse e con anteprima,
+  una chat con due card annidate aperte e la riga Board
+- **WHEN** la barra laterale si disegna sul telefono (390 px) e sul desktop (1440 px)
+- **THEN** ogni distanza verticale misura 6 px: tessere e primo progetto, progetto e
+  progetto, intestazione e prima riga, riga e riga, ultima riga e fondo della card
+- **AND** le righe della card finiscono sulla stessa linea a destra e le card annidate
+  iniziano sotto il nome della loro chat
 
 #### Scenario: una chat che ha aperto due card aperte e una chiusa
 

@@ -1488,7 +1488,7 @@ export function TopicTree({
     // margin, the way a section header sits in its island there (card
     // 76c69af7: same left, padding and height, pinned by the island e2e). The
     // rows inside take their inset and their one gap from index.css
-    // (`[data-project-island]`); this padding closes the card under the last.
+    // (`[data-project-island]`), and that gap is the column's own, handed over here.
     const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
@@ -1496,7 +1496,7 @@ export function TopicTree({
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
-        style={islandOpen ? { paddingBottom: COLUMN_GAP / 2 } : undefined}
+        style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
