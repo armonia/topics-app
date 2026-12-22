@@ -352,9 +352,12 @@ test.describe("sidebar: an open project is one card", () => {
       const closed = await readIsland(page, CLOSED);
       expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
 
-      // The chip opens the board filtered on the project, without folding it.
+      // The chip opens the board filtered on the project, without folding it:
+      // the kanban inside THIS project's window, not the general one.
+      const projectBoard = page.locator(`[data-testid="project-window"][data-project-path="${paths[OPEN]}"]`).getByTestId("kanban-board");
+      await expect(projectBoard).toHaveCount(0);
       await boardChip.click();
-      await expect(page.getByRole("tab", { name: /Board/ }).or(page.locator('[data-pane-type="kanban"]')).first()).toBeAttached({ timeout: 15_000 });
+      await expect(projectBoard).toBeVisible({ timeout: 15_000 });
       if (!vp.touch) await expect(boardChip, "the project stays open").toBeVisible();
       await context.close();
     });
