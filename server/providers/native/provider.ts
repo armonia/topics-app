@@ -1363,7 +1363,7 @@ export class NativeProvider implements AIProvider {
 
   /** The model `complete()` runs: the one asked for, else the configured one. */
   completionModel(options?: CompletionOptions): string {
-    return servedModelId(nativeModelId(options?.model ?? this.config.model ?? newestClaudeId("sonnet")));
+    return servedModelId(nativeModelId(options?.model ?? this.defaultModel()));
   }
 
   /**
@@ -1445,8 +1445,9 @@ export class NativeProvider implements AIProvider {
     return nativeCatalog(await liveModelIds());
   }
 
+  /** Reads the live setting, as every turn does: the copy taken at boot stays old when the setting moves to a newer model. */
   defaultModel(): string {
-    return this.config.model ?? newestClaudeId("sonnet");
+    return resolveClaudeModel() ?? this.config.model ?? newestClaudeId("sonnet");
   }
 
   /** The windows `/v1/models` declares for this catalog: they beat the table (1M for a bare 5.6, not 200K). */
