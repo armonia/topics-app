@@ -2342,7 +2342,7 @@ input[type="range"]::-webkit-slider-thumb {
  * of the list stays between blocks. 3px above the first row and under the last (the card's padding). */
 [data-project-island] { --row-base: -16px; --row-base-end: 0px; }
 [data-project-island] .row-card { margin-top: 0; margin-bottom: 0; margin-right: 0; }
-[data-project-island] > :first-child { margin-bottom: 3px; }
+[data-project-island] > :first-child + * { margin-top: 3px; }
 
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
  * whether a row shows a command or not. */
