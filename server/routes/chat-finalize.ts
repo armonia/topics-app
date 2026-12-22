@@ -325,7 +325,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
     // A REFUSAL TAKES THE SAME LEG, for the same reason: the API
     // answers 200 with no content at all, so without this it fell into
     // the empty-turn notice below and the verdict — which the API does
-    // explain — was never shown. See `native/round-blocks.ts:roundEnd`.
+    // explain — was never shown. See `native/agent-loop.ts:roundEnd`.
     // And a CLI that gave up on the API (`api-unavailable`): its row kept
     // "Request timed out" and no verdict, and no sweep resent it (25/09).
     // «Riprendo da solo» only where the sweep will resend: read off the
