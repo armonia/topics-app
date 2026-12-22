@@ -792,10 +792,15 @@ describe("letting agents start their own jobs is the person's", () => {
     expect(stored()).toBe(AUTO);
   });
 
-  test("a lone surrogate cannot hide `auto` from the guard: refused with 400, the setting stays", async () => {
-    // Not JSON as sent (one quote too many), valid once SQLite has folded the surrogate with that quote.
-    expect(await gated('{"agentJobs":"auto","x":"\ud800""}')).toBe(400);
-    expect(stored()).toBe(null);
+  test("a text SQLite would read back as `auto` is 400: byte-swapped behind U+FFFE, or a lone surrogate", async () => {
+    const swapped = "\uFFFE" + Array.from('{"agentJobs":"auto"}', (c) => String.fromCharCode(c.charCodeAt(0) << 8)).join("");
+    for (const hidden of [swapped, '{"agentJobs":"auto","x":"\ud800""}']) expect([await gated(hidden), stored()]).toEqual([400, null]);
+  });
+
+  test("what is stored is the JSON that was judged: anything but an object is 400", async () => {
+    for (const bad of ["not json", "[1]", '"auto"', "7"]) expect(await gated(bad)).toBe(400);
+    expect(await gated('{ "agentJobs": "ask", "agentJobs": "ask" }')).toBe(200);
+    expect(stored()).toBe('{"agentJobs":"ask"}');
   });
 
   test("auto to ask, clearing, and every other change of the JSON stay open", async () => {

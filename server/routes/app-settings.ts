@@ -242,7 +242,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   firstRunDoneAt: { kind: "string" },
   securityAlertsProjectId: { kind: "string" },
   topicsCheck: { kind: "string" },
-  scheduledDelivery: { kind: "string" },
+  // Stored as parsed and written back: the text the guard judged is the text the runtime reads.
+  scheduledDelivery: { kind: "string", normalize: canonicalJsonObject },
   mailboxes: { kind: "string" },
   // Worktrees (change worktree-standard, T1). The root is normalised before it
   // is written (`~` expanded, absolute, not a temp, system or home folder); the
@@ -312,6 +313,14 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
 
+/** The text of a JSON object re-serialised, or `null` when it is anything else. */
+function canonicalJsonObject(raw: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? JSON.stringify(parsed) : null;
+  } catch { return null; }
+}
+
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
 function parsePatch(body: Record<string, unknown>): {
   patch: Partial<AppSettings>;
@@ -337,8 +346,9 @@ function parsePatch(body: Record<string, unknown>): {
       errors.push({ field: key, message: "not a valid value for this field" });
       return;
     }
-    // SQLite folds a lone surrogate with the next character: the text read back would not be the one the guards judged.
-    if (/\p{Surrogate}/u.test(val)) {
+    // SQLite rewrites a lone surrogate or a leading byte order mark (either order) on the way in:
+    // the text read back would not be the one the guards judged.
+    if (/^[\uFEFF\uFFFE]|\p{Surrogate}/u.test(val)) {
       errors.push({ field: key, message: "not valid Unicode text" });
       return;
     }
