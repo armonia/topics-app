@@ -34,6 +34,8 @@ function dbVero(): Database {
   for (const m of MIGRAZIONI) {
     db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
   }
+  db.run("ALTER TABLE projects ADD COLUMN permission_policy TEXT");
+  db.run("ALTER TABLE projects ADD COLUMN permission_rules TEXT");
   // La 084 si porta dietro il proprio bootstrap (una persona, un'org, una
   // installazione): qui si aggiunge solo il SECONDO abitante, che è il caso per
   // cui questa funzione esiste.

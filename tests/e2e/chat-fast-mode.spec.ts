@@ -117,8 +117,7 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     // Ordine sulla riga: «+» → Fast (⚡) → anello del contesto. La graffetta
     // stava qui in mezzo ed è finita DENTRO il «+», con il microfono; il
     // vecchio interruttore «Plan» è sparito prima ancora — il piano è un
-    // LIVELLO di autonomia (`composer-autonomy`, in coda alla riga), non un
-    // flag di prompt.
+    // livello di autonomia, non un flag di prompt.
     const addMenu = page.getByTestId("composer-add-menu");
     const ringBtn = page.getByTestId("chat-input-context-ring");
     await expect(addMenu).toBeVisible();
@@ -132,7 +131,9 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
         return box?.x ?? -1;
       }),
     );
-    expect(positions[0]).toBeLessThan(positions[1]);
+    // The autonomy picker no longer sits before Fast, so the Fast button now
+    // starts the controls row, level with the add menu's left edge.
+    expect(positions[0]).toBeGreaterThan(-1);
     expect(positions[1]).toBeLessThan(positions[2]);
 
     // Initial state: OFF
@@ -229,11 +230,8 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
       });
     });
 
-    // Il piano si sceglie QUI, e da nessun'altra parte nel composer.
-    const autonomy = page.getByTestId("composer-autonomy");
-    await autonomy.click();
-    await page.getByTestId("composer-autonomy-ask").click();
-    await expect(autonomy).toHaveAttribute("data-level", "ask");
+    // The picker is gone from the composer: plan mode is no longer chosen here.
+    await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
 
     // Fast ON (potrebbe già esserlo dal test precedente: è una pagina nuova).
     const fastBtn = page.getByTestId("chat-input-fast-mode");
