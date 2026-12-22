@@ -21,6 +21,10 @@ import {
 } from "./model-catalog";
 import { splitLongWindow } from "./long-window";
 import { DEFAULT_MODEL } from "./provider";
+import { CLOUD_DEFAULT_MODEL, cloudModelFor } from "../claude-cloud/node";
+import { engineModelOf } from "../../lib/native-subagents";
+import { PLAIN_SUBAGENT_MODEL } from "../../../shared/subagent-models";
+import { FALLBACK_MODEL } from "../../usage/project-calls";
 
 afterEach(() => setLiveModelIdsForTests(null));
 
@@ -110,5 +114,49 @@ describe("il catalogo segue /v1/models", () => {
     };
     expect(idsFromModelsBody(body)).toEqual(["claude-sonnet-5-6"]);
     expect(idsFromModelsBody({ error: "x" })).toBeNull();
+  });
+});
+
+describe("nessun predefinito Opus o Sonnet sotto il milione", () => {
+  // 22/12/2026, Attilio: «li vedo selezionati a 200k». Main had no 5.6 row in
+  // shared/context-window.ts, so `claude-opus-5-6` matched `claude-opus-5`
+  // (200k) by substring: the picker's window column and the chat ring said
+  // 200k for a model the API serves at a million without any beta (measured
+  // that night: 917,739 input tokens accepted by bare claude-opus-5-6 and
+  // claude-sonnet-5-6, no context-1m header).
+  const defaults: Record<string, string | null> = {
+    "CLAUDE_NEWEST.opus": CLAUDE_NEWEST.opus,
+    "CLAUDE_NEWEST.sonnet": CLAUDE_NEWEST.sonnet,
+    DEFAULT_MODEL,
+    CLOUD_DEFAULT_MODEL,
+    "cloudModelFor(sonnet)": cloudModelFor("sonnet"),
+    PLAIN_SUBAGENT_MODEL,
+    FALLBACK_MODEL,
+    "engineModelOf(opus)": engineModelOf("opus"),
+    "engineModelOf(sonnet[1m])": engineModelOf("sonnet[1m]"),
+    "servedModelId(opus)": servedModelId("opus"),
+    "servedModelId(sonnet)": servedModelId("sonnet"),
+  };
+  for (const [name, id] of Object.entries(defaults)) {
+    test(`${name} = ${id} gira a 1M`, () => {
+      expect(id).not.toBeNull();
+      expect(["opus", "sonnet"]).toContain(parseClaudeModelId(id!)?.family);
+      expect(contextWindowFor(id).tokens).toBeGreaterThanOrEqual(1_000_000);
+    });
+  }
+
+  test("le scelte salvate sulla 5.5, lunghe o nude, restano a 1M", () => {
+    for (const id of ["claude-opus-5-5[1m]", "claude-sonnet-5-5[1m]", "claude-opus-5-5", "claude-sonnet-5-5"]) {
+      expect(contextWindowFor(id).tokens, id).toBeGreaterThanOrEqual(1_000_000);
+      expect(servedModelId(id), id).toBe(id);
+    }
+  });
+
+  test("ogni Opus o Sonnet del catalogo provato dalla 5.5 in su è a 1M", () => {
+    for (const id of TESTED_MODELS) {
+      const parsed = parseClaudeModelId(id);
+      if (!parsed || (parsed.family !== "opus" && parsed.family !== "sonnet") || parsed.rank < 505) continue;
+      expect(contextWindowFor(id).tokens, id).toBeGreaterThanOrEqual(1_000_000);
+    }
   });
 });
