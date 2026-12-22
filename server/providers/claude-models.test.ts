@@ -1,5 +1,5 @@
 /**
- * @covers CHAT-DEF-03, MSEL-09
+ * @covers CHAT-DEF-03, MSEL-09, MSEL-13
  *
  * The model list in the picker is current.
  */
@@ -7,18 +7,22 @@ import { describe, expect, test } from "bun:test";
 import { contextWindowFor } from "../../shared/context-window";
 import {
   claudeModelGenerations,
+  cliCatalog,
   defaultChatModel,
   discoverClaudeModels,
   FALLBACK_MODELS,
   familyOf,
   longVariantOf,
   newestOfFamily,
-  scanCliForModelIds,
+  scanCli,
   selectCurrentModels,
 } from "./claude-models";
 import { chmodSync, mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+
+/** The ids one scan parsed. */
+const scanCliForModelIds = async (file: string): Promise<string[]> => [...(await scanCli(file)).ids];
 
 /** Ids as they really occur in CLI 2.1.220, noise included. */
 const REAL_SCAN = [
@@ -124,6 +128,42 @@ describe("scanCliForModelIds", () => {
     writeFileSync(file, pad + id + "\0".repeat(1024));
 
     expect(await scanCliForModelIds(file)).toContain(id);
+  });
+
+  test("ids glued to the next string are found (Claude Code 2.1.354)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "topics-models-"));
+    const file = join(dir, "glued-cli");
+    // The exact bytes of the 2.1.354 string table: no separator between literals.
+    writeFileSync(file, [
+      "\0claude-opus-5-6\0",
+      "\0claude-haiku-5-5claude-sonnet-5-5anthropic.\0",
+      "\0inderclaude-sonnet-5[1m]claude-sonnet-5-6tier_8_40\0",
+      // The near-misses stay out.
+      "\0claude-opus-4-20250514\0",
+      "\0skills/claude-fable-5.md\0",
+      "\0claude-fable-5-mythos-5\0",
+    ].join(""));
+
+    const ids = await scanCliForModelIds(file);
+    expect(ids.sort()).toEqual([
+      "claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-sonnet-5[1m]",
+    ]);
+    const picker = await discoverClaudeModels(file);
+    expect(picker).toContain("claude-sonnet-5-6");
+    expect(picker).toContain("claude-sonnet-5-5");
+    expect(picker).toContain("claude-haiku-5-5");
+    // Sonnet 5 is not current any more: 5.6 and 5.5 are the two kept generations.
+    expect(picker).not.toContain("claude-sonnet-5[1m]");
+  });
+
+  test("a live id joins the CLI catalog only if the binary's bytes contain it", () => {
+    const scan = { ids: ["claude-opus-5-5"], hits: ["claude-opus-5-6\u0000x", "claude-opus-5-5\u0000"] };
+    // 5.6 sits in the bytes but the scan missed it: the live list brings it in.
+    expect(cliCatalog(scan, ["claude-opus-5-6", "claude-opus-5-7"])).toEqual(["claude-opus-5-6", "claude-opus-5-5"]);
+    // 5.7 is only in the API: the installed CLI cannot run it.
+    expect(cliCatalog(scan, ["claude-opus-5-7"])).toEqual(["claude-opus-5-5"]);
+    // A prefix of a longer id is not the id.
+    expect(cliCatalog({ ids: [], hits: ["claude-opus-5-6\u0000"] }, ["claude-opus-5"])).toEqual([]);
   });
 
   test("a missing binary scans to nothing instead of throwing", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WSMessage } from '../types';
 
 /**
@@ -68,15 +68,34 @@ export function useServerResume(
    * an effect body, which is the cascade the lint rule is about.
    */
   const [seen, setSeen] = useState<{ key: string; resuming: boolean } | null>(null);
+  /**
+   * What the handler last wrote, read BEFORE calling the setter.
+   *
+   * The handler hears every frame of every session, and an updater that
+   * returns `prev` is not free in React 19: the bailed-out update stays in the
+   * hook's queue, with the frame its closure captured, until this component
+   * renders again. A composer that does not re-render (a pane in the
+   * background, a locked screen) piled one update per frame without end:
+   * measured in a headless bench, about 5 MB of heap after GC every 90 turns
+   * with one composer, and one share of the renderer's growth with ten. So a
+   * frame that changes nothing does not reach React at all.
+   */
+  const lastRef = useRef<{ key: string; resuming: boolean } | null>(null);
 
   useEffect(() => {
     if (!sessionKey || !onMessage) return;
     return onMessage((msg) => {
-      setSeen((prev) => {
-        const before = prev?.key === sessionKey ? prev.resuming : false;
-        const after = resumeStateAfter(before, msg, sessionKey);
-        return after === before && prev?.key === sessionKey ? prev : { key: sessionKey, resuming: after };
-      });
+      const last = lastRef.current;
+      // Written for another session (the pane swapped topic in place): one
+      // write moves it here, or coming back to that session would relight a
+      // resume it finished while nobody listened for it.
+      const mine = last === null || last.key === sessionKey;
+      const before = mine && last !== null && last.resuming;
+      const after = resumeStateAfter(before, msg, sessionKey);
+      if (after === before && mine) return;
+      const next = { key: sessionKey, resuming: after };
+      lastRef.current = next;
+      setSeen(next);
     });
   }, [sessionKey, onMessage]);
 

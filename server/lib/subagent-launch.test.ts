@@ -2,7 +2,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentProfile } from "./agent-profiles";
 import { isClaudeModel, isTasteWork, resolveSubagentLaunch, withDirectWorkPreamble } from "./subagent-launch";
-import { PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
+import { newestClaudeId } from "../providers/native/model-catalog";
+
+/** The plain sub-agent default the server resolves: the newest Sonnet served (the floor, offline). */
+const PLAIN_SUBAGENT_MODEL = newestClaudeId("sonnet");
 
 const scout: AgentProfile = { name: "scout", description: "Sweep.", model: "sonnet", effort: "low", source: "user", path: "/h/scout.md" };
 const oracle: AgentProfile = { name: "oracle", description: "Hard question.", model: null, effort: "max", source: "user", path: "/h/oracle.md" };
@@ -136,9 +139,11 @@ describe("resolveSubagentLaunch", () => {
     expect(l).toMatchObject({ model: "opus", modelSource: "task" });
   });
 
-  test("the task floor is ignored outside a board task", () => {
+  test("the default profile's delegate model also applies to a chat outside a board task", () => {
     const l = launch({ agentType: "worker" }, sonnetParent, profiles, "opus");
-    expect(l).toMatchObject({ model: "claude-sonnet-5-5[1m]", modelSource: "parent" });
+    expect(l).toMatchObject({ model: "opus", modelSource: "task" });
+    const none = launch({}, sonnetParent, profiles, null);
+    expect(none.modelSource).not.toBe("task");
   });
 
   test("an explicit call model still beats the task floor", () => {

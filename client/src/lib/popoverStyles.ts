@@ -181,3 +181,10 @@ export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, var(--sat) + 12px))';
  */
 export const POPOVER_SHEET =
   'glass-surface border-t border-app-border rounded-t-xl shadow-lg py-2 bottom-sheet';
+
+/**
+ * Add to a popover that must hide what is under it: the frost lets the text
+ * of the pane show through, which a panel of dense rows cannot afford. The
+ * rule is in `index.css` (`.popover-opaque`).
+ */
+export const POPOVER_OPAQUE = 'popover-opaque';

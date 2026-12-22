@@ -12,7 +12,7 @@
  */
 import { Database } from "bun:sqlite";
 import { existsSync } from "fs";
-import { readAgentActivity, readAgentTurns, type AgentActivityRow, type AgentTurn } from "../services/agent-activity";
+import { readAgentActivity, readAgentTurns, readChannelMessages, type AgentActivityRow, type AgentTurn } from "../services/agent-activity";
 import { readChannelPlacesById } from "../services/channel-place";
 import { channelsDbPath } from "../services/channels-db-path";
 import { botFetch, queryStaleThreads } from "../services/stale-threads";
@@ -127,6 +127,11 @@ export function createAgentChannelsRouter(ctx: Pick<AppContext, "json">, path: (
       } catch (e) {
         return ctx.json({ error: `discord query failed: ${(e as Error).message}` }, 502);
       }
+    }
+    // `GET /api/agent-channels/messages?chat=<id>&limit=<n>`: the latest messages received in one chat.
+    if (pathname === "/api/agent-channels/messages" && method === "GET") {
+      const limit = Number(_url.searchParams.get("limit") ?? 50);
+      return ctx.json({ messages: readChannelMessages(path(), _url.searchParams.get("chat") ?? "", Number.isFinite(limit) ? limit : 50) });
     }
     // `GET /api/agent-channels/places`: the server/channel/thread each chat lives in — the Agents
     // channel tree (Configure › Canali e chat) groups chats under their Discord server with it.

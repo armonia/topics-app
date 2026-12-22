@@ -49,9 +49,12 @@ describe("contextWindowFor", () => {
   });
 
   it("gli alias corti del selettore cadono sulla famiglia", () => {
-    expect(contextWindowFor("opus")).toEqual({ tokens: 200_000, known: true });
-    expect(contextWindowFor("sonnet")).toEqual({ tokens: 200_000, known: true });
-    expect(contextWindowFor("haiku")).toEqual({ tokens: 200_000, known: true });
+    // An alias runs the newest of its family, and from 4.6 up the bare id is a
+    // million (`/v1/models`, 22/12/2026): 200k was the window of 5.0.
+    expect(contextWindowFor("opus")).toEqual({ tokens: 1_000_000, known: true });
+    expect(contextWindowFor("sonnet")).toEqual({ tokens: 1_000_000, known: true });
+    expect(contextWindowFor("haiku")).toEqual({ tokens: 1_000_000, known: true });
+    expect(contextWindowFor("claude-code:opus")).toEqual({ tokens: 1_000_000, known: true });
     expect(contextWindowFor("fable")).toEqual({ tokens: 1_000_000, known: true });
   });
 

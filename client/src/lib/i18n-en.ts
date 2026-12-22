@@ -19,7 +19,7 @@ import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
 import FIND_EN from './i18n-find-en';
-import TASK_MODEL_EN from './i18n-task-model-en';
+import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
@@ -29,7 +29,7 @@ const EN = {
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
   ...FIND_EN,
-  ...TASK_MODEL_EN,
+  ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
@@ -145,8 +145,8 @@ const EN = {
   'free.usage.leftTokens': '{n} tokens left',
   'free.usage.leftRequests': '{n} requests left',
   'free.usage.benched': 'paused',
-  'ai.selector.older': 'Older ({n})',
-  'ai.selector.olderHide': 'Hide older',
+  'ai.selector.older': 'Other models ({n})',
+  'ai.selector.olderHide': 'Hide other models',
   'ai.selector.retires': 'Retires on {date}',
   'ai.selector.longWindow': '1M-token window',
   'ai.selector.engine': '{maker} engine',
@@ -629,15 +629,6 @@ const EN = {
   'tool.freeMode.by': ' · by {who}',
   'tool.freeMode.post': ': from here on it runs without asking. You can go back from the autonomy selector, next to the text field.',
 
-  'chat.effort.set': 'Effort: {effort} · set for this chat{fallback}',
-  'chat.effort.providerDefaultIs': ' (provider default: {tier})',
-  'chat.effort.fromProvider': 'Effort: {tier} · provider default',
-  'chat.config.effort': 'Chat configuration: effort',
-  'chat.config.aria': 'Chat configuration, effort {tier}{how}',
-  'chat.effort.setSuffix': ' set for this chat',
-  'chat.effort.defaultSuffix': ' by default',
-  'chat.config': 'Chat configuration',
-  'chat.effort.reset': 'Back to the provider default',
   'changelog.title': 'What’s new',
   'changelog.subtitle': 'what changed, version by version',
   'changelog.unavailable': 'Changelog unavailable.',
@@ -2445,6 +2436,11 @@ const EN = {
   'sidebar.incognito.hide': 'Make incognito',
   'sidebar.incognito.showFailed': 'Could not show the project to the group: it is still incognito.',
   'sidebar.incognito.hideFailed': 'Could not make the project incognito: the group still sees it.',
+  'projectChannel.section': 'Channel',
+  'projectChannel.none': 'No channel',
+  'projectChannel.empty': 'No messages received in this channel yet.',
+  'projectChannel.failed': 'failed',
+  'projectChannel.readOnly': 'Read-only: the latest messages the channel bridge received.',
   'family.section': 'Parent project',
   'family.merge': 'Merge into project…',
   'family.suggested': 'Suggested',

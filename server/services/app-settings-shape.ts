@@ -129,6 +129,14 @@ export interface AppSettings {
    *  `SUBAGENT_MODELS` (`server/lib/subagent-launch.ts`); an explicit `model` on
    *  the spawn call still wins over this. */
   taskSubagentModel: string | null;
+  /** The default session profile (migration `session-defaults`): what a new
+   *  chat starts with when neither it nor its project names something. Engine
+   *  name, model id, effort tier and Fast. NULL = the provider's own default.
+   *  The profile's sub-agent model is `taskSubagentModel` above. */
+  sessionDefaultProvider: string | null;
+  sessionDefaultModel: string | null;
+  sessionDefaultEffort: string | null;
+  sessionDefaultFast: boolean | null;
   /** JSON list of the names a waits line of a card description may carry
    *  (`shared/waits-on-person.ts`). NULL = none declared: the line names nobody and never counts. */
   ownerNames: string | null;

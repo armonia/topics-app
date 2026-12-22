@@ -399,6 +399,29 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     await expect(page.locator(`[data-testid="pane-tab-${chatId}"]`)).toContainText(name, { timeout: 10_000 });
   });
 
+  test("a row arriving under a resting pointer does not swap the level a click opened (TABSHEET-02)", async ({ page, request }) => {
+    const { chatTab } = await scene(page, request, "slide");
+    await openTabSheet(page, chatTab);
+    // The click leaves the pointer resting on the Layout row.
+    const layout = await openSheetLevel(page, "layout");
+    const arrived = page.getByTestId("tab-sheet-level-tab");
+    await arrived.evaluate((row) => row.addEventListener("pointerenter", () => { row.dataset.entered = "1"; }, { once: true }));
+    // Installed before the slide, so a hover-open timer armed by it is on this
+    // clock: running it forward proves nothing was armed, without a sleep.
+    await page.clock.install();
+    // The rows slide down by one, as when the browser pane publishes one late.
+    await page.getByTestId("tab-sheet-commands").evaluate((list) => {
+      const late = document.createElement("div");
+      late.style.height = `${list.querySelector<HTMLElement>('[data-testid="tab-sheet-level-layout"]')!.offsetHeight}px`;
+      list.prepend(late);
+    });
+    await expect(arrived, "the engine put the row above under the still pointer").toHaveAttribute("data-entered", "1");
+    await page.clock.runFor(500);
+    await nextFrames(page);
+    await expect(page.getByTestId("tab-sheet-level-tab-menu"), "no gesture, no new level").toHaveCount(0);
+    await expect(layout).toBeVisible();
+  });
+
   test("in English nothing in the sheet is Italian", async ({ page, request }) => {
     await page.request.put(`${E2E_BASE}/api/ui-state/settings`, { data: { language: "en" } });
     await page.addInitScript(() => {

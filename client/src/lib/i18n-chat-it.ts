@@ -99,7 +99,6 @@ const CHAT_IT: Dict = {
   'chat.send.sendTitle': 'Invia (Invio)',
   'chat.send.queue': 'Metti il messaggio in coda',
   'chat.send.send': 'Invia il messaggio',
-  'chat.fastMode.toggle': 'Accendi o spegni la modalità veloce',
   'chat.contextInspector.toggle': 'Apri o chiudi il pannello del contesto',
 
   // Message toolbar: title and accessible name differ on purpose, the first is
@@ -133,6 +132,19 @@ const CHAT_IT: Dict = {
   'chat.branch.next': 'Ramo successivo',
 
   // Provider and model picker.
+  'chat.profile.title': 'Profilo della chat: modello, effort, Fast, delega',
+  'chat.profile.effort': 'Effort',
+  'chat.profile.effortDefault': 'Segue il default',
+  'chat.profile.effortOwn': 'Solo questa chat · default {tier}',
+  'chat.profile.effortIsDefault': 'Il default: scelto, la chat torna a seguirlo',
+  'chat.profile.fast': 'Fast',
+  'chat.profile.fastCost': 'Stesso modello, più veloce in uscita · costa {n}×',
+  'chat.profile.fastHint': 'Stesso modello, più veloce in uscita',
+  'chat.profile.delegate': 'Delega a',
+  'chat.profile.delegateProject': 'Sotto-agenti del progetto',
+  'chat.profile.delegateGlobal': 'Senza progetto: in Impostazioni',
+  'chat.profile.more': 'Effort, Fast, delega',
+  'chat.profile.delegateInherit': 'Come la chat',
   'chat.picker.title': 'Provider e modello',
   'chat.picker.menuFailed': 'Il menu dei modelli non si è caricato: ricarica la finestra',
   'chat.picker.menuBroken': "Il menu dei modelli è andato in errore all'apertura",

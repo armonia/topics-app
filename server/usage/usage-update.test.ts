@@ -104,7 +104,7 @@ describe("buildContextUpdate — blocco ACP + presentazione", () => {
 
   it("una finestra dichiarata assurda (0, negativa, NaN) non azzera il denominatore", () => {
     for (const w of [0, -1, NaN, null, undefined]) {
-      const u = buildContextUpdate({ tokens: 1_000, model: "opus", windowTokens: w as never });
+      const u = buildContextUpdate({ tokens: 1_000, model: "claude-opus-5", windowTokens: w as never });
       expect(u.usage.size).toBe(200_000);
     }
   });
