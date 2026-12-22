@@ -368,9 +368,14 @@ test.describe("sidebar: an open project is one card", () => {
             circleGap: (() => {
               const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
               if (!c || !shown) return null;
-              const cr = c.getBoundingClientRect();
+              // The visible circle, not its button: the button keeps its full target (44 under a finger).
+              const cr = (c.firstElementChild ?? c).getBoundingClientRect();
               const lr = label!.getBoundingClientRect();
               return Math.max(cr.left - lr.right, lr.left - cr.right, lr.top - cr.bottom);
+            })(),
+            closeTarget: (() => {
+              const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]')?.getBoundingClientRect();
+              return c ? Math.min(c.width, c.height) : null;
             })(),
           };
         }),
@@ -394,7 +399,9 @@ test.describe("sidebar: an open project is one card", () => {
       expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       for (const t of tiles) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
       for (const t of tiles) expect(t.labelOutside, `${t.id} name inside its tile: ${JSON.stringify(t)}`).toBeLessThanOrEqual(0.5);
-      for (const t of tiles) if (t.circleGap !== null) expect(t.circleGap, `${t.id} closing circle clear of the name: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(vp.touch ? 6 : 3);
+      for (const t of tiles) if (t.circleGap !== null) expect(t.circleGap, `${t.id} closing circle clear of the name: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(6);
+      // Under a finger the closing button keeps its 44px target; only the circle in it is small.
+      if (vp.touch) for (const t of tiles) if (t.closeTarget !== null) expect(t.closeTarget, `${t.id} closing target: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(43.5);
       for (const t of tiles) expect(t.marks.filter((m) => m.overlap > 0), `${t.id}: a badge or indicator covers the glyph: ${JSON.stringify(t)}`).toEqual([]);
       const badged = tiles.filter((t) => t.marks.some((m) => m.id === "board-count-review" || m.id === "sidebar-automations-tail")).map((t) => t.id).sort();
       expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-automations", "sidebar-board-generale"]);
