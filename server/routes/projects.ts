@@ -577,7 +577,13 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode } = {};
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChat?: string | null } = {};
+          if (body.channelChat !== undefined) {
+            if (body.channelChat !== null && (typeof body.channelChat !== "string" || !/^[\w.:-]{1,64}$/.test(body.channelChat))) {
+              return errorResponse(400, "channelChat must be null or a chat id");
+            }
+            patch.channelChat = body.channelChat;
+          }
           if (body.publishMode !== undefined) {
             if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
               return errorResponse(400, "publishMode must be github, publish-script or none");
