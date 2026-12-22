@@ -790,7 +790,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             belongsToTask: boardTaskForSession(getDatabase(), parentKey) !== null,
           },
           // The default profile's sub-agent model: the project the child works
-          // in, else the global setting. Still task-only and below `call.model`.
+          // in, else the global setting. Chats and cards alike, below `call.model`.
           taskSubagentModel: resolveSubagentModelFor(getDatabase(), (() => {
             try { return projectIdOfFolder(getDatabase(), cwd); } catch { return launcherProjectId(parentKey, launcherCwd); }
           })()),
