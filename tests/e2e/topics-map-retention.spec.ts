@@ -233,11 +233,11 @@ test.describe("Live copies of the topics map", () => {
   // ProjectWindow, not from the standalone group.
   test("LEAK-02: a project's preview chat keeps no past map after 40 topic updates between its messages", async ({ page, request }) => {
     const chat = await createChat(request, "Project preview", { projectPath });
-    const neighbour = await openProjectChat(request, "Neighbour map");
+    const sibling = await openProjectChat(request, "Neighbour map");
     await openWithArchive(page);
     await expect(page.locator('[role="tab"]').filter({ hasText: "Neighbour map" }).first()).toBeVisible();
     await openPreview(page, chat);
-    await measure(page, "project preview", neighbour, "Neighbour map", rowIn(page, chat));
+    await measure(page, "project preview", sibling, "Neighbour map", rowIn(page, chat));
     await expect(page.locator(PREVIEW), "still a preview tab at the end").toHaveCount(1);
   });
 
