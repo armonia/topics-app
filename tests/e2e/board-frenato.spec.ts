@@ -349,3 +349,4 @@ test.describe("board: the «Frenato» chip", () => {
     await expect(page.getByTestId("sidebar-board-brake")).toHaveCount(0);
   });
 });
+// scratch: run me

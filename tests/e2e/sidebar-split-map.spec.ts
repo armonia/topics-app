@@ -92,3 +92,4 @@ test.describe("Sidebar: the split schematic", () => {
     }
   });
 });
+// scratch: run me

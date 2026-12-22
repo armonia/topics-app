@@ -527,3 +527,4 @@ test.describe("Sidebar motion contract", () => {
     });
   });
 });
+// scratch: run me

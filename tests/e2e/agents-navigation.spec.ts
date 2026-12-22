@@ -313,3 +313,4 @@ test("permessi agenti e registro dei fermati (AGENTS-05)", async ({ page }, info
   expect(overflowX768).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("agenti-permessi-768.png") });
 });
+// scratch: run me

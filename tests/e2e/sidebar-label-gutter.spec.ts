@@ -224,3 +224,4 @@ test.describe("sidebar: the air left of a label", () => {
     ).toBeVisible();
   });
 });
+// scratch: run me

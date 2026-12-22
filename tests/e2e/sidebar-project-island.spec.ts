@@ -529,3 +529,4 @@ test.describe("sidebar: an open project is one card", () => {
     });
   }
 });
+// scratch: run me

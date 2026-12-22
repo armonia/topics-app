@@ -1007,3 +1007,4 @@ async function apiFindTask(page: Page, text: string): Promise<string> {
   if (!hit) throw new Error(`nessun task con testo "${text}"`);
   return hit.id;
 }
+// scratch: run me

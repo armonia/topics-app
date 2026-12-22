@@ -309,3 +309,4 @@ test.describe("automations, as the hub told them", () => {
     }
   });
 });
+// scratch: run me

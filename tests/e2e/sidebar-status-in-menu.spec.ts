@@ -310,3 +310,4 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await expect(page.getByTestId("ws-connection-status")).toBeVisible({ timeout: 20_000 });
   });
 });
+// scratch: run me

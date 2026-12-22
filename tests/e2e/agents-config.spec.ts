@@ -139,3 +139,4 @@ test("the registry of Jarvis and Visione reads and writes through /api/agent-con
   await page.getByTestId("agent-soul-save").click();
   await expect.poll(() => posts.find((p) => p.kind === "persona")?.body?.agent).toBe("gtm");
 });
+// scratch: run me

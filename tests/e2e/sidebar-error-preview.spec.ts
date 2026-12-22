@@ -71,3 +71,4 @@ test.describe("sidebar error preview", () => {
     await shootRow(page, 375, 812, "sidebar-error-375.png");
   });
 });
+// scratch: run me

@@ -135,3 +135,4 @@ test("SIDEBAR-FIT: the resize handle does not cover the commands at the bottom",
   expect(box!.height, "the handle must not vanish").toBeGreaterThan(200);
 });
 
+// scratch: run me

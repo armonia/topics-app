@@ -396,3 +396,4 @@ test("loader states in a project window: the process log at work beside a chat t
     removeTmpDir(created);
   }
 });
+// scratch: run me

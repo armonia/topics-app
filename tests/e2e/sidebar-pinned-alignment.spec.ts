@@ -342,3 +342,4 @@ test.describe("Sidebar: the alignment of the pinned block", () => {
     }
   });
 });
+// scratch: run me

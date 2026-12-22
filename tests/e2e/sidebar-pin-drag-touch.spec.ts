@@ -195,3 +195,4 @@ test.describe("Fissati: il confine della griglia si attraversa col dito", () => 
     await expect(tessera(page, nome), "la chat deve avere una sua tessera").toBeVisible();
   });
 });
+// scratch: run me

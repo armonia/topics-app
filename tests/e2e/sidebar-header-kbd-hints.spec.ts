@@ -243,3 +243,4 @@ function openRecordingContext(browser: Browser, dir: string) {
     recordVideo: { dir, size: VIEWPORT },
   });
 }
+// scratch: run me

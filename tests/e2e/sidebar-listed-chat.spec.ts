@@ -51,3 +51,4 @@ test("a chat created by an agent inside a project is a closed row under it, neve
     removeTmpDir(projectPath);
   }
 });
+// scratch: run me

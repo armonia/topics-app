@@ -89,3 +89,4 @@ test.describe("hot quota badge", () => {
     await page.screenshot({ path: testInfo.outputPath("after-390.png") });
   });
 });
+// scratch: run me

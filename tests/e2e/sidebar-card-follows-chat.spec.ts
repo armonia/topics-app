@@ -66,3 +66,4 @@ test("clicking a card under its chat puts the tab on that chat", async ({ page, 
     if (video) copyFileSync(await video.path(), test.info().outputPath("card-follows-chat.webm"));
   }
 });
+// scratch: run me

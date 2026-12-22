@@ -175,3 +175,4 @@ for (const s of SCHERMI) {
     expect(new Set(fondi).size, `i comandi dell'header non sono allineati: ${fondi.join(", ")}`).toBe(1);
   });
 }
+// scratch: run me

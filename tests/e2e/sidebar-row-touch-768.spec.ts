@@ -32,3 +32,4 @@ for (const width of [375, 768]) {
     expect(heights.filter((h) => h < 44)).toEqual([]);
   });
 }
+// scratch: run me

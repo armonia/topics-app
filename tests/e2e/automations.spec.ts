@@ -369,3 +369,4 @@ test.describe("automations", () => {
     }
   });
 });
+// scratch: run me
