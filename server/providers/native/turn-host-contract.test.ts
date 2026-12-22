@@ -1,18 +1,15 @@
 /**
  * CONTRACT of the turn host's pool protocol (card 735db2e7).
  *
- * The same file runs against both hosts. By default the host is the Bun one;
- * set `TOPICS_TURN_HOST_CMD` (a JSON array, e.g.
- * `["native/turn-host/target/release/turn-host","--pool"]`, after `cargo build
- * --release` there) to run it against the Rust one, as CI does too. The cases
- * only the Rust host answers are skipped on Bun. A case that needs no network
- * runs with no credential in an empty HOME, so the host answers `error` then
- * `end`.
+ * Runs on the release build of `native/turn-host` (`cargo build --release`
+ * there, or `scripts/ensure-turn-host.sh`); `TOPICS_TURN_HOST_CMD` (a JSON
+ * array) names another binary. A case that needs no network runs with no
+ * credential in an empty HOME, so the host answers `error` then `end`.
  *
  * @covers CCLI-04
  */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
-import { events, ON_BUN_HOST, startHost, startSingle } from "./turn-host-harness";
+import { events, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
@@ -84,13 +81,11 @@ describe("turn host pool protocol", () => {
     h.send("x\t{not json");
     h.send(`t1\t${spec("topic:contract03")}`);
     await h.until(() => h.of("t1").includes("\x01exit 0"));
-    // The Bun host leaves that turn silent; the Rust one closes it (next test).
-    if (ON_BUN_HOST) expect(h.of("x")).toEqual([]);
     h.close();
     expect(await h.child.exited).toBe(0);
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("a spec that cannot be read still ends its turn: error, end with no history, exit; the host goes on", async () => {
+  test("a spec that cannot be read still ends its turn: error, end with no history, exit; the host goes on", async () => {
     const h = startHost();
     h.send("x\t{not json");
     await h.until(() => h.of("x").includes("\x01exit 0"));
@@ -146,7 +141,7 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
 
   const textOf = (ev: Array<Record<string, unknown>>) => ev.filter((e) => e.e === "text").map((e) => e.d as string).join("");
 
-  test.skipIf(ON_BUN_HOST)("a crash inside one turn ends that turn alone, with error, end and exit: the others in the process go on, and new ones start", async () => {
+  test("a crash inside one turn ends that turn alone, with error, end and exit: the others in the process go on, and new ones start", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`other\t${liveSpec("topic:crash-other", "steady")}`);
     await h.until(() => h.of("other").some((l) => l.includes('"e":"text"')));
@@ -1104,7 +1099,7 @@ describe("turn host pool protocol, refusals and stops", () => {
     });
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("a Stop in the middle of an answer keeps the prose of the finished rounds in the outcome and every piece already said on the journal", async () => {
+  test("a Stop in the middle of an answer keeps the prose of the finished rounds in the outcome and every piece already said on the journal", async () => {
     const h = start("said-cut");
     const said = () => events(h.of("t1")).filter((e) => e.e === "text").map((e) => String(e.d)).join("");
     await h.until(() => said().length > "First. ".length);
@@ -1121,9 +1116,8 @@ describe("turn host pool protocol, refusals and stops", () => {
 /**
  * THE HOST'S LOG. The server files a line that starts with `[native] ` in its
  * own log, where `scripts/token-audit.ts` counts rounds and compactions, and
- * anything else in the error log. Read from a host that serves one turn: with
- * `--pool` the Bun one loses every line (its `console.error` calls itself), so
- * there only the Rust one is asked.
+ * anything else in the error log. Read from a pool and from a host that serves
+ * one turn.
  *
  * @covers CCLI-04
  */
@@ -1152,7 +1146,7 @@ describe("turn host pool protocol, the lines it logs", () => {
     return { out: h.logged.out.map(plain), err: h.logged.err.map(plain) };
   };
 
-  test.each(ON_BUN_HOST ? [false] : [false, true])("a line per round with its usage, one per refused request, one per hook run (pool: %p)", async (pool) => {
+  test.each([false, true])("a line per round with its usage, one per refused request, one per hook run (pool: %p)", async (pool) => {
     const { out, err } = await run(pool, "log-turn", {}, (home) => {
       mkdirSync(join(home, ".topics"), { recursive: true });
       writeFileSync(join(home, ".topics", "hooks.json"), JSON.stringify([{ event: "pre-tool", cmd: "exit 0", tool: "bash" }, { event: "post-tool", cmd: "echo broken >&2; exit 4" }]));
@@ -1171,7 +1165,7 @@ describe("turn host pool protocol, the lines it logs", () => {
     ]);
   }, 40_000);
 
-  test.each(ON_BUN_HOST ? [false] : [false, true])("a compaction is in the server's log, not in the error one, and the round after it says so (pool: %p)", async (pool) => {
+  test.each([false, true])("a compaction is in the server's log, not in the error one, and the round after it says so (pool: %p)", async (pool) => {
     const { out } = await run(pool, "log-compact", { history: fullHistory("log-compact") });
     expect(out.some((l) => /^\[native\] prompt troppo lungo \(300000 > 200000\): at=T session_key=topic:log-compact pre_tokens=\d+ post_tokens=\d+, /.test(l))).toBe(true);
     expect(out.filter((l) => l.startsWith("[native] round:")).map((l) => l.split(" ").at(-1))).toEqual(["compacted=yes"]);
@@ -1814,7 +1808,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     const ev = await finishTurn(h);
     const r = resultsOf(ev);
     expect(r.map((x) => x.err)).toEqual([undefined, undefined, undefined]);
-    // Written as UTF-8, half a pair is the replacement character on both hosts.
+    // Written as UTF-8, half a pair is the replacement character.
     expect(readFileSync(join(ws, "half.txt"), "utf8")).toBe("half \ufffd end \u{1f600}");
     expect(String(r[1]!.r)).toStartWith("answer cut ");
     expect(ev.filter((e) => e.e === "steered").length).toBe(1);
@@ -1990,8 +1984,7 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
   }, 40_000);
 
-  // The Bun pool host loses the lines it logs (see the log block): only the Rust one is asked.
-  test.skipIf(ON_BUN_HOST)("a broken entry of hooks.json is dropped with a line that names it, once, and the good ones still run", async () => {
+  test("a broken entry of hooks.json is dropped with a line that names it, once, and the good ones still run", async () => {
     const h = startHost({
       fakeApi: fake,
       prepare: (home) => {
@@ -2479,7 +2472,7 @@ describe("turn host pool protocol, Topics tools", () => {
     expect(["image/png", "image/jpeg"]).toContain(content[1]!.source!.media_type);
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("ask_user_question announces its form before the call runs, with the model's input, so the panel is on screen while the call waits", async () => {
+  test("ask_user_question announces its form before the call runs, with the model's input, so the panel is on screen while the call waits", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${topicsSpec("tt-ask")}`);
     // The call itself waits for the person, so the form has to be announced while it waits.
@@ -2509,7 +2502,7 @@ describe("turn host pool protocol, Topics tools", () => {
   });
   const askSpec = (baseUrl: string) => waitingSpec(baseUrl, "tt-ask");
 
-  test.skipIf(ON_BUN_HOST)("a question survives the server restarting under it: asked again once the server is back, however long it had already waited", async () => {
+  test("a question survives the server restarting under it: asked again once the server is back, however long it had already waited", async () => {
     const calls: unknown[] = [];
     let server = holdingServer(0, calls, null);
     const port = server.port!;
@@ -2535,7 +2528,7 @@ describe("turn host pool protocol, Topics tools", () => {
   }, 40_000);
 
   for (const [name, scen] of [["send_mail", "tt-mail"], ["google_call", "tt-google"], ["update_task", "tt-deliver"]] as const) {
-    test.skipIf(ON_BUN_HOST)(`${name} waiting on the server survives its restart: the same call, under the same key, is made again`, async () => {
+    test(`${name} waiting on the server survives its restart: the same call, under the same key, is made again`, async () => {
       const calls: Array<{ callId?: string }> = [];
       let server = holdingServer(0, calls, null);
       const h = startHost({ fakeApi: fake });
@@ -2559,7 +2552,7 @@ describe("turn host pool protocol, Topics tools", () => {
     }, 40_000);
   }
 
-  test.skipIf(ON_BUN_HOST)("two identical mails in one round are two calls with two keys", async () => {
+  test("two identical mails in one round are two calls with two keys", async () => {
     const calls: Array<{ callId?: string }> = [];
     const server = holdingServer(0, calls, "sent");
     const h = startHost({ fakeApi: fake });
@@ -2568,7 +2561,7 @@ describe("turn host pool protocol, Topics tools", () => {
     expect(new Set(calls.map((c) => c.callId)).size).toBe(2);
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("an update_task that delivers nothing is not made again when the server dies under it: the outcome is unknown", async () => {
+  test("an update_task that delivers nothing is not made again when the server dies under it: the outcome is unknown", async () => {
     const calls: unknown[] = [];
     const server = holdingServer(0, calls, null);
     const h = startHost({ fakeApi: fake });
@@ -2585,7 +2578,7 @@ describe("turn host pool protocol, Topics tools", () => {
     }
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("a Stop on a question whose answer has started to arrive still ends the turn", async () => {
+  test("a Stop on a question whose answer has started to arrive still ends the turn", async () => {
     const calls: unknown[] = [];
     const server = holdingServer(0, calls, null);
     const h = startHost({ fakeApi: fake });
@@ -2879,7 +2872,6 @@ describe("turn host pool protocol, MCP and Topics schemas deferred behind tool_s
     expect(sent.at(-1)).toEqual(["mcp__srv__echo", true, null]);
     const results = resultsOf(ev);
     expect(results.slice(0, 2).map((r) => r.r)).toEqual(["Loaded 1 tool(s): get_goal", "Loaded 1 tool(s): close_goal"]);
-    // The stub's words differ by host (the handler runs in the Bun one); that it ran is the point.
     expect(results.map((r) => r.err)).toEqual([undefined, undefined, undefined]);
     // What the keep-alive will send from `end` is the prefix the last request sent.
     const end = ev.at(-1)! as { warm: { tools: unknown[] }; history: unknown[] };
@@ -3069,7 +3061,7 @@ describe("turn host, one turn per process (a broker with no pool)", () => {
     expect(h.journal().at(-2)!.e).toBe("done");
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("a spec that cannot be read is an error and an end on the journal, and exit 1", async () => {
+  test("a spec that cannot be read is an error and an end on the journal, and exit 1", async () => {
     const h = startSingle();
     h.send("{not json");
     expect(await h.child.exited).toBe(1);

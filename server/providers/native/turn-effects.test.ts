@@ -5,39 +5,14 @@
  * @covers CCLI-04
  */
 import { describe, test, expect, afterEach } from "bun:test";
-import { journalHostEffects, applyTurnEffects, type HostControl } from "./turn-effects";
-import type { JournalEvent } from "./turn-journal";
+import { applyTurnEffects, type HostControl } from "./turn-effects";
 import { clearPlanUsage, clearProviderHold, holdForApiDown, planUsage, providerHold, recordPlanUsage, setProviderHold } from "../../lib/provider-hold";
 import { _resetNativeCommands, listNativeCommands, nativeCommandByPid } from "../../lib/native-command-registry";
-import { executeTool, watchNativeCommands } from "./tools";
 
 afterEach(() => {
   clearProviderHold();
   clearPlanUsage();
   _resetNativeCommands();
-});
-
-describe("host side", () => {
-  test("a hold, a plan reading and a command are journaled", () => {
-    const out: JournalEvent[] = [];
-    const off = journalHostEffects((ev) => out.push(ev));
-    const until = Date.now() + 60_000;
-    setProviderHold({ untilMs: until, window: "five_hour", reason: "spent" });
-    recordPlanUsage({ fiveHour: { utilization: 100, resetsAtMs: until }, sevenDay: null });
-    off();
-    expect(out.map((e) => e.e)).toEqual(["hold", "plan_usage"]);
-    expect((out[0] as Extract<JournalEvent, { e: "hold" }>).hold?.untilMs).toBe(until);
-  });
-
-  test("the server's hold seeds the host, and its lift is journaled", () => {
-    const out: JournalEvent[] = [];
-    const until = Date.now() + 60_000;
-    const off = journalHostEffects((ev) => out.push(ev), { untilMs: until, window: "api-down", reason: "down", sinceMs: Date.now() });
-    expect(providerHold()?.window).toBe("api-down");
-    clearProviderHold();
-    off();
-    expect(out.at(-1)).toMatchObject({ e: "hold", hold: null, lifted: { window: "api-down", untilMs: until } });
-  });
 });
 
 describe("server side", () => {
@@ -111,12 +86,3 @@ describe("server side", () => {
     expect(listNativeCommands()).toEqual([]);
   });
 });
-
-test("a native command tells the watcher when it starts and ends", async () => {
-  const seen: string[] = [];
-  const off = watchNativeCommands({ started: (c) => seen.push(`start:${c.command}`), ended: () => seen.push("end") });
-  try {
-    await executeTool("bash", { command: "echo ciao" }, { workspace: process.cwd(), sessionKey: "topic:fx6" });
-  } finally { off(); }
-  expect(seen).toEqual(["start:echo ciao", "end"]);
-}, 30_000);

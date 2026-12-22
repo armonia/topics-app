@@ -12,9 +12,6 @@
 //! (`guards.rs`) and the tools: files (`tools.rs`), `bash` (`bash.rs`, with the line of heavy commands in `heavy.rs`), `grep`
 //! and `glob` (`search.rs`), `web_fetch` (`web.rs`), and through the server the
 //! MCP and Topics tools and `skill` (`mcp.rs`).
-//!
-//! The Bun host (`turn-host.ts`) runs the turns this one is not given:
-//! `hostChoice` in `detached-turn.ts` decides.
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};

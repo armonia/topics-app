@@ -9,7 +9,7 @@
  * it, and no later row carried it.
  *
  * Real pieces: the AI broker daemon (isolated socket and store), the real
- * `turn-host.ts`, two `NativeProvider`s (the server that left the turn and the
+ * turn host (the Rust binary), two `NativeProvider`s (the server that left the turn and the
  * one after), the real `POST /api/chat` and the real `GET /api/history` the
  * client reads. Only the model is fake.
  *

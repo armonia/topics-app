@@ -1,10 +1,8 @@
 //! Rust turn host (card 735db2e7). With `--pool` it speaks the broker's pool
 //! protocol (`server/ai-bridge-pool.mjs`, `detached-turn.ts`): tagged
 //! stdin/stdout lines, `\x01kill`, `\x01exit <code>`, the journal. Without it,
-//! one turn per process (a broker with no pool). It runs next to the Bun host
-//! (`turn-host.ts`), under the same contract (`turn-host-contract.test.ts`):
-//! `hostChoice` in `detached-turn.ts` sends it the turns whose tools it runs, and
-//! the Bun host the others. What the loop does not port is listed in `turn.rs`.
+//! one turn per process (a broker with no pool). Every native turn of the server
+//! runs here (`turn-host-binary.ts`); its contract is `turn-host-contract.test.ts`.
 
 mod auth;
 mod bash;
@@ -106,7 +104,7 @@ fn control_of(msg: &Value) -> Option<Control> {
 /// One turn in a process of its own, as a broker with no pool starts it: the
 /// spec is the first stdin line, controls follow, the journal goes out
 /// untagged, and the process exits when the turn is over. Stdin closing after
-/// the spec leaves the turn running, as in the Bun host.
+/// the spec leaves the turn running.
 async fn run_single() -> ! {
     let print = |payload: &str| {
         let mut out = std::io::stdout().lock();

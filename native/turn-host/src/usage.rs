@@ -3,11 +3,11 @@
 //! says the same words for a per-minute limit and for a window spent for
 //! hours; the usage endpoint tells them apart.
 //!
-//! The hold is the process's, as in the Bun host: a pooled host serves several
+//! The hold is the process's: a pooled host serves several
 //! turns and each spawn brings the server's view of it. Every change is a
 //! journal event the server applies (`turn-effects.ts`), written at once on the
-//! journal of every turn the process serves (`listen`), as `journalHostEffects`
-//! does: a turn busy in a long command, or already over, delays no one.
+//! journal of every turn the process serves (`listen`):
+//! a turn busy in a long command, or already over, delays no one.
 
 use crate::turn::now_ms;
 use serde_json::{json, Value};
