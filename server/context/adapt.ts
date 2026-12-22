@@ -231,6 +231,7 @@ function withoutProjectListing(block: SystemBlock): SystemBlock {
   return block.adapterHints?.projectListing ? { ...block, adapterHints: undefined } : block;
 }
 
+/**
  * The native runtime's split: documents that two chats on the same project
  * share go to the system prompt, where the API caches them as a prefix. In the
  * first user message each new chat paid to write them again.
