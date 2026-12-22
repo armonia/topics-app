@@ -12,7 +12,7 @@
  * export well under the resize threshold but multi-megabyte as PNG could
  * still blow the request body into a 413. This is the seam every image now
  * passes through exactly once, right before it becomes an `image` content
- * block (`agent-loop.ts`'s `toolResultContent`).
+ * block (`round-blocks.ts`'s `toolResultContent`).
  *
  * THE FORMAT COMES FROM THE BYTES, never from a name or an extension: see
  * `image-shape.ts`. A file called `v47.png` that is really a JPEG is
