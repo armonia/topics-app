@@ -1080,7 +1080,9 @@ export function browserInstructionContent(): string {
 - A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied under ~/.topics/media.
 - After starting a dev server: open_browser_pane({ url: "http://localhost:3000" })
 - To show a webpage: open_browser_pane({ url: "https://example.com" })
-The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.`;
+The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.
+
+When you hand the person a shell command to run, put it alone in a code block labelled \`bash\`: Topics draws a Run button only on a labelled shell block (\`bash\`, \`sh\`, \`zsh\`, \`shell\`), so they click instead of copying it into a terminal. Never leave such a block without a label.`;
 }
 
 export function projectMarkersContent(): string {
