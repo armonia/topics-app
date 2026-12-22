@@ -52,6 +52,8 @@ export interface SenseInput {
   description: string;
   /** The thread as `author: text` lines, oldest first. */
   thread: string;
+  /** The body of the delivery's pull request; empty is "read and empty", absent is "not read". */
+  prBody?: string | null;
   /** What the agent asked a person, when it did. */
   humanAsk: string;
   diff: string;
@@ -60,6 +62,8 @@ export interface SenseInput {
   /** What this call is asked beyond the plain judgement (covered classes, chunks, a technical question). */
   options?: SenseOptions;
 }
+
+const MAX_PR_BODY_CHARS = 8_000;
 
 /** A fresh, unguessable token for one pass: the diff and the thread cannot contain what did not exist when they were written. */
 export function newSenseNonce(): string {
@@ -84,6 +88,19 @@ export function splitDiff(diff: string, max: number = MAX_DIFF_CHARS): string[] 
   }
   if (cur) chunks.push(cur);
   return chunks.length > 0 ? chunks : [diff];
+}
+
+/** One line per request of the card, so that a request cannot hide inside an overall judgement. */
+function requestLines(input: SenseInput): string[] {
+  if (input.options?.mustAnswer) return [];
+  const out = [
+    'Niente giudizio d\'insieme: elenca ogni richiesta esplicita della card. In "note" (ok) o in "why" (reject, person) metti UNA riga per richiesta, separate da \\n: "fatta|non fatta|scartata: <richiesta> (prova: file, test o frase del thread)". Un\'alternativa ammessa dalla card ("oppure") conta come "fatta". Con una richiesta "non fatta" il verdetto è reject. Nel reject la prima riga di "why" dice cosa correggere, poi segue l\'elenco.',
+    'Se la card chiede di motivare una scelta ("decidere e scriverlo") e il motivo non è né nella consegna, né nella PR (PR-BODY), né nel thread, fai reject.',
+    'Se il diff introduce uno stato di attesa o di blocco visibile alla persona, chiediti quale test prova l\'USCITA da quello stato (l\'attesa finisce, il blocco si scioglie) e nominalo nell\'elenco; se manca, fai reject.',
+  ];
+  if (typeof input.prBody !== "string") out.push("La descrizione della PR non è stata letta: un motivo che potrebbe stare solo lì segnalo \"non verificabile\" nell'elenco, senza reject.");
+  if (input.options?.chunk && input.options.chunk.of > 1) out.push('Ciò che non trovi in questo pezzo del diff è "non visto qui" nell\'elenco, non "non fatta", e non è motivo di reject.');
+  return out;
 }
 
 /** The extra lines a call's options add to the prompt. */
@@ -115,12 +132,14 @@ ${name}-${input.nonce}>>>`;
     "Un test verde non basta: i test possono essere scritti sulla stessa idea sbagliata. Controlla che l'effetto sia quello voluto dallo scopo della card, non solo che il codice giri.",
     `Se il diff è una cura che legge dati di un altro modulo, controlla questa regola e in caso contrario fai reject: ${REAL_DATA_RULE}`,
     "Se il diff sostituisce o traduce testi visibili (etichette, messaggi, titoli), nel reject elenca OGNI stringa vecchia sostituita e ordina a chi consegna di cercarle con `git grep -n \"<stringa>\" tests/e2e` e di aggiornare TUTTI i test trovati nello stesso giro: un solo test nominato costa un giro di CI per ciascuno che manca.",
-    'Esiti: {"nonce":"...","verdict":"ok","note":"una riga"} se fa ciò che chiede e non contraddice nulla; {"nonce":"...","verdict":"reject","why":"cosa è sbagliato, con file e correzione concreta"} se difetta o contraddice;',
+    'Esiti: {"nonce":"...","verdict":"ok","note":"elenco delle richieste"} se fa ciò che chiede e non contraddice nulla; {"nonce":"...","verdict":"reject","why":"cosa è sbagliato, con file e correzione concreta, poi l\'elenco"} se difetta o contraddice;',
     '{"nonce":"...","verdict":"answer","text":"la risposta tecnica"} se chi consegna ha fatto una domanda tecnica che un ingegnere sa decidere; {"nonce":"...","verdict":"person","why":"...","class":"visual|money|public|people|irreversible|decision|ci"} solo per spesa, cose pubbliche, irreversibili, dati di persone vere, UI da guardare, e dì sempre di quale classe si tratta.',
+    ...requestLines(input),
     ...optionLines(input.options),
     "",
     fence("CARD", `${input.title}
 ${input.description}`),
+    typeof input.prBody === "string" ? fence("PR-BODY", clipHead(input.prBody.replace(/<!--[\s\S]*?-->/g, "").trim(), MAX_PR_BODY_CHARS)) : "",
     input.humanAsk ? fence("AGENT-ASK", input.humanAsk) : "",
     fence("THREAD", clipTail(input.thread, MAX_THREAD_CHARS)),
     fence("DIFF", clipHead(input.diff, MAX_DIFF_CHARS)),
@@ -176,6 +195,16 @@ export async function deliveryDiff(repoPath: string, commit: string): Promise<st
   if (base.code !== 0) return null;
   const diff = await runGit(repoPath, ["diff", `${base.stdout.trim()}..${commit}`], { timeoutMs: SPAWN_TIMEOUT.long });
   return diff.code === 0 ? diff.stdout : null;
+}
+
+/** The body of the branch's pull request. `null` = it could not be read (no PR, no `gh`, no answer). */
+export async function deliveryPrBody(repoPath: string, branch: string): Promise<string | null> {
+  const run = await runBounded(["gh", "pr", "view", branch, "--json", "body"], { cwd: repoPath, timeoutMs: SPAWN_TIMEOUT.write, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+  if (run.spawnFailed || run.timedOut || run.exitCode !== 0) return null;
+  try {
+    const { body } = JSON.parse(run.stdout) as { body?: unknown };
+    return typeof body === "string" ? body : null;
+  } catch { return null; }
 }
 
 /** Brings origin/main up to date: a claim is checked against the remote as it is now, not as this machine last saw it. */
