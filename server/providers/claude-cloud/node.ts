@@ -18,6 +18,7 @@ import { decideCloudPermission } from "./permission-policy";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
 import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
+import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
 
 /**
  * The Mac bridge as the cloud node sees it (`services/mac-bridge.ts`): present only while it is on.
@@ -45,14 +46,14 @@ export function isCloudBaseUrl(baseUrl: string | null | undefined): boolean {
 }
 
 const MODEL_ALIASES: Record<string, string> = {
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
-  haiku: "claude-haiku-5-5",
+  opus: CLAUDE_NEWEST.opus,
+  sonnet: CLAUDE_NEWEST.sonnet,
+  haiku: CLAUDE_NEWEST.haiku,
 };
 /** Quality first: without an explicit Claude model on the card, Opus. */
-export const CLOUD_DEFAULT_MODEL = "claude-opus-5-5";
+export const CLOUD_DEFAULT_MODEL: string = CLAUDE_NEWEST.opus;
 
-/** «claude-code:sonnet», «sonnet», «claude-sonnet-5-5» → full id; a non-Claude model → default. */
+/** «claude-code:sonnet», «sonnet», «claude-sonnet-5-6» → full id; a non-Claude model → default. */
 export function cloudModelFor(selection: string | null | undefined): string {
   const raw = (selection ?? "").split(":").at(-1)!.trim().toLowerCase();
   if (MODEL_ALIASES[raw]) return MODEL_ALIASES[raw];
