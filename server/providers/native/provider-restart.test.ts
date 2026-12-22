@@ -281,6 +281,9 @@ describe("a turn whose host does not start", () => {
       expect(errors).toHaveLength(1);
       expect(errors[0]).toContain("The turn could not start");
       expect(errors[0]).toContain("connect ECONNREFUSED");
+      // A stuck broker outlives the server: ending it is what helps, a server restart is not.
+      expect(errors[0]).toContain("ai-bridge");
+      expect(errors[0]).toContain("Restarting the server does not replace it");
       expect(fake.requests.filter((q) => q.scen === "broker-away")).toHaveLength(0);
     } finally {
       client.ensureConnected = orig;
