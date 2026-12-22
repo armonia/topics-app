@@ -139,3 +139,40 @@ test("the paired phone reads the request and approves that key", async ({ page }
   await expect.poll(() => approved).toEqual([{ fingerprint: "0123456789abcdef" }]);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
+
+test("closed while it prepares the key and opened again: the late answer starts nothing", async ({ page }) => {
+  await page.clock.install();
+  const posts = await macWithKey(page, { enrolled: false, fingerprint: null });
+  await start(page);
+  await refusedAction(page);
+  // From here the question about the key is held, one release per attempt.
+  const held: Array<() => void> = [];
+  await page.route("**/api/person-key", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await new Promise<void>((go) => held.push(go));
+    await route.fulfill({ json: { enrolled: false, fingerprint: null, codeChannel: false } });
+  });
+  const dialog = page.getByTestId("person-key-dialog");
+  await page.getByTestId("person-key-action").click();
+  await expect(dialog).toHaveAttribute("data-step", "working");
+  await expect.poll(() => held.length).toBe(1);
+  await page.getByTestId("person-key-close").click();
+  await expect(dialog).toHaveCount(0);
+  held[0]!();
+  await page.clock.fastForward(20_000);
+  await expect(anything(page)).toHaveCount(0);
+  expect(posts, "closed: the phone is not called").toHaveLength(0);
+
+  // Ten minutes later the offer is back, and a second attempt runs clean of the first.
+  await page.clock.fastForward(10 * 60_000);
+  const refused = refusedAction(page);
+  await expect.poll(() => held.length).toBeGreaterThan(1);
+  held.slice(1).forEach((go) => go());
+  expect(await refused).toBe(403);
+  const before = held.length;
+  await page.getByTestId("person-key-action").click();
+  await expect.poll(() => held.length).toBeGreaterThan(before);
+  held.slice(before).forEach((go) => go());
+  await expect(dialog).toHaveAttribute("data-step", "phone");
+  expect(posts).toHaveLength(1);
+});
