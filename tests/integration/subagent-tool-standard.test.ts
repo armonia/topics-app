@@ -14,7 +14,10 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir,
 import { startFakeClaudeBridge, type FakeBridge, type FakeChild } from "./helpers/fake-claude-bridge";
 import type { SubAgentExitInfo } from "../../server/routes/subagent-exit";
 import type { AppContext, Topic } from "../../server/types";
-import { PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
+import { newestClaudeId } from "../../server/providers/native/model-catalog";
+
+/** The plain sub-agent default the server resolves: the newest Sonnet served (the floor, offline). */
+const PLAIN_SUBAGENT_MODEL = newestClaudeId("sonnet");
 
 const ROOT = testTmpDir("subagent-std");
 const SOCKET_PATH = `${ROOT}/b.sock`;

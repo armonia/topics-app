@@ -1480,7 +1480,11 @@ pub(crate) fn public_dir_signature(dir: &std::path::Path) -> (u128, u64) {
     };
     let (mut newest, mut count) = (0u128, 0u64);
     for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else { continue };
+        // Not `entry.metadata()`: on Windows that is the copy in the parent's listing, which
+        // NTFS refreshes late for a subdirectory's mtime. This asks the entry itself.
+        let Ok(meta) = std::fs::metadata(entry.path()) else {
+            continue;
+        };
         count += 1;
         if let Ok(dur) = meta.modified().map(|m| m.duration_since(std::time::UNIX_EPOCH)) {
             if let Ok(dur) = dur {
@@ -3221,24 +3225,29 @@ mod public_dir_signature_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Sets the mtime of a file or directory, so the test never waits on the clock.
+    fn set_mtime(path: &std::path::Path, time: std::time::SystemTime) {
+        let mut options = std::fs::OpenOptions::new();
+        // Windows opens a directory only with FILE_FLAG_BACKUP_SEMANTICS; Unix only read-only.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(options.write(true), 0x0200_0000);
+        #[cfg(not(windows))]
+        options.read(true);
+        options.open(path).unwrap().set_modified(time).unwrap();
+    }
+
     /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
     #[test]
     fn new_asset_changes_the_signature() {
         let dir = scratch("new-asset");
+        // Both top-level entries are backdated and their number stays the same, so only
+        // the mtime of `assets/` itself can move the signature.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        set_mtime(&dir.join("index.html"), old);
+        set_mtime(&dir.join("assets"), old);
         let before = public_dir_signature(&dir);
-        std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(dir.join("assets").join("chunk-1.js"), "x").unwrap();
-        // On Windows (NTFS) a directory's mtime is updated lazily, not at write
-        // time: poll until the watcher would see it instead of reading it once.
-        let mut changed = false;
-        for _ in 0..100 {
-            if before != public_dir_signature(&dir) {
-                changed = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        assert!(changed, "signature did not change within 5s of a new asset");
+        assert_ne!(before, public_dir_signature(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

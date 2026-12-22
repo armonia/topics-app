@@ -630,11 +630,11 @@
 
     "server/routes/tasks.ts": 1637,
 
-    "server/routes/terminal.ts": 1216,
+    "server/routes/terminal.ts": 1340,
 
     "server/routes/topics.control.test.ts": 869,
 
-    "server/routes/topics.ts": 1380,
+    "server/routes/topics.ts": 1506,
 
 
     "server/services/ci-evidence.test.ts": 967,
@@ -781,6 +781,14 @@
   },
 
   "exceptions": {
+    "server/routes/topics.ts": {
+      "why": "2026-12-22: cresciuto su main con la #4990, ratchet riallineato a mano; la potatura è debito separato (card fb805b4e).",
+      "expires": "2026-12-31"
+    },
+    "server/routes/terminal.ts": {
+      "why": "2026-12-22: cresciuto su main con la #4990, ratchet riallineato a mano; la potatura è debito separato (card fb805b4e).",
+      "expires": "2026-12-31"
+    },
     "server/routes/chat.ts": {
       "why": "2026-12-21: cresciuto su main fuori da questa PR, ratchet riallineato a mano; la potatura è debito separato (card fb805b4e).",
       "expires": "2026-12-31"

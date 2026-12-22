@@ -62,6 +62,7 @@ import { isWokenTurnLine, bufferWoken, drainWoken, unattendedLineFate, type Wake
 import { resolveWakeSource } from "./claude/wake-source";
 import { attentionBackgroundOf, type AttentionBackground, backgroundWorkKey, closedWork, type ClosedWork, describeBackgroundWork, hasArmedCron, hasLiveTasks, hasTaskWork, isWakeQueued, newBackgroundWork, noteBackgroundLine, wakeQueuedUntil, type BackgroundWorkDetail } from "./claude/background-work";
 import { observePlanUsage } from "./native/usage-window";
+import { cachedLiveModels, declaredWindows, liveModelIds } from "./native/model-catalog";
 import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "./claude/subscription";
 import { noteApiHealth, silentTurnEnd } from "./claude/api-outage";
 import { readFastMode, fastModeCommand, fastModeMultiplier, sameFastMode, type FastModeInfo, type FastModeStatus } from "./fast-mode";
@@ -81,7 +82,7 @@ import { armTurnDeadline, type TurnDeadline } from "../lib/turn-deadline";
 import { cancelled, classifyResultEvent, type StopCause, type TurnEndInfo } from "./stop-reason";
 import { warnThrottled } from "../lib/warn-throttled";
 import { clearSessionCliPid, setSessionCliPid } from "./session-pids";
-import { claudeModelGenerations, defaultChatModel, discoverClaudeModels } from "./claude-models";
+import { cachedClaudeModels, claudeModelGenerations, defaultChatModel, discoverClaudeModels, newestOfFamily } from "./claude-models";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { lastMainAssistant, mainAssistantForText } from "../lib/chat-fork";
 import { consumeFork } from "../lib/chat-fork-store";
@@ -1396,7 +1397,9 @@ export class ClaudeCodeProvider implements AIProvider {
     // hand-typed one silently capped every session at 200k because it had no
     // entry for the 1M variants (`claude-opus-5[1m]`). Cached per CLI version;
     // falls back to a static shortlist if the scan finds nothing.
-    const all = await discoverClaudeModels(resolveCliPath());
+    // Unioned with the live `/v1/models` ids the binary's bytes contain: a scan
+    // that misses a glued literal no longer hides a model the CLI can run.
+    const all = await discoverClaudeModels(resolveCliPath(), await liveModelIds());
     // Surface the configured model first so it leads the picker's list. Qual è
     // il default NON si deduce più da qui: lo dichiara `defaultModel()`, perché
     // `models[0]` è l'id nudo mentre lo spawn parte sul suo gemello `[1m]`. Si
@@ -1406,6 +1409,11 @@ export class ClaudeCodeProvider implements AIProvider {
     if (!preferred) return all;
     const rest = all.filter((m) => m !== preferred);
     return [preferred, ...rest];
+  }
+
+  /** The windows `/v1/models` declares for the CLI's catalog: they beat the table. */
+  contextWindows(): Record<string, number> {
+    return declaredWindows(cachedClaudeModels() ?? [], cachedLiveModels());
   }
 
   /** Lo stesso id che userebbe uno spawn adesso — e «adesso» va preso alla
@@ -1422,7 +1430,8 @@ export class ClaudeCodeProvider implements AIProvider {
    * default. NOT `defaultModel()`, which is the chat's.
    */
   completionModel(options?: CompletionOptions): string {
-    return options?.model ?? this.config.model ?? DEFAULT_ONESHOT_MODEL;
+    // The newest Sonnet the installed CLI names, so a release needs no edit here; the constant before the first scan.
+    return options?.model ?? this.config.model ?? newestOfFamily("sonnet", cachedClaudeModels() ?? []) ?? DEFAULT_ONESHOT_MODEL;
   }
 
   /**

@@ -26,7 +26,7 @@ import type { FallbackMove } from "./task-dispatcher-fallback-wiring";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { BOARD_HOLD_KEY, claudeEarlyStop, isProviderHeld, holdUntilLabel, planUsage, providerHold } from "../lib/provider-hold";
 import { isFreeModelId } from "../../shared/free-models";
-import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 export const FALLBACK_MIN_WAIT_MS = 6 * 3_600_000;
 export const RESERVE_REMAINING_PCT = 30;
@@ -40,11 +40,11 @@ export const RESERVE_PRIORITY = 4;
 type Engine = "claude" | "codex" | "jcode";
 const DEFAULT_ORDER: readonly Engine[] = ["claude", "codex", "jcode"];
 const isEngine = (e: string): e is Engine => e === "claude" || e === "codex" || e === "jcode";
-const ENGINE_MODEL: Record<Engine, { model: string; label: string }> = {
-  claude: { model: CLAUDE_NEWEST.sonnet, label: "Claude Sonnet" },
-  codex: { model: "codex", label: "Codex" },
-  jcode: { model: "jcode", label: "jcode" },
-};
+/** The model a card moves to on each engine. Claude: the newest Sonnet served, read when the card moves (`CLAUDE_NEWEST` as the floor). */
+function engineModel(engine: Engine): { model: string; label: string } {
+  if (engine === "claude") return { model: newestClaudeId("sonnet"), label: "Claude Sonnet" };
+  return engine === "codex" ? { model: "codex", label: "Codex" } : { model: "jcode", label: "jcode" };
+}
 const ENGINE_LABEL: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
 /** What a wait looks like to this module (a subset of `taskPlanWait`'s answer). */
@@ -102,7 +102,7 @@ export function createFallback(ctx: DispatcherCtx) {
     if (isProviderHeld("jcode", clock())) return false;
     try {
       if (!deps.engineModelIsFree || deps.engineModelIsFree("jcode")) return false;
-      deps.resolveTaskProvider?.(ENGINE_MODEL.jcode.model, false);
+      deps.resolveTaskProvider?.(engineModel("jcode").model, false);
       return !!deps.resolveTaskProvider;
     } catch { return false; }
   }
@@ -150,7 +150,7 @@ export function createFallback(ctx: DispatcherCtx) {
         reservedWake = planUsage(clock())?.sevenDay?.resetsAtMs ?? wait.untilMs;
         continue;
       }
-      const target = ENGINE_MODEL[engine];
+      const target = engineModel(engine);
       const original = task.model ?? null;
       const effort = task.modelEffort;
       const session = !!task.assignedTopicId;
@@ -176,6 +176,10 @@ export function createFallback(ctx: DispatcherCtx) {
 
   /** Cards that moved and whose engine is back, still not started: back to their model. */
   function giveBack(todos: Task[]): void {
+    // The rows are the truth: the successor follow (`model-follow.ts`) rewrites
+    // both ends when a release moves the card, and a stale copy here would read
+    // the moved card as "changed by hand" and forget the way back.
+    try { for (const [id, m] of deps.fallbackMoves?.list() ?? []) moved.set(id, m); } catch { /* memory keeps what it had */ }
     for (const task of todos) {
       const entry = moved.get(task.id);
       if (!entry) continue;
