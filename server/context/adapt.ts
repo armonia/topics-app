@@ -16,7 +16,7 @@
 
 import type { ChatMessage } from "../providers/types";
 import type { ContextEnvelope, ProviderPayload, SystemBlock } from "./envelope";
-import { hashSlot } from "./inline-sent-state";
+import { hashSlot, SHARED_SLOTS } from "./inline-sent-state";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Slot taxonomy
@@ -275,12 +275,15 @@ export function adaptEnvelope(envelope: ContextEnvelope, opts?: AdaptOptions): P
       // changed document there would drop the whole cached history. A change
       // travels inline instead, like any other slot.
       const pinned = opts?.pinnedContext;
-      const stableContext = pinned ?? split.shared.map((s) => s.content).join("\n\n---\n\n");
-      const shared = new Set(split.shared.map((s) => s.slot));
+      // A lean turn brings none of those documents: absent is not withdrawn,
+      // and nothing gets pinned from it.
+      const lean = envelope.lean === true;
       const payload = adaptInlineSystem(envelope, slots, opts?.alreadySent, opts?.isSlashCommand, {
-        slots: shared,
         inSystem: pinned === undefined,
+        absent: lean,
       });
+      if (lean && pinned === undefined) return payload;
+      const stableContext = pinned ?? split.shared.map((s) => s.content).join("\n\n---\n\n");
       return {
         ...payload,
         stableContext,
@@ -333,8 +336,8 @@ function adaptInlineSystem(
   slots: SystemSlot[],
   alreadySent: ReadonlyMap<string, string> | undefined,
   isSlashCommand: ((name: string) => boolean) | undefined,
-  /** Native only: the slots whose copy may live in the system prompt, and whether this turn puts it there. */
-  shared?: { slots: ReadonlySet<SystemSlotId>; inSystem: boolean },
+  /** Native only: whether this turn puts the shared documents in the system prompt, or carries none of them. */
+  shared?: { inSystem: boolean; absent: boolean },
 ): ProviderPayload {
   // Un comando built-in della CLI va consegnato NUDO. `/compact` & co. li parsa
   // la CLI guardando l'inizio del messaggio: qualunque cosa messa davanti — anche
@@ -365,7 +368,7 @@ function adaptInlineSystem(
     // saltato resta in sessione eccome, ed è proprio il motivo per cui va
     // riportato — altrimenti il turno dopo lo rimanderemmo.
     inlineSlots.push({ slot: s.slot, hash });
-    if (shared?.inSystem && shared.slots.has(s.slot)) continue;
+    if (shared?.inSystem && SHARED_SLOTS.has(s.slot)) continue;
     if (!VOLATILE_SLOTS.has(s.slot) && alreadySent?.get(s.slot) === hash) {
       skipped.push(s.slot);
       savedTokens += estimateTokens(s.content);
@@ -378,6 +381,13 @@ function adaptInlineSystem(
   // essere in plan mode dopo che l'utente l'ha spento. Il ritiro esce una volta
   // sola — lo slot lascia `inlineSlots`, quindi al turno dopo non è più "sparito".
   const present = new Set<string>(slots.map((s) => s.slot));
+  if (shared?.absent) {
+    for (const [slot, hash] of alreadySent ?? []) {
+      if (!SHARED_SLOTS.has(slot) || present.has(slot)) continue;
+      inlineSlots.push({ slot, hash });
+      present.add(slot);
+    }
+  }
   const withdrawn = [...(alreadySent?.keys() ?? [])].filter((k) => !present.has(k));
 
   const parts: string[] = [];
@@ -385,8 +395,8 @@ function adaptInlineSystem(
     const labels = withdrawn.map((k) => SLOT_LABELS[k as SystemSlotId] ?? k);
     parts.push(`Context no longer in effect: ${labels.join(", ")}.`);
   }
-  parts.push(...emitted.map((s) => (shared?.slots.has(s.slot)
-    ? `Updated: this ${SLOT_LABELS[s.slot]} replaces the copy in the system prompt.\n\n${s.content}`
+  parts.push(...emitted.map((s) => (shared && SHARED_SLOTS.has(s.slot)
+    ? `Updated: this ${SLOT_LABELS[s.slot]} replaces every earlier copy, the one in the system prompt included.\n\n${s.content}`
     : s.content)));
 
   let userContent = envelope.userMessage.content;
