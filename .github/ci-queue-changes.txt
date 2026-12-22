@@ -181,3 +181,7 @@ push: pr-screens step Prepare the Rust turn host runs differently
 
 merge_group: unit-shard step Turn host contract on the Rust executable runs differently
 push: unit-shard step Turn host contract on the Rust executable runs differently
+
+# The Rust turn host ships as a sidecar: its stub joins the other three before `cargo check`.
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed
