@@ -655,7 +655,7 @@ export function createBrowserBridgeRouter(
         } else {
           const target = resolveBrowserContext(byTopic, bySession);
           if (!target) return json({ error: "No browser pane bound to this session (open a browser pane first, or pass contextId from browser_list_tabs)" }, 404);
-          contextId = target.contextId;
+          await nativeDelegateRegistry.awaitReturn((contextId = target.contextId)); // NATDEL-05: before remounting
           // A page op on the caller's own topic with no pane would drive a
           // headless phantom while the user sees nothing. Mount the topic's
           // mini browser first (chat-branch sequence); never fails the op.

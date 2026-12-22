@@ -67,6 +67,17 @@ export interface NativeDelegateRegistry {
    *  registration would silently reroute agent ops to the headless Playwright
    *  context instead of the user's live native pane. */
   unregister(contextId: string, owner?: unknown): void;
+  /** `unregister` for a pane that was NOT closed on purpose (frozen window, dead
+   *  socket): it will knock again, so the next tool call waits for it. */
+  drop(contextId: string, owner?: unknown): void;
+  /** How many times this pane has dropped. A call compares it before and after:
+   *  a pane that is already back by the time its op fails still counts. */
+  dropCount(contextId: string): number;
+  /** Wait for a dropped pane to register again. Resolves at once for a context
+   *  that never dropped. A wait that expires forgets the drop: one wait per loss. */
+  awaitReturn(contextId: string): Promise<void>;
+  /** What happened to the pane since the last call, to be told once to the agent. */
+  takeNotice(contextId: string): 'returned' | 'gone' | undefined;
   /** Is this contextId currently client-delegated (a live native pane)? */
   isDelegated(contextId: string): boolean;
   /** Forward a tool-call to the client and await its reply (or a timeout error). */
@@ -84,12 +95,16 @@ export interface NativeDelegateRegistry {
 export interface CreateRegistryOpts {
   /** Op timeout in ms (default 30s). */
   timeoutMs?: number;
+  /** How long a tool call waits for a dropped pane (default 20s: the client's
+   *  reconnect ladder tops at 10s, plus the stall that dropped it). */
+  returnTimeoutMs?: number;
   /** Injectable id generator so tests are deterministic (default: random UUID). */
   genOpId?: () => string;
 }
 
 export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): NativeDelegateRegistry {
   const timeoutMs = opts.timeoutMs ?? 30_000;
+  const returnTimeoutMs = opts.returnTimeoutMs ?? 20_000;
   const genOpId = opts.genOpId ?? (() => crypto.randomUUID());
 
   const senders = new Map<string, { send: SendFn; owner?: unknown; isOwnerAlive?: () => boolean }>();
@@ -97,6 +112,21 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
   // timeout/disconnect surfaces to the agent as a structured tool error, matching
   // how the CDP/Playwright handlers report failures.
   const pending = new Map<string, Pending>();
+
+  // contextId → the calls waiting for that dropped pane to come back.
+  const dropped = new Map<string, Set<() => void>>();
+  const notices = new Map<string, 'returned' | 'gone'>();
+
+  const drops = new Map<string, number>();
+
+  /** End the wait for one context, if there is one, and record how it ended. */
+  function closeDrop(contextId: string, outcome: 'returned' | 'gone'): void {
+    const waiters = dropped.get(contextId);
+    if (!waiters) return;
+    dropped.delete(contextId);
+    notices.set(contextId, outcome);
+    for (const wake of waiters) wake();
+  }
 
   function settle(opId: string, value: unknown): void {
     const p = pending.get(opId);
@@ -135,6 +165,7 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
         }
       }
       senders.set(contextId, { send, owner, isOwnerAlive });
+      closeDrop(contextId, 'returned');
       return true;
     },
     unregister(contextId, owner) {
@@ -156,6 +187,33 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
           p.resolve({ error: 'native browser pane disconnected' });
         }
       }
+    },
+    drop(contextId, owner) {
+      const current = senders.get(contextId);
+      if (!current || (owner !== undefined && current.owner !== owner)) return;
+      // Marked BEFORE the in-flight ops are failed: their callers read the mark.
+      if (!dropped.has(contextId)) dropped.set(contextId, new Set());
+      drops.set(contextId, (drops.get(contextId) ?? 0) + 1);
+      this.unregister(contextId, owner);
+    },
+    dropCount(contextId) {
+      return drops.get(contextId) ?? 0;
+    },
+    awaitReturn(contextId) {
+      const waiters = dropped.get(contextId);
+      if (!waiters) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        const timer = setTimeout(() => closeDrop(contextId, 'gone'), returnTimeoutMs);
+        waiters.add(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    },
+    takeNotice(contextId) {
+      const notice = notices.get(contextId);
+      notices.delete(contextId);
+      return notice;
     },
     isDelegated(contextId) {
       return senders.has(contextId);
