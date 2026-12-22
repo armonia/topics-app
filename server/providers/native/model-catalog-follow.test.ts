@@ -7,7 +7,7 @@
  * cases pin the three answers for a release no table knows yet.
  * @covers RT-06
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { modelPrice, ownModelPrice } from "../../../shared/model-pricing";
 import { contextWindowFor } from "../../../shared/context-window";
 import { CLAUDE_NEWEST, parseClaudeModelId } from "../../../shared/claude-model-id";
@@ -17,7 +17,6 @@ import {
   mergeCatalog,
   nativeCatalog,
   servedModelId,
-  setLiveModelIdsForTests,
 } from "./model-catalog";
 import { splitLongWindow } from "./long-window";
 import { DEFAULT_MODEL } from "./provider";
@@ -25,8 +24,6 @@ import { CLOUD_DEFAULT_MODEL, cloudModelFor } from "../claude-cloud/node";
 import { engineModelOf } from "../../lib/native-subagents";
 import { PLAIN_SUBAGENT_MODEL } from "../../../shared/subagent-models";
 import { FALLBACK_MODEL } from "../../usage/project-calls";
-
-afterEach(() => setLiveModelIdsForTests(null));
 
 describe("ogni modello ammesso ha un prezzo", () => {
   test("ogni id provato ha la SUA riga di prezzo, non una somiglianza", () => {
