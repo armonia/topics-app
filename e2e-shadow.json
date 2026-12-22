@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "7810c0f57a6763062b92f34c7b29cf593647e399",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50566018316",
-      "shard": "3",
-      "at": "2026-12-20T01:53:04.268Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "7810c0f57a6763062b92f34c7b29cf593647e399",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50566018316",
-      "shard": "1",
-      "at": "2026-12-20T01:54:58.520Z"
-    },
-    {
-      "file": "question-survives-reload.spec.ts",
-      "title": "an answered question stays out of the folded turn: [tool, answered question, tool, text] after a reload",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
-      "sha": "7810c0f57a6763062b92f34c7b29cf593647e399",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50566018316",
-      "shard": "5",
-      "at": "2026-12-20T01:59:53.768Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "on top: the strip holds the open tabs and the column leaves them out",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-order-id=\"64dfbcdd-3c84-49ed-98a0-2477e3b0a9d1\"]')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-order-id=\"64dfbcdd-3c84-49ed-98a0-2477e3b0a9d1\"]')\n    14 × locator resolved to 1 element\n       - unexpected value \"1\"",
-      "sha": "7810c0f57a6763062b92f34c7b29cf593647e399",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50566018316",
-      "shard": "5",
-      "at": "2026-12-20T01:59:53.768Z"
-    },
-    {
       "file": "topics-archive-boot.spec.ts",
       "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50941973139",
       "shard": "6",
       "at": "2026-12-22T01:56:04.196Z"
+    },
+    {
+      "file": "right-click-menus.spec.ts",
+      "title": "RC-08 editor tab: the file tab has its own menu",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-editor-tab$=\"README.md\"]').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-editor-tab$=\"README.md\"]').first()",
+      "sha": "72f9146d4e693e612f72c360cea849f699755f04",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50946248156",
+      "shard": "2",
+      "at": "2026-12-22T01:54:27.006Z"
+    },
+    {
+      "file": "seen-on-any-focus.spec.ts",
+      "title": "SEEN-ANY-FOCUS-01d: the focused chat that finished while the window was behind is seen in the inbox and on the Dock once the window comes back",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nothing counted while the window was behind\n\nnothing counted while the window was behind\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: \"agree\"\nReceived: \"inbox 1, server lit [\\\"topic:cf08f458-2ad2-46b5-9561-6203ee4e6891\\\",\\\"topic:32df783f-20d7-416a-b932-988eb69de897\\\"]\"\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate",
+      "sha": "72f9146d4e693e612f72c360cea849f699755f04",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50946248156",
+      "shard": "2",
+      "at": "2026-12-22T01:54:27.006Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "72f9146d4e693e612f72c360cea849f699755f04",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50946248156",
+      "shard": "4",
+      "at": "2026-12-22T01:55:06.120Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "72f9146d4e693e612f72c360cea849f699755f04",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50946248156",
+      "shard": "1",
+      "at": "2026-12-22T01:53:50.618Z"
     }
   ]
 }
