@@ -339,6 +339,7 @@ describe('enrollPersonKey', () => {
 
   test('no key here and none on the server: nothing at start, and an offer only on a refusal', async () => {
     shellState = 'missing';
+    key.__setEnrollPauseForTests(() => new Promise(() => {})); // the answer always comes before the deadline
     const sent: string[] = [];
     const send = (answer: string) => async (path: string, init?: RequestInit) => {
       sent.push(`${init?.method ?? 'GET'} ${path}`);
@@ -355,18 +356,48 @@ describe('enrollPersonKey', () => {
     const off = key.subscribeEnrollNeed((n) => seen.push(n?.kind ?? null));
     await key.proposeFirstKey(send('{"enrolled":true}'));
     expect(seen.at(-1)).not.toBe('first_key');
-    key.dismissEnrollNeed();
-    await key.proposeFirstKey(none);
-    expect(seen.at(-1)).toBe('first_key');
-    key.dismissEnrollNeed();
-    expect(seen.at(-1)).toBeNull();
-    off();
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    try {
+      key.dismissEnrollNeed(); // whatever an earlier test left on
+      clock += key.NOT_NOW_MS;
+      await key.proposeFirstKey(none);
+      expect(seen.at(-1)).toBe('first_key');
+      // "Not now" holds for ten minutes, then the next refusal offers it again.
+      key.dismissEnrollNeed();
+      clock += key.NOT_NOW_MS - 1;
+      await key.proposeFirstKey(none);
+      expect(seen.at(-1)).toBeNull();
+      clock += 1;
+      await key.proposeFirstKey(none);
+      expect(seen.at(-1)).toBe('first_key');
+    } finally {
+      Date.now = realNow;
+      key.dismissEnrollNeed();
+      off();
+    }
+  });
+
+  test('a server that takes the request and never answers does not silence the alarm', async () => {
+    shellState = 'missing';
+    const missing = await key.readPersonKeyStatus();
+    let asked = 0;
+    const mute = () => { asked += 1; return new Promise<Response>(() => {}); };
+    const verdict = await Promise.race([
+      key.neverEnrolled(mute, missing),
+      new Promise((r) => setTimeout(() => r('still waiting: the alarm never shows'), 1000)),
+    ]);
+    expect(verdict).toBe(false);
+    expect(asked).toBe(key.PHONE_WAIT.forMs / key.PHONE_WAIT.everyMs);
   });
 
   test('the alarm stays when the server holds a key, never answers, or the key here is another one', async () => {
     shellState = 'missing';
     const missing = await key.readPersonKeyStatus();
+    key.__setEnrollPauseForTests(() => new Promise(() => {}));
     expect(await key.neverEnrolled(async () => new Response('{"enrolled":true}'), missing)).toBe(false);
+    key.__setEnrollPauseForTests(async () => {});
     let asked = 0;
     expect(await key.neverEnrolled(async () => { asked += 1; throw new Error('down'); }, missing)).toBe(false);
     expect(asked).toBe(key.PHONE_WAIT.forMs / key.PHONE_WAIT.everyMs);
