@@ -361,6 +361,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   const controlDispatchDeps: ControlDispatchDeps = {
     getTopicById: ctx.getTopicById,
     loadTopics: ctx.loadTopics,
+    countTopics: ctx.countTopics,
     saveSingleTopic: ctx.saveSingleTopic,
     slugify: ctx.slugify,
     broadcastToAll,
