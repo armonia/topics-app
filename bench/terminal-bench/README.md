@@ -34,7 +34,8 @@ removes itself when the unit is gone. Usage that cannot be read, or older than
 
 Inside each task container the adapter unpacks a tarball of the server repo
 (with `node_modules`) and a linux-x64 `bun`, writes a plan credentials file in
-the container home, starts the server with `TOPICS_QUIET=1` on plain HTTP
+the container home, starts the server with `TOPICS_QUIET=1` (and
+`TOPICS_QUIET_KEEP="chat turns"`, or quiet mode holds the turn) on plain HTTP
 127.0.0.1, opens one topic rooted at the task working directory with the
 effort tier set on the topic, and sends the instruction to `POST /api/chat`
 with provider `topics`. It waits for `data: [DONE]` or for Harbor's agent

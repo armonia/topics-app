@@ -1,7 +1,7 @@
 """Harbor adapter: runs one Terminal-Bench task through the Topics native engine.
 
-Inside the task container it starts the Topics server headless (TOPICS_QUIET=1,
-plain HTTP on 127.0.0.1), opens one topic rooted at the task working directory
+Inside the task container it starts the Topics server headless (TOPICS_QUIET=1
+with chat turns kept on, plain HTTP on 127.0.0.1), opens one topic rooted at the task working directory
 with the requested effort, sends the instruction to POST /api/chat with the
 native provider ("topics") and waits for the stream to end with `[DONE]`.
 
@@ -154,7 +154,8 @@ class TopicsNativeAgent(BaseAgent):
         await environment.upload_file(instr, f"{ROOT}/instruction.md")
         model = (self.model_name or "claude-sonnet-4-6").split("/")[-1]
         env = (
-            f"PATH={ROOT}/bin:$PATH TOPICS_QUIET=1 BUN_PORT={PORT} PORT={PORT}"
+            f"PATH={ROOT}/bin:$PATH TOPICS_QUIET=1 TOPICS_QUIET_KEEP={shlex.quote('chat turns')}"
+            f" BUN_PORT={PORT} PORT={PORT}"
             f" SERVER_HOST=127.0.0.1 DATA_DIR={ROOT}/data APP_DATA_DIR={ROOT}/data"
             f" ANTHROPIC_BASE_URL={shlex.quote(_env(self, 'TOPICS_BENCH_BASE_URL') or '')}"
         )
