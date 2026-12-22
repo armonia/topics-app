@@ -5,6 +5,9 @@
  * and what it shows for each of the two answers.
  */
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { hermetic } from './fixtures/hermetic';
+
+hermetic(test);
 
 test.use({
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
