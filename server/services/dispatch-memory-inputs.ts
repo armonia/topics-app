@@ -58,3 +58,13 @@ function memoryConsumerLabel(name: string): string {
   if (normalized.includes("jarvis")) return "Jarvis";
   return `app ${name.trim()}`;
 }
+
+/**
+ * The e2e server pins its memory: the real RAM of a loaded CI runner must not decide which waiting
+ * chip a card shows (measured: "cloud refused" came back as "resource floor"). Pressure specs stage
+ * their reading through the macOS pressure gate, which this does not touch.
+ */
+export function pinMemoryForE2E<T extends Pick<DispatchMemoryInputs, "heldMemory">>(inputs: T, env: Record<string, string | undefined>): T {
+  if (env.TOPICS_E2E !== "1") return inputs;
+  return { ...inputs, heldMemory: () => ({ measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }) };
+}
