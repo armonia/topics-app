@@ -8,7 +8,7 @@
  * `ignored_own`): same regenerable list, same "identical copy in the main
  * checkout does not count" rule, same precious names (`PRECIOUS`). Change one, change the other.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { runBounded } from "./bounded-spawn";
 
@@ -41,18 +41,80 @@ export function ignoredPaths(porcelain: string): string[] {
   return porcelain.split("\n").filter((l) => l.startsWith("!! ")).map((l) => l.slice(3).replace(/\/$/, ""));
 }
 
-function sameFile(a: string, b: string): boolean {
+/** Ceilings for comparing an ignored folder with its copy in the main checkout: past them the folder stays. */
+export const FOLDER_COMPARE_MAX_FILES = 500;
+/** Sum of the sizes of the files compared (each is read twice, once per side). 512 MiB covers the Tauri sidecars (~254 MB). */
+export const FOLDER_COMPARE_MAX_BYTES = 512 * 1024 * 1024;
+
+const CHUNK = 1024 * 1024;
+
+type Budget = { files: number; bytes: number };
+
+/** Chunked, so a 128 MB sidecar never sits twice in the server's memory; the event loop is free between reads. */
+async function sameBytes(a: string, b: string, size: number): Promise<boolean> {
+  const fa = await open(a, "r");
+  const fb = await open(b, "r").catch(async (e) => { await fa.close(); throw e; });
   try {
-    if (!statSync(a).isFile() || !existsSync(b) || !statSync(b).isFile()) return false;
-    return readFileSync(a).equals(readFileSync(b));
+    const [ba, bb] = [Buffer.allocUnsafe(CHUNK), Buffer.allocUnsafe(CHUNK)];
+    for (let off = 0; off < size; off += CHUNK) {
+      const n = Math.min(CHUNK, size - off);
+      const [ra, rb] = await Promise.all([fa.read(ba, 0, n, off), fb.read(bb, 0, n, off)]);
+      if (ra.bytesRead !== n || rb.bytesRead !== n || !ba.subarray(0, n).equals(bb.subarray(0, n))) return false;
+    }
+    return true;
+  } finally {
+    await Promise.all([fa.close(), fb.close()]);
+  }
+}
+
+/** Size first (a stat each), contents only when the sizes match. Unreadable or over budget = not the same. */
+async function sameFile(a: string, b: string, budget: Budget = { files: 1, bytes: FOLDER_COMPARE_MAX_BYTES }): Promise<boolean> {
+  try {
+    const [sa, sb] = await Promise.all([stat(a), stat(b)]);
+    if (!sa.isFile() || !sb.isFile() || sa.size !== sb.size) return false;
+    if (budget.files-- <= 0 || (budget.bytes -= sa.size) < 0) return false;
+    return await sameBytes(a, b, sa.size);
+  } catch { return false; }
+}
+
+/** Every regular file under `dir` (relative paths), or null when something else is in there (link, socket) or the file ceiling is hit. */
+async function listFiles(dir: string, rel = "", out: string[] = []): Promise<string[] | null> {
+  for (const e of await readdir(join(dir, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (!(await listFiles(dir, r, out))) return null; }
+    else if (e.isFile()) { if (out.push(r) > FOLDER_COMPARE_MAX_FILES) return null; }
+    else return null;
+  }
+  return out;
+}
+
+/**
+ * True when every file in the ignored folder `p` is regenerable by rule or a byte copy of the same
+ * path in the main checkout (the Tauri sidecars a worktree gets cloned in). A precious name inside is
+ * always the worktree's own, and so is anything we could not read in full: fail-closed.
+ * NOTE: this folder rule has no twin in `wt-concluse` yet, which still keeps such a folder.
+ */
+async function folderIsNotOwn(p: string, worktreePath: string, mainPath: string): Promise<boolean> {
+  try {
+    if (!(await stat(join(worktreePath, p))).isDirectory()) return false;
+    const files = await listFiles(join(worktreePath, p));
+    if (!files) return false;
+    const budget: Budget = { files: FOLDER_COMPARE_MAX_FILES, bytes: FOLDER_COMPARE_MAX_BYTES };
+    for (const f of files) {
+      const rel = `${p}/${f}`;
+      if (isPrecious(rel)) return false;
+      if (DISPOSABLE_IGNORED.test(rel)) continue;
+      if (!(await sameFile(join(worktreePath, rel), join(mainPath, rel), budget))) return false;
+    }
+    return true;
   } catch { return false; }
 }
 
 /** First ignored path in `paths` that is the worktree's own (not regenerable, not a byte copy from `mainPath`), or null. */
-export function firstOwnIgnored(paths: readonly string[], worktreePath: string, mainPath: string | null): string | null {
+export async function firstOwnIgnored(paths: readonly string[], worktreePath: string, mainPath: string | null): Promise<string | null> {
   for (const p of paths) {
     if (DISPOSABLE_IGNORED.test(p) && !isPrecious(p)) continue;
-    if (mainPath && sameFile(join(worktreePath, p), join(mainPath, p))) continue;
+    if (mainPath && (await sameFile(join(worktreePath, p), join(mainPath, p)) || await folderIsNotOwn(p, worktreePath, mainPath))) continue;
     return p;
   }
   return null;
@@ -67,7 +129,7 @@ export type OwnIgnoredResult = { ok: true; path: string | null } | { ok: false }
 export async function findOwnIgnoredFile(worktreePath: string, mainPath: string | null): Promise<OwnIgnoredResult> {
   const r = await runBounded(["git", "--no-optional-locks", "-C", worktreePath, "status", "--porcelain", "--ignored=matching"], { stderr: "pipe", timeoutMs: 30_000 });
   if (r.exitCode !== 0) return { ok: false };
-  const own = firstOwnIgnored(ignoredPaths(r.stdout), worktreePath, mainPath);
+  const own = await firstOwnIgnored(ignoredPaths(r.stdout), worktreePath, mainPath);
   if (own) return { ok: true, path: own };
   // Second question, on precious names only: it enters the folders status sums up as `!! build/`.
   // Fail-closed: an error or the deadline keeps the folder.
@@ -78,7 +140,7 @@ export async function findOwnIgnoredFile(worktreePath: string, mainPath: string 
   if (p.exitCode !== 0) return { ok: false };
   const precious = p.stdout.split("\0").filter(Boolean);
   for (const f of precious) {
-    if (mainPath && sameFile(join(worktreePath, f), join(mainPath, f))) continue;
+    if (mainPath && await sameFile(join(worktreePath, f), join(mainPath, f))) continue;
     return { ok: true, path: f };
   }
   return { ok: true, path: null };
