@@ -473,28 +473,28 @@ test.describe("sidebar: an open project is one card", () => {
       const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
       expect(spread(tiles.map((t) => t.glyphTop)), `glyphs at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
-      // Beside two figures on the desktop it is the group that is centred, not the glyph.
-      const grouped = (t: (typeof tiles)[number]) => !vp.touch && t.figures.length === 2;
+      // Beside two figures it is the group that is centred, not the glyph.
+      const grouped = (t: (typeof tiles)[number]) => t.figures.length === 2;
       for (const t of tiles.filter((x) => !grouped(x))) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-      if (!vp.touch) {
-        // Owner, 22/12: a figure on each side of the glyph did not read; the closing circle in the corner was detached.
-        expect(tiles.filter(grouped).map((t) => t.id), "the Board tile draws its two figures").toEqual(["sidebar-board-generale"]);
-        for (const t of tiles) {
-          let edge = 0;
-          for (const f of t.figures) {
-            expect(f.from - edge, `${t.id} figures right of the glyph, close: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
-            expect(f.from - edge, `${t.id} figures right of the glyph, close: ${JSON.stringify(t)}`).toBeLessThanOrEqual(3);
-            expect(Math.abs(f.offLine), `${t.id} figures on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
-            expect(f.tileRight, `${t.id} figures inside the tile: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(0);
-            edge = f.to;
-          }
-          if (grouped(t)) expect(Math.abs(t.glyphOffCentre - 7 + (14 + edge) / 2), `${t.id} glyph and figures centred together: ${JSON.stringify(t)}`).toBeLessThanOrEqual(4);
-          if (!t.circle) continue;
-          expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
-          expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(6);
-          expect(Math.abs(t.circle.offLine), `${t.id} closing circle on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      // Owner, 22/12: a figure on each side of the glyph did not read; the closing circle in the corner was detached.
+      expect(tiles.filter(grouped).map((t) => t.id), "the Board tile draws its two figures").toEqual(["sidebar-board-generale"]);
+      for (const t of tiles) {
+        let edge = 0;
+        for (const f of t.figures) {
+          expect(f.from - edge, `${t.id} figures right of the glyph, close: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
+          expect(f.from - edge, `${t.id} figures right of the glyph, close: ${JSON.stringify(t)}`).toBeLessThanOrEqual(3);
+          expect(Math.abs(f.offLine), `${t.id} figures on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+          expect(f.tileRight, `${t.id} figures inside the tile: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(0);
+          edge = f.to;
         }
-        expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
+        if (grouped(t)) expect(Math.abs(t.glyphOffCentre - 7 + (14 + edge) / 2), `${t.id} glyph and figures centred together: ${JSON.stringify(t)}`).toBeLessThanOrEqual(4);
+        if (!t.circle) continue;
+        expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
+        expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(6);
+        expect(Math.abs(t.circle.offLine), `${t.id} closing circle on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      }
+      expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
+      if (!vp.touch) {
         // The tooltip says both counts, and a column too narrow for the two keeps only what asks for you.
         const board = page.getByTestId("sidebar-board-generale");
         await expect(board).toHaveAttribute("title", new RegExp(`${REVIEW_CARDS}.*1`));
@@ -512,7 +512,7 @@ test.describe("sidebar: an open project is one card", () => {
         expect(narrow.work, `narrow column: ${JSON.stringify(narrow)}`).toBe(0);
       }
       for (const t of tiles) expect(t.labelOutside, `${t.id} name inside its tile: ${JSON.stringify(t)}`).toBeLessThanOrEqual(0.5);
-      for (const t of tiles) if (t.circleGap !== null) expect(t.circleGap, `${t.id} closing circle clear of the name: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(vp.touch ? 6 : 3);
+      for (const t of tiles) if (t.circleGap !== null) expect(t.circleGap, `${t.id} closing circle clear of the name: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(3);
       // Under a finger the closing button keeps its 44px target; only the circle in it is small.
       if (vp.touch) for (const t of tiles) if (t.closeTarget !== null) expect(t.closeTarget, `${t.id} closing target: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(43.5);
       for (const t of tiles) expect(t.marks.filter((m) => m.overlap > 0), `${t.id}: a badge or indicator covers the glyph: ${JSON.stringify(t)}`).toEqual([]);

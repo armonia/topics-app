@@ -2317,15 +2317,7 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0;
     pointer-events: none;
   }
-  /* A NAV TILE KEEPS ITS CIRCLE IN THE CORNER (card 76c69af7, 18/12). The rule
-   * above centres the rail on the row's right edge, which on a 77px tile is
-   * over the name («Agenti» read «Agent○»): on a tile it stays where the
-   * tile's own classes put it, top right, the same place as with a finger.
-   * The -4px repeats DoorRow's `-top-1`, which this unlayered rule would beat:
-   * at 0 the 12px circle sat under 1px from the name.
-   * The badge beside the glyph reaches that corner, so it gives way to the
-   * command the way a row's quiet signals do. */
-  .nav-tile > .row-actions { top: -4px; right: 0; transform: none; }
+  /* The badge gives way to the closing circle the way a row's quiet signals do. */
   .row-card:hover:has(> .row-actions) .nav-tile-badge,
   .row-card:focus-within:has(> .row-actions) .nav-tile-badge,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
@@ -2333,29 +2325,38 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
-/* A TILE'S CLOSING CIRCLE sits in the corner of its full-size button: centred, it lay over the figure beside
- * the glyph (card 76c69af7). */
-.nav-tile > .row-actions button { align-items: flex-start; justify-content: flex-end; padding: 4px 3px 0 0; }
-
-/* THE DESKTOP TILE IS A THIRD OF A 250px COLUMN. Two figures do not fit right of a centred glyph, so the glyph steps
- * left and the group stays in the middle. Where even that does not fit (a narrow column, or the split map in the
- * corner) only what asks for you is drawn: the other one is in the tile's tooltip. */
-@media (min-width: 768px) {
-  .nav-tile-glyph { left: var(--tile-shift, 0px); }
-  .nav-tile:has(.nav-tile-badge):has(.nav-tile-side) { --tile-shift: -22px; }
-  .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) { --tile-shift: 0px; }
-  .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) .nav-tile-side { display: none; }
-  @container (width < 230px) {
-    .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) { --tile-shift: -8px; }
-    .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) .nav-tile-side { display: none; }
-  }
+/* A TILE IS A THIRD OF A COLUMN. Two figures do not fit right of a centred glyph, so the glyph steps left and the
+ * group stays in the middle. Where even that does not fit (a narrow column, or the split map in the corner) only what
+ * asks for you is drawn: the other one is in the tile's tooltip. */
+.nav-tile-glyph { left: var(--tile-shift, 0px); }
+.nav-tile:has(.nav-tile-badge):has(.nav-tile-side) { --tile-shift: -22px; }
+.nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) { --tile-shift: 0px; }
+.nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) .nav-tile-side { display: none; }
+@container (width < 230px) {
+  .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) { --tile-shift: -8px; }
+  .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) .nav-tile-side { display: none; }
 }
-/* WITH A MOUSE THE CLOSING CIRCLE TAKES THE FIGURES' PLACE: beside the glyph, on its middle line (11px over the
- * tile's middle while the name is drawn, on it when the tile is icon-only). In the corner it read as detached. */
-@media (hover: hover) and (min-width: 768px) {
-  .nav-tile > .row-actions { top: calc(50% - 11px); right: auto; left: calc(50% + 7px + var(--tile-shift, 0px)); transform: translateY(-50%); }
-  .nav-tile > .row-actions button { align-items: center; justify-content: flex-start; padding: 0 0 0 4px; }
-  @container (width < 210px) { .nav-tile > .row-actions { top: 50%; } }
+
+/* A TILE'S CLOSING CIRCLE sits beside the glyph, on its middle line (11px over the tile's middle while the name is
+ * drawn, on it when the tile is icon-only): in the corner it read as detached (card 76c69af7). Its button keeps the
+ * full finger target and stops at the tile's edge. */
+.nav-tile > .row-actions {
+  position: absolute;
+  top: calc(50% - 11px);
+  right: auto;
+  left: min(calc(50% + 7px + var(--tile-shift, 0px) + var(--tile-figure, 0px)), calc(100% - var(--row-action-box)));
+  transform: translateY(-50%);
+}
+.nav-tile > .row-actions button { align-items: center; justify-content: flex-start; padding: 0 0 0 4px; }
+@container (width < 210px) { .nav-tile > .row-actions { top: 50%; } }
+/* Under a finger the circle is always drawn: it follows the figure, and only what asks for you stays. */
+@media (hover: none) {
+  .nav-tile > .row-actions { --row-action-box: 44px; }
+  .nav-tile:has(> .row-actions):has(.nav-tile-badge, .nav-tile-side) { --tile-shift: -22px; --tile-figure: 22px; }
+  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
+}
+/* With a mouse the circle takes the figures' place. */
+@media (hover: hover) {
   .row-card:hover:has(> .row-actions) .nav-tile-side,
   .row-card:focus-within:has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
