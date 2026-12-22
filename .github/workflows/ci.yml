@@ -2711,6 +2711,10 @@ jobs:
           fi
           cat "$build_log"
 
+      - name: Prepare the Rust turn host
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
+        uses: ./.github/actions/prepare-turn-host
+
       # global-setup.ts and server/browser-service.ts auto-discover a cached
       # Chromium only under macOS's `~/Library/Caches/ms-playwright` layout,
       # so that lookup finds nothing on a Linux runner. Resolve the binary
@@ -3100,6 +3104,9 @@ jobs:
           bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
           test -x "$bin"
           echo "path=$bin" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
 
       # The pull request's diff against its base, as the PR `e2e (0)` did until 18/12/2026.
       # Exit 2 (no merge base) or 1 (a red spec) is a warning here, never the verdict.
