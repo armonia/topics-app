@@ -38,7 +38,7 @@ describe("kickoff names the delivery checks", () => {
   test("the one-line rules keep their generic form", async () => {
     const { MAIN_SYNC_RULE, VERSION_BUMP_RULE } = await import("../../shared/board");
     expect(MAIN_SYNC_RULE).toContain("the project's pre-delivery gates");
-    expect(MAIN_SYNC_RULE).toContain("resolve and commit");
+    expect(MAIN_SYNC_RULE).toContain("git rebase origin/main");
     expect(VERSION_BUMP_RULE).toContain("the name you read in `package.json` (here `bun run bump");
   });
 

@@ -524,7 +524,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
           ? `${MERGED_GATE_RED_NOTE}, cancello statico rosso, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
             "La fusione con main è già committata nel tuo worktree: non rifarla. Correggi ciò che il cancello boccia, rilancia i cancelli veloci del progetto, committa, poi rimetti in review con update_task(status=\"review\")." // allow-italian: board notes are written in Italian like every other service comment
           : `${REALIGN_FAILED_NOTE}, check non partiti**: ${re.reason}. ` + // allow-italian: board notes are written in Italian like every other service comment
-            "Nel worktree fai `git fetch origin && git merge origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto), risolvi, committa, poi rimetti in review con update_task(status=\"review\")."; // allow-italian: board notes are written in Italian like every other service comment
+            "Nel worktree rifai la base: `git fetch origin && git rebase origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto; mai un merge di main nel ramo), risolvi durante la rebase, `git rebase --continue`, poi rimetti in review con update_task(status=\"review\")."; // allow-italian: board notes are written in Italian like every other service comment
         try {
           svc.recordChecks({
             taskId, state: "fail", commit: null,

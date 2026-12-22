@@ -204,7 +204,10 @@ describe("a round whose request never gets response headers", () => {
     const policy: RetryPolicy = { maxAttempts: 4, baseMs: 1, capMs: 4, jitter: () => 1 };
     let stoppedAt = 0;
     let err: unknown;
-    setTimeout(() => { stoppedAt = Date.now(); stop.abort("user"); }, HEADERS_MS / 10);
+    // Stop only once the server has seen the connection: under load a fixed delay can abort the fetch before it connects.
+    const poll = setInterval(() => {
+      if (connections > before) { clearInterval(poll); stoppedAt = Date.now(); stop.abort("user"); }
+    }, 5);
     await turn(reg, policy, stop.signal).catch((e) => { err = e; });
     // The Stop closes the fetch itself: it does not wait for the headers timer.
     expect(Date.now() - stoppedAt).toBeLessThan(HEADERS_MS * 0.8);
