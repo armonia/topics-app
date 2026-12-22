@@ -88,6 +88,19 @@ async function spawn(parent: string, body: Record<string, unknown>): Promise<{ s
   return { status: res.status, body: json, child: res.status === 200 ? bridge.children.get(json.agentId as string) : undefined };
 }
 
+/**
+ * The resumed or freshly spawned CLI has drawn its screen and gone quiet. The fake bridge paints once,
+ * 5 ms after `created`: on a busy loop that frame is read before the session is on the roster and is
+ * dropped, and with no activity on record every retirement is refused as `idle-unknown`. A real TUI
+ * keeps painting, so this stamps one frame now that the session is registered.
+ */
+async function screenDrawn(agentId: string): Promise<void> {
+  const { markTerminalActivity } = await import("../../server/routes/terminal-activity");
+  const { terminalActivity } = await import("../../server/routes/terminal-state");
+  markTerminalActivity(agentId);
+  await until("the terminal to go quiet", () => terminalActivity.get(agentId)?.busy === false);
+}
+
 function topic(sessionKey: string, model: string | null, provider: string | null = null): void {
   const now = new Date().toISOString();
   ctx.saveSingleTopic({
@@ -263,6 +276,7 @@ describe("one result per turn, without waiting for the process to exit (SUBAGENT
     await untilAsync("the finished phase", async () => (await phase()) === "finished");
     await new Promise((r) => setTimeout(r, 2_500));
     expect(reportsFor(agentId).length).toBe(1);
+    await screenDrawn(agentId);
     expect(retireIdleSubAgents({ now: Date.now() + 16 * 60_000, idleMs: 0 })).toEqual([agentId]);
     expect(rowOf(agentId)?.state).toBe("retired");
   }, 60_000);
@@ -367,6 +381,7 @@ describe("a finished child is retired, and comes back with --resume (SUBAGENT-14
     await until("the prompt record", () => hasPrompt(child!, "Find the call sites"));
     endTurn(child!, "Report: 2 files");
     await until("the result", () => reportsFor(agentId).length === 1, 15_000);
+    await screenDrawn(agentId);
     // A tracker that missed the turn end: every other part of it is inert.
     const lagging = new Proxy({}, {
       get: (_t, name) => (name === "getSession" ? () => ({ phase: "running" }) : () => undefined),
@@ -389,6 +404,7 @@ describe("a finished child is retired, and comes back with --resume (SUBAGENT-14
     endTurn(child!, "Report: 3 files");
     await until("the result", () => reportsFor(agentId).length === 1, 15_000);
     // 15 minutes later, said to the clock instead of waited for.
+    await screenDrawn(agentId);
     await until("the retirement", () => retireIdleSubAgents({ now: Date.now() + 16 * 60_000, idleMs: 0 }).includes(agentId) || rowOf(agentId)?.state === "retired", 10_000);
     await until("the PTY gone", () => !terminal.getTerminalSessionById(agentId), 5_000);
     expect(rowOf(agentId)?.state).toBe("retired");
@@ -575,6 +591,7 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
     ctx.db.run("UPDATE subagents SET created_at = ? WHERE id = ?", [new Date(Date.now() - 2 * 60_000).toISOString(), agentId]);
     await until("the undelivered report", () => reportsFor(agentId).some((r) => r.outcome.status === "undelivered"), 15_000);
     expect(rowOf(agentId)).toMatchObject({ state: "running", turns_reported: 0 });
+    await screenDrawn(agentId);
     await until("the retirement", () => retireIdleSubAgents({ now: Date.now() + 16 * 60_000, idleMs: 0 }).includes(agentId) || rowOf(agentId)?.state === "retired", 15_000);
     expect(rowOf(agentId)?.state).toBe("retired");
   }, 60_000);
@@ -602,6 +619,7 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
     await until("the prompt record", () => hasPrompt(child!, "Find the call sites"));
     endTurn(child!, "Report: done");
     await until("the result", () => reportsFor(agentId).length === 1, 15_000);
+    await screenDrawn(agentId);
     ctx.db.run("CREATE TABLE state_writes (id TEXT, state TEXT)");
     ctx.db.run("CREATE TRIGGER log_state_writes AFTER UPDATE OF state ON subagents BEGIN INSERT INTO state_writes VALUES (NEW.id, NEW.state); END");
     try {
