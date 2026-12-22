@@ -1,7 +1,7 @@
 [
   {
-    "version": "2.5.153",
-    "date": "2026-12-21",
+    "version": "2.5.157",
+    "date": "2026-12-22",
     "sections": {
       "new": [
         {
@@ -738,6 +738,204 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "topics/malt-hailstone (card 553cbd7d) (#5054)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Quarantena del test della firma di public/ che cade su Windows (#5064)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/helpful-lyre (card 6d5d2aed) (#5034)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/prompt-buffalo (card 162b9a37) (#5045)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Override parse5 to 8.1.1 in client and landing (GHSA-wp8c-jm64-5g84) (#5059)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/royal-stitch (card 89609fdb) (#5042)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/vigilant-primrose (card 3ac85938) (#5030)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/fiery-millet (card fa009e72) (#5023)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/seething-cipher (card ba455dbe) (#5053)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Palette filter back in the ink budget's excluded list, judged on its own ceiling (#5069)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Chat nativa: un messaggio di soli caratteri di controllo non blocca più la chat (#5068)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "click-to-ink on a self-hosted node annotates instead of failing the merge group (#5075)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una cartella ignorata identica a quella del checkout principale non tiene il worktree (#5076)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mammoth-horn (card 8f43b445) (#5046)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Release mirror drops stale chunks the release no longer has and copies the generations ledger (#5078)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Topics follows new Claude releases: Opus/Sonnet 5.6, live model catalog, same-tier fallbacks (#5067)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Composer stops queueing a React update per socket frame (renderer memory) (#5081)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/global-cascade (card 8aec66f2) (#5031)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/earthy-hummingbird (card 6570019c) (#5074)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/primrose-earring (card f69a0e01) (#5022)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ashen-tremor (card 1c7fd76b) (#5070)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Stop memoized callbacks from retaining old topics maps (renderer memory) (#5088)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Unblock the gates: bloat exceptions expiring on 22/12 and the eager bundle ceiling (#5090)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the project row cases hold their data and their place (#5074, #5083 groups) (#5093)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Count the comment rows per loop turn in the sweep-lag test, not milliseconds (#5094)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/valiant-muse (card 2e4d42e3) (#4990)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/orange-flicker (card 81afdcea) (#5051)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Saved model choices follow the successor model on every engine (#5083)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Train 22/12: eight approved PRs in one merge group (#5103)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/olden-sigil (card e7c2d05d) (#5099)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Show chat images in the desktop shell and stop the false signing-key alarm (#5102)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The default model follows the setting live, and the selector recognises chats on the Topics engine (#5113)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Native engine: no project file listing, working rules for chats with a project; causes of the three lost Terminal-Bench tasks (#5104)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Per-frame topic scans share one topic list per map",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Trace the per-frame scan test to ATTN-COST-01",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sidebar index: one pass, no copy of the archive at every topic change",
+          "en": "",
+          "scope": null
         }
       ]
     }
