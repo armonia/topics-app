@@ -1,7 +1,7 @@
 {
   "$schema": "scroll-fluidity-baseline-v1",
   "surface": "chat-thread-virtuoso",
-  "updated": "2026-08-14",
+  "updated": "2026-12-22",
   "why": [
     "«Fluido» stava in una card e in nessun numero: nessun cancello di questo repo guardava cosa succede al main thread MENTRE si scorre. Il budget di frame a riposo (tests/e2e/idle-frame-budget.spec.ts) misura l'opposto, cioe' quanti frame si chiedono quando non succede niente, e per costruzione tace proprio dove l'utente sente lo scatto.",
     "La superficie e' il trascritto di una chat: l'unica lista virtualizzata dell'app, e il posto dove un difetto di questa famiglia e' gia' stato misurato (la catena ResizeObserver -> rAF -> offsetParent di react-virtuoso, che costava un layout sincrono per frame).",
@@ -16,11 +16,10 @@
     "aggregation": "mediana delle 5 passate"
   },
   "measured": {
-    "_": "Misurato il 2026-08-14 su macOS arm64, chromium headless di Playwright, con il metro preso dalla CADENZA della macchina invece che dal numero 60 scritto a mano. Cinque corse consecutive, con load average fra 4,4 e 6,9: 20,7 / 23,4 / 24,4 / 23,4 / 23,4 per cento di frame persi. Il numero NON segue il carico, ed e' questo che dice che parla dell'app e non del portatile: su un display a 127 Hz lo scorrimento consegna circa un frame su quattro in ritardo, cioe' gira attorno ai 95-100 fps invece che a 127.",
-    "dropped_pct": 20,
-    "worst_gap_ms": 18,
-    "longtask_ms": 0,
-    "median_gap_ms": 8.8,
+    "_": "Median of 19 healthy ink-budget CI jobs under the 1 CPU / 2 GB quota (in-quota.sh branch systemd-user), 2026-12-22, run ids 51062325999 to 51100142014. Ranges: dropped_pct 60.5-78.6, worst_gap_ms 100.1-200, longtask_ms 725-1988. The log does not print the median gap.",
+    "dropped_pct": 69.7,
+    "worst_gap_ms": 183.4,
+    "longtask_ms": 1501,
     "calibration_gap_ms": 16.7
   },
   "budget": {
@@ -32,7 +31,7 @@
   "budget_why": {
     "dropped_pct": "Report only in the limited profile, not a gate. Healthy under the quota: 57,8 / 60,4 / 63,0 / 64,5 / 65,0 / 73,2 %; the 16 ms per rAF probe gave 80,8 / 83,4 %. The healthy spread reaches the probe's floor, so a ceiling here is either red on a healthy run or blind to the defect. The value 75 is only a reference.",
     "worst_gap_ms": "Report only in the limited profile, not a gate. Healthy under the quota: 100,1 to 183,3 ms; the probe gave 183,2 / 183,4 ms, the same number. The gap cannot tell healthy from doubled here. The value 160 is only a reference. The gate in this profile is the long task.",
-    "longtask_ms": "3800 = 2 x the worst healthy run seen under the quota (1894 ms; the other runs gave 1018 and 865). The 16 ms per frame probe gave 10225 ms (14209 and 17397 in earlier runs), so it stays red. 1650 failed a healthy run. Healthy 838 to 1894 ms against 10225 to 17397 ms for the probe: a 3 to 10 times separation."
+    "longtask_ms": "3800 = 2 x the worst healthy run when the ceiling was set (1894 ms). Over 19 later healthy runs the worst was 1988 ms (ceiling 1.9 x it, median 1501 ms): the ceiling stays. The 16 ms per frame probe gave 10225 to 17397 ms and the 50 ms per frame probe 17293 ms (run 51102586825), so both stay red."
   },
   "guards": {
     "_": "Non sono soglie di qualita': sono le condizioni perche' la misura VOGLIA DIRE qualcosa. Fuori da qui il cancello esce 2 (non misurabile) invece di dare un rosso che parla della macchina e non del prodotto.",
