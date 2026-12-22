@@ -27,6 +27,7 @@
 // costante (`shared/context-thresholds`, `server/usage/context-window`, qui) e
 // nessuno passava da questa.
 import { DEFAULT_CONTEXT_WINDOW } from "./context-thresholds";
+import { newerThanTableKey, warnGuessedRow } from "./claude-model-id";
 
 /**
  * Chiave → finestra in token.
@@ -34,6 +35,7 @@ import { DEFAULT_CONTEXT_WINDOW } from "./context-thresholds";
  * Le chiavi più lunghe vincono (match per sottostringa), quindi `claude-opus-4-5`
  * deve stare PRIMA del generico `claude-opus-4` — se no un 4.5 leggerebbe 1M.
  */
+
 const CONTEXT_WINDOWS: Record<string, number> = {
   // Claude. Il milione È una variante, non la dotazione di serie: la CLI serve
   // la finestra lunga con l'header beta `context-1m-2025-08-07` e la espone
@@ -60,6 +62,8 @@ const CONTEXT_WINDOWS: Record<string, number> = {
   // so a bare `claude-opus-5` (5.0, not measured again) stays at 200k.
   "claude-fable-5": 1_000_000,
   "claude-mythos-5": 1_000_000,
+  "claude-opus-5-6": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
   "claude-haiku-5-5": 1_000_000,
@@ -191,6 +195,15 @@ export function contextWindowFor(
   const lower = model.toLowerCase();
 
   if (LONG_WINDOW_MARKERS.some((m) => lower.includes(m))) return { tokens: LONG_WINDOW_TOKENS, known: true };
+
+  // A release newer than every row of its family reads the newest row of that
+  // family: by substring `claude-opus-5-6` matched `claude-opus-5` (200k) and
+  // the native runtime would have compacted at a fifth of the real window.
+  const newer = newerThanTableKey(lower.split(/[:/]/).at(-1)!, Object.keys(CONTEXT_WINDOWS));
+  if (newer) {
+    warnGuessedRow("context window", model, newer);
+    return { tokens: CONTEXT_WINDOWS[newer]!, known: true };
+  }
 
   const keys = Object.keys(CONTEXT_WINDOWS).sort((a, b) => b.length - a.length);
   for (const key of keys) {

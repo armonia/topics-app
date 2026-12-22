@@ -5,6 +5,7 @@
 import { describe, test, expect } from "bun:test";
 import { ClaudeCodeProvider } from "./claude-code";
 import { parseCompletionStdout } from "./claude/cli-launch";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 describe("parseCompletionStdout", () => {
   test("single result object → content + usage", () => {
@@ -63,7 +64,7 @@ describe("parseCompletionStdout", () => {
     }));
     expect(out.usage?.model).toBeUndefined();
     const provider = new ClaudeCodeProvider({ type: "claude-code" });
-    expect(provider.completionModel()).toBe("claude-sonnet-5-5");
+    expect(provider.completionModel()).toBe(CLAUDE_NEWEST.sonnet);
     expect(provider.completionModel({ model: "claude-haiku-4-5" })).toBe("claude-haiku-4-5");
     expect(new ClaudeCodeProvider({ type: "claude-code", model: "claude-opus-5-5" }).completionModel()).toBe("claude-opus-5-5");
   });

@@ -37,6 +37,7 @@ import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -120,12 +121,12 @@ export function engineLaunchOf(
 
 /**
  * The aliases `spawn_agent` accepts, mapped to the model the engine runs: the
- * newest of each family in the tested catalog (`MODELS` in
- * `providers/native/provider.ts`). A full id passes as is; one the engine does
+ * newest of each family in the tested catalog (`CLAUDE_NEWEST`, the floor of
+ * `providers/native/model-catalog.ts`). A full id passes as is; one the engine does
  * not run is dropped by the chat route, which falls back to the default.
  */
 const ENGINE_ALIASES: Record<string, string> = {
-  opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", fable: "claude-fable-5-2", haiku: "claude-haiku-4-5-20251001",
+  opus: CLAUDE_NEWEST.opus, sonnet: CLAUDE_NEWEST.sonnet, fable: CLAUDE_NEWEST.fable, haiku: "claude-haiku-4-5-20251001",
 };
 
 export function engineModelOf(model: string | null): string | null {
@@ -134,7 +135,7 @@ export function engineModelOf(model: string | null): string | null {
   if (!m) return model;
   const id = ENGINE_ALIASES[m[1]!]!;
   // Only these two run the long window on the engine today.
-  return m[2] && (id === "claude-opus-5-5" || id === "claude-sonnet-5-5") ? `${id}[1m]` : id;
+  return m[2] && (id === CLAUDE_NEWEST.opus || id === CLAUDE_NEWEST.sonnet) ? `${id}[1m]` : id;
 }
 
 /**

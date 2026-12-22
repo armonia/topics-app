@@ -26,6 +26,7 @@ import type { FallbackMove } from "./task-dispatcher-fallback-wiring";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { BOARD_HOLD_KEY, claudeEarlyStop, isProviderHeld, holdUntilLabel, planUsage, providerHold } from "../lib/provider-hold";
 import { isFreeModelId } from "../../shared/free-models";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 export const FALLBACK_MIN_WAIT_MS = 6 * 3_600_000;
 export const RESERVE_REMAINING_PCT = 30;
@@ -40,7 +41,7 @@ type Engine = "claude" | "codex" | "jcode";
 const DEFAULT_ORDER: readonly Engine[] = ["claude", "codex", "jcode"];
 const isEngine = (e: string): e is Engine => e === "claude" || e === "codex" || e === "jcode";
 const ENGINE_MODEL: Record<Engine, { model: string; label: string }> = {
-  claude: { model: "claude-sonnet-5-5", label: "Claude Sonnet" },
+  claude: { model: CLAUDE_NEWEST.sonnet, label: "Claude Sonnet" },
   codex: { model: "codex", label: "Codex" },
   jcode: { model: "jcode", label: "jcode" },
 };

@@ -8,6 +8,7 @@
  */
 import type { CheckRun } from "./review-checks";
 import { countFreeGateRejections, freeGateOutcome, isFreeTaskModel } from "../../shared/free-models";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 export interface FreeGateVerdict { approve: boolean; reason: string }
 
@@ -76,8 +77,8 @@ export function parseFreeGateAnswer(text: string): FreeGateVerdict | null {
 
 /** The paid runtimes the verifier tries, cheapest capable reader first. Never jcode: that is the writer. */
 export const BILLED_VERIFIERS: ReadonlyArray<{ provider: string; model?: string }> = [
-  { provider: "claude-code", model: "claude-sonnet-5-5" },
-  { provider: "topics", model: "claude-sonnet-5-5" },
+  { provider: "claude-code", model: CLAUDE_NEWEST.sonnet },
+  { provider: "topics", model: CLAUDE_NEWEST.sonnet },
   { provider: "codex" },
 ];
 
