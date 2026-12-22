@@ -1,6 +1,6 @@
 [
   {
-    "component": "client/src/components/Settings/PermissionPolicySection.tsx",
+    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -60,7 +60,7 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Modals/TopicSettingsModal.tsx",
+    "component": "client/src/components/Settings/PermissionPolicySection.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
