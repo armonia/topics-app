@@ -7,8 +7,8 @@
  *
  * Real pieces: the provider, the database rows it reads, the broker, the Rust
  * binary, the MCP router behind `/api/topics-tools/call` and
- * `/api/skills/load`. Scripted: the model, and the session route `get_goal`
- * reads.
+ * `/api/skills/load`. Scripted: the model, and the two session routes
+ * `get_goal` and `get_task` read.
  *
  * @covers CCLI-04
  */
@@ -59,9 +59,11 @@ const inProject: FakeTool[] = [
 ];
 const SKILL: FakeTool = { name: "skill", input: { name: "sample" } };
 const GOAL: FakeTool = { name: "get_goal", input: {} };
+/** The dispatch profile has no goal: a card's agent reads its task. */
+const TASK: FakeTool = { name: "get_task", input: { task_id: "t1" } };
 /** What each tool's result must contain: its own work, not just an answer. */
 const PROOF: Record<string, string> = {
-  web_fetch: "PAGE-BODY", glob: "marker.txt", grep: "NEEDLE", read_file: "NEEDLE-IN-FILE", skill: "SKILL-BODY", get_goal: "ship it",
+  web_fetch: "PAGE-BODY", glob: "marker.txt", grep: "NEEDLE", read_file: "NEEDLE-IN-FILE", skill: "SKILL-BODY", get_goal: "ship it", get_task: "CARD-TEXT",
 };
 
 beforeAll(async () => {
@@ -82,15 +84,17 @@ beforeAll(async () => {
       const url = new URL(req.url);
       if (url.pathname === "/page") return new Response("PAGE-BODY", { headers: { "content-type": "text/plain" } });
       if (url.pathname.endsWith("/goal")) return Response.json({ goal: { id: "g1", content: "ship it" } });
+      if (url.pathname.endsWith("/tasks/t1")) return Response.json({ task: { id: "t1", text: "CARD-TEXT", status: "todo" } });
       return (await router(req, url, url.pathname, req.method)) ?? Response.json({ error: "no such route" }, { status: 404 });
     },
   });
   setEnv({ PORT: String(server.port) });
   const page = `http://127.0.0.1:${server.port}/page`;
-  const everything = [{ tools: [...planAndPage(page), ...inProject, SKILL] }, { tools: [GOAL] }, { text: "ALL-DONE" }];
+  const everythingAnd = (own: FakeTool) => [{ tools: [...planAndPage(page), ...inProject, SKILL] }, { tools: [own] }, { text: "ALL-DONE" }];
+  const everything = everythingAnd(GOAL);
   fake = await startFakeAnthropic({
     "real-bare": [{ tools: planAndPage(page) }, { tools: [GOAL] }, { text: "ALL-DONE" }],
-    "real-project": everything, "real-card": everything, "real-child": everything, "real-scheduled": everything,
+    "real-project": everything, "real-card": everythingAnd(TASK), "real-child": everything, "real-scheduled": everything,
     "real-limited": [{ tools: [...inProject, { name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
@@ -195,8 +199,8 @@ describe("the spec of a real native turn, on the turn host", () => {
   test("a card's agent: the dispatch profile", async () => {
     const r = await run(addTopic("card", { projectPath: project, mcpPolicy: "bridge-only" }), "real-card");
     expect(r.spec.topics?.profile).toBe("dispatch");
-    expect(r.spec.mcpTools).toEqual([]);
-    expectWorked(r, EVERY_TOOL);
+    expect(toolNames(r.spec)).not.toContain("get_goal");
+    expectWorked(r, [...EVERY_TOOL.filter((n) => n !== "get_goal"), "get_task"]);
   }, 40_000);
 
   test("a sub-agent with every tool", async () => {

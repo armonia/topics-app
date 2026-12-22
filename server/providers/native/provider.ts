@@ -1191,7 +1191,7 @@ export class NativeProvider implements AIProvider {
       const why = err instanceof Error ? err.message : String(err);
       console.error(`[native] ${sessionKey}: ${why}`);
       if (err instanceof TurnHostStartError) throw err;
-      throw new Error(`The turn could not start: the process that hosts the turns did not answer (${why}). Try again; if it keeps happening, restart the Topics server.`);
+      throw new Error(`The turn could not start: the process that hosts the turns did not answer (${why}). Try again in a minute. If it keeps happening, that process is stuck: end the one with "ai-bridge" in its command line and Topics starts a new one at the next message. Restarting the server does not replace it.`);
     } finally {
       session.detached = false;
       // `stop()` clears the set on shutdown: a turn still running stays in
