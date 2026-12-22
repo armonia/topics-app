@@ -793,8 +793,8 @@ describe("letting agents start their own jobs is the person's", () => {
   });
 
   test("a text SQLite would read back as `auto` is 400: byte-swapped behind U+FFFE, or a lone surrogate", async () => {
-    const swapped = "\uFFFE" + Array.from('{"agentJobs":"auto"}', (c) => String.fromCharCode(c.charCodeAt(0) << 8)).join("");
-    for (const hidden of [swapped, '{"agentJobs":"auto","x":"\ud800""}']) expect([await gated(hidden), stored()]).toEqual([400, null]);
+    const reversed = "\uFFFE" + Array.from('{"agentJobs":"auto"}', (c) => String.fromCharCode(c.charCodeAt(0) << 8)).join("");
+    for (const hidden of [reversed, '{"agentJobs":"auto","x":"\ud800""}']) expect([await gated(hidden), stored()]).toEqual([400, null]);
   });
 
   test("what is stored is the JSON that was judged: anything but an object is 400", async () => {
