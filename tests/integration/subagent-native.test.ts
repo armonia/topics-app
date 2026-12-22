@@ -14,6 +14,7 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir,
 import { startFakeClaudeBridge, type FakeBridge } from "./helpers/fake-claude-bridge";
 import type { SubAgentExitInfo } from "../../server/routes/subagent-exit";
 import type { AppContext, Topic } from "../../server/types";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 const ROOT = testTmpDir("subagent-native");
 const SOCKET_PATH = `${ROOT}/b.sock`;
@@ -200,10 +201,10 @@ describe("a child is a chat on the Topics engine, not a CLI (SUBAGENT-18)", () =
     const before = creates().length;
     const { status, body } = await spawn(PARENT, { name: "finder" });
     expect(status).toBe(200);
-    expect(body).toMatchObject({ runtime: "topics", model: "claude-sonnet-5-5", modelSource: "plain", notify: "chat" });
+    expect(body).toMatchObject({ runtime: "topics", model: CLAUDE_NEWEST.sonnet, modelSource: "plain", notify: "chat" });
     expect(creates().length).toBe(before);
     const child = ctx.getTopicBySessionKey(body.sessionKey as string);
-    expect(child).toMatchObject({ provider: "topics", model: "claude-sonnet-5-5", projectPath: PROJECT, name: "finder" });
+    expect(child).toMatchObject({ provider: "topics", model: CLAUDE_NEWEST.sonnet, projectPath: PROJECT, name: "finder" });
     // The sidebar nests it under the parent from this projection (read back from the DB).
     expect(child?.subagentOf).toBe(PARENT);
     expect(rowOf(body.agentId as string)).toMatchObject({ runtime: "topics", session_key: body.sessionKey });
@@ -488,7 +489,7 @@ describe("a child is a chat on the Topics engine, not a CLI (SUBAGENT-18)", () =
 describe("a profile shapes the child's chat (SUBAGENT-09 on the engine)", () => {
   test("its instructions become the system prompt, its tools the engine's names", async () => {
     const { body } = await spawn(PARENT, { agent_type: "scout" });
-    expect(body).toMatchObject({ agentType: "scout", model: "claude-sonnet-5-5", effort: "low" });
+    expect(body).toMatchObject({ agentType: "scout", model: CLAUDE_NEWEST.sonnet, effort: "low" });
     const child = ctx.getTopicById(ctx.getTopicBySessionKey(body.sessionKey as string)!.id);
     expect(child?.systemPrompt).toBe("You locate things and judge nothing.");
     expect(JSON.parse(rowOf(body.agentId as string)!.tools!)).toEqual(["read_file", "grep", "glob", "list_agents"]);

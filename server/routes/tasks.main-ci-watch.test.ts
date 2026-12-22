@@ -9,6 +9,7 @@ import { createTasksRouter } from "./tasks";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { MainCiPort, MainCiVerdict } from "../services/main-ci-watch";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 describe("main's CI watch", () => {
   let db: Database; let svc: TaskService;
@@ -55,7 +56,7 @@ describe("main's CI watch", () => {
     expect(card!.description).toContain("https://github.example/run/42");
     expect(card!.description).toContain("--ff-only origin/main");
     expect(card!.description).toContain("gh run view <id> --log-failed");
-    expect(card!.model).toBe("claude-sonnet-5-5");
+    expect(card!.model).toBe(CLAUDE_NEWEST.sonnet);
     await sweep!();
     expect(s.redCards()).toHaveLength(1);
     db.prepare("UPDATE tasks SET archived = 1 WHERE id = ?").run(card!.id);

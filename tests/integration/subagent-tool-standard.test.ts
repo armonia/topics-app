@@ -14,6 +14,7 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir,
 import { startFakeClaudeBridge, type FakeBridge, type FakeChild } from "./helpers/fake-claude-bridge";
 import type { SubAgentExitInfo } from "../../server/routes/subagent-exit";
 import type { AppContext, Topic } from "../../server/types";
+import { PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
 
 const ROOT = testTmpDir("subagent-std");
 const SOCKET_PATH = `${ROOT}/b.sock`;
@@ -167,7 +168,7 @@ describe("the child starts with the model, profile and effort it was given (SUBA
 
   test("a bare spawn opens plain sonnet, never the [1m] variant", async () => {
     const { body } = await spawn(SONNET_CHAT, {});
-    expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5");
+    expect(flag(argsOf(body.agentId as string), "--model")).toBe(PLAIN_SUBAGENT_MODEL);
     expect(body.modelSource).toBe("plain");
   }, 30_000);
 
@@ -504,8 +505,8 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
       topic(parent, null, "claude");
       const { status, body } = await spawn(parent, { model: "inherit" });
       expect(status).toBe(200);
-      expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5");
-      expect(body).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+      expect(flag(argsOf(body.agentId as string), "--model")).toBe(PLAIN_SUBAGENT_MODEL);
+      expect(body).toMatchObject({ model: PLAIN_SUBAGENT_MODEL, modelSource: "plain" });
       expect(body.modelNote).toBeUndefined();
     } finally {
       removeProvider("claude");

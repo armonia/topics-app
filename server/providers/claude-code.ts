@@ -106,6 +106,7 @@ import {
   cleanupMcpConfigForSession,
 } from "./claude-code-session";
 import { MESSAGE_TIMEOUT_MS, applyAiMemoryOptOut, buildSafeEnv, resolveCliPath, runOneshotCompletion } from "./claude/cli-launch";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 // Re-exported because tests and callers have always imported these from this module.
 export {
@@ -125,7 +126,7 @@ export interface ClaudeCodeProviderConfig {
 
 /** I one-shot (auto-titolo, digest, fallback SSE) NON sono lavoro d'agente e
  *  restano dov'erano: pagarli come una chat non serve a nessuno. */
-const DEFAULT_ONESHOT_MODEL = "claude-sonnet-5-5";
+const DEFAULT_ONESHOT_MODEL: string = CLAUDE_NEWEST.sonnet;
 const DEFAULT_PERMISSION_MODE = "bypassPermissions";
 
 /**

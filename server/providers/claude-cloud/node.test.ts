@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
 import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
+import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
 
 const sh = (args: string[], cwd?: string) => {
   const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
@@ -97,7 +98,7 @@ describe("nodo cloud", () => {
     const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
     expect(runId).toBe("session_n");
     expect(cloud.branch()).toMatch(/^claude\/card-abcdef12-/);
-    expect(cloud.model()).toBe("claude-sonnet-5-5");
+    expect(cloud.model()).toBe(CLAUDE_NEWEST.sonnet);
 
     // The first report stays empty: the lane uses it to lure comments.
     const r0 = await node.readRun({ runId });
@@ -553,9 +554,9 @@ describe("nodo cloud", () => {
     expect(await resolveGithubSlug("GIT@GITHUB.COM:O/R.GIT")).toBe("O/R");
     expect(await resolveGithubSlug("github.com:o/r.git")).toBe("o/r");
     expect(await resolveGithubSlug("git+ssh://git@github.com/o/r.git")).toBe("o/r");
-    expect(cloudModelFor("claude-code:opus")).toBe("claude-opus-5-5");
-    expect(cloudModelFor("codex:gpt-6")).toBe("claude-opus-5-5");
-    expect(cloudModelFor(null)).toBe("claude-opus-5-5");
+    expect(cloudModelFor("claude-code:opus")).toBe(CLAUDE_NEWEST.opus);
+    expect(cloudModelFor("codex:gpt-6")).toBe(CLAUDE_NEWEST.opus);
+    expect(cloudModelFor(null)).toBe(CLAUDE_NEWEST.opus);
     expect(companionSources("vedi https://github.com/acme/jarvis/pull/3", "armonia/topics-app", "acme/jarvis")).toEqual([{ repo: "acme/jarvis", revision: "main" }]);
     expect(companionSources("acme/jarvis-private e ~/.claude/jarvis.bak", null, "acme/jarvis")).toEqual([]);
     expect(companionSources("acme/jarvis", "acme/jarvis", "acme/jarvis")).toEqual([]);
