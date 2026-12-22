@@ -707,11 +707,23 @@ test.describe("Infinite scroll della chat", () => {
       // The raw weighted cost never shows next to the raw read: it lives in the title only.
       await expect(row.getByTestId("message-token-split")).toHaveAttribute("title", /\d/);
       // Nothing runs past the pane edge: every voice sits inside the viewport.
-      const boxes = await row.locator("span").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width }; }));
+      const boxes = await row.locator(`span:not([data-testid="meta-separator"])`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width }; }));
       for (const b of boxes.filter((x) => x.w > 0)) {
         expect(b.l, "a voice starts inside the viewport").toBeGreaterThanOrEqual(0);
         expect(b.r, "a voice ends inside the viewport").toBeLessThanOrEqual(width);
       }
+      // A wrapped line never opens with a separator: every `·` still inside the row has a voice on its left.
+      const orphans = await row.evaluate((el) => {
+        const left = el.getBoundingClientRect().left;
+        const voices = [...el.querySelectorAll("span")].filter((s) => !s.querySelector("span") && s.textContent?.trim() !== "·");
+        return [...el.querySelectorAll('[data-testid="meta-separator"]')].filter((dot) => {
+          const d = dot.getBoundingClientRect();
+          if (d.right <= left + 0.5) return false;
+          return !voices.some((v) => { const r = v.getBoundingClientRect(); return Math.abs(r.top - d.top) < 7 && r.right <= d.left + 0.5; });
+        }).length;
+      });
+      expect(orphans, "no line opens with a separator").toBe(0);
+      await expect(row).toHaveCSS("overflow-x", "clip");
       await page.screenshot({ path: test.info().outputPath(`metadati-sempre-${name}.png`) });
     });
   }

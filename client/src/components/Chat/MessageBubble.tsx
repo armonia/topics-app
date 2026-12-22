@@ -711,8 +711,10 @@ export const MessageBubble = memo(function MessageBubble({
               // Always visible on every finished message, desktop and touch
               // (CHAT-USAB-05): hidden numbers were not read, and a touch screen
               // has no hover to reveal them. One 14px line when it fits; on a
-              // narrow pane it wraps instead of running off the edge.
-              className={`text-mini leading-[14px] mt-0.5 min-h-3.5 flex items-center flex-wrap gap-x-1.5 ${
+              // narrow pane it wraps instead of running off the edge. Each `·` sits
+              // in the gap BEFORE its item: on a wrapped line that is outside the
+              // row, so the clip removes it and no line opens with a separator.
+              className={`text-mini leading-[14px] mt-0.5 min-h-3.5 flex items-center flex-wrap gap-x-3 overflow-x-clip ${
                 msg.role === 'user' ? 'justify-end' : 'justify-start'
               }`}
             >

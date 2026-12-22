@@ -50,13 +50,14 @@ function StreamTokenRateIndicatorComponent({ sessionKey }: StreamTokenRateIndica
       data-testid="stream-token-rate"
       data-rate-source={actual ? 'usage' : 'text-estimate'}
       data-streaming={snapshot.streaming ? 'true' : 'false'}
-      className={`flex-shrink-0 whitespace-nowrap text-mini tabular-nums ${
+      className={`relative flex-shrink-0 whitespace-nowrap text-mini tabular-nums ${
         actual ? 'text-emerald-600 dark:text-emerald-400' : 'text-app-text-muted'
       }`}
       title={title}
       aria-label={tr(actual ? 'chat.tokenRate.actualAria' : 'chat.tokenRate.estimatedAria', { rate })}
     >
-      {actual ? `· ${rate} tok/s` : `· ≈ ${rate} tok/s`}
+      <span data-testid="meta-separator" aria-hidden="true" className="absolute right-full w-3 text-center">·</span>
+      {actual ? `${rate} tok/s` : `≈ ${rate} tok/s`}
     </span>
   );
 }

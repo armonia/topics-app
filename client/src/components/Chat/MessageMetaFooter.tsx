@@ -182,8 +182,10 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
       }
     >
       {parts.map((p, i) => (
-        <span key={i} className={`flex items-center gap-1.5${inline ? ' flex-shrink-0' : ''}`}>
-          {(inline || i > 0) && <span className="text-app-text-muted/60">·</span>}
+        <span key={i} className={`flex items-center ${inline ? 'relative flex-shrink-0' : 'gap-1.5'}`}>
+          {inline
+            ? <span data-testid="meta-separator" aria-hidden="true" className="absolute right-full w-3 text-center text-app-text-muted/60">·</span>
+            : i > 0 && <span className="text-app-text-muted/60">·</span>}
           <span {...(p.title ? { title: p.title } : {})} {...(p.testId ? { 'data-testid': p.testId } : {})}>{p.text}</span>
         </span>
       ))}
