@@ -1298,9 +1298,17 @@ export function MessageList({
   const entranceRef = useRef<MessageEntrance | null>(null);
   if (entranceRef.current === null) entranceRef.current = new MessageEntrance();
   const entrance = entranceRef.current;
+  // A chunk of the live reply changes only the tail object: the ids are the
+  // same, so the O(N) pass over the whole list runs only when the settled
+  // prefix, the tail id, the view or the settled flag changed (card b554cdb1).
+  const notedRef = useRef<{ view: string; settledItems: unknown; tailId: string | undefined; settled: boolean } | null>(null);
   useMemo(() => {
+    const tailId = liveTail?.id;
+    const n = notedRef.current;
+    if (n && n.view === viewKey && n.settledItems === settledItems && n.tailId === tailId && n.settled === listSettled) return;
+    notedRef.current = { view: viewKey, settledItems, tailId, settled: listSettled };
     entrance.note(viewKey, filteredMessages.map((m) => m.id), listSettled, performance.now());
-  }, [entrance, viewKey, filteredMessages, listSettled]);
+  }, [entrance, viewKey, filteredMessages, listSettled, settledItems, liveTail]);
   /** Mirror of `currentLoading` for the frame loop below: the loop is one
    *  closure per opening, and re-creating it on every loading flip would reset
    *  the frame count it is in the middle of. */
