@@ -156,3 +156,9 @@ push: gates step Typecheck (client + server ratchet + e2e) changed
 # The PR-only screens job hands the red-spec lookup its token and PR number; the queue and push do not run it.
 merge_group: pr-screens step touched changed
 push: pr-screens step touched changed
+
+# Native turns use the Rust executable in the unit shards and require its sidecar stub for cargo check.
+merge_group: unit-shard step Prepare the Rust turn host runs differently
+push: unit-shard step Prepare the Rust turn host runs differently
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed
