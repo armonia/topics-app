@@ -181,7 +181,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
       {/* Open: the same rows as always, indented under the line that summed
           them up. Mounted only when open (or closing), so a closed transcript
           does not pay for the tool bodies it is not showing. Under a finger the
-          rows are 1px apart, or the 44px tap areas of two of them touch. */}
+          rows are 1px apart, or the touch areas of two of them overlap. */}
       <DisclosureBody open={open} id={bodyId} testId="task-work-body" className="ml-2.25 mt-0.5 border-l border-app-border/50 pl-3 coarse:space-y-px">
         {label
           // «Session details» of a board task opens onto the steps as ONE strip
