@@ -262,6 +262,8 @@ const IT: Dict = {
   'sidebar.cards.waiting': 'Una card aspetta un agente',
   'sidebar.cards.review': 'Una card aspetta la tua revisione',
   'sidebar.cards.working': 'Una card è in lavorazione',
+  'app.handoff.opened': 'Aperto nell’app Topics',
+  'app.handoff.here': 'Apri qui nel browser',
   'app.unsent.title.one': '1 messaggio non inviato',
   'app.unsent.title.many': '{n} messaggi non inviati',
   'app.unsent.chatLine.one': '{name} · 1 messaggio',

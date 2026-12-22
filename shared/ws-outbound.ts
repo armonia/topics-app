@@ -927,6 +927,11 @@ const openProjectSchema = z.looseObject({
   projectPath: z.string(),
 });
 
+const openTabSchema = z.looseObject({
+  type: z.literal('open-tab'),
+  path: z.string(),
+});
+
 const topicsReorderedSchema = z.looseObject({
   type: z.literal('topics:reordered'),
   order: z.array(z.string()),
@@ -1640,6 +1645,7 @@ const OUTBOUND_SCHEMAS = {
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
   'open-project': openProjectSchema,
+  'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
   'ui-state:init': uiStateInitSchema,
   'scripts:output': scriptsOutputSchema,
@@ -1746,6 +1752,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'message:media': 'topic',
   'message:new': 'global',
   'open-project': 'global',
+  'open-tab': 'global',
   'pane:focus-suggest': 'global',
   'pong': 'global',
   'server:restarting': 'global',

@@ -8,6 +8,8 @@ import { dispatchRouteTable } from "../route-table";
 import { WS_TRANSPORT_OPTIONS } from "../lib/websocket-options";
 import { isWebSocketPath } from "../lib/auth-gate";
 import { upgradeWebSocket } from "../lib/ws-upgrade";
+import { isThisMachine, openInDesktopApp, OPEN_IN_APP_PATH } from "../lib/desktop-handoff";
+import { isViaTunnel } from "../lib/tunnel";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/bridge";
 import { currentRouteFault, applyRouteFault } from "../lib/route-fault";
 import type { WSData } from "../types";
@@ -20,7 +22,7 @@ import { createWsClose } from "./ws-close";
 import type { AfterHttp } from "../boot/scope";
 
 export function createFrontDoor(scope: AfterHttp) {
-  const { PORT, apiRouteTable, applyDesktopCors, corsAllowOrigin, corsPreflightHeaders, identityByRequest, isRemotePeer, publicProfileHandler, tlsCert, tlsKey, useTls } = scope;
+  const { PORT, apiRouteTable, applyDesktopCors, corsAllowOrigin, corsPreflightHeaders, identityByRequest, isRemotePeer, publicProfileHandler, tlsCert, tlsKey, useTls, wsClients } = scope;
   const daemonControl = createDaemonControl(scope);
   const accessGate = createAccessGate(scope);
   const { serveStatic, spaFallback } = createStaticFiles(scope);
@@ -116,6 +118,12 @@ export function createFrontDoor(scope: AfterHttp) {
       if (isApiRequest && method === "OPTIONS") {
         const o = corsAllowOrigin(req);
         if (o) return new Response(null, { status: 204, headers: corsPreflightHeaders(req, o) });
+      }
+
+      // Asked here and not in a router: it needs the peer address of the connection.
+      if (pathname === OPEN_IN_APP_PATH && method === "POST") {
+        const fromThisMachine = !isViaTunnel(req) && isThisMachine(server.requestIP(req)?.address ?? null);
+        return openInDesktopApp(req, { fromThisMachine, sockets: wsClients });
       }
 
       // Route through handlers

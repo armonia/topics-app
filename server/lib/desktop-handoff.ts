@@ -1,0 +1,58 @@
+/**
+ * A Topics link clicked in the browser of the machine where the desktop app is
+ * running opens in the app (OSLINK-02). The server is the one that knows both
+ * facts: the shell's socket is connected here, and the request comes from this
+ * machine. A `topics://` navigation from the page would instead prompt the
+ * person, fail loudly without the app and LAUNCH a closed one.
+ */
+import os from "node:os";
+import type { ServerWebSocket } from "bun";
+import type { WSData } from "../types";
+import { buildTabPath, parseTabRef } from "../../shared/tab-link";
+import { isLoopbackAddress } from "./auth-gate";
+
+export const OPEN_IN_APP_PATH = "/api/tabs/open-in-app";
+
+const BUNDLE_ID = "io.armonia.topics.tauri";
+
+/** Loopback, or an address one of this machine's interfaces holds (a LAN or tailnet name of itself). */
+export function isThisMachine(
+  address: string | null,
+  own: () => string[] = () => Object.values(os.networkInterfaces()).flatMap((l) => (l ?? []).map((a) => a.address)),
+): boolean {
+  if (!address) return false;
+  if (isLoopbackAddress(address)) return true;
+  const bare = address.replace(/^::ffff:/i, "").split("%")[0];
+  return own().some((a) => a.split("%")[0] === bare);
+}
+
+/** Brings the running app to the front. `false` where there is no app to bring. */
+export async function activateDesktopApp(): Promise<boolean> {
+  if (process.platform !== "darwin") return false;
+  try {
+    return (await Bun.spawn(["open", "-b", BUNDLE_ID], { stdout: "ignore", stderr: "ignore" }).exited) === 0;
+  } catch {
+    return false;
+  }
+}
+
+export interface DesktopHandoffDeps {
+  fromThisMachine: boolean;
+  sockets: Iterable<ServerWebSocket<WSData>>;
+  activate?: () => Promise<boolean>;
+}
+
+/** Answers `{ opened }`: `false` means the browser keeps the page. */
+export async function openInDesktopApp(req: Request, deps: DesktopHandoffDeps): Promise<Response> {
+  const body = (await req.json().catch(() => null)) as { path?: unknown } | null;
+  const target = typeof body?.path === "string" ? parseTabRef(body.path) : null;
+  const path = target && buildTabPath(target);
+  if (!path) return Response.json({ error: "path must be a Topics permalink" }, { status: 400 });
+  const shells = deps.fromThisMachine ? [...deps.sockets].filter((ws) => ws.data.desktopShell) : [];
+  if (shells.length === 0 || !(await (deps.activate ?? activateDesktopApp)())) {
+    return Response.json({ opened: false });
+  }
+  const frame = JSON.stringify({ type: "open-tab", path });
+  for (const ws of shells) ws.send(frame);
+  return Response.json({ opened: true });
+}
