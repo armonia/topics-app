@@ -26,3 +26,9 @@ CREATE TABLE IF NOT EXISTS project_tool_grants (
   created_by_session TEXT,
   PRIMARY KEY (project_id, pattern)
 );
+
+-- topics.system_prompt stays the last column (see 20261222132234-topic-prompt-last-column.sql, DBSLOW-07).
+ALTER TABLE topics ADD COLUMN system_prompt_moved TEXT;
+UPDATE topics SET system_prompt_moved = system_prompt;
+ALTER TABLE topics DROP COLUMN system_prompt;
+ALTER TABLE topics RENAME COLUMN system_prompt_moved TO system_prompt;

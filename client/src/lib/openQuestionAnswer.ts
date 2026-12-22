@@ -2,15 +2,13 @@
  * Answering an open question, from the chat strip or from the bell: the answer
  * goes to the agent as an ordinary chat message that names the question (its
  * short id and its text), so it never reads as one of the messages the person
- * typed in the composer; the question closes as soon as the message is on its way, not when the turn ends.
+ * typed in the composer. The server closes the question when it stores that
+ * message; nothing here closes it, so an answer that never left leaves it open.
  */
 import type { OpenQuestion } from '../types';
-import { openQuestionApi } from './api';
+import { openQuestionAnswerLead } from '../../../shared/open-questions';
 
 type Send = (sessionKey: string, content: string) => Promise<boolean>;
-
-/** How long a send may take to refuse before the question is closed anyway. */
-const SEND_GRACE_MS = 400;
 
 let sender: Send | null = null;
 
@@ -19,14 +17,9 @@ export function registerOpenQuestionSender(send: Send | null): void {
   sender = send;
 }
 
-/** The short id the agent reads in the answer. */
-export function openQuestionRef(q: OpenQuestion): string {
-  return q.id.slice(0, 8);
-}
-
 /** The text the agent reads: fixed English, so the thread can recognise it later (see `parseOpenQuestionAnswer`). */
 export function openQuestionAnswerText(q: OpenQuestion, answer: string): string {
-  return `Answer to open question ${openQuestionRef(q)} «${q.question}»: ${answer}`;
+  return `${openQuestionAnswerLead(q)} ${answer}`;
 }
 
 // The agent's text in both wordings (the Italian one was sent before the fixed English text).
@@ -38,17 +31,12 @@ export function parseOpenQuestionAnswer(content: string): { question: string; an
   return m ? { question: m[1], answer: m[2] } : null;
 }
 
+/** False when the answer did not go; a send may resolve only at the end of the agent's turn. */
 export async function answerOpenQuestion(
   q: OpenQuestion,
   sessionKey: string,
   answer: string,
   send: Send | null = sender,
 ): Promise<boolean> {
-  if (!send) return false;
-  // The question leaves the deck as soon as the message is on its way: a send resolves only when the agent's turn ends, and the deck must not wait for that.
-  const sending = send(sessionKey, openQuestionAnswerText(q, answer));
-  const outcome = await Promise.race([sending, new Promise<'pending'>((r) => setTimeout(() => r('pending'), SEND_GRACE_MS))]);
-  if (outcome === false) return false;
-  await openQuestionApi.resolve(q.topicId, q.id);
-  return true;
+  return send ? send(sessionKey, openQuestionAnswerText(q, answer)) : false;
 }

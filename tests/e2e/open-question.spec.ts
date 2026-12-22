@@ -68,12 +68,7 @@ test.describe("Open question pinned in chat", () => {
 
   test("stays in view after 20 real messages and a reload, the click answers and clears it", async ({ page, request, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-01" });
-    const sent: string[] = [];
-    await page.route(/\/api\/chat$/, async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      sent.push(String(route.request().postDataJSON()?.message ?? route.request().postData() ?? ""));
-      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
-    });
+    const sent = await stubChat(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
     const posed = await request.post(base, {
@@ -129,11 +124,14 @@ test.describe("Open question pinned in chat", () => {
     await page.screenshot({ path: "test-results/open-question-390-open.png" });
   });
 
+  /** No provider answers, but the message is stored as the chat route stores it: that is what closes a question. */
   async function stubChat(page: Page): Promise<string[]> {
     const sent: string[] = [];
     await page.route(/\/api\/chat$/, async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
-      sent.push(String(route.request().postDataJSON()?.message ?? route.request().postData() ?? ""));
+      const body = route.request().postData() ?? "";
+      sent.push(body);
+      await page.request.post(`/api/test/topics/${topicId}/session-row`, { data: { role: "user", content: answerText(body) } });
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
     });
     return sent;
@@ -177,9 +175,7 @@ test.describe("Open question pinned in chat", () => {
     await expect(question).toHaveCount(1, { timeout: 10_000 });
     await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
     await expect(question).toHaveCount(0, { timeout: 2_000 });
-    // The stubbed chat stores nothing: persist the exact text the click sent, as the server would.
-    await expect.poll(() => sent.length).toBe(1);
-    await seedMessage(request, { sessionKey, role: "user", content: answerText(sent[0]) });
+    expect(sent).toHaveLength(1);
     await page.reload();
     await page.keyboard.press("Escape");
     const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
@@ -232,6 +228,27 @@ test.describe("Open question pinned in chat", () => {
     await expect(question).toBeInViewport();
     await question.getByTestId("open-question-option").filter({ hasText: "Yes" }).click();
     await expect(question).toHaveCount(0, { timeout: 10_000 });
+  });
+
+  /** @covers OPENQ-09 */
+  test("an answered question stays closed after a reload while the turn it started is still running", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-09" });
+    // The server stores the answer, and the reply never ends.
+    await page.route(/\/api\/chat$/, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await page.request.post(`/api/test/topics/${topicId}/session-row`, { data: { role: "user", content: answerText(route.request().postData() ?? "") } });
+    });
+    expect((await pose(request, "What on the 29th?")).status()).toBe(201);
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toHaveCount(1, { timeout: 10_000 });
+    await question.getByTestId("open-question-other").fill("let me see the programme");
+    await question.getByTestId("open-question-other").press("Enter");
+    await expect(question).toHaveCount(0, { timeout: 10_000 });
+    await page.reload();
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    await expect.poll(async () => (await (await request.get(`/api/topics/${topicId}/open-questions`)).json()).questions.length).toBe(0);
+    await expect(question).toHaveCount(0);
   });
 
   /** @covers OPENQ-04 */

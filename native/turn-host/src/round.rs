@@ -1,0 +1,390 @@
+//! One round of the turn: the request, its stream folded into blocks, and the
+//! attempts it takes (port of `buildRoundRequest`, `streamOnce` and
+//! `retryRound`). The loop over the rounds is in `turn.rs`, the decisions on a
+//! failure in `retry.rs`.
+
+use crate::auth;
+use crate::compaction;
+use crate::retry::{self, Action, Attempts, Failure};
+use crate::sse::{Frames, Round, Step};
+use crate::thinking;
+use crate::turn::{log, now_ms, Ctl, Emit, IDENTITY};
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use tokio::sync::watch;
+
+const API_VERSION: &str = "2023-06-01";
+const LONG_WINDOW_SUFFIX: &str = "[1m]";
+const BETA_OAUTH: &str = "oauth-2025-04-20";
+const BETA_1M: &str = "context-1m-2025-08-07";
+pub const DEFAULT_MAX_TOKENS: u64 = 64_000;
+
+/// The request body of one round (`buildRoundRequest`): the keys in its order,
+/// the system and tool marks set here, the message mark already in place
+/// (`cache::mark_history`). The tools are this history's deferred list.
+/// `max_tokens` is the turn's cap now, which a cut round can have raised.
+pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, bool) {
+    let model = spec["model"].as_str().unwrap_or("");
+    let (bare, long_window) = match model.strip_suffix(LONG_WINDOW_SUFFIX) {
+        Some(b) => (b, true),
+        None => (model, false),
+    };
+    let cfg = thinking::config_for(bare, spec["effort"].as_str());
+    let mut system = vec![json!({"type":"text","text":IDENTITY})];
+    if let Some(extra) = spec["system"].as_str().filter(|s| !s.is_empty()) {
+        system.push(json!({"type":"text","text":extra}));
+    }
+    crate::cache::mark_system(&mut system);
+    let mut body = json!({
+        "model": bare,
+        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)),
+        "stream": true,
+        "messages": history,
+        "system": system,
+    });
+    if let Some(t) = cfg.thinking {
+        body["thinking"] = t;
+    }
+    if let Some(o) = cfg.output_config {
+        body["output_config"] = o;
+    }
+    let mut tools = crate::deferral::offer(spec, history);
+    crate::cache::mark_list(&mut tools);
+    if !tools.is_empty() {
+        body["tools"] = Value::Array(tools);
+    }
+    (body, long_window)
+}
+
+/// Why a round did not produce a `Round`.
+pub enum RoundErr {
+    Aborted(String),
+    Failed(Failure),
+}
+
+/// Whole seconds since `sent_at`, rounded as the server's loop rounds them.
+fn held_secs(sent_at: u64) -> u64 {
+    (now_ms().saturating_sub(sent_at) + 500) / 1000
+}
+
+/// `spiegaErrore`: the API's words, but for the long window a subscription does
+/// not serve: that one says what to pick instead, since the turn has already started.
+fn explained(status: u16, detail: &str, model: &str) -> String {
+    let first = |n: usize| detail.chars().take(n).collect::<String>();
+    if status != 400 || !detail.to_lowercase().contains("long context beta") {
+        return format!("API {status}: {}", first(300));
+    }
+    let bare = model.strip_suffix(LONG_WINDOW_SUFFIX).unwrap_or(model);
+    format!(
+        "API 400: questo abbonamento non serve la finestra lunga per {bare}. Scegli lo stesso modello senza la variante 1M, oppure una famiglia che la regge (opus-5 e sonnet-5 la reggono, haiku no). Risposta dell'API: {}",
+        first(200)
+    )
+}
+
+/// How a request's wait for headers ended.
+enum Sent {
+    Answered(reqwest::Response),
+    Unreachable(reqwest::Error),
+    /// No headers in time: the socket is dropped, the round tries again on a new one.
+    Silent,
+    Aborted,
+}
+
+/// Waits for the headers up to `bound`. When it runs out the account engine is
+/// asked once: a hold it logged since the request left extends the wait on the
+/// same socket to the end of that hold plus the same bound, once.
+async fn send_bounded(client: &reqwest::Client, req: reqwest::RequestBuilder, dashboard: Option<&str>, bound: std::time::Duration, abort: &mut watch::Receiver<Option<String>>) -> Sent {
+    let sent_at = now_ms();
+    let send = req.send();
+    tokio::pin!(send);
+    let cut = async {
+        tokio::time::sleep(bound).await;
+        let until = crate::engine::hold_until(client, dashboard, sent_at).await;
+        let left = (until + bound.as_millis() as u64).saturating_sub(now_ms());
+        if until > 0 && left > 0 {
+            log(&format!("no response headers after {}s: the account engine holds requests until {}: waiting on the same socket", held_secs(sent_at), compaction::iso_now(until)));
+            tokio::time::sleep(std::time::Duration::from_millis(left)).await;
+        }
+    };
+    tokio::select! {
+        r = &mut send => match r {
+            Ok(res) => Sent::Answered(res),
+            Err(e) => Sent::Unreachable(e),
+        },
+        _ = abort.changed() => Sent::Aborted,
+        _ = cut => Sent::Silent,
+    }
+}
+
+/// One request and its stream. Everything the stream says goes out through `emit`.
+async fn stream_round(
+    client: &reqwest::Client,
+    spec: &Value,
+    history: &[Value],
+    max_tokens: u64,
+    token: &str,
+    mut abort: watch::Receiver<Option<String>>,
+    emit: Emit<'_>,
+) -> Result<Round, RoundErr> {
+    let aborted = |a: &watch::Receiver<Option<String>>| RoundErr::Aborted(a.borrow().clone().unwrap_or_default());
+    let home = auth::home();
+    let base = auth::base_url(&home);
+    let url = format!("{base}/v1/messages");
+    let (body, long_window) = build_body(spec, history, max_tokens);
+    let mut req = client
+        .post(&url)
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"))
+        .header("anthropic-version", API_VERSION)
+        .header("anthropic-beta", if long_window { format!("{BETA_OAUTH},{BETA_1M}") } else { BETA_OAUTH.to_string() })
+        .header("user-agent", auth::user_agent(&home))
+        .body(body.to_string());
+    if let Some(v) = auth::cwd_header(spec["workspace"].as_str().unwrap_or(""), &base) {
+        req = req.header("x-topics-cwd", v);
+    }
+    emit(json!({"e":"req","at":now_ms()}));
+    let mut round = Round::default();
+    let dashboard = crate::engine::dashboard(&base);
+    let sent_at = now_ms();
+    let res = match send_bounded(client, req, dashboard.as_deref(), retry::HEADERS_TIMEOUT, &mut abort).await {
+        Sent::Answered(r) => r,
+        Sent::Aborted => return Err(aborted(&abort)),
+        Sent::Silent => {
+            return Err(RoundErr::Failed(Failure::Transport {
+                emitted: false,
+                headers_timeout: true,
+                message: format!("API did not answer at {url}: no response headers within {}s", held_secs(sent_at)),
+            }))
+        }
+        Sent::Unreachable(e) => {
+            return Err(RoundErr::Failed(Failure::Transport { emitted: false, headers_timeout: false, message: format!("API unreachable at {url}: {e}") }))
+        }
+    };
+    if !res.status().is_success() {
+        let (status, answered_at) = (res.status().as_u16(), now_ms());
+        let retry_after = retry::parse_retry_after(res.headers().get("retry-after").and_then(|v| v.to_str().ok()), answered_at);
+        let detail = res.text().await.unwrap_or_default();
+        let shown: String = detail.chars().take(300).collect();
+        // Host only, never the token: tells whether the account engine answered.
+        let host = base.split_once("://").map_or(base.as_str(), |(_, rest)| rest).split('/').next().unwrap_or("");
+        log(&format!("API {status} from {host}: {}", shown.chars().take(200).collect::<String>()));
+        // A hold that ran out with no account free: another attempt would park for another hold.
+        // Any other 429 is a passing limit upstream, retried as usual.
+        if status == 429 && crate::engine::just_gave_up(client, dashboard.as_deref(), sent_at, answered_at).await {
+            return Err(RoundErr::Failed(Failure::Final { message: format!("The account engine held this request {}s and no account freed up: {shown}", held_secs(sent_at)) }));
+        }
+        return Err(RoundErr::Failed(Failure::Http { status, retry_after_ms: retry_after, message: explained(status, &detail, spec["model"].as_str().unwrap_or("")), body: detail }));
+    }
+    let mut frames = Frames::default();
+    let mut stream = res.bytes_stream();
+    let mut being_written = crate::partial_args::BeingWritten::default();
+    loop {
+        tokio::select! {
+            _ = abort.changed() => return Err(aborted(&abort)),
+            chunk = stream.next() => {
+                let Some(chunk) = chunk else { break };
+                let chunk = match chunk {
+                    Ok(c) => c,
+                    Err(e) => return Err(RoundErr::Failed(Failure::Transport { emitted: round.emitted, headers_timeout: false, message: format!("stream dropped: {e}") })),
+                };
+                for ev in frames.push(&chunk) {
+                    for step in round.fold(&ev) {
+                        match step {
+                            Step::Text(d) => emit(json!({"e":"text","d":d})),
+                            Step::Thinking(d) => emit(json!({"e":"think","d":d})),
+                            Step::ThinkingStart => emit(json!({"e":"think_start"})),
+                            Step::ThinkingEnd => emit(json!({"e":"think_end"})),
+                            Step::ToolStart { id, name } => emit(json!({"e":"tool_start","id":id,"name":name,"args":{}})),
+                            Step::ToolActivity(id) => being_written.fragment(&id, round.input_so_far(&ev["index"])).into_iter().for_each(&mut *emit),
+                            Step::ToolArgs { id, input } => emit(json!({"e":"tool_args","id":id,"args":input})),
+                            Step::Error { error_type, message } => {
+                                return Err(RoundErr::Failed(Failure::Stream { error_type, emitted: round.emitted, message }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let owed = round.pending_text();
+    if !owed.is_empty() {
+        emit(json!({"e":"text","d":owed}));
+    }
+    Ok(round)
+}
+
+/// A wait a Stop can end: true when it ran to the end.
+async fn sleep_unless_aborted(ms: u64, mut abort: watch::Receiver<Option<String>>) -> bool {
+    if abort.borrow().is_some() {
+        return false;
+    }
+    tokio::select! {
+        _ = tokio::time::sleep(std::time::Duration::from_millis(ms)) => true,
+        _ = abort.changed() => false,
+    }
+}
+
+fn jitter() -> f64 {
+    0.75 + (now_ms() % 1000) as f64 / 1000.0 * 0.25
+}
+
+/// One round, tried again when the failure is the API's and not ours (`retryRound`).
+pub async fn round_with_retry(
+    client: &reqwest::Client,
+    spec: &Value,
+    history: &[Value],
+    max_tokens: u64,
+    token: &mut String,
+    ctl: &mut Ctl,
+    emit: Emit<'_>,
+) -> Result<Round, RoundErr> {
+    let started = std::time::Instant::now();
+    let mut attempts = Attempts::new();
+    loop {
+        // A Stop that came while the credential or the plan was being read.
+        if let Some(cause) = ctl.aborted() {
+            return Err(RoundErr::Aborted(cause));
+        }
+        let work = stream_round(client, spec, history, max_tokens, token, ctl.abort_tx.subscribe(), &mut *emit);
+        let failure = match ctl.pumped(work).await {
+            Ok(round) => return Ok(round),
+            Err(RoundErr::Aborted(c)) => return Err(RoundErr::Aborted(c)),
+            Err(RoundErr::Failed(f)) => f,
+        };
+        if let Some(cause) = ctl.aborted() {
+            return Err(RoundErr::Aborted(cause));
+        }
+        let max = retry::MAX_ATTEMPTS;
+        match attempts.on_failure(&failure, started.elapsed().as_millis() as u64, jitter()) {
+            Action::Fail { message } => return Err(RoundErr::Failed(with_message(failure, message))),
+            Action::Reauth { attempt, reason } => {
+                // A different token on disk is the renewal (the CLI rotated it); else renew this one.
+                let renewed = ctl.pumped(auth::recover_after_401(client, token)).await.map_err(|message| RoundErr::Failed(Failure::Final { message }))?;
+                match renewed {
+                    Some(fresh) => {
+                        *token = fresh;
+                        log(&format!("{reason}: token renewed, retrying at once (attempt {}/{max})", attempt + 1));
+                        emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
+                    }
+                    None => {
+                        let m = format!("{}. The token could not be renewed either: run `claude` → /login once, then retry.", failure.message());
+                        return Err(RoundErr::Failed(with_message(failure, m)));
+                    }
+                }
+            }
+            Action::Wait { attempt, delay_ms, reason } => {
+                if let Some(next) = next_account(client, token, &reason, ctl, &mut *emit).await.map_err(RoundErr::Failed)? {
+                    *token = next;
+                    log(&format!("{reason}: account spent, switching to the next one (attempt {}/{max})", attempt + 1));
+                    emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
+                    continue;
+                }
+                log(&format!("{reason}: retrying in {delay_ms}ms (attempt {}/{max})", attempt + 1));
+                emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":delay_ms,"reason":reason}}));
+                if !ctl.pumped(sleep_unless_aborted(delay_ms, ctl.abort_tx.subscribe())).await {
+                    return Err(RoundErr::Aborted(ctl.aborted().unwrap_or_default()));
+                }
+            }
+        }
+    }
+}
+
+/// Is the account behind this failure spent, and who takes the round then?
+/// `None` = not spent, or nobody to switch to on a credit refusal: wait and try
+/// again. A 429 with a published end is a clock, not a backoff: with no account
+/// to switch to the round ends now, with the hour in the message.
+async fn next_account(client: &reqwest::Client, token: &str, reason: &str, ctl: &mut Ctl, emit: Emit<'_>) -> Result<Option<String>, Failure> {
+    let mut spent_until = None;
+    if reason == retry::REASON_429 {
+        let effects = ctl.effects.0.clone();
+        let until = ctl.pumped(crate::usage::saturation_hold(client, token, &effects)).await;
+        ctl.journal_effects(emit);
+        spent_until = until.filter(|u| *u > now_ms() + retry::CAP_MS);
+    }
+    if spent_until.is_none() && reason != retry::REASON_CREDIT {
+        return Ok(None);
+    }
+    let next = ctl.pumped(auth::switch_account(client, token, spent_until)).await.map_err(|message| Failure::Final { message })?;
+    match (next, spent_until) {
+        (None, Some(until)) => Err(Failure::Final { message: format!("API 429: usage window exhausted, resets at {}", compaction::iso_now(until)) }),
+        (next, _) => Ok(next),
+    }
+}
+
+fn with_message(f: Failure, message: String) -> Failure {
+    match f {
+        Failure::Final { .. } => Failure::Final { message },
+        Failure::Http { status, retry_after_ms, body, .. } => Failure::Http { status, retry_after_ms, body, message },
+        Failure::Stream { error_type, emitted, .. } => Failure::Stream { error_type, emitted, message },
+        Failure::Transport { emitted, headers_timeout, .. } => Failure::Transport { emitted, headers_timeout, message },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_matches_the_bun_builder_for_a_5_family_model() {
+        let spec = json!({"model":"claude-sonnet-5-5[1m]","effort":"high","system":"S","history":[{"role":"user","content":"hi"}]});
+        let (body, long) = build_body(&spec, spec["history"].as_array().unwrap(), DEFAULT_MAX_TOKENS);
+        assert!(long);
+        assert_eq!(body["model"], "claude-sonnet-5-5");
+        assert_eq!(body["max_tokens"], 64_000);
+        assert_eq!(body["thinking"]["type"], "adaptive");
+        assert_eq!(body["output_config"]["effort"], "high");
+        assert_eq!(body["system"][1]["text"], "S");
+        assert_eq!(body["messages"][0]["content"], "hi");
+        assert_eq!(body["system"][1]["cache_control"], crate::cache::mark());
+        // The key order of `buildRoundRequest`.
+        let keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["model", "max_tokens", "stream", "messages", "system", "thinking", "output_config"]);
+    }
+
+    #[test]
+    fn legacy_budget_lifts_a_small_cap() {
+        let (body, _) = build_body(&json!({"model":"claude-haiku-4-5","effort":"medium"}), &[], 2_000);
+        assert_eq!(body["max_tokens"], 8_096);
+    }
+
+    /// A dashboard whose engine logged a hold ending `hold_ms` from now, or none; and an API that answers after `delay_ms`.
+    async fn headers_wait(hold_ms: Option<u64>, delay_ms: u64) -> &'static str {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let until = hold_ms.map(|ms| now_ms() + ms);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let events = until.map(|u| json!([{"type":"cap-hold","ts":now_ms(),"until":u}])).unwrap_or(json!([]));
+                    let body = json!({ "recentEvents": events }).to_string();
+                    if buf[..n].starts_with(b"POST") {
+                        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                    }
+                    let _ = socket.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        let client = reqwest::Client::new();
+        let (_tx, mut abort) = watch::channel(None);
+        let bound = std::time::Duration::from_millis(300);
+        match send_bounded(&client, client.post(&base).body("x"), Some(&base), bound, &mut abort).await {
+            Sent::Answered(_) => "answered",
+            Sent::Silent => "silent",
+            _ => "other",
+        }
+    }
+
+    #[test]
+    fn headers_that_do_not_come_are_waited_past_the_bound_only_while_the_engine_holds_requests() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            assert_eq!(headers_wait(None, 900).await, "silent");
+            assert_eq!(headers_wait(Some(700), 900).await, "answered");
+            // Extended once, to the end of the hold plus one bound.
+            assert_eq!(headers_wait(Some(400), 3_000).await, "silent");
+        });
+    }
+}

@@ -1643,6 +1643,9 @@ pub(crate) fn app_setup(
     // mount, che è il primo istante in cui c'è qualcuno che sa aprirlo.
     {
         let argv: Vec<String> = std::env::args().collect();
+        for arg in argv.iter().skip(1) {
+            deep_link::queue_link(arg);
+        }
         os_open::queue_os_open_paths(os_open::open_paths_from_args(&argv));
     }
     if cfg!(debug_assertions) {
@@ -2454,7 +2457,12 @@ pub(crate) fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent
     // non esserci.
     #[cfg(target_os = "macos")]
     if let tauri::RunEvent::Opened { ref urls } = event {
-        let paths: Vec<String> = urls.iter().map(|u| u.to_string()).collect();
+        // Topics links are routed here; anything else stays a path to open.
+        let paths: Vec<String> = urls
+            .iter()
+            .map(|u| u.to_string())
+            .filter(|u| !deep_link::open_link(app_handle, u))
+            .collect();
         deliver_os_open_paths(app_handle, paths);
     }
     // Final geometry save on the way out — fires on ⌘Q, tray "Esci", the
