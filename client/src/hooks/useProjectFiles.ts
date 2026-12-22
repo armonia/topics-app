@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { filesApi } from '../lib/api';
 import type { FileNode, WSMessage } from '../types';
+import { subscribeReconnect } from '../lib/wsFrameBus';
 import { isDocumentVisible, subscribeDocumentVisibility } from '../state/documentVisibility';
 import { usePaneAlive } from '../state/paneLiveness';
 
@@ -83,6 +84,8 @@ type Store = {
   /** ETag of the listing `snapshot.tree` was built from; null = the next read is a full one. */
   etag: string | null;
   stopVisibility: (() => void) | null;
+  /** Stops the re-read on socket reconnect; held while somebody is subscribed. */
+  stopReconnect: (() => void) | null;
   timer: ReturnType<typeof setInterval> | null;
   currentInterval: number;
   fetching: boolean;
@@ -140,6 +143,7 @@ export function getStore(path: string): Store {
       stale: false,
       etag: null,
       stopVisibility: null,
+      stopReconnect: null,
       timer: null,
       currentInterval: POLL_NO_WS,
       fetching: false,
@@ -177,17 +181,33 @@ function isWatched(store: Store): boolean {
   return store.subscribers > store.parked && isDocumentVisible();
 }
 
-/** The safety-net poll. Unwatched, it only owes a read when no push would have announced the change. */
+/**
+ * The safety-net poll. Unwatched, it owes the read even with a push channel: a
+ * server restart or an eviction drops the watcher without a word, and only
+ * `GET /api/files` arms it again.
+ */
 function poll(path: string): void {
   const store = getStore(path);
   if (isWatched(store)) void load(path);
-  else if (store.wsChannels === 0 || store.errorStreak > 0) store.stale = true;
+  else store.stale = true;
 }
 
-/** Somebody may be looking again: pay the read that came due meanwhile, once. */
+/**
+ * Somebody may be looking again: pay the read that came due meanwhile, once and
+ * now. The gap between pushed reads does not apply, the tree is in front of them.
+ */
 function resumeWatching(path: string): void {
   const store = getStore(path);
-  if (store.stale && isWatched(store)) scheduleWatchRead(path, store);
+  if (!store.stale || !isWatched(store)) return;
+  if (store.watchTimer) { clearTimeout(store.watchTimer); store.watchTimer = null; }
+  store.lastWatchLoadAt = Date.now();
+  void load(path);
+}
+
+/** Something may have changed on disk: read it if somebody is looking, else owe the read. */
+function readOrOwe(path: string, store: Store): void {
+  if (isWatched(store)) scheduleWatchRead(path, store);
+  else store.stale = true;
 }
 
 /** Il passo desiderato: rilassato col WS, corto dopo un errore. */
@@ -346,8 +366,7 @@ export function applyWSMessage(msg: WSMessage) {
   const path = msg.projectPath as string;
   const store = stores.get(path);
   if (!store) return;
-  if (!isWatched(store)) { store.stale = true; return; }
-  scheduleWatchRead(path, store);
+  readOrOwe(path, store);
 }
 
 function scheduleWatchRead(path: string, store: Store): void {
@@ -388,6 +407,8 @@ export function useProjectFiles({ projectPath, onMessage }: UseProjectFilesOptio
       else void load(projectPath);
       retime(projectPath, store);
       store.stopVisibility = subscribeDocumentVisibility(() => resumeWatching(projectPath));
+      // The pushes sent while the socket was down are lost.
+      store.stopReconnect = subscribeReconnect(() => readOrOwe(projectPath, store));
     }
     return () => {
       store.listeners.delete(listener);
@@ -396,6 +417,8 @@ export function useProjectFiles({ projectPath, onMessage }: UseProjectFilesOptio
         retime(projectPath, store);
         store.stopVisibility?.();
         store.stopVisibility = null;
+        store.stopReconnect?.();
+        store.stopReconnect = null;
       }
     };
   }, [projectPath]);

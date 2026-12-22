@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { createElement, useEffect } from 'react';
 import { mount } from '../test/reactHarness';
+import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { PaneAliveContext } from '../state/paneLiveness';
 import type { FileNode, WSMessage } from '../types';
 import { applyWSMessage, getStore, useProjectFiles, WATCH_RELOAD_GAP_MS } from './useProjectFiles';
@@ -175,4 +176,88 @@ test('a project tab in the background reads nothing, and once when shown again',
   rerender();
   await settle();
   expect(sent).toHaveLength(2);
+});
+
+/** A file appears on disk and no push announces it. */
+function changeSilently(): void {
+  tag = '"v2"';
+  listing = [...listing, { name: 'new.ts', type: 'file', path: `${path}/new.ts` } as FileNode];
+}
+
+function dropSocket(): void {
+  dispatchLifecycle('close');
+  dispatchLifecycle('open');
+}
+
+for (const kind of ['hidden window', 'background tab'] as const) {
+  const leave = (p: Awaited<ReturnType<typeof open>>, away: boolean) => {
+    if (kind === 'hidden window') { setHidden(away); return; }
+    p.box.alive = !away;
+    p.rerender();
+  };
+
+  // The watcher can die without the socket noticing (eviction, cap reached).
+  test(`${kind}: a change no push announced is there at the return, with one read`, async () => {
+    const panel = await open();
+    leave(panel, true);
+    changeSilently();
+    jest.advanceTimersByTime(10 * 60_000);
+    await settle();
+    expect(sent, 'nobody is looking').toHaveLength(1);
+
+    leave(panel, false);
+    await settle();
+    expect(getStore(path).snapshot.tree).toHaveLength(2);
+    jest.advanceTimersByTime(WATCH_RELOAD_GAP_MS);
+    await settle();
+    expect(sent).toHaveLength(2);
+  });
+
+  // Shorter than the safety-net poll: only the reconnect can tell.
+  test(`${kind}: a push lost with the socket down is there at the return, with one read`, async () => {
+    dispatchLifecycle('open');
+    const panel = await open();
+    leave(panel, true);
+    changeSilently();
+    dropSocket();
+    await settle();
+    expect(sent, 'nobody is looking').toHaveLength(1);
+
+    leave(panel, false);
+    await settle();
+    expect(getStore(path).snapshot.tree).toHaveLength(2);
+    jest.advanceTimersByTime(WATCH_RELOAD_GAP_MS);
+    await settle();
+    expect(sent).toHaveLength(2);
+  });
+}
+
+test('a reconnect in front of the person reads once; a closed panel asks nothing', async () => {
+  dispatchLifecycle('open');
+  await open();
+  changeSilently();
+  dropSocket();
+  await settle();
+  expect(getStore(path).snapshot.tree).toHaveLength(2);
+  expect(sent).toHaveLength(2);
+
+  mounted!.unmount();
+  mounted = null;
+  dropSocket();
+  await settle();
+  expect(sent).toHaveLength(2);
+});
+
+test('the return does not wait for the gap between pushed reads', async () => {
+  await open();
+  push();
+  await settle();
+  setHidden(true);
+  push();
+  setHidden(false);
+  await settle();
+  expect(sent).toHaveLength(3);
+  jest.advanceTimersByTime(WATCH_RELOAD_GAP_MS);
+  await settle();
+  expect(sent).toHaveLength(3);
 });
