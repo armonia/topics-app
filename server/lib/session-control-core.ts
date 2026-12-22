@@ -26,6 +26,8 @@ import type { OutboundMessage } from "../../shared/ws-outbound";
 /** The subset of AppContext the switch/create cores dereference. */
 export interface SessionControlDeps {
   getTopicById: (id: string) => Topic | null;
+  /** Every topic, archived included: the `sortOrder` of a new one. */
+  countTopics: () => number;
   /** `{ archived: false }` asks the store for the live half only (it has it on an index). */
   loadTopics: (filter?: { archived?: boolean }) => { topics: Record<string, Topic> };
   saveSingleTopic: (topic: Topic) => void;
@@ -137,7 +139,6 @@ export function createTopicCore(
   title: string,
   deps: SessionControlDeps,
 ): { topic: Topic } {
-  const data = deps.loadTopics();
   const id = crypto.randomUUID();
   const newTopic: Topic = {
     id,
@@ -154,7 +155,7 @@ export function createTopicCore(
     systemPrompt: "",
     contextFiles: [],
     pinnedMessages: [],
-    sortOrder: Object.keys(data.topics).length,
+    sortOrder: deps.countTopics(),
   } as Topic;
   if (current.projectPath) newTopic.projectPath = current.projectPath;
   deps.saveSingleTopic(newTopic);
@@ -261,7 +262,6 @@ export function createDetachedTopic(
   opts: DetachedTopicOptions,
   deps: SessionControlDeps,
 ): { topic: Topic } {
-  const data = deps.loadTopics();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const newTopic: Topic = {
@@ -279,7 +279,7 @@ export function createDetachedTopic(
     systemPrompt: opts.systemPrompt ?? "",
     contextFiles: [],
     pinnedMessages: [],
-    sortOrder: Object.keys(data.topics).length,
+    sortOrder: deps.countTopics(),
   } as Topic;
   if (opts.projectPath) newTopic.projectPath = opts.projectPath;
   if (opts.worktreeId) newTopic.worktreeId = opts.worktreeId;

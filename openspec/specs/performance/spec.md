@@ -769,6 +769,13 @@ rosso quando il costo scala con la trascrizione — sia a orologio da parete sia
 thread principale, che sono due misure diverse e vanno guardate entrambe. Un
 rapporto appena DENTRO il limite SHALL restare verde.
 
+Il rapporto sul thread principale SHALL essere rosso solo se supera il suo limite E
+il divario fra lungo e corto supera 100 µs per pezzo: su una macchina veloce si
+dividono pochi microsecondi (25 contro 4, sullo stesso codice sano), mentre il
+difetto più piccolo che il banco deve vedere ne aggiunge circa 500. Il rapporto
+SHALL restare stampato anche quando il pavimento lo scusa. Il rapporto a orologio
+da parete NON SHALL avere un pavimento.
+
 Lo spostamento di disegno fuori dalla lista SHALL essere addebitato al flusso solo
 SOPRA la linea di partenza tranquilla, e SHALL essere NOMINATO chi si è mosso.
 
@@ -795,6 +802,14 @@ rifiutare un documento valido che non è una misura.
 
 #### Scenario: il costo scala con la trascrizione
 - **GIVEN** un pezzo che costa di più nel thread lungo
+- **THEN** il giudice SHALL essere rosso
+
+#### Scenario: il thread principale lavora pochi microsecondi
+- **GIVEN** 25 µs per pezzo nel lungo e 4 nel corto
+- **THEN** il giudice SHALL essere verde, con il rapporto stampato
+
+#### Scenario: il thread principale paga il difetto iniettato
+- **GIVEN** 715 µs per pezzo nel lungo e 117 nel corto
 - **THEN** il giudice SHALL essere rosso
 
 #### Scenario: una misura senza testimone della lunghezza
@@ -857,9 +872,25 @@ in cui atterra.
 SHALL essere misurato l'assorbimento della STESSA raffica in un trascritto LUNGO
 e in uno CORTO, e il rapporto SHALL essere pubblicato in un rapporto.
 
+La raffica SHALL essere consegnata dalla pagina stessa sulla socket dell'app, un
+frame per compito, e SHALL attraversare la stessa ricezione di un frame del server
+(lettura, controllo dello schema, gestori). Il pilota del banco NON SHALL spedire i
+frame uno a uno: ogni sua spedizione costava in proporzione ai passi già registrati
+dal test, e il rapporto misurava lui (2,4 con il lungo per primo, 0,45 a ordine
+invertito, su un client piatto).
+
+Il risultato NON SHALL dipendere da quale trascritto si misura per primo: il
+riempimento delle due chat SHALL ricadere su un test che non misura niente.
+
 #### Scenario: la stessa raffica nelle due lunghezze
 - **GIVEN** un trascritto lungo e uno corto
 - **THEN** SHALL essere misurato l'assorbimento di entrambi
+
+#### Scenario: la consegna non dipende dall'ordine dei test
+- **GIVEN** due trascritti riempiti prima delle misure
+- **WHEN** parte una raffica
+- **THEN** ogni frame SHALL arrivare ai gestori del client dalla sua socket, uno per compito, in ordine, senza una spedizione del pilota
+- **AND** il primo test del banco NON SHALL misurare nessuno dei due trascritti
 
 ### Requirement: DRAGFR-01 — Il tempo di fotogramma DURANTE un trascinamento si misura, e non è il cancello
 

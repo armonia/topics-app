@@ -91,7 +91,7 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase 30 BROWSER-CHAT-01 — restore browser contexts in background.
   // Fire-and-forget: never blocks server startup. Errors are logged but
   // never thrown (matches restoreAllContexts contract).
-  browserService.restoreAllContexts(Object.values(ctx.loadTopics().topics))
+  browserService.restoreAllContexts(Object.values(ctx.loadTopics({ archived: false }).topics))
     .then(r => console.log(`[server] browser restore: ${r.restored} restored, ${r.failed} failed`))
     .catch(err => console.warn(`[server] browser restore failed (non-fatal):`, err.message));
 
