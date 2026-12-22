@@ -3,12 +3,12 @@
  * @covers WORKTREE-STD-03
  */
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
-import { findOwnIgnoredFile, firstOwnIgnored, ignoredPaths } from "./own-ignored-file";
+import { FOLDER_COMPARE_MAX_BYTES, FOLDER_COMPARE_MAX_FILES, findOwnIgnoredFile, firstOwnIgnored, ignoredPaths } from "./own-ignored-file";
 
 // A real repo in a temp folder: `build/` and `node_modules/` ignored as whole folders.
 function repoWith(files: Record<string, string>): string {
@@ -29,18 +29,18 @@ describe("own ignored file", () => {
   test("parses porcelain ignored lines", () => {
     expect(ignoredPaths("!! node_modules/\n?? new.txt\n!! .env\n")).toEqual(["node_modules", ".env"]);
   });
-  test("regenerable paths never count, an own file does", () => {
-    expect(firstOwnIgnored(["node_modules", "a/dist", "x.log", "b/.DS_Store", "tsconfig.tsbuildinfo", "c/__pycache__"], "/nope", null)).toBeNull();
-    expect(firstOwnIgnored(["node_modules", ".claude/settings.local.json"], "/nope", null)).toBe(".claude/settings.local.json");
+  test("regenerable paths never count, an own file does", async () => {
+    expect(await firstOwnIgnored(["node_modules", "a/dist", "x.log", "b/.DS_Store", "tsconfig.tsbuildinfo", "c/__pycache__"], "/nope", null)).toBeNull();
+    expect(await firstOwnIgnored(["node_modules", ".claude/settings.local.json"], "/nope", null)).toBe(".claude/settings.local.json");
   });
-  test("a byte-identical copy in the main checkout does not count, a different one does", () => {
+  test("a byte-identical copy in the main checkout does not count, a different one does", async () => {
     const d = mkdtempSync(join(tmpdir(), "own-ign-"));
     try {
       mkdirSync(join(d, "wt")); mkdirSync(join(d, "main"));
       writeFileSync(join(d, "wt", ".env"), "A=1\n"); writeFileSync(join(d, "main", ".env"), "A=1\n");
-      expect(firstOwnIgnored([".env"], join(d, "wt"), join(d, "main"))).toBeNull();
+      expect(await firstOwnIgnored([".env"], join(d, "wt"), join(d, "main"))).toBeNull();
       writeFileSync(join(d, "wt", ".env"), "A=2\n");
-      expect(firstOwnIgnored([".env"], join(d, "wt"), join(d, "main"))).toBe(".env");
+      expect(await firstOwnIgnored([".env"], join(d, "wt"), join(d, "main"))).toBe(".env");
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
   test("a precious file inside a regenerable folder keeps the worktree", async () => {
@@ -63,8 +63,68 @@ describe("own ignored file", () => {
     try { expect(await findOwnIgnoredFile(join(d, "missing"), null)).toEqual({ ok: false }); }
     finally { rmSync(d, { recursive: true, force: true }); }
   });
-  test("new regenerable names from wt-concluse never count", () => {
-    expect(firstOwnIgnored([".open-next", "generated/prisma", "dist-electron", "test-results.json"], "/nope", null)).toBeNull();
-    expect(firstOwnIgnored(["dist/.env.local"], "/nope", null)).toBe("dist/.env.local");
+  test("new regenerable names from wt-concluse never count", async () => {
+    expect(await firstOwnIgnored([".open-next", "generated/prisma", "dist-electron", "test-results.json"], "/nope", null)).toBeNull();
+    expect(await firstOwnIgnored(["dist/.env.local"], "/nope", null)).toBe("dist/.env.local");
+  });
+
+  describe("an ignored folder that is a copy of the main checkout's (Tauri sidecars)", () => {
+    const REL = "desktop-tauri/src-tauri/binaries";
+    // Two roots, the same files on both sides; `extra` lands only in the worktree.
+    function pair(files: Record<string, string>, extra: Record<string, string> = {}) {
+      const d = mkdtempSync(join(tmpdir(), "own-ign-dir-"));
+      const put = (root: string, rel: string, body: string) => {
+        mkdirSync(join(d, root, REL, rel, ".."), { recursive: true });
+        writeFileSync(join(d, root, REL, rel), body);
+      };
+      for (const [f, b] of Object.entries(files)) { put("wt", f, b); put("main", f, b); }
+      for (const [f, b] of Object.entries(extra)) put("wt", f, b);
+      return { d, wt: join(d, "wt"), main: join(d, "main") };
+    }
+    const sidecars = { "topics-server-aarch64-apple-darwin": "S".repeat(4096), "pty-bridge-aarch64-apple-darwin": "P".repeat(2048) };
+
+    test("identical to the main checkout: not the worktree's own", async () => {
+      const t = pair(sidecars);
+      try { expect(await firstOwnIgnored([REL], t.wt, t.main)).toBeNull(); }
+      finally { rmSync(t.d, { recursive: true, force: true }); }
+    });
+    test("one file with other bytes, or the same size and other bytes, or a file only here: own", async () => {
+      const cases: Record<string, string>[] = [{ "webrtc-bridge-aarch64-apple-darwin": "mine" }, { "pty-bridge-aarch64-apple-darwin": "Q".repeat(2048) }, { "pty-bridge-aarch64-apple-darwin": "short" }];
+      for (const extra of cases) {
+        const t = pair(sidecars, extra);
+        try { expect(await firstOwnIgnored([REL], t.wt, t.main)).toBe(REL); }
+        finally { rmSync(t.d, { recursive: true, force: true }); }
+      }
+    });
+    test("a .env inside is own, even when the main checkout has the same one", async () => {
+      const t = pair({ ...sidecars, ".env": "A=1\n" });
+      try { expect(await firstOwnIgnored([REL], t.wt, t.main)).toBe(REL); }
+      finally { rmSync(t.d, { recursive: true, force: true }); }
+    });
+    test("no main checkout to compare with: own", async () => {
+      const t = pair(sidecars);
+      try { expect(await firstOwnIgnored([REL], t.wt, null)).toBe(REL); }
+      finally { rmSync(t.d, { recursive: true, force: true }); }
+    });
+    test("past the file ceiling: own", async () => {
+      const many = Object.fromEntries(Array.from({ length: FOLDER_COMPARE_MAX_FILES + 1 }, (_, i) => [`f${i}`, "x"]));
+      const t = pair(many);
+      try { expect(await firstOwnIgnored([REL], t.wt, t.main)).toBe(REL); }
+      finally { rmSync(t.d, { recursive: true, force: true }); }
+    });
+    test("past the byte ceiling: own (sparse files, nothing is read)", async () => {
+      const t = pair({ "big": "x" });
+      try {
+        for (const root of [t.wt, t.main]) truncateSync(join(root, REL, "big"), FOLDER_COMPARE_MAX_BYTES + 1);
+        expect(await firstOwnIgnored([REL], t.wt, t.main)).toBe(REL);
+      } finally { rmSync(t.d, { recursive: true, force: true }); }
+    });
+    test("a link inside is own", async () => {
+      const t = pair(sidecars);
+      try {
+        symlinkSync("/etc/hosts", join(t.wt, REL, "link"));
+        expect(await firstOwnIgnored([REL], t.wt, t.main)).toBe(REL);
+      } finally { rmSync(t.d, { recursive: true, force: true }); }
+    });
   });
 });
