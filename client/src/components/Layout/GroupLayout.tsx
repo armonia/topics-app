@@ -1068,6 +1068,13 @@ export function GroupLayout({
     if (zoomSurfaceId) paneZoomActions.exit(zoomSurfaceId);
   }, [zoomSurfaceId]);
 
+  // Read at the gesture, never at render: `zoomDeps` carries the whole topics
+  // map. As a dependency it rebuilt the handler on every `topic:updated`, and
+  // each rebuilt handler kept its render's closure scope alive, which kept the
+  // previous memoized handlers and their scopes in turn: one dead copy of the
+  // map per update (16,000 topics = ~1 MB each, hundreds after a day).
+  const zoomDepsRef = useRefMirror(zoomDeps);
+
   // Returns whether it DID anything, and that is not decoration: the chord
   // listener needs to know whether to claim the event, because a surface that
   // declines has to leave it to the one it is nested in.
@@ -1081,11 +1088,11 @@ export function GroupLayout({
     // outcome, not the key that was pressed. `null` = the gesture is not on
     // offer, i.e. a single live cell exists: the same layout on which `canZoom`
     // is false.
-    const scope = resolveEntryScope(paneId, requested, zoomDeps);
+    const scope = resolveEntryScope(paneId, requested, zoomDepsRef.current);
     if (!scope) return false;
     paneZoomActions.toggle(zoomSurfaceId, paneId, scope);
     return true;
-  }, [zoomSurfaceId, zoomDeps, exitZoom]);
+  }, [zoomSurfaceId, zoomDepsRef, exitZoom]);
 
   // THIS surface's focus is the active tab of the focused group. With no focused
   // group nothing is decided — the first one is not stood in for, the way the
