@@ -708,21 +708,14 @@ export const MessageBubble = memo(function MessageBubble({
               // inherited 16.5px line grow it, and the swap from the live row
               // pushed the transcript up 2.5px at every end of turn (card
               // 40ea050c, `chat-turn-end-still`).
-              className={`text-mini leading-[14px] mt-0.5 h-3.5 transition-opacity flex items-center gap-1.5 whitespace-nowrap overflow-x-auto scrollbar-none ${
+              // Always visible on every finished message, desktop and touch
+              // (CHAT-USAB-05): hidden numbers were not read, and a touch screen
+              // has no hover to reveal them. One 14px line when it fits; on a
+              // narrow pane it wraps instead of running off the edge. Each `·` sits
+              // in the gap BEFORE its item: on a wrapped line that is outside the
+              // row, so the clip removes it and no line opens with a separator.
+              className={`text-mini leading-[14px] mt-0.5 min-h-3.5 flex items-center flex-wrap gap-x-3 overflow-x-clip ${
                 msg.role === 'user' ? 'justify-end' : 'justify-start'
-              } ${
-                // La riga di servizio (ora, durata, costo) e' una delle cose che
-                // sul desktop si vedono AL PASSAGGIO DEL MOUSE: su touch stava
-                // sempre accesa a opacity-60 sotto ogni bolla. Segue lo stesso
-                // gesto della barra azioni — tieni premuto e compare tutto cio'
-                // che il mouse rivelerebbe, invece di due meta-informazioni
-                // stampate addosso a ogni messaggio.
-                // Qui e' TESTO, non un comando: il ramo senza puntatore non ha
-                // bisogno di `pointer-events-none` (non c'e' niente da colpire)
-                // e segue `showActions`.
-                hasHover
-                  ? hoverRevealClass(true)
-                  : showActions ? 'opacity-100' : 'opacity-0'
               }`}
             >
               <span className="text-app-placeholder flex-shrink-0">{formatTimestamp(msg.timestamp, tr, locale)}</span>

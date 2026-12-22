@@ -1,4 +1,5 @@
 import type { Topic } from '../types';
+import { topicList } from '../lib/topicList';
 
 /**
  * The children of ONE project, without walking the whole topic map.
@@ -28,7 +29,7 @@ export function liveTopicsOfProject(topics: Record<string, Topic>, projectPath: 
   let index = projectChildrenIndex.get(topics);
   if (!index) {
     index = new Map<string, Topic[]>();
-    for (const t of Object.values(topics)) {
+    for (const t of topicList(topics)) {
       if (t.archived) continue;
       if (t.projectPath == null) continue;
       const bucket = index.get(t.projectPath);
