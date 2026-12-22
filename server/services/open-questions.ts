@@ -9,7 +9,7 @@
  */
 import type { Database } from "bun:sqlite";
 
-import type { OpenQuestion } from "../../shared/open-questions";
+import { answersOpenQuestion, type OpenQuestion } from "../../shared/open-questions";
 export type { OpenQuestion };
 export type OpenQuestionOption = OpenQuestion["options"][number];
 
@@ -77,17 +77,38 @@ export function askOpenQuestion(
   return mapRow(db.prepare("SELECT * FROM open_questions WHERE id = ?").get(id) as Record<string, unknown>);
 }
 
-/** Closes an open question of this topic; false when there is none such. */
+/** The shortest id prefix that names a question: the one the answer message shows the agent. */
+const SHORT_ID_CHARS = 8;
+
+/** The open question this id names: whole, or the short id when only one matches. */
+function findOpenQuestion(db: Database, topicId: string, id: string): OpenQuestion | null {
+  const matches = listOpenQuestions(db, topicId).filter((q) => q.id === id || (id.length >= SHORT_ID_CHARS && q.id.startsWith(id)));
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+/**
+ * Closes the questions a stored user message answers; returns the topic when
+ * any closed. The arrival of the message is the answer: a second request from
+ * the client could be lost with a reload, a restart or a turn that never ends,
+ * and the person was asked again.
+ */
+export function closeQuestionsAnsweredBy(db: Database, sessionKey: string, content: string): string | null {
+  const topic = db.prepare("SELECT id FROM topics WHERE session_key = ?").get(sessionKey) as { id: string } | null;
+  if (!topic) return null;
+  const answered = listOpenQuestions(db, topic.id).filter((q) => answersOpenQuestion(content, q));
+  for (const q of answered) closeOpenQuestion(db, topic.id, q.id, "answered");
+  return answered.length > 0 ? topic.id : null;
+}
+
+/** Closes an open question of this topic, by whole or short id; null when there is none such. */
 export function closeOpenQuestion(
   db: Database,
   topicId: string,
   id: string,
   status: "answered" | "withdrawn",
 ): OpenQuestion | null {
-  const row = db
-    .prepare("SELECT * FROM open_questions WHERE id = ? AND topic_id = ? AND status = 'open'")
-    .get(id, topicId) as Record<string, unknown> | undefined;
-  if (!row) return null;
-  db.prepare("UPDATE open_questions SET status = ?, closed_at = ? WHERE id = ?").run(status, new Date().toISOString(), id);
-  return mapRow(row);
+  const open = findOpenQuestion(db, topicId, id);
+  if (!open) return null;
+  db.prepare("UPDATE open_questions SET status = ?, closed_at = ? WHERE id = ?").run(status, new Date().toISOString(), open.id);
+  return open;
 }
