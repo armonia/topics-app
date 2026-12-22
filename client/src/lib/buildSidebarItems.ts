@@ -9,6 +9,7 @@ import { tryHostname } from './path-utils';
 import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
+import { topicList } from './topicList';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -279,9 +280,10 @@ function groupKeyOf(t: Topic): string | null {
 }
 
 interface SidebarTopicView {
-  /** The map the sidebar reads: agents' sessions out, worktree topics moved
-   *  under their registered project. The SAME object while the inputs are. */
-  topics: Record<string, Topic>;
+  /** The live topics the sidebar reads, agents' sessions out, worktree topics
+   *  moved under their registered project. Only the attention roll-up reads a
+   *  map, and it keeps the live topics only (`liveTopicsOfProject`). */
+  liveTopics: Record<string, Topic>;
   index: SidebarTopicIndex;
   worktreeRoots: Readonly<Record<string, string>>;
 }
@@ -289,24 +291,33 @@ interface SidebarTopicView {
 const NO_WORKTREE_ROOTS: Readonly<Record<string, string>> = {};
 const sidebarTopicViewCache = new WeakMap<Record<string, Topic>, SidebarTopicView>();
 
+/**
+ * One pass over the topic map, rebuilt at every topic change. The map is mostly
+ * archive (16,000 topics on the workspace this was measured on): copying it twice
+ * (agents out, worktree topics remapped) and listing the copy again cost ~15 MB a
+ * minute of garbage under real frames. The archived topics still feed the index
+ * (they nest, group and show with «archived» on); they are just not copied into a
+ * map nobody reads whole.
+ */
 function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Readonly<Record<string, string>>): SidebarTopicView {
   const hit = sidebarTopicViewCache.get(allTopics);
   if (hit && hit.worktreeRoots === worktreeRoots) return hit;
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
   const agentIds = agentTopicIds(allTopics);
-  const visibleTopics = agentIds.size === 0 ? allTopics : Object.fromEntries(Object.entries(allTopics).filter(([id]) => !agentIds.has(id)));
-  // A topic living in a linked worktree is grouped under its registered project.
-  const topics = Object.keys(worktreeRoots).length === 0 ? visibleTopics : Object.fromEntries(Object.entries(visibleTopics).map(([id, t]) => {
-    const root = t.projectPath ? worktreeRoots[t.projectPath] : undefined;
-    return [id, root ? { ...t, projectPath: root } : t];
-  }));
+  const remap = Object.keys(worktreeRoots).length > 0;
+  const liveTopics: Record<string, Topic> = {};
   const projectPaths = new Set<string>();
   const topicBySessionKey = new Map<string, Topic>();
   const nestCandidates: Topic[] = [];
   const topicsByProject = new Map<string, Topic[]>();
   const standaloneChats: Topic[] = [];
-  for (const t of Object.values(topics)) {
+  for (const raw of topicList(allTopics)) {
+    if (agentIds.has(raw.id)) continue;
+    // A topic living in a linked worktree is grouped under its registered project.
+    const root = remap && raw.projectPath ? worktreeRoots[raw.projectPath] : undefined;
+    const t = root ? { ...raw, projectPath: root } : raw;
+    if (!t.archived) liveTopics[t.id] = t;
     if (t.sessionKey) topicBySessionKey.set(t.sessionKey, t);
     const parent = t.subagentOf ?? t.adoptedBy;
     if (parent && parent !== t.sessionKey) nestCandidates.push(t);
@@ -319,13 +330,13 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
       standaloneChats.push(t);
     }
   }
-  const view = { topics, worktreeRoots, index: { projectPaths: [...projectPaths], topicBySessionKey, nestCandidates, topicsByProject, standaloneChats } };
+  const view = { liveTopics, worktreeRoots, index: { projectPaths: [...projectPaths], topicBySessionKey, nestCandidates, topicsByProject, standaloneChats } };
   sidebarTopicViewCache.set(allTopics, view);
   return view;
 }
 
 export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
-  const { topics, index: topicIndex } = sidebarTopicIndex(opts.topics, opts.worktreeRoots ?? NO_WORKTREE_ROOTS);
+  const { liveTopics, index: topicIndex } = sidebarTopicIndex(opts.topics, opts.worktreeRoots ?? NO_WORKTREE_ROOTS);
   const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
@@ -736,7 +747,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // project row and the project tab always show one count: the lit children
     // of the project (by topic.projectPath / terminal cwd), not just the rows
     // we chose to render.
-    const litChildren = projectAttentionChildren(attention, pp, topics, terminalSessions);
+    const litChildren = projectAttentionChildren(attention, pp, liveTopics, terminalSessions);
     const projectNotifications = litChildren.length;
     const projectLitSince = litChildren.reduce((m, c) => Math.max(m, c.attention.since), 0);
 
