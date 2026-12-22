@@ -14,3 +14,15 @@ CREATE TABLE IF NOT EXISTS model_follow_state (
   pending TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );
+
+-- model_follow_moves: every saved choice the follow moved, with the value it had
+-- before, so a move can be undone. Its own table because activity_log keeps only
+-- the newest 10000 rows.
+CREATE TABLE IF NOT EXISTS model_follow_moves (
+  id INTEGER PRIMARY KEY,
+  line TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  from_value TEXT NOT NULL,
+  to_value TEXT NOT NULL,
+  moved_at TEXT NOT NULL
+);

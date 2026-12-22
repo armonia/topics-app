@@ -54,7 +54,7 @@ const CODEX: CodexRow[] = [
 ];
 
 function seed(): void {
-  for (const t of ["model_follow_state", "activity_log", "task_fallback_moves", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules"]) db.run(`DELETE FROM ${t}`);
+  for (const t of ["model_follow_state", "model_follow_moves", "activity_log", "task_fallback_moves", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules"]) db.run(`DELETE FROM ${t}`);
   db.run("INSERT OR IGNORE INTO app_settings (id) VALUES (1)");
   db.run("UPDATE app_settings SET claude_model = 'claude-opus-5-5[1m]', codex_model = 'gpt-5.6-sol', updated_at = ? WHERE id = 1", [STAMP]);
   const topic = (id: string, model: string, provider: string | null, archived = 0) =>
@@ -137,11 +137,32 @@ describe("successor follow", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM tasks WHERE updated_at != ?").get(STAMP) as { n: number }).n).toBe(0);
 
     expect(result.counts).toEqual({ app_settings: 2, topics: 3, tasks: 2, board_settings: 1, agent_profiles: 1, board_workflow_rules: 2, readable_view_settings: 1 });
-    // One audit row with every from/to, enough to undo it.
+    // One summary row: counts only, the from/to live in model_follow_moves.
     const audit = db.query("SELECT category, metadata FROM activity_log").all() as Array<{ category: string; metadata: string }>;
     expect(audit).toHaveLength(1);
     expect(audit[0]!.category).toBe("models");
-    expect(JSON.parse(audit[0]!.metadata).moves).toContainEqual({ ref: "topics:native-opus", from: "claude-opus-5-5", to: "claude-opus-5-6" });
+    expect(JSON.parse(audit[0]!.metadata)).toEqual({ counts: result.counts });
+  });
+
+  test("every moved choice is kept with its exact from and to, past the activity log", async () => {
+    // The chat is changed after the pins were read: the compare-and-set leaves it alone.
+    const result = await runModelFollow(deps({
+      probe: async () => {
+        db.run("UPDATE topics SET model = 'claude-opus-4-8' WHERE id = 'cli-opus'");
+        return 200;
+      },
+    }));
+    const kept = () => db.query("SELECT line, ref, from_value, to_value, moved_at FROM model_follow_moves ORDER BY id").all() as Array<Record<string, string>>;
+    const rows = kept();
+    expect(rows.map((r) => ({ ref: r.ref, from: r.from_value, to: r.to_value }))).toEqual(result.applied);
+    const at = new Date(NOW).toISOString();
+    expect(rows).toContainEqual({ line: "claude:opus", ref: "app_settings:claude_model", from_value: "claude-opus-5-5[1m]", to_value: "claude-opus-5-6[1m]", moved_at: at });
+    expect(rows).toContainEqual({ line: "claude:sonnet", ref: "tasks:todo-cli", from_value: "claude-code:claude-sonnet-5-5", to_value: "claude-code:claude-sonnet-5-6", moved_at: at });
+    expect(rows.filter((r) => r.ref === "topics:cli-opus")).toEqual([]);
+
+    db.run("DELETE FROM activity_log");
+    await runModelFollow(deps());
+    expect(kept()).toEqual(rows);
   });
 
   test("a second run moves nothing and spends no request; a skipped chat moves once it is free", async () => {

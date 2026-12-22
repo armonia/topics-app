@@ -365,19 +365,22 @@ export interface AppliedMove {
 
 /**
  * One transaction: the moves (compare-and-set: a choice changed since it was
- * read is left alone), the state of every line, one audit row in
- * `activity_log` with every from/to so it can be undone. `updated_at` of the
+ * read is left alone), one `model_follow_moves` row per moved choice (its
+ * from/to, so it can be undone), the state of every line, and a summary with
+ * the counts in `activity_log`, which is capped and drops old rows. `updated_at` of the
  * moved rows is not touched: a model that follows is not an edit by anyone.
  */
 export function applyFollow(db: Database, steps: readonly FollowStep[], plan: MovePlan, nowIso: string): { counts: MoveCounts; applied: AppliedMove[] } {
   const counts: MoveCounts = {};
   const applied: AppliedMove[] = [];
   const write = db.transaction(() => {
-    for (const { pin, to } of plan.moves) {
+    const record = db.prepare("INSERT INTO model_follow_moves (line, ref, from_value, to_value, moved_at) VALUES (?, ?, ?, ?, ?)");
+    for (const { pin, line, to } of plan.moves) {
       const next = movedValue(pin.value, to);
       if (moveOne(db, pin, next)) {
         counts[pin.table] = (counts[pin.table] ?? 0) + 1;
         applied.push({ ref: pin.ref, from: pin.value, to: next });
+        record.run(line, pin.ref, pin.value, next, nowIso);
       }
     }
     const upsert = db.prepare(
@@ -390,7 +393,7 @@ export function applyFollow(db: Database, steps: readonly FollowStep[], plan: Mo
     if (applied.length > 0) {
       db.run(
         `INSERT INTO activity_log (id, timestamp, category, level, title, detail, metadata) VALUES (?, ?, 'models', 'info', ?, ?, ?)`,
-        [crypto.randomUUID(), nowIso, "saved model choices followed the successor model", describeCounts(counts), JSON.stringify({ moves: applied })],
+        [crypto.randomUUID(), nowIso, "saved model choices followed the successor model", describeCounts(counts), JSON.stringify({ counts })],
       );
     }
   });

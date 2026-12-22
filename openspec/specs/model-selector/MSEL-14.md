@@ -11,7 +11,8 @@ che il modello nuovo risponde su questo account: senza 200 non si sposta nulla
 e si riprova al controllo dopo. Una chat con un turno in corso o legata a una
 card in corso SHALL aspettare; una chat archiviata o una card chiusa SHALL NOT
 muoversi. Solo il server primario scrive, in una transazione, con il prima e
-dopo registrati nel registro attività.
+dopo di ogni scelta spostata in `model_follow_moves`, che non viene potata; il
+registro attività riceve solo il riassunto coi conteggi.
 
 #### Scenario: nuova versione di Opus
 - **GIVEN** chat e card fissate su `claude-opus-5-5` e `claude-code:claude-opus-5-5[1m]`, una su `claude-opus-4-8`
