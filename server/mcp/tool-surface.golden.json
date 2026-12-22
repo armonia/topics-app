@@ -992,13 +992,20 @@
       },
       {
         "name": "ask_open_question",
-        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true.",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "question": {
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
             },
             "options": {
               "type": "array",
@@ -1013,6 +1020,10 @@
                   "description": {
                     "type": "string",
                     "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
                   },
                   "recommended": {
                     "type": "boolean",
@@ -3685,13 +3696,20 @@
       },
       {
         "name": "ask_open_question",
-        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true.",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "question": {
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
             },
             "options": {
               "type": "array",
@@ -3706,6 +3724,10 @@
                   "description": {
                     "type": "string",
                     "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
                   },
                   "recommended": {
                     "type": "boolean",

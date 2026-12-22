@@ -44,6 +44,7 @@ import { QuestionsDeck } from './QuestionsDeck';
 import { DeckAskContext } from './deckAskContext';
 import { findDeckAsk } from '../../state/pendingAsk';
 import { useOpenQuestions } from '../../hooks/useOpenQuestions';
+import { useQuestionsToAnswer } from '../../hooks/useQuestionsToAnswer';
 import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { PlanApprovalBar } from './PlanApprovalBar';
@@ -487,7 +488,10 @@ function ChatPaneComponent({
     promote: promoteGoal,
     stopLoop: stopGoalLoop,
   } = useGoal(isGlobalOrchestrator ? null : topic.id, onWSMessage);
-  const { questions: openQuestions } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const { questions: pinnedQuestions } = useOpenQuestions(isGlobalOrchestrator ? null : topic.id, onWSMessage);
+  const askedHere = useMemo(() => pinnedQuestions.map((question) => ({ question, sessionKey: topic.sessionKey })), [pinnedQuestions, topic.sessionKey]);
+  const toAnswer = useQuestionsToAnswer(askedHere);
+  const openQuestions = useMemo(() => toAnswer.map((a) => a.question), [toAnswer]);
   const deckAsk = useMemo(() => findDeckAsk(currentMessages), [currentMessages]);
   const currentMarkers = getCompactionMarkers?.(topic.sessionKey);
 
@@ -1143,7 +1147,7 @@ function ChatPaneComponent({
           questions={openQuestions}
           blocking={deckAsk ? { ask: deckAsk, sessionKey: topic.sessionKey, onSubmit: async (response) => { await chatApi.toolResponse(topic.sessionKey, deckAsk.toolCallId, response); } } : null}
           onAnswer={async (q, answer) => {
-            // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the question closes only once it went.
+            // The answer names its question and reaches the agent as an ordinary message (it queues behind a running turn and wakes an idle one); the server closes the question when it stores it.
             const sent = await answerOpenQuestion(q, topic.sessionKey, answer, sendMessage);
             if (!sent) {
               toast.error(tr('openQuestion.failed'));

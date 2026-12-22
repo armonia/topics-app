@@ -16,11 +16,11 @@
  */
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-import { fakeTauriShell, SHELL_PROXY_HOST } from "./helpers/fake-tauri-shell";
+import { expectPainted, pageOffTheServer } from "./helpers/other-origin";
 import { E2E_BASE, E2E_DATA_DIR } from "./helpers/test-server";
 
 hermetic(test);
@@ -29,21 +29,6 @@ const FOLDER = "other-origin";
 const MEDIA_DIR = join(E2E_DATA_DIR, ".app-data", "media", FOLDER);
 const PROJECT_ID = "images-other-origin";
 const file = (name: string) => join(MEDIA_DIR, name);
-
-async function pageOffTheServer(page: Page): Promise<void> {
-  await fakeTauriShell(page, () => (cmd: string) => (cmd === "person_key_status" ? { state: "ok", remedy: null, managed: false } : null));
-  const media = (url: URL) => /^\/(media|api\/media|uploads)(\/|$)/.test(url.pathname);
-  await page.route((url) => url.host !== SHELL_PROXY_HOST && media(url), (route) => route.abort());
-  await page.route((url) => url.host === SHELL_PROXY_HOST && media(url), async (route) => {
-    const url = new URL(route.request().url());
-    await route.fulfill({ response: await page.request.get(`${E2E_BASE}${url.pathname}${url.search}`, { ignoreHTTPSErrors: true }) });
-  });
-}
-
-const expectPainted = async (image: Locator) => {
-  await expect(image).toBeVisible({ timeout: 15_000 });
-  await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
-};
 
 test.beforeAll(() => {
   mkdirSync(MEDIA_DIR, { recursive: true });
