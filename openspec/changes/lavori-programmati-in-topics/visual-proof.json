@@ -8,5 +8,25 @@
       "3440": "review-3440.jpg"
     },
     "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/AgentJobsChoice.tsx",
+    "widths": {
+      "375": "review-agent-jobs-375.jpg",
+      "768": "review-agent-jobs-768.jpg",
+      "1440": "review-agent-jobs-1440.jpg",
+      "3440": "review-agent-jobs-3440.jpg"
+    },
+    "reference": "before-agent-jobs-402.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/PermissionsSection.tsx",
+    "widths": {
+      "375": "review-agent-jobs-375.jpg",
+      "768": "review-agent-jobs-768.jpg",
+      "1440": "review-agent-jobs-1440.jpg",
+      "3440": "review-agent-jobs-3440.jpg"
+    },
+    "reference": "before-agent-jobs-402.jpg"
   }
 ]
