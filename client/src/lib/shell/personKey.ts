@@ -50,15 +50,6 @@ export async function readPersonKeyStatus(retry = false): Promise<PersonKeyStatu
   }
 }
 
-/** The person's explicit choice to trust this app's key: the alarm button. */
-export async function replacePersonKey(): Promise<PersonKeyStatus | null> {
-  try {
-    return parseStatus(await tauriInvoke<unknown>('person_key_replace'));
-  } catch {
-    return null;
-  }
-}
-
 const EMPTY = new Uint8Array(0);
 
 /** The bytes a body travels as, or null when they cannot be read ahead (a form with files, a stream). */
@@ -187,9 +178,14 @@ export function subscribeEnrollNeed(listener: (need: EnrollNeed) => void): () =>
 export const NOT_NOW_MS = 10 * 60_000;
 let notNowUntil = 0;
 
-/** The person puts off the proposal. The refused actions keep their own message meanwhile. */
+/**
+ * The person closed the offer or the registration. A wait for the phone stops asking, and nothing comes back by
+ * itself. The refused actions keep their own message meanwhile.
+ */
 export function dismissEnrollNeed(): void {
   notNowUntil = Date.now() + NOT_NOW_MS;
+  waitRun += 1;
+  phoneWait = null;
   setEnrollNeed(null);
 }
 
@@ -217,58 +213,97 @@ function isSecureEnclaveKey(publicKey: string): boolean {
   }
 }
 
+/** What the server says of the key it holds. */
+interface ServerKey {
+  enrolled: boolean;
+  fingerprint: string | null;
+  codeChannel: boolean;
+}
+
 /**
- * Whether the server holds a registered key. It may still be starting: null when it never said within the wait.
+ * Asks the server which key it holds. It may still be starting: null when it never said within `attempts` turns.
  * One pause is both the deadline of an attempt and the gap before the next: a server that takes the connection
  * and never answers must not hold the wait open, or the alarm behind it would never show.
  */
-async function serverHoldsKey(send: Send): Promise<boolean | null> {
-  for (let asked = 0; asked * PHONE_WAIT.everyMs < PHONE_WAIT.forMs; asked++) {
+async function askServerKey(send: Send, attempts = PHONE_WAIT.forMs / PHONE_WAIT.everyMs): Promise<ServerKey | null> {
+  for (let asked = 0; asked < attempts; asked++) {
     const turn = pause(PHONE_WAIT.everyMs);
     const answer = await Promise.race([
-      send('/api/person-key').then((r) => r.json() as Promise<{ enrolled?: unknown }>).catch(() => null),
+      send('/api/person-key').then((r) => r.json() as Promise<Partial<ServerKey>>).catch(() => null),
       turn.then(() => null),
     ]);
-    if (typeof answer?.enrolled === 'boolean') return answer.enrolled;
-    await turn;
+    if (typeof answer?.enrolled === 'boolean') {
+      return { enrolled: answer.enrolled, fingerprint: answer.fingerprint ?? null, codeChannel: answer.codeChannel === true };
+    }
+    if (asked + 1 < attempts) await turn;
   }
   return null;
 }
 
+/** The app's public key, or null. On macOS this MAKES the key when there is none: only after a gesture, or when it exists. */
+async function readPublicKey(): Promise<string | null> {
+  try {
+    const key = await tauriInvoke<string>('person_public_key');
+    return typeof key === 'string' && key ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What is wrong with the signing key: the server trusts one this app lacks, another one, or the key cannot be read. */
+export type KeyAlarm = Exclude<PersonKeyStatus['state'], 'ok'>;
+
 /**
- * True when no key was ever registered: this app has none AND the server says it has none. The shell alone
- * cannot tell: on macOS its `missing` means only "no key on this Mac", which is an alarm when the server still
- * trusts one, and a plain fresh install when it does not. A silent server is not a "none": the alarm stays.
+ * The verdict at start. It asks nothing of anybody: no key is made, no phone is called, no code is sent.
+ *
+ * A server with NO key is never an alarm, whether this app has a key or not: nothing was lost, the registration
+ * was never finished, and it waits for the person's gesture. The shell cannot tell on its own (on macOS it only
+ * knows "a key is here" or not), so the server is asked. When it never answers, a missing key stays an alarm.
+ *
+ * The one write is off macOS: a first software key that nobody has to approve registers itself, as before.
  */
-export async function neverEnrolled(send: Send, status: PersonKeyStatus | null): Promise<boolean> {
-  return status?.state === 'missing' && (await serverHoldsKey(send)) === false;
+export async function checkKeyAtStart(send: Send, retry = false): Promise<KeyAlarm | null> {
+  const status = await readPersonKeyStatus(retry);
+  if (!status) return null;
+  if (status.state === 'keychain_error' || status.state === 'mismatch') return status.state;
+  const server = await askServerKey(send);
+  if (status.state === 'missing') return server && !server.enrolled ? null : 'missing';
+  const publicKey = server && (await readPublicKey());
+  if (!server || !publicKey) return null;
+  if (server.enrolled) return server.fingerprint === (await keyFingerprint(publicKey)) ? null : 'mismatch';
+  if (!server.codeChannel && !isSecureEnclaveKey(publicKey)) await enrollPersonKey(send);
+  return null;
 }
 
-/** At start: registers the key this app has. A first key is not made here, it waits for `proposeFirstKey`. */
-export async function enrollAtStart(send: Send): Promise<boolean> {
-  if (await neverEnrolled(send, await readPersonKeyStatus())) return false;
-  return enrollPersonKey(send);
-}
-
-/** An action was refused for want of a signature: when no key was ever registered, offers to register one. */
-export async function proposeFirstKey(send: Send): Promise<void> {
-  const never = await neverEnrolled(send, await readPersonKeyStatus());
-  // Read after the wait: a "Not now" pressed meanwhile counts too.
-  if (never && !enrollNeed && Date.now() >= notNowUntil) setEnrollNeed({ kind: 'first_key', fingerprint: '' });
+/**
+ * An action was refused for want of a signature. When the server holds no key at all, a signature would be
+ * refused too: offers to register one (not while "Not now" holds) and answers true, so nobody is asked for a
+ * Touch ID that cannot help.
+ */
+export async function offerFirstKey(send: Send): Promise<boolean> {
+  const server = await askServerKey(send, 1);
+  if (!server || server.enrolled) return false;
+  if (!enrollNeed && Date.now() >= notNowUntil) setEnrollNeed({ kind: 'first_key', fingerprint: '' });
+  return true;
 }
 
 let phoneWait: Promise<boolean> | null = null;
+/** Which wait is the live one: closing the registration moves it on, and the old loop stops at its next turn. */
+let waitRun = 0;
 
 /** Posts the key again every few seconds until the server takes it or the wait runs out. One wait at a time. */
 function waitForPhone(send: Send, body: string, fingerprint: string): Promise<boolean> {
   if (phoneWait) return phoneWait;
   setEnrollNeed({ kind: 'phone', fingerprint });
+  const run = ++waitRun;
   phoneWait = (async () => {
     const deadline = Date.now() + PHONE_WAIT.forMs;
     try {
       while (Date.now() < deadline) {
         await pause(PHONE_WAIT.everyMs);
+        if (run !== waitRun) return false;
         const res = await send('/api/person-key', { method: 'POST', headers: JSON_MARKED, body }).catch(() => null);
+        if (run !== waitRun) return res?.ok === true;
         if (res?.ok) {
           setEnrollNeed(null);
           return true;
@@ -279,15 +314,15 @@ function waitForPhone(send: Send, body: string, fingerprint: string): Promise<bo
       setEnrollNeed({ kind: 'phone_expired', fingerprint });
       return false;
     } finally {
-      phoneWait = null;
+      if (run === waitRun) phoneWait = null;
     }
   })();
   return phoneWait;
 }
 
 /**
- * Registers the app's public key with the server. Safe to call at every start: the key the server already
- * holds answers ok. When the server holds ANOTHER key, the shell is first asked (not for a Secure Enclave key) for the current key's
+ * Registers the app's public key with the server, on the person's gesture. The key the server already holds
+ * answers ok. When the server holds ANOTHER key, the shell is first asked (not for a Secure Enclave key) for the current key's
  * replacement signature (`replaceSignature`). Without it the server refuses (403) until the person approves:
  * on macOS from the paired phone, which sees the fingerprint while the app asks again every few seconds for
  * up to two minutes; elsewhere with the code from the owner's verified channel (`requestPersonKeyCode`, then
@@ -295,13 +330,9 @@ function waitForPhone(send: Send, body: string, fingerprint: string): Promise<bo
  * app's key afterwards.
  */
 export async function enrollPersonKey(send: Send, code?: string): Promise<boolean> {
-  let publicKey: string;
-  try {
-    publicKey = await tauriInvoke<string>('person_public_key');
-  } catch {
-    return false;
-  }
-  if (typeof publicKey !== 'string' || !publicKey) return false;
+  if (!code) setEnrollNeed(null); // a new attempt starts clean of how the last one ended
+  const publicKey = await readPublicKey();
+  if (!publicKey) return false;
   try {
     const fingerprint = await keyFingerprint(publicKey);
     const status = await send('/api/person-key')
