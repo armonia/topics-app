@@ -4,7 +4,7 @@
  * The three numbers (`boardWorkCounts` in `lib/boardTabCounts`): what needs
  * you (the lit cards of the attention state, `useBoardAttention`, ATTN-16),
  * what works and what waits on something that is not you. The tab, the
- * sidebar's Board tile and a project's Board sub-tab read the same hooks. The
+ * sidebar's Board tile and a project's board chip read the same hooks. The
  * tasks come from `boardTasksStore`, the same list the sidebar reads: tab bars
  * are one per split group, so a fetch per reader would mean N fetches.
  */
@@ -108,7 +108,7 @@ const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
 /**
  * The three numbers of a board (`boardWorkCounts`): needs you (`lit`, the
  * caller's rollup of the attention state), working, pending. The tab, the
- * global tile and a project's sub-tab read this one hook, so the same board
+ * global tile and a project's board chip read this one hook, so the same board
  * cannot say two numbers in two places. Remembered on this device, so a
  * reload does not blink the trail away before the feed arrives.
  */

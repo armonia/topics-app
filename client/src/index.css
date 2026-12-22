@@ -2286,7 +2286,8 @@ input[type="range"]::-webkit-slider-thumb {
      * 8px = `ROW_PX`, ricalcolato da `selectionStyles.test.ts` — vedi
      * ROW_ACTIONS_INSET_PX. */
     right: max(0px, calc(8px - (var(--row-action-box) - 16px) / 2));
-    top: 50%;
+    /* The middle of the row, or of its first line where it has two (ROW_H_TWO_LINES). */
+    top: var(--row-actions-top, 50%);
     transform: translateY(-50%);
     z-index: 20;
     opacity: 0;
