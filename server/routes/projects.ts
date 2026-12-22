@@ -54,6 +54,7 @@ import { unpinProjectFromUiState } from "./topics-ui-state";
 import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
 import { listProviders } from "../providers";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { worldRefusal } from "../lib/permission-widening";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -539,7 +540,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       if (icon !== null && icon.length > ICON_MAX) {
         return errorResponse(400, `icon too long (max ${ICON_MAX})`);
       }
-
+      { const looser = await worldRefusal(req, ctx.db as never, { addProjects: [{ path, permission_policy: null }] }, "registering a project that loosens its chats' permissions"); if (looser) return looser; }
       try {
         // Il progetto nasce nell'organizzazione dell'installazione e intestato a
         // chi lo sta creando (migration 092). Non è una scelta dell'utente: se
@@ -736,6 +737,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           return json(project);
         }
         if (method === "DELETE") {
+          { const looser = await worldRefusal(req, ctx.db as never, { dropProjectId: idParams.id }, "deleting a project that tightens its chats' permissions"); if (looser) return looser; }
           try {
             // Capture the path before deletion so we can release the project's
             // git watcher (3 fs.watch handles opened lazily by GET /api/git/status).
@@ -769,6 +771,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       if (params && method === "POST") {
         const prima = projectStore.get(params.id);
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
+        { const looser = await worldRefusal(req, ctx.db as never, { dropProjectId: params.id }, "archiving a project that tightens its chats' permissions"); if (looser) return looser; }
         const project = projectStore.archive(params.id);
         if (!project) return errorResponse(404, "Project not found");
         // An archived project must leave the sidebar: its pin would keep the row alive.
@@ -784,6 +787,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       if (params && method === "POST") {
         const prima = projectStore.get(params.id);
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
+        if (prima) { const looser = await worldRefusal(req, ctx.db as never, { addProjects: [{ path: prima.path, permission_policy: prima.permissionPolicy ?? null }] }, "restoring a project that loosens its chats' permissions"); if (looser) return looser; }
         const project = projectStore.restore(params.id);
         if (!project) return errorResponse(404, "Project not found");
         emit("project:updated", project);

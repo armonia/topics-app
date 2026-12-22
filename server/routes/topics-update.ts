@@ -146,6 +146,11 @@ export function createTopicUpdateRoutes(
         if (body.archived !== undefined) {
           return json({ error: "usa DELETE /api/topics/:id con {archived:true|false}", code: "wrong_route" }, 400);
         }
+        // The policy in force BEFORE any assignment of this request (null = the current project /
+        // global default). Loosening is judged on the effective policy before and after, never on
+        // the raw fields: a chat that follows the default is widened by a new project, a default
+        // or a leftover level just the same.
+        const policyBefore = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
         if (body.projectPath !== undefined) {
           // A project path from a PAIRED DEVICE becomes a root of the
           // file-route allowlist (source 2), and `canonicalProjectPath` only
@@ -162,10 +167,6 @@ export function createTopicUpdateRoutes(
         // as effort below): track changes so we can force an idle respawn.
         let spawnConfigChanged = false;
         const configBefore = { autonomy: topic.autonomyLevel, model: topic.model }; // see `owedChangesOf`
-        // The policy in force BEFORE this request (null = the current project / global default).
-        // Loosening is judged on the effective policy before and after, never on the raw fields:
-        // a topic that follows the default can be widened by a default or a leftover level too.
-        const policyBefore = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
         if (body.autonomyLevel !== undefined) {
           const valid: Topic['autonomyLevel'][] = ['ask', 'auto-apply', 'yolo'];
           // Un livello sconosciuto è un ERRORE del chiamante, non un `ask`.
@@ -211,9 +212,14 @@ export function createTopicUpdateRoutes(
             if (next) topic.autonomyLevel = legacyAutonomyForPolicy(next);
           }
         }
+        // The level never drifts from the policy: a chat on the default carries the level the
+        // default maps to, so a stale «yolo» cannot survive under a stricter default.
+        if (!topic.permissionPolicy && (body.autonomyLevel !== undefined || body.permissionPolicy !== undefined || body.projectPath !== undefined)) {
+          topic.autonomyLevel = legacyAutonomyForPolicy(effectivePolicyForTopic(db as never, { permission_policy: null, project_path: topic.projectPath }));
+        }
         // One signature check for every way of widening: the policy in force after the
         // request must not be looser than before unless a verified person sent it.
-        if (body.autonomyLevel !== undefined || body.permissionPolicy !== undefined) {
+        if (body.autonomyLevel !== undefined || body.permissionPolicy !== undefined || body.projectPath !== undefined) {
           const policyAfter = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
           if (policyLooseness(policyAfter) > policyLooseness(policyBefore)) {
             if (!(await isVerifiedPerson(req, db))) return json(personOnlyBody('loosening the permissions of a chat'), 403);

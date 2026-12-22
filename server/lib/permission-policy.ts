@@ -91,3 +91,78 @@ export function permissionRulesForPath(db: Database, projectPath: string | null 
 export function legacyAutonomyForPolicy(policy: PermissionPolicy): "ask" | "auto-apply" | "yolo" {
   return policy === "review" ? "auto-apply" : policy;
 }
+
+// ── Widening: one place that judges every write able to loosen a chat ────────
+
+/** What a chat needs to be judged: its own pin and where it works. */
+export interface PolicyRow { id: string; permission_policy?: string | null; project_path?: string | null }
+
+/** A hypothetical change to the set of live projects, for judging a write BEFORE it happens. */
+export interface PolicyWorld {
+  /** A project that stops counting (archived). */
+  dropProjectId?: string;
+  /** Projects that start counting (registered, restored). */
+  addProjects?: { path: string; permission_policy?: string | null }[];
+  /** A different app-wide default. */
+  globalPolicy?: PermissionPolicy;
+}
+
+/** The chats in play: every live topic, as its effective policy is judged on these rows. */
+export function liveTopicRows(db: Database): PolicyRow[] {
+  try {
+    return db.prepare("SELECT id, permission_policy, project_path FROM topics WHERE archived = 0").all() as PolicyRow[];
+  } catch {
+    return [];
+  }
+}
+
+/** The effective policy of many chats at once, in the given (possibly hypothetical) world. */
+export function effectivePolicies(db: Database, rows: readonly PolicyRow[], world: PolicyWorld = {}): Map<string, PermissionPolicy> {
+  let projects: { path: string; permission_policy: string | null }[] = [];
+  try {
+    projects = (db.prepare("SELECT id, path, permission_policy FROM projects WHERE archived = 0").all() as { id: string; path: string; permission_policy: string | null }[])
+      .filter((p) => p.id !== world.dropProjectId);
+  } catch { /* no projects table: only the default counts */ }
+  for (const extra of world.addProjects ?? []) projects.push({ path: extra.path, permission_policy: extra.permission_policy ?? null });
+  const fallback = world.globalPolicy ?? globalPermissionPolicy(db);
+  const out = new Map<string, PermissionPolicy>();
+  for (const row of rows) {
+    let best: { path: string; permission_policy: string | null } | null = null;
+    const here = row.project_path;
+    if (here) {
+      for (const p of projects) {
+        const base = p.path.replace(/\/+$/, "");
+        if ((here === base || here.startsWith(base + "/")) && (!best || base.length > best.path.replace(/\/+$/, "").length)) best = p;
+      }
+    }
+    out.set(row.id, resolvePolicyChain([row.permission_policy, best?.permission_policy, fallback]));
+  }
+  return out;
+}
+
+/** The chats whose effective policy got looser between two snapshots (a chat missing from either is not judged). */
+export function widenedChats(before: ReadonlyMap<string, PermissionPolicy>, after: ReadonlyMap<string, PermissionPolicy>): string[] {
+  const widened: string[] = [];
+  for (const [id, was] of before) {
+    const now = after.get(id);
+    if (now && policyLooseness(now) > policyLooseness(was)) widened.push(id);
+  }
+  return widened;
+}
+
+/** The tighter of two policies. */
+export function stricterPolicy(a: PermissionPolicy, b: PermissionPolicy): PermissionPolicy {
+  return policyLooseness(a) <= policyLooseness(b) ? a : b;
+}
+
+/**
+ * What a chat born from another chat is pinned to: never looser than its
+ * creator, nor than what its own project (or the default) would give it.
+ * null = it simply follows its default (the parent is not tighter).
+ */
+export function childPolicyPin(db: Database, parent: { permission_policy?: string | null; project_path?: string | null } | null | undefined, childProjectPath: string | null | undefined): PermissionPolicy | null {
+  if (!parent) return null;
+  const own = projectDefaultPolicy(db, childProjectPath);
+  const fromParent = effectivePolicyForTopic(db, parent);
+  return policyLooseness(fromParent) < policyLooseness(own) ? fromParent : null;
+}
