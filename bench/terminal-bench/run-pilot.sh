@@ -14,7 +14,8 @@
 # Optional: BENCH_DATASET (terminal-bench@2.0), BENCH_TASKS (20), BENCH_EFFORT
 # (medium), BENCH_JOBS (jobs dir, reused so an interrupted run resumes),
 # BENCH_OUT, QUOTA_MAX (80), BENCH_MAX_OUTPUT (empty: each arm keeps its default cap),
-# BENCH_TASK_DIR (downloaded dataset, for the list), TOPICS_BENCH_MODEL (claude-sonnet-5-5).
+# BENCH_TASK_DIR (downloaded dataset, for the list), BENCH_TASK_LIST (space separated
+# task names, instead of the first BENCH_TASKS), TOPICS_BENCH_MODEL (claude-sonnet-5-5).
 set -euo pipefail
 : "${QUOTA_COMMAND:?command printing plan usage as JSON}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -39,6 +40,7 @@ if [ ! -d "$TASK_DIR/${DATASET%@*}" ]; then
   harbor datasets download "$DATASET" -o "$TASK_DIR" >/dev/null
 fi
 TASKS="$(ls "$TASK_DIR/${DATASET%@*}" | sort | head -n "$N")"
+[ -z "${BENCH_TASK_LIST:-}" ] || TASKS="$(printf '%s\n' $BENCH_TASK_LIST)"
 echo "$TASKS" > "$JOBS/tasks.txt"
 
 quota_ok() {
