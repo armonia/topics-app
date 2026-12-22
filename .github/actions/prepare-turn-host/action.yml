@@ -1,0 +1,15 @@
+name: Prepare the Rust turn host
+description: Restore or build the executable used by native turn tests
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: binary
+      with:
+        path: native/turn-host/target/release/turn-host
+        key: turn-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('native/turn-host/Cargo.toml', 'native/turn-host/Cargo.lock', 'native/turn-host/src/**') }}
+    - uses: dtolnay/rust-toolchain@stable
+      if: steps.binary.outputs.cache-hit != 'true'
+    - run: bash scripts/ensure-turn-host.sh
+      if: steps.binary.outputs.cache-hit != 'true'
+      shell: bash
