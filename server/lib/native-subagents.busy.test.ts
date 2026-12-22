@@ -18,7 +18,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import { adoptNativeChildrenAtBoot, configureNativeSubagents, _resetNativeSubagents, type NativeSubagentDeps } from "./native-subagents";
-import { getSubagent, insertSubagent } from "./subagent-store";
+import type { Topic } from "../types";
+import { getSubagent, insertSubagent, releaseSubagentRow } from "./subagent-store";
 
 const busy = () => Object.assign(new Error("database is locked"), { name: "SQLiteError", code: "SQLITE_BUSY", errno: 5 });
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -88,5 +89,35 @@ describe("watchWaitingChild under a busy database", () => {
     expect(uncaught).toEqual([]);
     expect(state.log.some((m) => m.includes("database busy"))).toBe(true);
     expect(getSubagent(getDatabase(), id)?.state).toBe("retired");
+  });
+
+  test("a busy archive tried again after the chat was moved out from under its parent leaves it open", async () => {
+    const id = "busy-child-moved";
+    const topic = { id, sessionKey: `topic:${id}`, archived: false } as Topic;
+    const state = await waitingChild(id, () => topic);
+    let archives = 0;
+    let readAgain = false;
+    configureNativeSubagents({
+      route: async () => new Response(null, { status: 200 }),
+      isBusy: () => false,
+      getTopicBySessionKey: () => { readAgain = archives > 0; return topic; },
+      saveTopic: () => {},
+      loadMessages: () => [],
+      engineReady: () => true,
+      backgroundWork: () => state.owed,
+      waitPollMs: 10,
+      // Refused once; by the retry the chat stands alone, and it is the person's.
+      archive: () => {
+        archives += 1;
+        if (archives > 1) return;
+        releaseSubagentRow(getDatabase(), id);
+        throw busy();
+      },
+    });
+    state.owed = false;
+    // The retry reads the chat again before it decides.
+    for (let i = 0; i < 300 && !readAgain; i++) await sleep(10);
+    expect(readAgain).toBe(true);
+    expect(archives).toBe(1);
   });
 });
