@@ -195,6 +195,7 @@ jobs:
             desktop-tauri/src-tauri
             desktop-tauri/pty-bridge
             desktop-tauri/webrtc-bridge
+            native/turn-host
 
       - name: Linux WebKitGTK + tray build deps
         if: runner.os == 'Linux'
@@ -235,6 +236,9 @@ jobs:
       - name: Build PTY bridge sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-pty-bridge.sh macos
+      - name: Build turn host sidecar (macOS universal)
+        if: runner.os == 'macOS'
+        run: ./scripts/build-turn-host-sidecar.sh macos
       - name: Build PTY bridge sidecar (Windows)
         if: runner.os == 'Windows'
         shell: bash
