@@ -25,7 +25,7 @@ import { anthropicBaseUrl } from "./base-url";
 import { claudeCliUserAgent } from "./cli-user-agent";
 import { splitLongWindow } from "./long-window";
 import { isTestProcess } from "../../lib/data-dir";
-import { parseClaudeModelId } from "../../../shared/claude-model-id";
+import { CLAUDE_NEWEST, parseClaudeModelId } from "../../../shared/claude-model-id";
 
 /**
  * Model ids the native engine accepts.
@@ -101,28 +101,39 @@ const LIVE_TTL_MS = 6 * 60 * 60_000;
 const RETRY_AFTER_FAILURE_MS = 10 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
+/** One active row of `/v1/models`, with the fields Topics reads. */
+export interface LiveModel {
+  id: string;
+  /** ISO date of the release, null when the row has none. */
+  createdAt: string | null;
+  /** The input window the API declares for this id (1M for every model from 4.6 up, 22/12/2026). */
+  maxInputTokens: number | null;
+}
+
 interface LiveCache {
-  ids: string[];
+  models: LiveModel[];
   at: number;
 }
 
 let cache: LiveCache | null = null;
 let lastFailureAt = 0;
-let inflight: Promise<string[] | null> | null = null;
+let inflight: Promise<LiveModel[] | null> | null = null;
 
-/** Active ids from a `/v1/models` body, or null when the shape is not the expected one. */
-export function idsFromModelsBody(body: unknown): string[] | null {
+/** Active rows from a `/v1/models` body, or null when the shape is not the expected one. */
+export function modelsFromBody(body: unknown): LiveModel[] | null {
   const data = (body as { data?: unknown })?.data;
   if (!Array.isArray(data)) return null;
-  const ids: string[] = [];
+  const models: LiveModel[] = [];
   for (const row of data) {
-    const r = row as { id?: unknown; lifecycle?: unknown; deprecated_at?: unknown };
+    const r = row as { id?: unknown; lifecycle?: unknown; deprecated_at?: unknown; created_at?: unknown; max_input_tokens?: unknown };
     if (typeof r?.id !== "string" || !r.id.trim()) continue;
     if (r.lifecycle === "deprecated" || r.lifecycle === "retired" || (typeof r.deprecated_at === "string" && r.deprecated_at)) continue;
-    ids.push(r.id.trim());
+    const window = typeof r.max_input_tokens === "number" && Number.isFinite(r.max_input_tokens) && r.max_input_tokens > 0 ? r.max_input_tokens : null;
+    models.push({ id: r.id.trim(), createdAt: typeof r.created_at === "string" ? r.created_at : null, maxInputTokens: window });
   }
-  return ids;
+  return models;
 }
+
 
 /**
  * The hand list plus every live release newer than the newest hand id of its
@@ -154,7 +165,7 @@ export function mergeCatalog(fixed: readonly string[], live: readonly string[]):
   return [...added, ...fixed];
 }
 
-async function fetchLiveIds(): Promise<string[] | null> {
+async function fetchLiveModels(): Promise<LiveModel[] | null> {
   const token = await getAccessToken().catch(() => null);
   if (!token) return null;
   const res = await fetch(`${anthropicBaseUrl()}/v1/models?limit=1000`, {
@@ -167,16 +178,16 @@ async function fetchLiveIds(): Promise<string[] | null> {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`GET /v1/models answered ${res.status}`);
-  const ids = idsFromModelsBody(await res.json());
-  if (!ids) throw new Error("GET /v1/models: unexpected body");
-  return ids;
+  const models = modelsFromBody(await res.json());
+  if (!models) throw new Error("GET /v1/models: unexpected body");
+  return models;
 }
 
-function refresh(): Promise<string[] | null> {
-  inflight ??= fetchLiveIds()
-    .then((ids) => {
-      if (ids) cache = { ids, at: Date.now() };
-      return ids;
+function refresh(): Promise<LiveModel[] | null> {
+  inflight ??= fetchLiveModels()
+    .then((models) => {
+      if (models) cache = { models, at: Date.now() };
+      return models;
     })
     .catch((err: unknown) => {
       lastFailureAt = Date.now();
@@ -195,7 +206,12 @@ function refresh(): Promise<string[] | null> {
  * list and refresh it in the background. Under `bun test` it never calls out.
  */
 export async function liveModelIds(): Promise<string[]> {
-  if (isTestProcess()) return cache?.ids ?? [];
+  return (await liveModels()).map((m) => m.id);
+}
+
+/** The live rows, same cadence and same rules as {@link liveModelIds}. */
+export async function liveModels(): Promise<LiveModel[]> {
+  if (isTestProcess()) return cache?.models ?? [];
   const now = Date.now();
   const fresh = cache && now - cache.at < LIVE_TTL_MS;
   const mayAsk = now - lastFailureAt >= RETRY_AFTER_FAILURE_MS;
@@ -203,7 +219,40 @@ export async function liveModelIds(): Promise<string[]> {
     if (!cache) return (await refresh()) ?? [];
     void refresh();
   }
-  return cache?.ids ?? [];
+  return cache?.models ?? [];
+}
+
+/** The rows already fetched, without waiting: for the sync readers (windows, aliases). */
+export function cachedLiveModels(): readonly LiveModel[] {
+  return cache?.models ?? [];
+}
+
+const cachedLiveIds = (): string[] => cachedLiveModels().map((m) => m.id);
+
+/**
+ * The window the API declares for each of `models`, keyed by the model as the
+ * picker names it. A `[1m]` id is left to the table (its marker is the long
+ * window); an id without a row of its own reads the row of the same family and
+ * version (`claude-haiku-4-5` reads `claude-haiku-4-5-20251001`). Declared
+ * beats the table in `contextWindowFor`, so the picker stops guessing: on
+ * 22/12/2026 it drew 200K for a bare `claude-opus-5-6` that took a
+ * 645,032-token request.
+ */
+export function declaredWindows(models: readonly string[], rows: readonly LiveModel[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const model of models) {
+    if (splitLongWindow(model).longWindow) continue;
+    const exact = rows.find((r) => r.id === model);
+    const parsed = parseClaudeModelId(model);
+    const row = exact ?? (parsed
+      ? rows.find((r) => {
+        const p = parseClaudeModelId(r.id);
+        return p !== null && p.family === parsed.family && p.rank === parsed.rank;
+      })
+      : undefined);
+    if (row?.maxInputTokens) out[model] = row.maxInputTokens;
+  }
+  return out;
 }
 
 /**
@@ -211,7 +260,7 @@ export async function liveModelIds(): Promise<string[]> {
  * Sync on purpose, from the cached live list: the routing rule and the turn
  * read it without waiting on the network; `listModels` awaits a first fetch.
  */
-export function nativeCatalog(live: readonly string[] = cache?.ids ?? []): string[] {
+export function nativeCatalog(live: readonly string[] = cachedLiveIds()): string[] {
   return mergeCatalog(TESTED_MODELS, live);
 }
 
@@ -243,7 +292,7 @@ const warnedResolutions = new Set<string>();
 export function servedModelId(
   requested: string,
   catalog: readonly string[] = nativeCatalog(),
-  live: readonly string[] = cache?.ids ?? [],
+  live: readonly string[] = cachedLiveIds(),
 ): string {
   const raw = requested.trim();
   const alias = ALIAS_RE.exec(raw.toLowerCase());
@@ -258,4 +307,13 @@ export function servedModelId(
     console.warn(`[native] model ${raw} is not served: running ${resolved}, the newest of the same family`);
   }
   return resolved;
+}
+
+/**
+ * The newest id of `family` this engine serves: the live list when it is
+ * known, `CLAUDE_NEWEST` (in the tested list) as the floor. The aliases and the
+ * built-in defaults read it, so the next release reaches them with no edit.
+ */
+export function newestClaudeId(family: keyof typeof CLAUDE_NEWEST, catalog: readonly string[] = nativeCatalog()): string {
+  return newestServed(family, catalog, false) ?? CLAUDE_NEWEST[family];
 }

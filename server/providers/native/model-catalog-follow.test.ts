@@ -13,16 +13,16 @@ import { contextWindowFor } from "../../../shared/context-window";
 import { CLAUDE_NEWEST, parseClaudeModelId } from "../../../shared/claude-model-id";
 import {
   TESTED_MODELS,
-  idsFromModelsBody,
+  modelsFromBody,
+  newestClaudeId,
   mergeCatalog,
   nativeCatalog,
   servedModelId,
 } from "./model-catalog";
 import { splitLongWindow } from "./long-window";
 import { DEFAULT_MODEL } from "./provider";
-import { CLOUD_DEFAULT_MODEL, cloudModelFor } from "../claude-cloud/node";
+import { cloudModelFor } from "../claude-cloud/node";
 import { engineModelOf } from "../../lib/native-subagents";
-import { PLAIN_SUBAGENT_MODEL } from "../../../shared/subagent-models";
 import { FALLBACK_MODEL } from "../../usage/project-calls";
 
 describe("ogni modello ammesso ha un prezzo", () => {
@@ -109,8 +109,8 @@ describe("il catalogo segue /v1/models", () => {
       ],
       has_more: false,
     };
-    expect(idsFromModelsBody(body)).toEqual(["claude-sonnet-5-6"]);
-    expect(idsFromModelsBody({ error: "x" })).toBeNull();
+    expect(modelsFromBody(body)?.map((m) => m.id)).toEqual(["claude-sonnet-5-6"]);
+    expect(modelsFromBody({ error: "x" })).toBeNull();
   });
 });
 
@@ -125,9 +125,9 @@ describe("nessun predefinito Opus o Sonnet sotto il milione", () => {
     "CLAUDE_NEWEST.opus": CLAUDE_NEWEST.opus,
     "CLAUDE_NEWEST.sonnet": CLAUDE_NEWEST.sonnet,
     DEFAULT_MODEL,
-    CLOUD_DEFAULT_MODEL,
+    "cloudModelFor(null)": cloudModelFor(null),
     "cloudModelFor(sonnet)": cloudModelFor("sonnet"),
-    PLAIN_SUBAGENT_MODEL,
+    "newestClaudeId(sonnet)": newestClaudeId("sonnet"),
     FALLBACK_MODEL,
     "engineModelOf(opus)": engineModelOf("opus"),
     "engineModelOf(sonnet[1m])": engineModelOf("sonnet[1m]"),

@@ -94,7 +94,7 @@ import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
 import { quietSkip } from "../../lib/quiet-mode";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
-import { liveModelIds, nativeCatalog, servedModelId } from "./model-catalog";
+import { cachedLiveModels, declaredWindows, liveModelIds, nativeCatalog, newestClaudeId, servedModelId } from "./model-catalog";
 
 /**
  * The model we start from when nobody asks for one.
@@ -947,7 +947,7 @@ export class NativeProvider implements AIProvider {
       // altrimenti cambiare il modello in Impostazioni non ha effetto finche' il
       // server non riparte — che e' esattamente il difetto che `resolveClaudeCodeModel`
       // ha gia' pagato una volta per claude-code (vedi il suo commento).
-      const turnModel = servedModelId(nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? DEFAULT_MODEL));
+      const turnModel = servedModelId(nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? newestClaudeId("sonnet")));
       // L'effort si rilegge a ogni turno, come l'autonomia: chi muove lo slider
       // se lo aspetta dal messaggio dopo, non dalla prossima chat.
       const turnEffort = resolveClaudeEffort(this.topicEffort(sessionKey));
@@ -1363,7 +1363,7 @@ export class NativeProvider implements AIProvider {
 
   /** The model `complete()` runs: the one asked for, else the configured one. */
   completionModel(options?: CompletionOptions): string {
-    return servedModelId(nativeModelId(options?.model ?? this.config.model ?? DEFAULT_MODEL));
+    return servedModelId(nativeModelId(options?.model ?? this.config.model ?? newestClaudeId("sonnet")));
   }
 
   /**
@@ -1446,7 +1446,12 @@ export class NativeProvider implements AIProvider {
   }
 
   defaultModel(): string {
-    return this.config.model ?? DEFAULT_MODEL;
+    return this.config.model ?? newestClaudeId("sonnet");
+  }
+
+  /** The windows `/v1/models` declares for this catalog: they beat the table (1M for a bare 5.6, not 200K). */
+  contextWindows(): Record<string, number> {
+    return declaredWindows(nativeCatalog(), cachedLiveModels());
   }
 
   /** The Claude plan this runtime signs in with: the same credentials as the

@@ -13,7 +13,7 @@ import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { runGit } from "../lib/run-git";
 import type { SenseOptions, SenseVerdict } from "./scheduled-review";
-import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 /** Author kinds the delivery's own words never come from: a claim is the agent's, not a reviewer's or a person's. */
 const NOT_A_WRITER = new Set(["user", "guest", "system", "dispatcher", "verifier"]);
@@ -33,7 +33,6 @@ export function threadLinesOf(comments: readonly { author?: string | null; conte
 
 /** Defaults of the two reviewer models; a board overrides them in its workflow rules (`reviewerModels`). */
 export const SENSE_MODEL = "claude-haiku-5-5";
-export const SENSE_FALLBACK_MODEL: string = CLAUDE_NEWEST.sonnet;
 const SENSE_TIMEOUT_MS = 10 * 60_000;
 const MAX_DIFF_CHARS = 60_000;
 const MAX_THREAD_CHARS = 12_000;
@@ -41,7 +40,8 @@ const MAX_THREAD_CHARS = 12_000;
 /** The reviewer is never the model that wrote the delivery: when they match the primary's family, the fallback answers. */
 export function senseModelFor(writerModel: string | null | undefined, models: { primary?: string | null; fallback?: string | null } = {}): string {
   const primary = models.primary || SENSE_MODEL;
-  const fallback = models.fallback || SENSE_FALLBACK_MODEL;
+  // The newest Sonnet served (live list, `CLAUDE_NEWEST` as the floor).
+  const fallback = models.fallback || newestClaudeId("sonnet");
   const family = (m: string) => /haiku|sonnet|opus/i.exec(m)?.[0]?.toLowerCase() ?? m;
   const writer = writerModel ?? "";
   return writer && (writer === primary || family(writer) === family(primary)) ? fallback : primary;
