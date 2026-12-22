@@ -20,6 +20,7 @@ import { createDispatchResourceBlockFromInputs, pinMemoryForE2E } from "../servi
 import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
+import { fileCardWeightStore } from "../services/dispatch-card-weight";
 import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
 import { cardLiveWeights } from "../lib/card-live-weight";
 import { MB_PER_GB } from "../../shared/card-live-weight";
@@ -250,6 +251,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       try { return recentCardMemPeaksGB(); } catch { return []; }
     },
     cardCheckPeakGB: cardMemPeakGB,
+    cardWeightStore: fileCardWeightStore(join(ctx.APP_DATA_DIR, "data", "card-weights.json")),
     cardLiveTreeGB,
     // The live weight of the card's session (sampled on the governor's beat):
     // what it holds now, the most it held, and how many readings stand behind it.
