@@ -43,6 +43,28 @@ export function readCodexModels(cachePath = join(process.env.CODEX_HOME || join(
   } catch { return []; }
 }
 
+
+/**
+ * Every declared successor in the cache, hidden rows included: a model about
+ * to retire is `visibility: "hide"` (gpt-5.6-sol on 22/12/2026), so
+ * `readCodexModels` never sees its `upgrade`. `listed` says whether the row is
+ * offered in the picker; a successor is followed only to a listed target.
+ */
+export function readCodexUpgrades(cachePath = join(process.env.CODEX_HOME || join(process.env.HOME || '', '.codex'), 'models_cache.json')): Array<{ slug: string; replacement?: string; listed: boolean }> {
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath, 'utf8')) as { models?: unknown };
+    if (!Array.isArray(parsed.models)) return [];
+    return parsed.models.flatMap((model) => {
+      if (!model || typeof model.slug !== 'string' || !model.slug.trim()) return [];
+      return [{
+        slug: model.slug,
+        listed: model.visibility === 'list',
+        ...(typeof model.upgrade?.model === 'string' ? { replacement: model.upgrade.model } : {}),
+      }];
+    });
+  } catch { return []; }
+}
+
 /**
  * The model a turn should name when nobody picked one.
  *

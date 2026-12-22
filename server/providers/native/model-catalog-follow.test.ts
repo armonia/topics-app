@@ -20,7 +20,7 @@ import {
 } from "./model-catalog";
 import { splitLongWindow } from "./long-window";
 import { DEFAULT_MODEL } from "./provider";
-import { CLOUD_DEFAULT_MODEL, cloudModelFor } from "../claude-cloud/node";
+import { cloudModelFor } from "../claude-cloud/node";
 import { engineModelOf } from "../../lib/native-subagents";
 import { PLAIN_SUBAGENT_MODEL } from "../../../shared/subagent-models";
 import { FALLBACK_MODEL } from "../../usage/project-calls";
@@ -125,7 +125,7 @@ describe("nessun predefinito Opus o Sonnet sotto il milione", () => {
     "CLAUDE_NEWEST.opus": CLAUDE_NEWEST.opus,
     "CLAUDE_NEWEST.sonnet": CLAUDE_NEWEST.sonnet,
     DEFAULT_MODEL,
-    CLOUD_DEFAULT_MODEL,
+    "cloudModelFor(null)": cloudModelFor(null),
     "cloudModelFor(sonnet)": cloudModelFor("sonnet"),
     PLAIN_SUBAGENT_MODEL,
     FALLBACK_MODEL,
