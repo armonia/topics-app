@@ -167,6 +167,17 @@
           "it": "The signing key asks for the person only after a gesture",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "changelog 2.5.155 with #5102",
+          "en": "",
+          "scope": "release",
+          "breaking": false
+        },
+        {
+          "it": "Closing the key registration ends it, wherever it had got to",
+          "en": "",
+          "scope": null
         }
       ]
     }
