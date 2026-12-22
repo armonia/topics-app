@@ -1197,6 +1197,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // A delivery with its five fields leads the column on a card to judge too: the list below must not paint it again.
   const hasDigest = (task?.status === 'review' || task?.status === 'done') && !!deliveryWord && !!splitDeliverySummary(deliveryWord.content);
   const pinnedDeliveryId = task?.status === 'done' || hasDigest ? deliveryWord?.id ?? null : null;
+  // A card to judge opens on what changes, not at the tail: following resumes when the reader sends or scrolls down.
+  const opensOnLead = hasDigest && task?.status === 'review';
+  useLayoutEffect(() => {
+    if (!opensOnLead) return;
+    stickRef.current = false;
+    if (threadScrollRef.current) threadScrollRef.current.scrollTop = 0;
+  }, [task?.id, opensOnLead, workspaceOpen, twoCol]);
   const timelineRef = useRef<TimelineItem[]>([]);
   const timeline = useMemo(
     () => mergeTaskTimeline(threadComments, storeMessages, { status: task?.status ?? '', pinnedDeliveryId }, timelineRef.current),

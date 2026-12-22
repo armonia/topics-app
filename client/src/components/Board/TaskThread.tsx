@@ -521,7 +521,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           lastHeightRef.current = el.scrollHeight;
           lastClientHeightRef.current = el.clientHeight;
         }}
-        className="min-h-0 flex-1 overflow-y-auto py-3"
+        className={`min-h-0 flex-1 overflow-y-auto py-3 ${leadSummary && task.status === 'review' ? '[container-type:size]' : ''}`}
         style={{
           paddingBottom: composerHeight + 24,
           maskImage: `linear-gradient(to bottom, #000 0, #000 calc(100% - ${composerHeight + 24}px), transparent calc(100% - ${composerHeight}px))`,
@@ -530,7 +530,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
         {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
-        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} />}
+        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
         {task.status === 'review' && leadDetails}
         {details}
         {detailsOpen && chronicle.length > 0 && (
