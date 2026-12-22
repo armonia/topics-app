@@ -13,6 +13,7 @@ import { attentionActions } from './attention';
 import { subscribeAllSessionFlags } from './sessionFlags';
 import { apiFetch } from '../lib/shell/net';
 import { agentActionActions, applyActionFrame, type ActionFrameLite } from './agentActions';
+import { topicList } from '../lib/topicList';
 
 interface Args {
   topics: Record<string, Topic>;
@@ -92,7 +93,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const publish = () => {
       const ids = new Set<string>();
-      for (const t of Object.values(topics)) {
+      for (const t of topicList(topics)) {
         if (t.sessionKey && isSessionStreaming(t.sessionKey)) ids.add(t.id);
       }
       signalsActions.setLiveStreamTopics(ids);
