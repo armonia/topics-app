@@ -13,19 +13,22 @@
 #   TOPICS_BENCH_BASE_URL   for the Topics arm (see topics_agent.py)
 # Optional: BENCH_DATASET (terminal-bench@2.0), BENCH_TASKS (20), BENCH_EFFORT
 # (medium), BENCH_JOBS (jobs dir, reused so an interrupted run resumes),
-# BENCH_OUT, QUOTA_MAX (80), BENCH_MAX_OUTPUT (16000), BENCH_TASK_DIR (downloaded dataset, for the list).
+# BENCH_OUT, QUOTA_MAX (80), BENCH_MAX_OUTPUT (empty: each arm keeps its default cap),
+# BENCH_TASK_DIR (downloaded dataset, for the list), TOPICS_BENCH_MODEL (claude-sonnet-5-5).
 set -euo pipefail
 : "${QUOTA_COMMAND:?command printing plan usage as JSON}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DATASET="${BENCH_DATASET:-terminal-bench@2.0}"
-MODEL="${TOPICS_BENCH_MODEL:-claude-sonnet-4-6}"
+MODEL="${TOPICS_BENCH_MODEL:-claude-sonnet-5-5}"
 EFFORT="${BENCH_EFFORT:-medium}"
 N="${BENCH_TASKS:-20}"
 QUOTA_MAX="${QUOTA_MAX:-80}"
-# Same output cap per API call on both arms (see README: the model path cuts
-# a single stream at about 300 s, so one call must stay well under it).
-MAX_OUT="${BENCH_MAX_OUTPUT:-16000}"
+# Optional output cap per API call, applied to both arms. Empty (default): no
+# cap is injected and each agent keeps its own default.
+MAX_OUT="${BENCH_MAX_OUTPUT:-}"
 export TOPICS_BENCH_MAX_TOKENS="$MAX_OUT"
+CC_CAP=()
+[ -z "$MAX_OUT" ] || CC_CAP=(--ae "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$MAX_OUT")
 JOBS="${BENCH_JOBS:-$PWD/jobs/terminal-bench-pilot}"
 OUT="${BENCH_OUT:-bench/results/terminal-bench-pilot-$(date +%Y%m%d).json}"
 TASK_DIR="${BENCH_TASK_DIR:-$JOBS/dataset}"
@@ -57,7 +60,7 @@ for t in $TASKS; do
   quota_ok || { echo "quota above ${QUOTA_MAX}% or unreadable: stop before $t" >&2; break; }
   echo "$(date -u +%FT%TZ) start $t"
   ( export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"; arm topics "$t" -a topics_agent:TopicsNativeAgent ) &
-  arm claude-code "$t" -a claude-code --ae "CLAUDE_CODE_MAX_OUTPUT_TOKENS=$MAX_OUT" &
+  arm claude-code "$t" -a claude-code ${CC_CAP[@]+"${CC_CAP[@]}"} &
   wait
   echo "$(date -u +%FT%TZ) end $t"
 done
