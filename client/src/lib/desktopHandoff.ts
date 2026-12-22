@@ -18,6 +18,8 @@ export function desktopHandoffPath(win: Window, inDesktopShell: boolean): string
   // browsing inside Topics, is somebody already using the browser.
   const [navigation] = win.performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   if (win.history.length !== 1 || navigation?.type !== 'navigate') return null;
+  // A new tab opened from Topics has no past either: its referrer gives it away.
+  if (win.document.referrer.startsWith(`${win.location.origin}/`)) return null;
   return pathname + search;
 }
 
