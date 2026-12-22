@@ -79,6 +79,7 @@ import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
 
 const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
@@ -354,7 +355,9 @@ function App() {
     const off = onWSMessage((msg) => {
       if (msg.type === 'open-questions:updated') setChatOpenQuestions(msg.topicId, msg.questions);
     });
-    return () => { off(); registerOpenQuestionSender(null); };
+    // Frames sent while the socket was down are lost: read the whole list again on every re-open.
+    const offReconnect = subscribeReconnect(loadAllOpenQuestions);
+    return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
   }, [onWSMessage, openQuestionSendRef]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace

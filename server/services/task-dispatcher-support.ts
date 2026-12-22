@@ -49,18 +49,6 @@ export function dispatcherLogLine(message: string): string {
   return `${new Date().toISOString()} [dispatcher] ${message}`;
 }
 
-/**
- * Working rule for every kickoff: Topics is a product for anybody, so no single
- * person's data is hard-coded. Exported so the unit test reads the same sentence
- * the agent receives; `docs/board-protocol.md` carries the human copy.
- */
-export const GENERIC_PRODUCT_RULE =
-  "- Topics is a product for ANYONE: never write one person's names, paths, IPs, accounts or servers into the code. " +
-  "What varies between users lives in settings, in the machines table or in a configurable adapter. " +
-  "Does a personal value look needed? It goes into configuration, with an empty default that works.";
-
-
-
 /** How much of a tool input travels on the wire: the card cuts further. */
 const LIVE_TOOL_INPUT_CHARS = 200;
 

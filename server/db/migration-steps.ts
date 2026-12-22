@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { decodeCol } from "../../shared/message-blob";
+import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { restrictMachineLikeDevices } from "../lib/node-scope";
 
 /**
@@ -26,7 +27,26 @@ export const MIGRATION_STEPS: Record<string, (db: Database) => void> = {
   "20261119214119-node-devices-by-traces.sql": (db) => {
     for (const device of restrictMachineLikeDevices(db)) console.log(`[DB] device ${device.id} ("${device.name}") narrowed to a node credential`);
   },
+  "20261221180945-board-kickoff-rules.sql": (db) => seedTopicsAppKickoffRules(db),
 };
+
+/**
+ * Gives the Topics repository's own board its kickoff rules. A board is keyed by
+ * projectIdForPath(project path), NOT by projects.id, so the id is computed here
+ * (plus the ids that board_aliases redirects to it). Only a board whose rules are
+ * still NULL is written: a value somebody set is never overwritten.
+ */
+export function seedTopicsAppKickoffRules(db: Database): void {
+  const projects = db.query("SELECT path FROM projects WHERE slug = 'topics-app'").all() as { path: string }[];
+  for (const { path } of projects) {
+    const boardId = projectIdForPath(path);
+    const aliases = db.query("SELECT old_id FROM board_aliases WHERE new_id = ?").all(boardId) as { old_id: string }[];
+    for (const id of [boardId, ...aliases.map((a) => a.old_id)]) {
+      db.run("INSERT OR IGNORE INTO board_settings (project_id) VALUES (?)", [id]);
+      db.run("UPDATE board_settings SET kickoff_rules = ? WHERE project_id = ? AND kickoff_rules IS NULL", [TOPICS_APP_KICKOFF_RULES, id]);
+    }
+  }
+}
 
 type Json = Record<string, unknown>;
 
