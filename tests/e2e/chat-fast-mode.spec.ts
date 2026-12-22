@@ -268,6 +268,7 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     // Non c'è proprio: un comando che non si può usare non occupa una riga.
     await page.getByTestId("session-profile-pill").click();
     const panel = page.getByTestId("session-profile-panel");
+    await unfoldProfile(page);
     await expect(panel.getByTestId("session-profile-section-effort")).toBeVisible({ timeout: 10_000 });
     await expect(panel.getByTestId("session-profile-section-fast")).toHaveCount(0);
     await expect(page.getByTestId("session-profile-fast")).toHaveCount(0);
