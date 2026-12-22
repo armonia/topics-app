@@ -76,8 +76,8 @@ describe("PATCH /api/topics/:id autonomyLevel", () => {
   });
 });
 
-const POLICIES: readonly PermissionPolicy[] = ["ask", "review", "auto-apply", "yolo"];
-const BEFORE: readonly (PermissionPolicy | null)[] = [null, ...POLICIES];
+const ALL_POLICY_LEVELS: readonly PermissionPolicy[] = ["ask", "review", "auto-apply", "yolo"];
+const BEFORE: readonly (PermissionPolicy | null)[] = [null, ...ALL_POLICY_LEVELS];
 
 function setDefault(policy: PermissionPolicy) {
   const db = sharedCtx!.db as unknown as { prepare: (q: string) => { run: (...a: unknown[]) => unknown } };
@@ -90,7 +90,7 @@ const effective = (topicId: string) => {
 
 // The signature rule is about the policy IN FORCE, before and after: a null follows the default.
 describe("PATCH /api/topics/:id widening is judged on the effective policy", () => {
-  for (const def of POLICIES) {
+  for (const def of ALL_POLICY_LEVELS) {
     test(`permissionPolicy table under the default ${def}`, async () => {
       await rig("ask");
       setDefault(def);
