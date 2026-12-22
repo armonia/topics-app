@@ -51,7 +51,7 @@ export type ProfileSection = 'model' | 'effort' | 'fast';
 /** Tall enough for the models and the three sections under them. */
 const PANEL_MAX_PX = 640;
 
-const SECTION = 'shrink-0 border-t border-app-border px-3 py-2';
+const SECTION = 'shrink-0 border-t border-app-border px-3 py-1.5';
 const SECTION_TITLE = 'text-mini font-semibold uppercase tracking-wider text-app-text-tertiary';
 const SEGMENT = 'h-7 coarse:h-11 min-w-0 flex-1 truncate rounded-md px-1 text-mini font-medium transition-colors';
 const SEGMENT_ON = 'bg-primary/15 text-app-text ring-1 ring-inset ring-primary/40';
@@ -278,7 +278,7 @@ export function SessionProfilePill({
     <>
       {onEffortChange && (
         <div data-testid="session-profile-section-effort" className={SECTION}>
-          <div className="mb-1.5 flex items-baseline justify-between gap-2">
+          <div className="mb-1 flex items-baseline justify-between gap-2">
             <span className={SECTION_TITLE}>{tr('chat.profile.effort')}</span>
             <span data-testid="session-profile-effort-note" className="min-w-0 truncate text-mini text-app-text-muted">
               {effort && effort !== defaultTier
@@ -318,10 +318,10 @@ export function SessionProfilePill({
             className="flex w-full items-center gap-2.5 rounded-md text-left coarse:min-h-11"
           >
             <Zap className={`h-4 w-4 shrink-0 ${fast.pressed ? 'text-amber-500' : 'text-app-text-secondary'}`} fill={fast.pressed ? 'currentColor' : 'none'} aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-mini font-semibold leading-snug text-app-text">{tr('chat.profile.fast')}</span>
-              <span className="block text-mini leading-snug text-app-text-secondary">
-                {fast.costMultiplier ? tr('chat.profile.fastCost', { n: fast.costMultiplier }) : tr('chat.profile.fastHint')}
+            <span className="min-w-0 flex-1 truncate">
+              <span className="text-mini font-semibold leading-snug text-app-text">{tr('chat.profile.fast')}</span>
+              <span className="text-mini leading-snug text-app-text-secondary">
+                {' · '}{fast.costMultiplier ? tr('chat.profile.fastCost', { n: fast.costMultiplier }) : tr('chat.profile.fastHint')}
               </span>
             </span>
             <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${fast.pressed ? 'bg-primary' : 'bg-app-border'}`} aria-hidden="true">
@@ -331,7 +331,7 @@ export function SessionProfilePill({
         </div>
       )}
       <div data-testid="session-profile-section-delegate" className={SECTION}>
-        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <div className="mb-1 flex items-baseline justify-between gap-2">
           <span className={SECTION_TITLE}>{tr('chat.profile.delegate')}</span>
           <span className="min-w-0 truncate text-mini text-app-text-muted">
             {projectId ? tr('chat.profile.delegateProject') : tr('chat.profile.delegateGlobal')}
