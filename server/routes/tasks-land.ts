@@ -40,7 +40,7 @@ import { join } from "node:path";
 import { commentAuthorLabel, isAgentAuthor } from "../../shared/comment-author";
 import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
-import { buildSensePrompt, deliveryClaimWords, deliveryDiff, deliveryPrBody, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
+import { buildSensePrompt, deliveryClaimWords, deliveryDiff, deliveryPrBody, earlierSendBack, prMark, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { inCiPhase, MAX_SENSE_TEXT, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
@@ -408,16 +408,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const commit = card.deliveryCommit ?? "";
     const marker = `Ripasso a orario su \`${commit.slice(0, 8)}\``;
     const doors = opts?.scheduledReviewDoors ?? {};
+    const readPrBody = async (c: ScheduledReviewCard) => (c.deliveryBranch ? (doors.prBody ?? deliveryPrBody)(repo, c.deliveryBranch) : null);
     return reviewScheduled(card, {
       files: async (c) => (opts?.deliveryFiles ? opts.deliveryFiles(c.id, c.deliveryCommit!) : null),
       personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
       inspect: doors.inspect ?? ((c, files) => inspectDelivery(repo, c.id, c.deliveryCommit!, files)),
       falseMainClaims: doors.falseMainClaims ?? (async () => falseMainClaims(repo, deliveryClaimWords(thread()))),
       onMain: doors.onMain ?? ((c) => isOnMain(repo, c.deliveryCommit!)),
-      bouncedBefore: () => {
-        const earlier = thread().filter((c) => c.content.includes(marker)).pop();
-        return earlier ? earlier.content.slice(earlier.content.indexOf(marker) + marker.length).replace(/^:\s*/, "").split("\n")[0]!.slice(0, 400) : null;
-      },
+      bouncedBefore: (c) => earlierSendBack(thread(), marker, () => readPrBody(c)),
       // Every model judgment is counted against the day's cap (see `senseCallsToday`).
       sense: ((real: NonNullable<typeof doors.sense>) => (c: ScheduledReviewCard, files: readonly string[], o?: SenseOptions) => { recordSenseCall(); return real(c, files, o); })(doors.sense ?? (async (c, _files, o) => {
         // A card with no delivery has no diff: the reviewer reads the thread and the question only.
@@ -430,13 +428,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         try {
           const lines = thread().map((m) => `${commentAuthorLabel(m.author).kind}: ${m.content}`).join("\n\n");
           const nonce = newSenseNonce();
-          const prBody = c.deliveryBranch ? await deliveryPrBody(repo, c.deliveryBranch) : null;
+          const prBody = await readPrBody(c);
           const prompt = buildSensePrompt({ prBody, title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o });
           // The writer is the card's own model, or the board's dispatch model when the card has none.
           let boardModel: string | null = null;
           try { const m = svc.getBoardSettings(t.projectId).dispatchModel; boardModel = m && m !== "auto" ? m : null; } catch { /* no board settings: the card's own model decides */ }
           const model = senseModelFor((t as { model?: string | null }).model ?? boardModel, readWorkflowRules(db, t.projectId).reviewerModels);
-          const verdict = await runSense(prompt, model, cwd, nonce);
+          const verdict = await (doors.runSense ?? runSense)(prompt, model, cwd, nonce);
+          if (verdict.kind === "reject") return { ...verdict, mark: prMark(prBody) };
           // A diff cut by the prompt's limit was not seen whole: it can be bounced or handed to a person, never cleared.
           // With pieces (`chunk`) each one was seen whole, and the pass clears only when every piece is ok.
           return !o?.chunk && verdict.kind === "ok" && diffIsClipped(diff) ? { kind: "person", why: "the diff is larger than the reviewer can read whole" } : verdict;
