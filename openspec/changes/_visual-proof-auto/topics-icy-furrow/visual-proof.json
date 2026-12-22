@@ -1,5 +1,25 @@
 [
   {
+    "component": "client/src/components/Sidebar/DoorRow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SessionActivity.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
     "component": "client/src/components/Sidebar/AutomationsRow.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -21,26 +41,6 @@
   },
   {
     "component": "client/src/components/Sidebar/TopicTree.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Sidebar/DoorRow.tsx",
-    "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
-    "component": "client/src/components/Shared/SessionActivity.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
