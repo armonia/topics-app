@@ -157,8 +157,8 @@ export function isVerifiedPerson(req: Request, db: Database | null | undefined, 
 
 /**
  * Is this request the person's by the interface alone (no agent credential, no signature)? For the oks on
- * cards: the board closes them under its own name and an ok from the person's screens asks for nothing more
- * (card b08e24b5). Actions that widen the agents' permissions never use this: they use `isVerifiedPerson`.
+ * cards, which the board closes under its own name (card b08e24b5), and for the confirmation of a mail or a
+ * Google write (card b1e75300): both ask for a click and nothing more. Actions that widen the agents' permissions never use this: they use `isVerifiedPerson`.
  */
 export function isPersonByInterface(req: Request, db: Database | null | undefined, home: string = topicsHome()): boolean {
   return resolveRequestSigner(req, db, home).kind === "human";
