@@ -86,21 +86,43 @@ export function finishedSessionPaths(db: Db, now: number = Date.now(), roots: re
   return [...out];
 }
 
+/**
+ * SQL matching a column equal to, or inside, any of the folder names: an equality plus a range on
+ * `name/` .. `name0` ("0" is the character after "/"), both served by the column's index.
+ * A path that only reaches the folder through a symlink alias is matched through `names`
+ * (the real path is one of them).
+ */
+export function underPaths(column: string, names: readonly string[]): { sql: string; args: string[] } {
+  // A Windows path uses "\\" and compares case-insensitively: the range would miss it, so keep every row.
+  if (names.some((n) => /^[A-Za-z]:|\\/.test(n))) return { sql: "1 = 1", args: [] };
+  const parts: string[] = [];
+  const args: string[] = [];
+  for (const n of names) {
+    const dir = n.replace(/\/+$/, "");
+    parts.push(`${column} = ? OR (${column} >= ? AND ${column} < ?)`);
+    args.push(dir, `${dir}/`, `${dir}0`);
+  }
+  return { sql: parts.map((x) => `(${x})`).join(" OR "), args };
+}
+
 type Owners = { reason: string | null; bound: boolean };
 
-function sessionOwners(deps: SessionReapDeps, rowId: string, names: readonly string[], now: number): Owners {
+export function sessionOwners(deps: SessionReapDeps, rowId: string, names: readonly string[], now: number): Owners {
   const keep = (reason: string): Owners => ({ reason, bound: false });
   const inside = (p: string | null) => p !== null && names.some((n) => isInsideDir(p, n) || isInsideDir(realOf(p), n));
   try {
     const since = new Date(now - SUBAGENT_RESUME_WINDOW_MS).toISOString();
-    const kids = deps.db.prepare(`SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR (state IN ${RESUMABLE_STATES} AND ended_at >= ?))`).all(since) as Array<{ cwd: string }>;
+    // Only rows under this folder (indexed range), not every live row: the old full scan ran once per worktree.
+    const kidsIn = underPaths("cwd", names);
+    const kids = deps.db.prepare(`SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR (state IN ${RESUMABLE_STATES} AND ended_at >= ?)) AND (${kidsIn.sql})`).all(since, ...kidsIn.args) as Array<{ cwd: string }>;
     if (kids.some((k) => inside(k.cwd))) return keep("live-subagent");
+    const chatsIn = underPaths("t.project_path", names);
     const chats = deps.db.prepare(`
       SELECT t.worktree_id AS worktreeId, t.project_path AS path, t.archived, t.session_key AS sessionKey,
         r.reason, EXISTS (SELECT 1 FROM subagents AS s WHERE s.session_key = t.session_key) AS child
       FROM topics AS t LEFT JOIN retirements AS r ON r.kind = 'topic' AND r.ref_id = t.id
-      WHERE t.worktree_id = ? OR t.project_path IS NOT NULL
-    `).all(rowId) as Array<{ worktreeId: string | null; path: string | null; archived: number; sessionKey: string | null; reason: string | null; child: number }>;
+      WHERE t.worktree_id = ? OR ${chatsIn.sql}
+    `).all(rowId, ...chatsIn.args) as Array<{ worktreeId: string | null; path: string | null; archived: number; sessionKey: string | null; reason: string | null; child: number }>;
     let bound = false;
     for (const chat of chats) {
       const linked = chat.worktreeId === rowId;
