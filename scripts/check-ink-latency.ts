@@ -54,7 +54,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { TIME_SLACK_ENV, timeSlack } from "../shared/test-time-slack";
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const SPEC = "tests/e2e/ink-latency.spec.ts";
@@ -303,8 +302,11 @@ function pad(s: string, n: number): string {
 }
 
 /** Widening of the latency limits for the load of this machine: 1 when quiet, never above 2 (a 2x regression stays red). */
-function inkLoadSlack(load = loadavg()[0], cores = cpus().length, forced = process.env[TIME_SLACK_ENV]): number {
-  return Math.min(2, timeSlack({ load, cores, forced }));
+function inkLoadSlack(load = loadavg()[0], cores = cpus().length): number {
+  // Same arithmetic as shared/test-time-slack.ts (twice the load per core), inlined because the
+  // exit-code test runs a copy of this script alone in a temp folder.
+  const factor = (load / Math.max(1, cores)) * 2;
+  return Number.isFinite(factor) ? Math.round(Math.min(2, Math.max(1, factor)) * 10) / 10 : 1;
 }
 
 /**
