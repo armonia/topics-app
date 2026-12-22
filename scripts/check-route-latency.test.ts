@@ -57,6 +57,18 @@ const at = (v: Partial<Record<RouteKey, number>>): Record<RouteKey, number> =>
     ROUTE_KEYS.map((k) => [k, v[k] ?? baseline.routes[k].median_ms]),
   ) as Record<RouteKey, number>;
 
+/** The delays of the timers `work` arms: what a fault costs is the wait it asks for, not how fast the machine ran. */
+async function delaysArmedBy(work: () => Promise<unknown>): Promise<number[]> {
+  const real = globalThis.setTimeout;
+  const seen: number[] = [];
+  globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
+    seen.push(ms ?? 0);
+    return real(fn, ms, ...rest);
+  }) as unknown as typeof setTimeout;
+  try { await work(); } finally { globalThis.setTimeout = real; }
+  return seen;
+}
+
 describe("median", () => {
   test("un solo giro lento non sposta il numero", () => {
     // This is the whole reason the median is used and not the mean: on these
@@ -309,9 +321,8 @@ describe("route-fault", () => {
 
       setRouteFault(null);
       expect(currentRouteFault()).toBeNull();
-      const t1 = performance.now();
-      await applyRouteFault("/api/topics/abc/messages");
-      expect(performance.now() - t1).toBeLessThan(15);
+      // Disarmed: no wait is armed at all (a 15 ms stopwatch would also measure a stall of the machine).
+      expect(await delaysArmedBy(() => applyRouteFault("/api/topics/abc/messages"))).toEqual([]);
     } finally {
       setRouteFault(prima);
     }
@@ -320,17 +331,13 @@ describe("route-fault", () => {
   test("il ritardo colpisce solo il prefisso, e da spento non costa niente", async () => {
     const fault = { delayMs: 30, pathPrefix: "/api/topics" };
 
-    const t0 = performance.now();
-    await applyRouteFault("/api/all-boards/tasks", fault);
-    expect(performance.now() - t0).toBeLessThan(15);
+    expect(await delaysArmedBy(() => applyRouteFault("/api/all-boards/tasks", fault))).toEqual([]);
 
     const t1 = performance.now();
-    await applyRouteFault("/api/topics/abc/messages", fault);
+    expect(await delaysArmedBy(() => applyRouteFault("/api/topics/abc/messages", fault))).toEqual([30]);
     expect(performance.now() - t1).toBeGreaterThanOrEqual(25);
 
-    const t2 = performance.now();
-    await applyRouteFault("/api/topics", null);
-    expect(performance.now() - t2).toBeLessThan(15);
+    expect(await delaysArmedBy(() => applyRouteFault("/api/topics", null))).toEqual([]);
   });
 });
 

@@ -192,20 +192,29 @@ export function createCardPrices(deps: {
    * machine recorded (a measure), and only with none recorded the card's price.
    */
   function unknownBurstGB(taskId: string): number {
+    let task: CardPriceTask | null | undefined = null;
+    try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
+    // The board's own measured card weight beats the machine-wide median: a
+    // board whose cards peak at 0,7 GB must not be charged the 4 GB floor. A
+    // card flagged heavy keeps the full price (an 11 GB shard stays held).
+    if (task?.projectId && task.dispatchWeight !== "heavy") {
+      let measured: number | null = null;
+      try { measured = deps.measured?.(task.projectId) ?? null; } catch { /* unmeasured */ }
+      if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
+    }
     const peaks = safePeaks().filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
     // Never under the 4 GB floor: a bare median of a few light rounds would reserve less than main did.
     if (peaks.length > 0) return Math.max(AGENT_COST_FLOOR, peaks[Math.floor(peaks.length / 2)]!);
-    let task: CardPriceTask | null | undefined = null;
-    try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
     return priceFor(task?.projectId, task?.dispatchWeight);
   }
 
-  function reservedMemGB(launches: readonly (readonly [taskId: string, at: number])[], now: number): number {
+  /** What each local turn in flight reserves, in GB, card by card. */
+  function reservationPerCard(launches: readonly (readonly [taskId: string, at: number])[], now: number): [taskId: string, gb: number][] {
     // Per card: a card whose session was read reserves its headroom to its own
     // peak, no price involved. A card not read yet (the first beat after its
     // start) keeps its price minus what ITS OWN check tree already shows, never
     // below zero and never credited to another card.
-    let total = 0;
+    const out: [string, number][] = [];
     for (const [taskId, at] of launches) {
       let live: { nowGB: number; peakGB: number; samples: number } | null = null;
       try { live = deps.liveGB?.(taskId) ?? null; } catch { /* unmeasured: priced below */ }
@@ -221,7 +230,7 @@ export function createCardPrices(deps: {
         // The larger of the two: a finished light round must not hide the peak of the round in flight.
         let burst = Math.max(valid(completed) ? completed : 0, valid(inFlight) ? inFlight : 0);
         if (burst <= 0) burst = unknownBurstGB(taskId);
-        total += Math.max(0, live.peakGB - live.nowGB, burst);
+        out.push([taskId, Math.max(0, live.peakGB - live.nowGB, burst)]);
         continue;
       }
       let task: CardPriceTask | null | undefined = null;
@@ -233,10 +242,14 @@ export function createCardPrices(deps: {
       let observed: number | null = null;
       try { observed = deps.observedGB?.(taskId) ?? null; } catch { /* unmeasured: full price */ }
       const seen = observed != null && Number.isFinite(observed) && observed > 0 ? observed : 0;
-      total += reservedCost([at], { coreUnits: 0, memGB: Math.max(0, price - seen) }, now).memGB;
+      out.push([taskId, reservedCost([at], { coreUnits: 0, memGB: Math.max(0, price - seen) }, now).memGB]);
     }
-    return total;
+    return out;
   }
 
-  return { weightFor, priceFor, reservedMemGB };
+  function reservedMemGB(launches: readonly (readonly [taskId: string, at: number])[], now: number): number {
+    return reservationPerCard(launches, now).reduce((sum, [, gb]) => sum + gb, 0);
+  }
+
+  return { weightFor, priceFor, reservedMemGB, reservationPerCard };
 }
