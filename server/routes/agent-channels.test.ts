@@ -106,3 +106,27 @@ describe("createAgentChannelsRouter", () => {
     }
   });
 });
+
+describe("readChannelMessages", () => {
+  test("the latest messages of one chat, oldest first; other chats and a missing file give nothing", async () => {
+    const { readChannelMessages } = await import("../services/agent-activity");
+    const dir = mkdtempSync(join(tmpdir(), "agent-channels-"));
+    try {
+      const path = join(dir, "c.sqlite");
+      const db = new Database(path);
+      db.run("CREATE TABLE turns (id INTEGER PRIMARY KEY, chat TEXT, thread TEXT, text TEXT, status TEXT, created INTEGER, meta TEXT)");
+      db.run(`INSERT INTO turns (chat, thread, text, status, created, meta) VALUES
+        ('1', '', 'first', 'done', 1, '{"sender_name":"Ann"}'), ('2', '', 'other', 'done', 2, '{}'),
+        ('1', 't', 'second', 'pending', 3, '{}')`);
+      db.close();
+      const msgs = readChannelMessages(path, "1");
+      expect(msgs.map((m) => m.text)).toEqual(["first", "second"]);
+      expect(msgs[0].sender).toBe("Ann");
+      expect(msgs[1]).toMatchObject({ thread: "t", state: "working" });
+      expect(readChannelMessages(path, "1", 1).map((m) => m.text)).toEqual(["second"]);
+      expect(readChannelMessages(join(dir, "none.sqlite"), "1")).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
