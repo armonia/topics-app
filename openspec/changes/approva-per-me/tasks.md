@@ -1,6 +1,6 @@
 # Tracce
 
-- [x] 1.1 **Policy e catena** (PERMPOL-01, PERMPOL-02). `server/lib/permission-policy.ts`, migration `20261222015900-review-permission-policy.sql`.
+- [x] 1.1 **Policy e catena** (PERMPOL-01, PERMPOL-02). `server/lib/permission-policy.ts`, migration `20261222140000-review-permission-policy.sql`.
    Barra: `bun test tests/unit/permission-policy.test.ts`.
 - [x] 2.1 **Revisore** (PERMPOL-03, PERMPOL-04). `server/lib/permission-reviewer.ts`.
    Barra: `bun test tests/unit/permission-reviewer.test.ts`.
