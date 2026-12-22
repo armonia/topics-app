@@ -26,7 +26,7 @@ const CLAIM_PHRASES: readonly string[] = [
 ];
 
 const RULES = {
-  keepOpen: ["non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close"], // allow-italian: the opposite phrases chats write
+  keepOpen: ["non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close", "resta aperto:", "stays open:"], // allow-italian: the opposite phrases chats write
   /** A chat still waiting for a choice of the person's is not done, whatever it says. */
   pendingChoice: ["da decidere", "ok / ok ma", "ok/ok ma", "to decide"], // allow-italian: the choice block chats write
   conditions: ["se", "quando", "appena", "if", "when", "once", "unless"], // allow-italian: words that make the phrase a promise
@@ -50,6 +50,8 @@ export interface ClosePhraseReading {
   verdict: "closable" | "keep-open" | null;
   /** The message ends by asking the person something, or leaves a choice block open. */
   asks: boolean;
+  /** It asks something anywhere, code and links aside: not proof that it waits, but no ending either. */
+  questions: boolean;
   /** With `keep-open`: the words after it, one line. */
   reason: string;
   /** With `keep-open`: what those words name. */
@@ -150,13 +152,14 @@ function readKeepOpen(text: string): Pick<ClosePhraseReading, "reason" | "refs" 
 
 /** What the text says about closing the chat, by the rules above. */
 export function readClosePhrase(text: string | null | undefined, phrases: readonly string[] = DEFAULT_CLOSE_PHRASES): ClosePhraseReading {
-  const none: ClosePhraseReading = { verdict: null, asks: false, reason: "", refs: [], onlyRefs: false };
+  const none: ClosePhraseReading = { verdict: null, asks: false, questions: false, reason: "", refs: [], onlyRefs: false };
   if (!text?.trim()) return none;
   const low = normalizeMessage(text);
   const asks = endsAsking(text);
-  if (!spoken(low, RULES.keepOpen).next().done) return { verdict: "keep-open", asks, ...readKeepOpen(text) };
+  const questions = asks || low.includes("?");
+  if (!spoken(low, RULES.keepOpen).next().done) return { verdict: "keep-open", asks, questions, ...readKeepOpen(text) };
   const against = [...RULES.keepOpen, ...RULES.pendingChoice].some((v) => low.includes(v)) || low.includes("?");
-  return { ...none, asks, verdict: !against && statesClosing(low, phrases) ? "closable" : null };
+  return { ...none, asks, questions, verdict: !against && statesClosing(low, phrases) ? "closable" : null };
 }
 
 const OPEN_ITEM =

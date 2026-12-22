@@ -1,6 +1,6 @@
 /**
- * The last row of a chat at rest, in its four states (no verdict, at work, can
- * be closed, waiting), and the one line per wait it shares with the background
+ * The last row of a chat at rest, in its five states (no verdict, at work, can
+ * be closed, undeclared, waiting), and the one line per wait it shares with the background
  * work line.
  *
  * @covers CHAT-CLOSE-02
@@ -73,11 +73,43 @@ describe('the last row of a chat at rest', () => {
     expect(requested).toEqual([{ type: 'topic-archive-requested', detail: { topicId: TOPIC } }]);
   });
 
-  test('can be closed with its end-of-chat work failed or not on record: said beside the button, which stays', () => {
-    for (const followUp of ['failed', 'missing'] as const) {
-      const { byId, hosts } = draw({ phase: 'closable', waits: [], handoff: null, followUp });
-      expect(byId('close-chat-follow-up')!.props.title).toBe(t(`chat.closeFollowUp.${followUp}`, 'it'));
-      expect(hosts.some((h) => h.type === 'button')).toBe(true);
+  test('can be closed with its end-of-chat work not on record: said beside the button, which stays', () => {
+    const { byId, hosts } = draw({ phase: 'closable', waits: [], handoff: null, followUp: 'missing' });
+    expect(byId('close-chat-follow-up')!.props.title).toBe(t('chat.closeFollowUp.missing', 'it'));
+    expect(hosts.some((h) => h.type === 'button')).toBe(true);
+  });
+
+  test('undeclared: says so, with the same archive in its secondary form', () => {
+    const classOfButton = () => String(harness!.last().hosts.find((h) => h.type === 'button')!.props.className);
+    draw({ phase: 'closable', waits: [], handoff: null });
+    expect(classOfButton()).toContain('border-app-border-light');
+    const { hosts, byId, text } = draw({ phase: 'undeclared', waits: [], handoff: null });
+    expect(byId('close-chat-undeclared')).toBeDefined();
+    expect(byId('close-chat-button')).toBeUndefined();
+    expect(byId('close-chat-waiting')).toBeUndefined();
+    expect(text).toBe(`${t('chat.closeUndeclared', 'it')}${t('chat.closeChat', 'it')}`);
+    expect(classOfButton()).not.toContain('border-app-border-light');
+    // The text gives up room, never the button.
+    expect(String(hosts.find((h) => h.type === 'span')!.props.className)).toContain('truncate');
+    expect(classOfButton()).toContain('shrink-0');
+    (hosts.find((h) => h.type === 'button')!.props.onClick as () => void)();
+    expect(requested).toEqual([{ type: 'topic-archive-requested', detail: { topicId: TOPIC } }]);
+  });
+
+  test('under a finger every button is 44 by 44 and every state is as tall as the button', () => {
+    const states: CloseState[] = [
+      { phase: 'closable', waits: [], handoff: null },
+      { phase: 'undeclared', waits: [], handoff: null },
+      waiting([wait({ kind: 'card', label: 'Fix the login' })]),
+      waiting([wait({ kind: 'card', label: 'Fix the login' })], { topicId: 'other', name: 'Release' }),
+    ];
+    for (const state of states) {
+      const { hosts } = draw(state);
+      const classes = hosts.map((h) => String(h.props.className ?? ''));
+      expect(classes.some((c) => c.includes('h-6.5') && c.includes('coarse:h-11'))).toBe(true);
+      for (const b of hosts.filter((h) => h.type === 'button')) {
+        expect(String(b.props.className)).toContain('coarse:min-h-11 coarse:min-w-11');
+      }
     }
   });
 
@@ -104,6 +136,7 @@ describe('the last row of a chat at rest', () => {
   test('each kind in the words of the person', () => {
     const words = (w: CloseWait) => draw(waiting([w])).text.replace('Aspetta: ', '');
     expect(words(wait({ kind: 'question' }))).toBe('una tua risposta');
+    expect(words(wait({ kind: 'unfinished' }))).toBe("la ripresa dell'ultimo turno, fermo a metà");
     expect(words(wait({ kind: 'goal', label: 'Ship the beta' }))).toBe('obiettivo: Ship the beta');
     for (const kind of ['card', 'person', 'mail', 'job', 'other'] as const) {
       expect(words(wait({ kind, label: 'As written' }))).toBe('As written');

@@ -1143,8 +1143,9 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  /* `byPerson` as on `goal-nudge`. */
-  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* `byPerson` as on `goal-nudge`. `hook` names who asked; `endOfWork` when that
+     hook is the one its owner declared as the end-of-work turn (HOOKS-04). */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true; hook?: string; endOfWork?: true }
   /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
    * it continues the turn before it, so it is told by this mark, never by its
    * words. Not a machine row for the reader (no line of its own); `byPerson` as

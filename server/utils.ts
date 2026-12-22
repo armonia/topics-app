@@ -545,6 +545,8 @@ export function createAppContext(baseDir: string): AppContext {
   function broadcast(message: OutboundMessage, exclude?: ServerWebSocket<WSData>) {
     const presentedMessage = presentTopicInOutboundMessage(message);
     devValidateOutbound(presentedMessage);
+    // Goals and pinned questions are announced through this door, not `broadcastToAll`.
+    try { noteCloseStateFrame(message as { type?: unknown }); } catch { /* a verdict must never break a broadcast */ }
     const payload = JSON.stringify(presentedMessage);
     // Era l'UNICA fan-out senza filtro degli ospiti, e portava roba d'oro:
     // `auth:pair-requested` con il `requestId` e il codice di chi sta entrando,

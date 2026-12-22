@@ -187,8 +187,9 @@ export function bootRoutersFirst(scope: AfterTracker) {
     asking: (topicId) => { const a = getAttention(topicSubject(topicId)); return a.state === "needs-you" ? a.detail ?? "" : null; },
     // The route runs `turn-end` hooks on the native runtime alone and never continues a sub-agent's chat.
     closingHook: () => {
-      const declared = defaultLifecycleHooks().declares?.("turn-end") ?? false;
-      return (topic) => declared && topic.madeBy !== "subagent" && (topic.provider ?? getDefaultProviderName()) === "topics";
+      const hooks = defaultLifecycleHooks();
+      const answer = !hooks.declares?.("turn-end") ? "none" : hooks.declaresEndOfWork?.() ? "declared" : "undeclared";
+      return (topic) => (topic.madeBy !== "subagent" && (topic.provider ?? getDefaultProviderName()) === "topics" ? answer : "none");
     },
     broadcast: (message) => ctx.broadcastToAll(message),
     cardChanged: (taskId) => {

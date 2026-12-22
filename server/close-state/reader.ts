@@ -8,7 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { cardWaitKey, prWaitKey, type CloseDeclaration, type CloseWait, type PendingFact } from "../../shared/close-state";
 import { readClosePhrase, type ClosePhraseReading } from "../../shared/close-phrase";
-import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { hasMachineMark, MACHINE_ROW_SQL } from "../../shared/prompt-number";
 import type { AttentionTaskMap } from "../../shared/attention";
 
 export interface OpenTopic {
@@ -28,11 +28,24 @@ export interface ChatTail {
   empty: boolean;
   /** A row is still being written: this reading is good for one pass only. */
   unsettled: boolean;
+  /**
+   * What the last assistant words say. The end-of-work turn is part of the same
+   * ending, so its silence takes nothing back: the newest words with a verdict count.
+   */
   phrase: ClosePhraseReading;
   /** The last row of the chat is the assistant message `phrase` was read from. */
   phraseIsLast: boolean;
+  /** Nothing but the end-of-work turn came after those words. */
+  stands: boolean;
+  /** Those last words end by asking, or ask anything anywhere. */
+  asks: boolean;
+  questions: boolean;
+  /** When something else last reached the chat (a person, a wake, another hook's turn): a declaration from before it is over. */
+  brokenAt: string | null;
   /** The person's last message came after every assistant word. */
   unanswered: boolean;
+  /** The last turn failed, was stopped or was cut: how it ended is on its row. */
+  cutShort: boolean;
   /** When the last row was written: which of two chats is the livelier one. */
   lastAt: string;
   lastOrder: number | null;
@@ -52,68 +65,124 @@ export interface CardRow {
 /** Most chats end with their answer: three rows find it, and a longer walk doubles its page. */
 const TAIL_PAGE = 3;
 
-/** Reading `blocks` is what costs (up to hundreds of KB a row), so the mark is asked only for the rows that decide. */
-function isMachineRow(db: Database, rowid: number): boolean {
-  return (db.query(`SELECT ${MACHINE_ROW_SQL} AS machine FROM messages WHERE rowid = ?`).get(rowid) as { machine: number | null } | null)?.machine === 1;
+/** Past this many rows with nobody writing, the ending is not one to reason about. */
+const TAIL_ROWS = 60;
+
+/** A turn that ended any of these ways did not finish its work (`end_reason`, written by whoever closed the row). */
+const CUT_SHORT: ReadonlySet<string> = new Set(["error", "stopped", "cut-by-restart", "closed-outside"]);
+
+/** A channel turn carries the words of whoever wrote there inside the dispatcher's envelope (`server/usage/person-usage.ts` reads the same tag). */
+const CHANNEL_AUTHOR = "<messaggio da="; // allow-italian: the tag the channels write
+
+/**
+ * Who opened a `user` row, for the verdict: the person, the end-of-work turn the
+ * install declared, a resume that continues the turn before it, or news of any
+ * other kind (a wake, a goal's or another hook's turn, an agent's message).
+ */
+type Opener = "person" | "end-of-work" | "continued" | "news";
+
+function openerOf(content: string | null, blocks: string | null): Opener {
+  let marks: Array<{ kind?: unknown; byPerson?: unknown; endOfWork?: unknown }> = [];
+  try { const v: unknown = JSON.parse(blocks ?? "[]"); if (Array.isArray(v)) marks = v; } catch { /* unreadable marks claim nothing: the person's */ }
+  const nudge = marks.find((b) => b?.kind === "hook-nudge");
+  if (nudge) return nudge.byPerson ? "person" : nudge.endOfWork === true ? "end-of-work" : "news";
+  if (marks.some((b) => b?.kind === "dispatched-envelope") && content?.includes(CHANNEL_AUTHOR)) return "person";
+  if (hasMachineMark(marks) || marks.some((b) => b?.kind === "agent-message")) return "news";
+  return marks.some((b) => b?.kind === "tool-budget-resume") ? "continued" : "person";
 }
 
-/** Walks a chat back from its end until its last assistant words. */
+interface TailRow {
+  rowid: number; role: string; content: string | null; at: string | null; position: number; partial: number; ended: string | null;
+  /** The marks of a `user` row; the blocks of an assistant one are too heavy to read here. */
+  marks: string | null;
+}
+
+const ROWS_BACK = `SELECT rowid, role, content, timestamp AS at, sort_order AS position, COALESCE(partial, 0) AS partial, end_reason AS ended,
+         CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END AS marks
+    FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?`;
+
+/** What an assistant row is when no turn closed it: its blocks are asked for the few that decide. */
+function noticeKind(db: Database, rowid: number): "stop-line" | "notice" | "failure" | null {
+  const r = db.query(
+    `SELECT blocks LIKE '%"kind":"goal-stop"%' AS stop, ${MACHINE_ROW_SQL} AS machine, blocks LIKE '%"kind":"error"%' AS failure
+       FROM messages WHERE rowid = ? AND typeof(blocks) = 'text'`,
+  ).get(rowid) as { stop: number; machine: number; failure: number } | null;
+  return r === null ? null : r.stop ? "stop-line" : r.machine ? "notice" : r.failure ? "failure" : null;
+}
+
+/** Walks a chat back from its end: its last words, and whether anything reached it after them. */
 export function readTail(db: Database, sessionKey: string, phrases: readonly string[]): ChatTail {
-  const tail: ChatTail = { empty: true, unsettled: false, phrase: readClosePhrase(""), phraseIsLast: false, unanswered: false, lastAt: "", lastOrder: null };
-  let row = 0;
-  for (let size = TAIL_PAGE; ; size *= 2) {
-    const page = db.query(
-      `SELECT rowid, role, content, timestamp AS at, sort_order AS position, COALESCE(partial, 0) AS partial
-         FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?`,
-    ).all(sessionKey, size, row) as Array<{ rowid: number; role: string; content: string | null; at: string | null; position: number; partial: number }>;
+  const tail: ChatTail = {
+    empty: true, unsettled: false, phrase: readClosePhrase(""), phraseIsLast: false, stands: false, asks: false, questions: false,
+    brokenAt: null, unanswered: false, cutShort: false, lastAt: "", lastOrder: null,
+  };
+  let turnEnd = false;
+  let words = false;
+  const broke = (at: string | null) => { tail.brokenAt ??= at ?? "9"; };
+  for (let row = 0, size = TAIL_PAGE; row < TAIL_ROWS; size *= 2) {
+    const page = db.query(ROWS_BACK).all(sessionKey, size, row) as TailRow[];
     for (const m of page) {
-      if (tail.empty) { tail.empty = false; tail.lastAt = m.at ?? ""; tail.lastOrder = m.position; }
-      if (m.partial) tail.unsettled = true;
-      if (m.role === "user" && !tail.unanswered) tail.unanswered = !isMachineRow(db, m.rowid);
-      if (m.role === "assistant" && !m.partial && m.content?.trim() && !isMachineRow(db, m.rowid)) {
-        return { ...tail, phrase: readClosePhrase(m.content, phrases), phraseIsLast: row === 0 };
+      const isLast = row++ === 0;
+      if (isLast) { tail.empty = false; tail.lastAt = m.at ?? ""; tail.lastOrder = m.position; }
+      if (m.role === "user") {
+        const opener = openerOf(m.content, m.marks);
+        if (opener === "person" && !turnEnd && !words) tail.unanswered = true;
+        if (opener === "person" || opener === "news") { broke(m.at); if (words) return tail; }
+        continue;
       }
-      row++;
+      if (m.role !== "assistant") continue;
+      if (m.partial) { tail.unsettled = true; if (!turnEnd) tail.cutShort = turnEnd = true; continue; }
+      const notice = m.ended === null ? noticeKind(db, m.rowid) : null;
+      if (notice === "stop-line") continue;
+      if (notice === "notice") { broke(m.at); if (words) return tail; continue; }
+      if (!turnEnd && (m.ended !== null || notice === "failure")) { turnEnd = true; tail.cutShort = notice === "failure" || CUT_SHORT.has(m.ended!); }
+      if (!m.content?.trim()) continue;
+      const said = readClosePhrase(m.content, phrases);
+      if (!words || (tail.phrase.verdict === null && said.verdict !== null)) { tail.phrase = said; tail.phraseIsLast = isLast; }
+      words = true;
+      tail.asks ||= said.asks;
+      tail.questions ||= said.questions;
+      // Something newer reached the chat: these words only tell what it still waited for.
+      if (tail.brokenAt !== null) return tail;
+      tail.stands = true;
     }
     if (page.length < size) return tail;
   }
+  broke(null);
+  return tail;
 }
 
-/** How far back a stretch of conversation is walked: a hook chains three turns at most. */
-const STRETCH_ROWS = 40;
-
-export type FollowUp = "done" | "running" | "failed" | "missing";
+export type FollowUp = "done" | "missing";
 
 /**
- * How the turn that a `turn-end` hook asked for went, once the chat said it can
- * be closed (`services/hook-continuation.ts`). The trace is in the rows: a user
- * row marked `hook-nudge`, and the `end_reason` of what answered it. Counted only
- * after the closing statement and since the person last wrote; the last answer
- * decides, so a turn cut by a restart and resumed counts as its resumption.
+ * Is the end-of-work turn on record, once the chat said it can be closed? The
+ * trace is in the rows (`services/hook-continuation.ts`): a user row whose
+ * `hook-nudge` says `endOfWork`, and the `end_reason` of what answered it. Counted
+ * only after the closing statement and since the person last wrote; the last
+ * answer decides, so a turn cut by a restart and resumed counts as its resumption.
  */
 export function readFollowUp(db: Database, sessionKey: string, declaredAt: string | null, phrases: readonly string[]): FollowUp {
-  const rows = db.query(
-    `SELECT rowid, role, content, timestamp AS at, end_reason AS ended, COALESCE(partial, 0) AS partial,
-            CASE WHEN role = 'user' THEN typeof(blocks) = 'text' AND blocks LIKE '%"kind":"hook-nudge"%' ELSE 0 END AS nudge
-       FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ${STRETCH_ROWS}`,
-  ).all(sessionKey) as Array<{ rowid: number; role: string; content: string | null; at: string | null; ended: string | null; partial: number; nudge: number }>;
-  const start = rows.findIndex((r) => r.role === "user" && !r.nudge && !isMachineRow(db, r.rowid));
+  const rows = (db.query(ROWS_BACK).all(sessionKey, TAIL_ROWS, 0) as TailRow[]).map((r) => ({ ...r, opener: r.role === "user" ? openerOf(r.content, r.marks) : null }));
+  const start = rows.findIndex((r) => r.opener === "person");
   let said = false;
-  let state: FollowUp = "missing";
+  let asked = false;
+  let done = false;
   for (const r of (start < 0 ? rows : rows.slice(0, start)).reverse()) {
     if (declaredAt !== null && (r.at ?? "") > declaredAt) said = true;
-    if (r.nudge && said) state = "running";
-    else if (r.role === "assistant" && state !== "missing") state = r.partial ? "running" : r.ended === "done" ? "done" : "failed";
+    if (r.opener === "end-of-work" && said) { asked = true; done = false; }
+    else if (r.opener === "news") asked = false;
+    else if (r.role === "assistant" && asked) done = !r.partial && r.ended === "done";
     if (r.role === "assistant" && declaredAt === null && readClosePhrase(r.content, phrases).verdict === "closable") said = true;
   }
-  return state;
+  return done ? "done" : "missing";
 }
 
-/** Did the person write after this moment? */
+/** Did the person write after this moment, here or from a channel? */
 export function personWroteAfter(db: Database, sessionKey: string, at: string): boolean {
-  return db.query(
-    `SELECT 1 FROM messages WHERE session_key = ? AND role = 'user' AND timestamp > ? AND NOT COALESCE(${MACHINE_ROW_SQL}, 0) LIMIT 1`,
-  ).get(sessionKey, at) !== null;
+  const rows = db.query(
+    `SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END AS marks FROM messages WHERE session_key = ? AND role = 'user' AND timestamp > ?`,
+  ).all(sessionKey, at) as Array<{ content: string | null; marks: string | null }>;
+  return rows.some((r) => openerOf(r.content, r.marks) === "person");
 }
 
 export function readOpenTopics(db: Database): OpenTopic[] {

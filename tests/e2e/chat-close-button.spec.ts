@@ -3,11 +3,12 @@
  * chat" when nothing holds it, or the one line that says what it waits for.
  *
  * The verdict is the server's (`shared/close-state.ts`) and reaches the page as
- * data. The cases: a final answer that says it can be closed, and one that says
- * nothing with nothing pending, show the button (the click archives, Undo
- * restores); "non chiuderla: ..." and a question at the end show the wait // allow-italian: quoted agent phrase
- * instead; a card the chat opened is named while it is open and gives way to
- * the button when it is done, with no reload; and a wait another chat already
+ * data. The cases: a final answer that says it can be closed shows the button
+ * (the click archives, Undo restores), one that says nothing with nothing
+ * pending shows the same archive in its secondary form; "non chiuderla: ..." and a question at the end show the wait // allow-italian: quoted agent phrase
+ * instead; a card is named while it is open and, once done, gives way to the
+ * button if the chat had declared it, to the secondary form if it had not, with
+ * no reload; every button is 44 by 44 under a finger; and a wait another chat already
  * follows can be handed to it, archived and undone in one go, while a hand-off
  * that fails leaves the chat open and says so.
  *
@@ -75,9 +76,9 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     return chat;
   }
 
-  /** A card opened by `chat`, with the stamp the agent's `create_task` leaves. */
-  async function openCard(request: APIRequestContext, chat: Chat, title: string): Promise<string> {
-    const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "todo", originTopicId: chat.id } });
+  /** A card opened by `chat`, with the stamp the agent's `create_task` leaves, or by nobody. */
+  async function openCard(request: APIRequestContext, chat: Chat | null, title: string): Promise<string> {
+    const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "todo", ...(chat && { originTopicId: chat.id }) } });
     expect(res.ok(), "the board API refused to open the card").toBe(true);
     return ((await res.json()) as { id: string }).id;
   }
@@ -85,6 +86,8 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   const button = (page: Page) => page.getByTestId("close-chat-button").getByRole("button");
   // Chats in the other tabs stay mounted, hidden: only the one on screen counts.
   const waitingRow = (page: Page) => page.getByTestId("close-chat-waiting").filter({ visible: true });
+
+  const undeclaredRow = (page: Page) => page.getByTestId("close-chat-undeclared").filter({ visible: true });
 
   const sidebarRow = (page: Page, chat: Chat) =>
     page.locator('[aria-label="Topics sidebar"]').getByRole("treeitem", { name: new RegExp(chat.name) });
@@ -95,29 +98,53 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(sidebarRow(page, chat)).toBeInViewport();
   }
 
+  async function archiveAndUndo(page: Page, request: APIRequestContext, chat: Chat, control: ReturnType<Page["getByTestId"]>) {
+    await showSidebar(page, chat);
+    await control.click();
+    await expect(page.getByTestId("toast-action")).toBeVisible();
+    await expect(sidebarRow(page, chat)).toHaveCount(0);
+    await expect.poll(() => isArchived(request, chat.id)).toBe(true);
+    await page.getByTestId("toast-action").click();
+    await expect.poll(() => isArchived(request, chat.id)).toBe(false);
+    await expect(sidebarRow(page, chat)).toBeInViewport();
+  }
+
+  async function declareWaitOnCard(request: APIRequestContext, chat: Chat, cardId: string) {
+    const declared = await request.put(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat.sessionKey)}/close-state`, {
+      data: { state: "waiting", reason: "the release card", waits: [{ kind: "card", task_id: cardId }] },
+    });
+    expect(declared.ok(), "the server refused the declaration").toBe(true);
+  }
+
+  /** Marks the card done and proves that what follows arrives over the socket: a reload would clear the mark. */
+  async function finishCardLive(page: Page, request: APIRequestContext, cardId: string, shown: ReturnType<Page["getByTestId"]>) {
+    await page.evaluate(() => { (window as unknown as { __sameLoad?: boolean }).__sameLoad = true; });
+    const done = await request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${cardId}`, { data: { status: "done" } });
+    expect(done.ok()).toBe(true);
+    await expect(shown).toBeVisible({ timeout: 15_000 });
+    await expect(waitingRow(page)).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __sameLoad?: boolean }).__sameLoad)).toBe(true);
+  }
+
   async function shoot(page: Page, name: string, shown: ReturnType<Page["getByTestId"]>) {
     for (const width of [375, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       // Crossing the phone breakpoint remounts the transcript behind its skeleton.
       await expect(page.getByTestId("chat-skeleton").filter({ visible: true })).toHaveCount(0);
       await expect(shown).toBeInViewport();
+      // Off the message: its action bar opens under the pointer and covers the day divider.
+      await page.mouse.move(width / 2, 500);
+      await expect(page.getByTestId("msg-action-delete").filter({ visible: true }).first().locator("..")).toHaveCSS("opacity", "0");
       await page.screenshot({ path: test.info().outputPath(`${name}-${width}.png`) });
     }
   }
 
   test("«Puoi chiuderla.» mostra il tasto, il click archivia e l'annulla ripristina", async ({ page, request }) => {
     const chat = await seeded(page, request, "Fatto. Puoi chiuderla.");
-    const { id } = chat;
     await expect(button(page)).toBeVisible();
+    await expect(undeclaredRow(page)).toHaveCount(0);
     await shoot(page, "close-button", button(page));
-    await showSidebar(page, chat);
-    await button(page).click();
-    await expect(page.getByTestId("toast-action")).toBeVisible();
-    await expect(sidebarRow(page, chat)).toHaveCount(0);
-    await expect.poll(() => isArchived(request, id)).toBe(true);
-    await page.getByTestId("toast-action").click();
-    await expect.poll(() => isArchived(request, id)).toBe(false);
-    await expect(sidebarRow(page, chat)).toBeInViewport();
+    await archiveAndUndo(page, request, chat, button(page));
   });
 
   test("«Non chiuderla: aspetta X» mostra cosa aspetta e non il tasto", async ({ page, request }) => {
@@ -135,13 +162,16 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
   });
 
-  test("una chat ferma che non dice niente e non aspetta niente mostra il tasto", async ({ page, request }) => {
-    await seeded(page, request, "Fatto, tutto verde.");
-    await expect(button(page)).toBeVisible();
+  test("una chat ferma che non dice niente e non aspetta niente lo ammette e offre il tasto secondario", async ({ page, request }) => {
+    const chat = await seeded(page, request, "Fatto, tutto verde.");
+    await expect(undeclaredRow(page)).toContainText("Non ha detto se ha finito");
+    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
     await expect(waitingRow(page)).toHaveCount(0);
+    await shoot(page, "close-undeclared", undeclaredRow(page));
+    await archiveAndUndo(page, request, chat, undeclaredRow(page).getByRole("button"));
   });
 
-  test("la card aperta dalla chat è nominata finché è aperta, poi compare il tasto senza ricaricare", async ({ page, request }) => {
+  test("la card aperta dalla chat è nominata finché è aperta, poi la chat che non ha dichiarato niente lo ammette", async ({ page, request }) => {
     const final = "Card aperta, la segue un agente.";
     const chat = await seedChat(request, final);
     const title = `Sistemare il footer ${chat.name}`;
@@ -154,13 +184,21 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(page.getByTestId("background-work-line")).toHaveCount(0);
     await shoot(page, "close-waiting", waitingRow(page));
 
-    // A reload would clear this mark: the change below must arrive over the socket.
-    await page.evaluate(() => { (window as unknown as { __sameLoad?: boolean }).__sameLoad = true; });
-    const done = await request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${cardId}`, { data: { status: "done" } });
-    expect(done.ok()).toBe(true);
-    await expect(button(page)).toBeVisible({ timeout: 15_000 });
-    await expect(waitingRow(page)).toHaveCount(0);
-    expect(await page.evaluate(() => (window as unknown as { __sameLoad?: boolean }).__sameLoad)).toBe(true);
+    await finishCardLive(page, request, cardId, undeclaredRow(page));
+    await expect(page.getByTestId("close-chat-button")).toHaveCount(0);
+  });
+
+  test("l'attesa dichiarata su una card finisce con la card e compare il tasto senza ricaricare", async ({ page, request }) => {
+    const final = "La card è partita.";
+    const chat = await seedChat(request, final);
+    const title = `Rilascio ${chat.name}`;
+    const cardId = await openCard(request, null, title);
+    await declareWaitOnCard(request, chat, cardId);
+    await openChat(page, chat, final);
+    await expect(waitingRow(page)).toContainText(`Aspetta: ${title}`);
+
+    await finishCardLive(page, request, cardId, button(page));
+    await expect(undeclaredRow(page)).toHaveCount(0);
     await shoot(page, "close-settled", button(page));
   });
 
@@ -209,10 +247,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     const follower = await seedChat(request, "Seguo io la card.");
     const cardId = await openCard(request, follower, `Rilascio ${follower.name}`);
     const chat = await seedChat(request, final);
-    const declared = await request.put(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat.sessionKey)}/close-state`, {
-      data: { state: "waiting", reason: "the release card", waits: [{ kind: "card", task_id: cardId }] },
-    });
-    expect(declared.ok(), "the server refused the declaration").toBe(true);
+    await declareWaitOnCard(request, chat, cardId);
     await openChat(page, chat, final, [follower]);
     const handoff = page.getByTestId("close-chat-handoff").filter({ visible: true });
     await expect(handoff).toHaveText(`Passa a «${follower.name}» e archivia`);
@@ -250,5 +285,43 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(page.getByTestId("toast").filter({ hasText: `Attesa non passata a «${follower.name}»: la chat resta aperta` })).toBeVisible();
     await expect(waitingRow(page)).toBeVisible();
     expect(await isArchived(request, chat.id)).toBe(false);
+  });
+
+  test.describe("sotto un dito", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+    test("i tasti sono almeno 44x44 e la riga è alta uguale in ogni stato", async ({ page, request }) => {
+      const said = await seedChat(request, "Fatto. Puoi chiuderla.");
+      const silent = await seedChat(request, "Fatto, tutto verde.");
+      const follower = await seedChat(request, "Seguo io la card.");
+      const handed = await seedChat(request, "La card la segue l'altra chat.");
+      const cardId = await openCard(request, follower, `Rilascio ${follower.name}`);
+      await declareWaitOnCard(request, handed, cardId);
+      await resetPaneStore(request, [said, silent, follower, handed].map((c) => c.id));
+
+      await page.goto(E2E_BASE);
+      const heights: number[] = [];
+      for (const [chat, testId] of [[said, "close-chat-button"], [silent, "close-chat-undeclared"], [handed, "close-chat-waiting"]] as const) {
+        // The list covers the chat: open each one from its row, as a finger does.
+        await sidebarRow(page, chat).tap();
+        await expect(sidebarRow(page, chat)).not.toBeInViewport();
+        const row = page.getByTestId(testId).filter({ visible: true });
+        await expect(row).toBeInViewport({ timeout: 15_000 });
+        expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a finger").toBe(true);
+        // Nothing lies over it: a trial tap does everything but press.
+        await row.getByRole("button").tap({ trial: true });
+        const box = (await row.getByRole("button").boundingBox())!;
+        const size = `${testId} ${Math.round(box.width)}x${Math.round(box.height)}`;
+        test.info().annotations.push({ type: "touch", description: size });
+        console.log(`touch ${size}`);
+        expect(box.width, size).toBeGreaterThanOrEqual(44);
+        expect(box.height, size).toBeGreaterThanOrEqual(44);
+        expect(box.x + box.width, "the button stays on screen").toBeLessThanOrEqual(375);
+        heights.push((await row.boundingBox())!.height);
+        await page.screenshot({ path: test.info().outputPath(`touch-${testId}.png`) });
+        await page.getByTestId("sidebar-reopen").filter({ visible: true }).tap();
+      }
+      expect(new Set(heights).size, `row heights ${heights.join(", ")}`).toBe(1);
+    });
   });
 });

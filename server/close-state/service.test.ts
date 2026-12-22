@@ -10,6 +10,8 @@ import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import type { CloseState, WSCloseStateUpdatedMessage } from "../../shared/close-state";
 import { createPrWaits, type PrSnapshot } from "../pr-waits/service";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
+import { FINISHED_IDLE_MS, sweepFinishedSessions } from "../services/finished-session-archive";
+import { HandoffRefused, recordHandoff } from "./handoff";
 import { CloseStateRefused, createCloseStates, type CloseStates } from "./service";
 
 const START = Date.parse("2026-12-22T09:00:00Z");
@@ -34,9 +36,9 @@ function world() {
   const frames: WSCloseStateUpdatedMessage[] = [];
   const working = new Set<string>();
   const cardsChanged: string[] = [];
-  const hook = { declared: false };
+  const hook: { is: "none" | "undeclared" | "declared" } = { is: "none" };
   const states = createCloseStates({
-    db, now: at, phrases: () => DEFAULT_CLOSE_PHRASES, working: (topic) => working.has(topic.id), closingHook: () => () => hook.declared, broadcast: (m) => frames.push(m),
+    db, now: at, phrases: () => DEFAULT_CLOSE_PHRASES, working: (topic) => working.has(topic.id), closingHook: () => () => hook.is, broadcast: (m) => frames.push(m),
     cardChanged: (id) => cardsChanged.push(id), coalesceMs: 0,
   });
   running.push(states);
@@ -75,13 +77,20 @@ function world() {
     of(id: string): CloseState | undefined { states.refresh(); return states.published(id); },
     keys: (id: string) => world.of(id)?.waits.map((w) => w.key),
     archivable: (id: string) => states.verdicts().get(id)?.archivable,
+    /** What the real automatic archive takes once the chats have been quiet long enough. */
+    swept(): string[] {
+      t += FINISHED_IDLE_MS + 60_000;
+      return sweepFinishedSessions({ db, phrases: () => [...DEFAULT_CLOSE_PHRASES], verdicts: () => states.verdicts(), archive: () => {}, isLive: () => false, now: () => t });
+    },
   };
   return world;
 }
 const DONE: ["assistant", string] = ["assistant", "Fatto. Puoi chiuderla."]; // allow-italian: quoted agent phrase
-/** The mark of the row a `turn-end` hook buys (`services/hook-continuation.ts`). */
-const NUDGE = JSON.stringify([{ kind: "hook-nudge", attempt: 1 }]);
-const settle = () => Bun.sleep(15);
+/** The marks of the rows a `turn-end` hook buys (`lib/user-row-marks.ts`): the declared end-of-work one, and any other. */
+const END_OF_WORK = JSON.stringify([{ kind: "hook-nudge", attempt: 1, hook: "look-back.sh", endOfWork: true }]);
+const OTHER_HOOK = JSON.stringify([{ kind: "hook-nudge", attempt: 1, hook: "how-long.sh" }]);
+/** Until the windows are told of something. */
+const settle = async (w: { frames: unknown[] }) => { for (let i = 0; i < 200 && w.frames.length === 0; i++) await Bun.sleep(5); };
 
 describe("a wait that ends by itself", () => {
   test("a declared pull request leaves when it is merged, live, with nobody woken", async () => {
@@ -94,7 +103,7 @@ describe("a wait that ends by itself", () => {
     w.frames.length = 0;
     w.github.set(12, { ...OPEN_PR, state: "MERGED" });
     for (let i = 0; i < 4; i++) await w.waits.sweep(); // the watched ones are looked at one round in four
-    await settle();
+    await settle(w);
     expect(w.frames).toEqual([{ type: "close-state:updated", topicId: "a", state: { phase: "closable", waits: [], handoff: null } }]);
     expect(w.wakes).toEqual([]);
     expect(w.archivable("a")).toBe(false); // nobody said it can go: the button, not the automatic archive
@@ -108,7 +117,7 @@ describe("a wait that ends by itself", () => {
     expect(w.keys("a")).toEqual(["card:c1"]);
     w.frames.length = 0;
     w.finish("c1");
-    await settle();
+    await settle(w);
     expect(w.frames.map((f) => f.state?.phase)).toEqual(["closable"]);
   });
 
@@ -119,15 +128,40 @@ describe("a wait that ends by itself", () => {
     expect(w.of("a")?.waits.map((x) => x.kind)).toEqual(["time", "person"]);
     w.tick(60 * 24 * 40);
     expect(w.of("a")).toMatchObject({ phase: "waiting", waits: [{ kind: "person", label: "the client: approves the quote" }] });
+    w.chat("later", ["user", "Go"], ["assistant", "Sent."]);
+    w.declare("later", { state: "waiting", reason: "launch", waits: [{ kind: "time", at: "2027-03-01T18:00:00Z" }] });
+    w.tick(60 * 24 * 60);
+    expect(w.of("later")?.phase).toBe("undeclared"); // the hour passed: nobody said the launch happened
   });
 });
 
 describe("with no declaration", () => {
-  test("a quiet chat with nothing pending gets the button, and is not archived by itself", () => {
+  test("silence is no proof: a quiet chat with nothing pending is undeclared, and is not archived by itself", () => {
     const w = world();
-    w.chat("a", ["user", "Which port?"], ["assistant", "It listens on 3001."]);
-    expect(w.of("a")).toEqual({ phase: "closable", waits: [], handoff: null });
-    expect(w.archivable("a")).toBe(false);
+    w.chat("quiet", ["user", "Which port?"], ["assistant", "It listens on 3001."]);
+    w.chat("needs", ["user", "Move the account"], ["assistant", "I need the address of the old account."]);
+    expect(["quiet", "needs"].map((id) => w.of(id))).toEqual([{ phase: "undeclared", waits: [], handoff: null }, { phase: "undeclared", waits: [], handoff: null }]);
+    expect(w.swept()).toEqual([]);
+  });
+  test("a card it opened and never named leaves it undeclared when it is done, not closable", () => {
+    const w = world();
+    w.chat("a", ["user", "Open a card"], ["assistant", "Opened."]);
+    w.card("c1", "a");
+    w.finish("c1");
+    expect(w.of("a")?.phase).toBe("undeclared");
+  });
+  test("a turn that failed, was stopped or was cut is never closable, whatever the chat said", () => {
+    const w = world();
+    for (const ended of ["error", "stopped", "cut-by-restart", "closed-outside", "partial"]) {
+      w.chat(ended, ["user", "x"]);
+      w.say(ended, ...DONE, null, ended);
+      expect([ended, w.of(ended)?.waits]).toEqual([ended, [{ key: "unfinished", kind: "unfinished", label: "" }]]);
+    }
+    // An error the row carries with no `end_reason`: how a restart says it in the chat.
+    w.chat("noticed", ["user", "x"], DONE, ["user", "Go on"]);
+    w.say("noticed", "assistant", "Interrupted by a restart.", JSON.stringify([{ kind: "error", text: "Interrupted" }]), null);
+    expect(w.keys("noticed")).toEqual(["unfinished"]);
+    expect(w.swept()).toEqual([]);
   });
   test("a card it opened and that is not done holds it", () => {
     const w = world();
@@ -207,16 +241,18 @@ describe("a recap after a declaration", () => {
     w.say("a", "assistant", "Two files, one test.");
     expect(w.of("a")?.waits.map((x) => x.kind)).toEqual(["pr", "person"]);
   });
-  test("a declared closable chat stays so after a machine's recap, and stops being archivable once the person writes", () => {
+  test("«it can be closed» stands through the end-of-work turn and its silence", () => {
     const w = world();
     w.chat("a", ["user", "x"], ["assistant", "Delivered."]);
     w.declare("a", { state: "closable", reason: "delivered" });
-    w.say("a", "user", "Recap the session", NUDGE);
-    w.say("a", "assistant", "Two files, one test.");
-    expect([w.of("a")?.phase, w.archivable("a")]).toEqual(["closable", true]);
-    w.say("a", "user", "One more thing");
-    w.say("a", "assistant", "Changed the label.");
-    expect([w.of("a")?.phase, w.archivable("a")]).toEqual(["closable", false]);
+    // The words, when nobody declared: still the button, but the archive wants them to be the last thing said.
+    w.chat("b", ["user", "x"], DONE);
+    for (const id of ["a", "b"]) {
+      w.say(id, "user", "Recap the session", END_OF_WORK);
+      w.say(id, "assistant", "Two files, one test.");
+    }
+    expect([w.of("a")?.phase, w.of("b")?.phase]).toEqual(["closable", "closable"]);
+    expect(w.swept()).toEqual(["a"]);
   });
   test("the newest word wins when the message after the declaration asks something or keeps the chat open", () => {
     const w = world();
@@ -224,7 +260,7 @@ describe("a recap after a declaration", () => {
       w.chat(id, ["user", "x"], ["assistant", "Delivered."]);
       w.declare(id, { state: "closable", reason: "delivered" });
       expect(w.of(id)?.phase).toBe("closable");
-      w.say(id, "user", "Recap the session", NUDGE);
+      w.say(id, "user", "Recap the session", END_OF_WORK);
       w.say(id, "assistant", text);
       expect(w.archivable(id)).toBe(false);
     }
@@ -250,54 +286,148 @@ describe("a recap after a declaration", () => {
   });
 });
 
-describe("the turn a turn-end hook asks for at the end of the work", () => {
-  /** A chat that said it can go, on an install with (or without) such a hook. */
-  function said(declared: boolean, how: "words" | "declaration" = "declaration") {
+describe("what comes after «it can be closed» and takes it back (the real automatic archive)", () => {
+  function declared(text = "Delivered.") {
     const w = world();
-    w.hook.declared = declared;
+    w.chat("a", ["user", "x"], ["assistant", text]);
+    w.declare("a", { state: "closable", reason: "delivered" });
+    return w;
+  }
+  test("nothing: it is archived", () => {
+    expect(declared().swept()).toEqual(["a"]);
+  });
+  test("a person who writes from a channel, inside the dispatcher's envelope", () => {
+    const w = declared();
+    w.say("a", "user", '<messaggio da="Ann">One more thing', JSON.stringify([{ kind: "dispatched-envelope" }])); // allow-italian: the tag the channels write
+    expect(w.keys("a")).toEqual(["answer"]);
+    w.say("a", "assistant", "I need the password.");
+    expect([w.of("a")?.phase, w.swept()]).toEqual(["undeclared", []]);
+  });
+  test("a wake that brings news", () => {
+    const w = declared();
+    w.say("a", "user", "The command ended.", JSON.stringify([{ kind: "process-exit", processId: "p", exitCode: 1, label: "checks", wake: true }]));
+    w.say("a", "assistant", "The checks are red.");
+    expect([w.of("a")?.phase, w.swept()]).toEqual(["undeclared", []]);
+  });
+  test("a turn that dies", () => {
+    const w = declared();
+    w.say("a", "user", "Look back at the session", END_OF_WORK);
+    w.say("a", "assistant", "API error", null, "error");
+    expect([w.keys("a"), w.swept()]).toEqual([["unfinished"], []]);
+  });
+  test("a question left before the last paragraph, even with the end-of-work turn after it", () => {
+    const w = declared("Delivered.\n\nShall I also move the old account?\n\nThe rest is in the notes.");
+    expect([w.of("a")?.phase, w.swept()]).toEqual(["undeclared", []]);
+    w.say("a", "user", "Look back at the session", END_OF_WORK);
+    w.say("a", "assistant", "Two lessons saved.");
+    expect([w.of("a")?.phase, w.swept()]).toEqual(["undeclared", []]);
+  });
+  test("the turn of another hook, which is not the end-of-work one either", () => {
+    const w = declared();
+    w.hook.is = "declared";
+    w.say("a", "user", "How long is left?", OTHER_HOOK);
+    w.say("a", "assistant", "Nothing is left.");
+    expect([w.of("a")?.phase, w.swept()]).toEqual(["undeclared", []]);
+    w.say("a", ...DONE);
+    w.tick(3);
+    expect([w.of("a"), w.swept()]).toEqual([{ phase: "closable", waits: [], followUp: "missing", handoff: null }, []]);
+  });
+});
+
+describe("the end-of-work turn the install declares", () => {
+  /** A chat that said it can go, on an install with (or without) such a hook. */
+  function said(is: "none" | "undeclared" | "declared", how: "words" | "declaration" = "declaration") {
+    const w = world();
+    w.hook.is = is;
     w.chat("a", ["user", "x"], how === "words" ? DONE : ["assistant", "Delivered."]);
     if (how === "declaration") w.declare("a", { state: "closable", reason: "delivered" });
     return w;
   }
   test("no hook: the declaration is enough", () => {
-    const w = said(false);
-    expect([w.of("a"), w.archivable("a")]).toEqual([{ phase: "closable", waits: [], handoff: null }, true]);
+    const w = said("none");
+    expect([w.of("a"), w.swept()]).toEqual([{ phase: "closable", waits: [], handoff: null }, ["a"]]);
+  });
+  test("hooks and none declared as the end of the work: the button, never the archive", () => {
+    const w = said("undeclared");
+    w.say("a", "user", "Look back at the session", END_OF_WORK);
+    w.say("a", "assistant", "Two lessons saved.");
+    expect([w.of("a"), w.swept()]).toEqual([{ phase: "closable", waits: [], handoff: null }, []]);
   });
   test("running: not archived, and archived once it is done", () => {
-    const w = said(true);
-    w.say("a", "user", "Look back at the session", NUDGE);
+    const w = said("declared");
+    w.say("a", "user", "Look back at the session", END_OF_WORK);
     w.say("a", "assistant", "Looking", null, "partial");
     w.working.add("a");
     expect([w.of("a")?.phase, w.archivable("a")]).toEqual(["working", false]);
     w.db.run("UPDATE messages SET partial = 0, end_reason = 'done', content = 'Two lessons saved.' WHERE id = 'a-3'");
     w.working.delete("a");
     w.states.noteFrame({ type: "stream:end", topicId: "a" });
-    expect([w.of("a"), w.archivable("a")]).toEqual([{ phase: "closable", waits: [], handoff: null }, true]);
+    expect([w.of("a"), w.swept()]).toEqual([{ phase: "closable", waits: [], handoff: null }, ["a"]]);
   });
-  test("failed: the chat stays open and says so, with the button still there; a resumed turn makes up for it", () => {
-    const w = said(true);
-    w.say("a", "user", "Look back at the session", NUDGE);
+  test("failed: the chat waits for the turn cut half way; a resumed turn makes up for it", () => {
+    const w = said("declared");
+    w.say("a", "user", "Look back at the session", END_OF_WORK);
     w.say("a", "assistant", "Looking", null, "error");
-    expect([w.of("a"), w.archivable("a")]).toEqual([{ phase: "closable", waits: [], followUp: "failed", handoff: null }, false]);
+    expect([w.keys("a"), w.swept()]).toEqual([["unfinished"], []]);
     w.say("a", "assistant", "Two lessons saved.");
-    expect([w.of("a")?.followUp, w.archivable("a")]).toEqual([undefined, true]);
+    expect([w.of("a")?.followUp, w.swept()]).toEqual([undefined, ["a"]]);
   });
   test("never started: said after the time a hook has to answer, not before", () => {
     for (const how of ["words", "declaration"] as const) {
-      const w = said(true, how);
+      const w = said("declared", how);
       expect([w.of("a")?.followUp, w.archivable("a")]).toEqual([undefined, false]);
       w.tick(3);
-      expect([w.of("a")?.followUp, w.archivable("a")]).toEqual(["missing", false]);
+      expect([w.of("a")?.followUp, w.swept()]).toEqual(["missing", []]);
     }
   });
-  test("a hook turn from before the chat said it can go is not that work", () => {
+  test("a turn from before the chat said it can go is not that work", () => {
     const w = world();
-    w.hook.declared = true;
+    w.hook.is = "declared";
     w.chat("a", ["user", "x"], ["assistant", "Half way."]);
-    w.say("a", "user", "How long is left?", NUDGE);
+    w.say("a", "user", "Look back at the session", END_OF_WORK);
     w.say("a", ...DONE);
     w.tick(3);
     expect(w.of("a")?.followUp).toBe("missing");
+  });
+});
+
+describe("a fact that changes reaches the windows without a reload", () => {
+  /** What the windows are told after `change`, announced with the frame its service sends. */
+  async function told(w: ReturnType<typeof world>, change: () => void, frame: Record<string, unknown>) {
+    w.states.refresh();
+    w.frames.length = 0;
+    change();
+    w.states.noteFrame(frame);
+    await settle(w);
+    return w.frames.map((f) => [f.topicId, f.state?.phase]);
+  }
+  const chat = () => { const w = world(); w.chat("a", ["user", "x"], DONE); return w; };
+  test("a question answered", async () => {
+    const w = chat();
+    w.db.run("INSERT INTO open_questions (id, topic_id, question, created_at) VALUES ('q', 'a', 'Keep the cache?', '2026-12-22T09:00:00Z')");
+    expect(w.of("a")?.phase).toBe("waiting");
+    expect(await told(w, () => w.db.run("UPDATE open_questions SET status = 'answered'"), { type: "open-questions:updated", topicId: "a" })).toEqual([["a", "closable"]]);
+  });
+  test("a goal closed", async () => {
+    const w = chat();
+    w.db.run("INSERT INTO topic_goals (id, topic_id, content, created_at) VALUES ('g', 'a', 'Ship it', '2026-12-22T09:00:00Z')");
+    expect(w.of("a")?.phase).toBe("waiting");
+    expect(await told(w, () => w.db.run("UPDATE topic_goals SET status = 'achieved'"), { type: "goal:updated", topicId: "a" })).toEqual([["a", "closable"]]);
+  });
+  test("a background job over", async () => {
+    for (const frame of [{ type: "background:changed", sessionKey: "sk-a" }, { type: "attention:updated", row: { subject: "topic:a" } }]) {
+      const w = chat();
+      w.working.add("a");
+      expect(await told(w, () => w.working.delete("a"), frame)).toEqual([["a", "closable"]]);
+    }
+  });
+  test("a turn over, with the words it ended on", async () => {
+    const w = world();
+    w.chat("a", ["user", "x"]);
+    w.db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, partial) VALUES ('m', 'sk-a', 'assistant', 'Working', '2026-12-22T09:00:09Z', 1, 1)");
+    w.working.add("a");
+    const end = () => { w.db.run("UPDATE messages SET partial = 0, end_reason = 'done', content = ? WHERE id = 'm'", [DONE[1]]); w.working.delete("a"); };
+    expect(await told(w, end, { type: "stream:end", topicId: "a", sessionKey: "sk-a" })).toEqual([["a", "closable"]]);
   });
 });
 
@@ -381,6 +511,29 @@ describe("handing the waits to the chat that already follows them", () => {
     w.github.set(7, { ...OPEN_PR, state: "MERGED" });
     await w.waits.sweep();
     expect(w.states.undoHandOff("a", again.handoffId)).toEqual({ restored: 1, missed: 1 });
+  });
+  test("a card whose outcome wakes a third chat is neither offered nor moved", () => {
+    const w = twoChats();
+    w.chat("c", ["user", "x"], ["assistant", "I opened it."]);
+    w.db.run("UPDATE pr_waits SET state = 'cancelled'");
+    w.db.run("UPDATE tasks SET origin_topic_id = 'c' WHERE id = 'c1'");
+    w.declare("a", { state: "waiting", reason: "r", waits: [{ kind: "card", task_id: "c1" }] });
+    // `b` follows the card too, but its end wakes `c`: only `c` can take it.
+    expect(w.of("a")?.handoff?.topicId).toBe("c");
+    w.db.run("INSERT INTO system_chats (topic_id, kind, created_at) VALUES ('c', 'subagent', '2026-12-22')");
+    expect(w.of("a")?.handoff).toBeNull();
+    const end = (id: string) => ({ topicId: id, sessionKey: `sk-${id}` });
+    expect(() => recordHandoff(w.db, end("a"), end("b"), [{ key: "card:c1", kind: "card", label: "", taskId: "c1" }], new Date())).toThrow(HandoffRefused);
+    expect(opener(w)).toBe("c");
+  });
+  test("undo reopens the wait the hand-over cancelled because the other chat had its own", () => {
+    const w = twoChats();
+    w.waitFor("b", 7);
+    const rows = () => w.db.query("SELECT session_key AS who, state FROM pr_waits ORDER BY session_key").all();
+    const { handoffId } = w.states.handOff("a", "b");
+    expect(rows()).toEqual([{ who: "sk-a", state: "cancelled" }, { who: "sk-b", state: "open" }]);
+    expect(w.states.undoHandOff("a", handoffId)).toEqual({ restored: 2, missed: 0 });
+    expect(rows()).toEqual([{ who: "sk-a", state: "open" }, { who: "sk-b", state: "open" }]);
   });
   test("never offered with a person among the waits, nor to a chat the system made", () => {
     const w = twoChats();

@@ -929,10 +929,10 @@ const closeStateUpdatedSchema = z.looseObject({
   topicId: z.string(),
   state: z.nullable(
     z.looseObject({
-      phase: z.enum(['closable', 'waiting', 'working']),
+      phase: z.enum(['closable', 'waiting', 'undeclared', 'working']),
       waits: z.array(z.looseObject({ key: z.string(), kind: z.enum(CLOSE_WAIT_KINDS), label: z.string() })),
       handoff: z.nullable(z.looseObject({ topicId: z.string(), name: z.string() })),
-      followUp: z.optional(z.enum(['failed', 'missing'])),
+      followUp: z.optional(z.literal('missing')),
     }),
   ),
 });

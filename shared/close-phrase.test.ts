@@ -93,6 +93,11 @@ describe("what a keep-open message waits for", () => {
     expect(read("Non chiuderla: aspetta la card 0a1b2c3d e il tuo ok.").onlyRefs).toBe(false); // allow-italian: quoted agent phrase
     expect(read("Non chiuderla: aspetta il tuo ok.")).toEqual({ verdict: "keep-open", reason: "il tuo ok", refs: [], onlyRefs: false }); // allow-italian: quoted agent phrase
   });
+  test("«it stays open:» keeps it open too, and only with what it waits for after it", () => {
+    expect(read("Resta aperto: aspetto la conferma del cliente.")).toEqual({ verdict: "keep-open", reason: "la conferma del cliente", refs: [], onlyRefs: false }); // allow-italian: quoted agent phrase
+    expect(read("This stays open: waiting for the client.").reason).toBe("the client");
+    expect(read("The old ticket stays open and is not ours.").verdict).toBeNull();
+  });
   test("a quoted keep-open is cited, not said", () => {
     expect(readClosePhrase("Ho cercato «non chiuderla» nei messaggi: 24.").verdict).toBeNull(); // allow-italian: quoted agent phrase
   });

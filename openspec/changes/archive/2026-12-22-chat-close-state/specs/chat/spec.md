@@ -5,7 +5,19 @@
 Il server SHALL calcolare per ogni chat aperta uno stato di chiusura con una funzione pura
 (`closeVerdict`, `shared/close-state.ts`) da fatti già registrati, e SHALL darlo al client
 come dato (`GET /api/close-states`, poi il frame `close-state:updated` a ogni cambio). Gli
-stati sono tre: `closable`, `waiting` con l'elenco di cosa si aspetta, `working`.
+stati sono quattro: `closable`, `waiting` con l'elenco di cosa si aspetta, `undeclared`, `working`.
+
+`closable` SHALL avere una prova positiva: una dichiarazione valida (CHAT-CLOSE-03), una frase di
+chiusura valida, oppure un'attesa su pull request o card che la chat aveva detto e che si è
+sciolta senza altro di aperto. Il silenzio SHALL NOT valere come prova: senza fatti pendenti e
+senza prova lo stato è `undeclared`, che SHALL NOT archiviare da solo né proporre un passaggio.
+Un orario passato scioglie la sua attesa ma non prova che il lavoro sia finito.
+
+La prova SHALL valere solo finché dopo ci sono soltanto righe del giro di fine lavoro dichiarato
+(HOOKS-04), l'ultimo turno è finito bene e quei messaggi non fanno domande, in nessun punto. Una
+persona che scrive, anche da un canale, un risveglio o il giro di un altro hook la fanno decadere.
+Un ultimo turno fallito, fermato o interrotto SHALL risultare un'attesa, qualunque cosa la chat
+abbia detto prima.
 
 Sono fatti: turno aperto, lavoro in background, sotto-agenti e comandi; attese su pull request
 (`pr_waits`); card aperte dalla chat e non `done`; domande appuntate; obiettivo attivo; attese
@@ -17,27 +29,30 @@ Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chi
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
 su una persona, o una scritta senza un riferimento verificabile, SHALL NOT sciogliersi da sola.
 
-Senza dichiarazione, senza fatti pendenti e senza una domanda in fondo all'ultimo messaggio,
-la chat ferma SHALL risultare `closable`: il tasto è una proposta.
-
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).
 Un riferimento scritto in un «non chiuderla» SHALL contare solo se è certo (URL della pull
 request, numero già atteso da quella chat in un solo repository, id che nomina una sola card)
 e se la frase non contiene altro; altrimenti SHALL restare un'attesa non risolvibile da sola.
 
-Sotto l'ultimo messaggio SHALL comparire al massimo una riga: il tasto «Archivia la chat»
-oppure «Aspetta: ...», mai entrambi, e niente con un turno aperto. Il click SHALL archiviare la
-chat come il menu contestuale, con un toast «Annulla» che la riapre: di nuovo a schermo e con la
-sua riga nella barra laterale. La chat di una card
-non finita non ha stato: la chiude la board.
+Sotto l'ultimo messaggio SHALL comparire al massimo una riga, e niente con un turno aperto: il
+tasto «Archivia la chat» (`closable`), «Aspetta: ...» (`waiting`), oppure «Non ha detto se ha
+finito» con lo stesso tasto in forma secondaria (`undeclared`). Col dito i tasti SHALL misurare
+almeno 44x44. Il click SHALL archiviare la chat come il menu contestuale, con un toast «Annulla»
+che la riapre: di nuovo a schermo e con la sua riga nella barra laterale. La chat di una card non
+finita non ha stato: la chiude la board.
 
 #### Scenario: Chat ferma senza verdetto e senza pendenze
-- **GIVEN** una chat il cui ultimo messaggio dice «Fatto, tutto verde.» e che non aspetta niente
+- **GIVEN** una chat il cui ultimo messaggio dice «Mi serve l'email del vecchio account.» e che non aspetta niente
 - **WHEN** il turno è finito
-- **THEN** compare il tasto «Archivia la chat» e il click la archivia con un toast «Annulla»
+- **THEN** lo stato è `undeclared`: la riga dice che la chat non ha detto se ha finito, il tasto secondario la archivia
+- **AND** l'archiviazione automatica non la tocca mai
+
+#### Scenario: Ultimo turno fallito
+- **GIVEN** una chat che ha detto «Puoi chiuderla.» e il cui ultimo turno è finito in errore
+- **THEN** lo stato è `waiting` e dice che l'ultimo turno si è fermato a metà
 
 #### Scenario: La card attesa diventa done mentre la chat è a schermo
-- **GIVEN** una chat che ha aperto una card non finita e mostra «Aspetta: <titolo>»
+- **GIVEN** una chat che ha dichiarato di aspettare una card e mostra «Aspetta: <titolo>»
 - **WHEN** la card diventa `done`
 - **THEN** la riga lascia il posto al tasto senza ricaricare la pagina
 
@@ -58,10 +73,11 @@ numero), `card`, `person`, `time`. Una dichiarazione malformata SHALL essere rif
 su cui l'agente può agire, e quella precedente SHALL restare. La risposta SHALL elencare ciò che
 trattiene ancora la chat.
 
-La dichiarazione SHALL restare valida fino alla successiva: un messaggio scritto dopo, come un
-riepilogo, SHALL NOT sciogliere le attese dichiarate. Se dopo la dichiarazione la persona scrive
-e l'agente risponde che la chat si può chiudere, SHALL cadere le sole attese che nessuno può
-verificare (persona, orario), non quelle su pull request e card.
+Le attese dichiarate SHALL restare fino alla dichiarazione successiva: un messaggio scritto dopo,
+come un riepilogo, SHALL NOT scioglierle. Se dopo la dichiarazione la persona scrive e l'agente
+risponde che la chat si può chiudere, SHALL cadere le sole attese che nessuno può verificare
+(persona, orario), non quelle su pull request e card. Una dichiarazione `closable` invece SHALL
+decadere come dice CHAT-CLOSE-02: non è una promessa su ciò che succede dopo.
 
 Una pull request solo nominata SHALL essere controllata dal server senza svegliare la chat.
 
@@ -74,6 +90,11 @@ Una pull request solo nominata SHALL essere controllata dal server senza sveglia
 - **GIVEN** una chat che ha dichiarato di aspettare solo una pull request
 - **WHEN** GitHub la dà unita
 - **THEN** la chat diventa `closable` senza che parta un turno
+
+#### Scenario: Qualcosa arriva dopo la dichiarazione
+- **GIVEN** una chat dichiarata `closable`
+- **WHEN** una persona scrive da un canale, oppure un risveglio porta «i controlli sono rossi», e l'agente risponde senza dire che ha finito
+- **THEN** lo stato è `undeclared` e la chat non si archivia da sola
 
 ### Requirement: CHAT-CLOSE-04 - Passaggio dell'attesa a un'altra chat
 

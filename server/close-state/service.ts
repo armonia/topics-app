@@ -14,7 +14,7 @@ import {
 } from "../../shared/close-state";
 import { HandoffRefused, recordHandoff, undoHandoff, type HandoffEnd } from "./handoff";
 import {
-  cardWait, chatsOfCards, findCard, personWroteAfter, prWait, readDeclarations, readOpenCards, readOpenTopics, readPending, readFollowUp, readSettled, readTail, resolveTextWaits, type CardRow, type ChatTail, type FollowUp, type OpenTopic,
+  cardWait, chatsOfCards, findCard, personWroteAfter, prWait, readDeclarations, readOpenCards, readOpenTopics, readPending, readFollowUp, readSettled, readTail, resolveTextWaits, type CardRow, type ChatTail, type OpenTopic,
 } from "./reader";
 
 export class CloseStateRefused extends Error {
@@ -31,8 +31,11 @@ export interface CloseStateDeps {
   working: (topic: OpenTopic) => boolean;
   /** The question a chat with no turn left on screen, or null. */
   asking?: (topicId: string) => string | null;
-  /** Does a `turn-end` hook of the install run on this chat's turns? Asked once a pass: the answer reads a file. */
-  closingHook?: () => (topic: OpenTopic) => boolean;
+  /**
+   * Does a `turn-end` hook of the install run on this chat's turns, and is one of
+   * them declared as the end-of-work turn? Asked once a pass: the answer reads a file.
+   */
+  closingHook?: () => (topic: OpenTopic) => "none" | "undeclared" | "declared";
   broadcast: (message: WSCloseStateUpdatedMessage) => void;
   /** A card changed hands: its frame goes out again. */
   cardChanged?: (taskId: string) => void;
@@ -45,8 +48,9 @@ export interface CloseStateDeps {
 export interface TopicVerdict extends CloseVerdict {
   /**
    * The automatic archive may take it: somebody said so, nothing said it back,
-   * the words or the declaration are the end of the chat, and the turn a
-   * `turn-end` hook asks for at the end of the work is on record as finished.
+   * the words or the declaration are the end of the chat, and the end-of-work
+   * turn is on record as finished. An install with `turn-end` hooks and none
+   * declared `endOfWork` gives no way to tell, so nothing is archived there.
    */
   archivable: boolean;
 }
@@ -173,40 +177,39 @@ export function createCloseStates(deps: CloseStateDeps) {
     wakeAt = Infinity;
     const settled = readSettled(db, inputs.flatMap((i) => [...i.textWaits, ...(i.declaration?.waits ?? [])]), cards);
     const next = new Map<string, TopicVerdict>();
-    const followUps = new Map<string, FollowUp>();
-    const hooked = deps.closingHook?.() ?? (() => false);
+    const unfollowed = new Set<string>();
+    const hooked = deps.closingHook?.() ?? (() => "none" as const);
     const followers = new Map<string, Set<string>>();
     for (const { topic, tail, declaration, textWaits } of inputs) {
       const facts = pendingFacts.get(topic.id) ?? [];
       const asked = deps.asking?.(topic.id) ?? null;
+      const declarationStands = !!declaration && (tail.brokenAt === null || tail.brokenAt <= declaration.declaredAt);
       const personWroteSince = !!declaration && personWroteAfter(db, topic.sessionKey, declaration.declaredAt);
       const verdict = closeVerdict({
-        working: deps.working(topic), declaration, personWroteSince,
-        text: { verdict: tail.phrase.verdict, asks: tail.phrase.asks, waits: textWaits },
-        unanswered: tail.unanswered,
+        working: deps.working(topic), declaration, declarationStands, personWroteSince,
+        text: { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks, questions: tail.questions, waits: textWaits },
+        unanswered: tail.unanswered, cutShort: tail.cutShort,
         pending: asked === null ? facts : [...facts, { key: "question:on-screen", kind: "question", label: asked }],
         settled, now: at.getTime(),
       });
-      const declared = declaration?.state === "closable" && !personWroteSince;
-      let followedUp = true;
-      if (verdict.explicit && verdict.phase === "closable" && hooked(topic)) {
-        let followUp = readFollowUp(db, topic.sessionKey, declared ? declaration.declaredAt : null, phrases);
-        // The turn is over: what never answered was lost with its process.
-        if (followUp === "running") followUp = "failed";
-        followedUp = followUp === "done";
+      const declared = declaration?.state === "closable" && declarationStands;
+      const ended = verdict.explicit && verdict.phase === "closable";
+      const hook = ended ? hooked(topic) : "none";
+      let followedUp = hook === "none";
+      if (hook === "declared") {
+        followedUp = readFollowUp(db, topic.sessionKey, declared ? declaration.declaredAt : null, phrases) === "done";
         const graceEnds = Date.parse(tail.lastAt) + FOLLOW_UP_GRACE_MS;
-        if (followUp === "missing" && graceEnds > at.getTime()) wakeAt = Math.min(wakeAt, graceEnds);
-        else followUps.set(topic.id, followUp);
+        if (!followedUp && graceEnds > at.getTime()) wakeAt = Math.min(wakeAt, graceEnds);
+        else if (!followedUp) unfollowed.add(topic.id);
       }
-      next.set(topic.id, { ...verdict, archivable: verdict.explicit && verdict.phase === "closable" && (declared || tail.phraseIsLast) && followedUp });
+      next.set(topic.id, { ...verdict, archivable: ended && (declared || tail.phraseIsLast) && followedUp });
       if (topic.madeBy === null) for (const w of verdict.waits) followers.set(w.key, (followers.get(w.key) ?? new Set()).add(topic.id));
     }
     const boardChats = chatsOfCards(cards);
     const states = new Map<string, CloseState>();
     for (const [id, v] of next) {
       if (boardChats.has(id)) continue; // the board closes the chat of a card still open
-      const followUp = followUps.get(id);
-      states.set(id, { phase: v.phase, waits: v.waits, ...(followUp === "failed" || followUp === "missing" ? { followUp } : {}), handoff: v.phase === "waiting" ? offerOf(id, v.waits, followers, cards, topics, tails) : null });
+      states.set(id, { phase: v.phase, waits: v.waits, ...(unfollowed.has(id) ? { followUp: "missing" as const } : {}), handoff: v.phase === "waiting" ? offerOf(id, v.waits, followers, cards, topics, tails) : null });
     }
     return { states, verdicts: next };
   }

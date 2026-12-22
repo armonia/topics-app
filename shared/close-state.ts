@@ -28,6 +28,8 @@ export const CLOSE_WAIT_KINDS = [
   "other",
   /** The person's last message got no answer (a turn cut short). */
   "answer",
+  /** The last turn failed or was cut half way: whatever the chat said before, its work did not end. */
+  "unfinished",
 ] as const;
 export type CloseWaitKind = (typeof CLOSE_WAIT_KINDS)[number];
 
@@ -50,7 +52,13 @@ export interface CloseHandoffOffer {
   name: string;
 }
 
-export type ClosePhase = "closable" | "waiting" | "working";
+/**
+ * - `closable`: something proves the work ended (a declaration, a closing
+ *   statement, a stated wait that settled) and nothing is pending.
+ * - `undeclared`: nothing is pending and nothing says the work ended. The person
+ *   may archive the chat; the system neither claims it is done nor acts on it.
+ */
+export type ClosePhase = "closable" | "waiting" | "undeclared" | "working";
 
 export interface CloseState {
   phase: ClosePhase;
@@ -59,11 +67,11 @@ export interface CloseState {
   /** Set only when every wait can move to one other chat. */
   handoff: CloseHandoffOffer | null;
   /**
-   * On a closable chat that said so: the turn the install's `turn-end` hook asks
-   * for at the end of the work failed, or is not on record. The automatic archive
-   * waits for it; the button does not, it is the person's call.
+   * On a closable chat that said so: the turn the install's end-of-work hook asks
+   * for is not on record. The automatic archive waits for it; the button does
+   * not, it is the person's call.
    */
-  followUp?: "failed" | "missing";
+  followUp?: "missing";
 }
 
 /** What the agent declared at the end of its work, as stored. */
@@ -84,12 +92,20 @@ export interface CloseFacts {
   /** A turn is open, or background work, a sub-agent or a command of the chat still runs. */
   working: boolean;
   declaration: CloseDeclaration | null;
+  /** Nothing but the end-of-work turn came after the declaration: no word of a person, no news. */
+  declarationStands: boolean;
   /** The person wrote after the declaration: a new stretch of the conversation. */
   personWroteSince: boolean;
-  /** What the last assistant message says, with its waits already resolved by the reader. */
-  text: { verdict: "closable" | "keep-open" | null; asks: boolean; waits: CloseWait[] };
+  /**
+   * What the last assistant messages say, with their waits resolved by the
+   * reader. `stands`: nothing newer than them but the end-of-work turn.
+   * `asks`: they end by asking. `questions`: they ask anything, anywhere.
+   */
+  text: { verdict: "closable" | "keep-open" | null; stands: boolean; asks: boolean; questions: boolean; waits: CloseWait[] };
   /** The person's last message has no answer. */
   unanswered: boolean;
+  /** The last turn failed or stopped half way. */
+  cutShort: boolean;
   /** Waits read from the tables: open by definition. */
   pending: readonly PendingFact[];
   /** Keys of the pull requests merged or closed and of the cards done. */
@@ -118,37 +134,48 @@ export function isSettled(wait: CloseWait, facts: Pick<CloseFacts, "settled" | "
  * The verdict of one chat.
  *
  * - A fact in the tables always counts, whatever anybody said; the one exception
- *   is a card parked in the backlog, which an explicit verdict outranks.
- * - A declaration stands until the next one. What it waits for leaves only by
- *   settling, never because a recap was written after it.
- * - The words count when there is no declaration, when the person wrote after it,
- *   or when they say to keep open a chat declared closable (the cautious one wins).
- *   A closing statement written after the person's reply also ends the declared
- *   waits nobody can check (a person, a moment), not a pull request or a card.
- * - With no verdict and nothing pending the chat is closable: it is a proposal.
+ *   is a card parked in the backlog, which a closing statement outranks.
+ * - A declared wait leaves only by settling, never because a recap was written
+ *   after it. Once the person has written, a closing statement also ends the
+ *   declared waits nobody can check (a person, a moment).
+ * - "It can be closed", declared or written, holds only while nothing but the
+ *   end-of-work turn follows it, the last turn ended well and no question is left.
+ * - With nothing pending and none of that proof the chat is `undeclared`:
+ *   silence is not a statement.
  */
 export function closeVerdict(facts: CloseFacts): CloseVerdict {
-  const { declaration, personWroteSince, text } = facts;
-  const wordsCount = !declaration || personWroteSince;
-  const saidClosable = wordsCount ? text.verdict === "closable" : declaration.state === "closable";
+  const { declaration, text } = facts;
+  const wrote = text.stands && !text.questions && text.verdict === "closable";
+  const declared = declaration?.state === "closable" && facts.declarationStands && !text.questions;
   const said: CloseWait[] = [];
+  const stated: CloseWait[] = [];
   if (declaration?.state === "waiting") {
-    const uncheckableEnded = personWroteSince && text.verdict === "closable";
-    said.push(...declaration.waits.filter((w) => !uncheckableEnded || w.kind === "pr" || w.kind === "card"));
+    said.push(...declaration.waits.filter((w) => !(facts.personWroteSince && wrote) || w.kind === "pr" || w.kind === "card"));
+    if (facts.declarationStands) stated.push(...declaration.waits);
   }
-  const keepsOpen = text.verdict === "keep-open" && (wordsCount || declaration.state === "closable");
-  if (keepsOpen) said.push(...text.waits);
+  const keepsOpen = text.verdict === "keep-open" && (!declaration || facts.personWroteSince || declaration.state === "closable");
+  if (keepsOpen) {
+    said.push(...text.waits);
+    if (text.stands) stated.push(...text.waits);
+  }
   // While a turn runs, the last message on record is what it is answering.
-  if (text.asks && !facts.working) said.push({ key: "question:last-message", kind: "question", label: "" });
-  if (facts.unanswered && !facts.working) said.push({ key: "answer", kind: "answer", label: "" });
+  if (!facts.working) {
+    // Once the person has written back, what is missing is the answer to them.
+    if (text.asks && !facts.unanswered) said.push({ key: "question:last-message", kind: "question", label: "" });
+    if (facts.unanswered) said.push({ key: "answer", kind: "answer", label: "" });
+    else if (facts.cutShort) said.push({ key: "unfinished", kind: "unfinished", label: "" });
+  }
 
+  const explicit = (wrote || declared) && !keepsOpen;
   const waits = new Map<string, CloseWait>();
-  for (const { parked, ...fact } of facts.pending) if (!(parked && saidClosable)) waits.set(fact.key, fact);
+  for (const { parked, ...fact } of facts.pending) if (!(parked && explicit)) waits.set(fact.key, fact);
   for (const w of said) if (!waits.has(w.key) && !isSettled(w, facts)) waits.set(w.key, w);
+  // What the chat said it waited for is over, and it named nothing else. A moment that passed proves nothing was done.
+  const waitedThrough = stated.length > 0 && stated.every((w) => w.kind === "pr" || w.kind === "card") && !text.questions;
   return {
-    phase: facts.working ? "working" : waits.size ? "waiting" : "closable",
+    phase: facts.working ? "working" : waits.size ? "waiting" : explicit || waitedThrough ? "closable" : "undeclared",
     waits: [...waits.values()],
-    explicit: saidClosable && !keepsOpen,
+    explicit,
   };
 }
 

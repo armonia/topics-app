@@ -9,13 +9,14 @@
  */
 import { memo, useEffect, useRef } from 'react';
 import { useRefMirror } from '../../hooks/useRefMirror';
-import { Archive, Hourglass } from 'lucide-react';
+import { Archive } from 'lucide-react';
 import type { CloseHandoffOffer, CloseState, CloseWait } from '../../../../shared/close-state';
 import { Button } from '../../ui/primitives/Button';
 import { useLocale, useT } from '../../hooks/useT';
 import { useToast } from '../Shared/Toast';
 import { closeStateApi } from '../../lib/api';
 import { closeWithHandoff } from '../../lib/closeWithHandoff';
+import { STATUS_ICON } from '../../lib/statusVisual';
 import { useCloseState } from '../../state/closeStates';
 import { useTopicLoading } from '../../state/signals';
 
@@ -31,6 +32,12 @@ const requestArchive = (detail: ArchiveRequest) =>
 /** Reasons written on the row; the tooltip has them all. */
 const SHOWN_WAITS = 2;
 
+/** One height for every state, so the row does not jump from one to the next: the compact button, or a finger. */
+const ROW = 'flex h-6.5 items-center gap-2 text-compact text-app-text-secondary coarse:h-11';
+const TOUCH = 'coarse:min-h-11 coarse:min-w-11';
+
+const WaitIcon = STATUS_ICON.pending;
+
 export const CloseChatButton = memo(function CloseChatButton({ topicId, isMobile }: { topicId: string; isMobile: boolean }) {
   const tr = useT();
   const state = useCloseState(topicId);
@@ -44,20 +51,40 @@ export const CloseChatButton = memo(function CloseChatButton({ topicId, isMobile
       </div>
     );
   }
+  if (state.phase === 'undeclared') {
+    return (
+      <div data-testid="close-chat-undeclared" className={row}>
+        <div className={ROW}>
+          <span className="min-w-0 truncate" title={tr('chat.closeUndeclared')}>{tr('chat.closeUndeclared')}</span>
+          <ArchiveButton topicId={topicId} variant="ghost" />
+        </div>
+      </div>
+    );
+  }
   return (
-    <div data-testid="close-chat-button" className={`${row} flex items-center gap-2`}>
-      <Button variant="outline" size="compact" icon={Archive} onClick={() => requestArchive({ topicId })}>
-        {tr('chat.closeChat')}
-      </Button>
-      {/* Why this chat is not archived by itself; the button stays the person's call. */}
-      {state.followUp && (
-        <span data-testid="close-chat-follow-up" className="min-w-0 truncate text-compact text-app-text-secondary" title={tr(`chat.closeFollowUp.${state.followUp}`)}>
-          {tr(`chat.closeFollowUp.${state.followUp}`)}
-        </span>
-      )}
+    <div data-testid="close-chat-button" className={row}>
+      <div className={ROW}>
+        <ArchiveButton topicId={topicId} variant="outline" />
+        {/* Why this chat is not archived by itself; the button stays the person's call. */}
+        {state.followUp && (
+          <span data-testid="close-chat-follow-up" className="min-w-0 truncate" title={tr(`chat.closeFollowUp.${state.followUp}`)}>
+            {tr(`chat.closeFollowUp.${state.followUp}`)}
+          </span>
+        )}
+      </div>
     </div>
   );
 });
+
+/** `outline` when the work is known to be over, `ghost` when nobody said so: same action, less push. */
+function ArchiveButton({ topicId, variant }: { topicId: string; variant: 'outline' | 'ghost' }) {
+  const tr = useT();
+  return (
+    <Button variant={variant} size="compact" icon={Archive} className={TOUCH} onClick={() => requestArchive({ topicId })}>
+      {tr('chat.closeChat')}
+    </Button>
+  );
+}
 
 function WaitingRow({ topicId, state }: { topicId: string; state: CloseState }) {
   const tr = useT();
@@ -66,9 +93,8 @@ function WaitingRow({ topicId, state }: { topicId: string; state: CloseState }) 
   const shown = waits.slice(0, SHOWN_WAITS);
   const more = waits.length - shown.length;
   return (
-    // As tall as the button, so the row does not jump when the wait ends.
-    <div className="flex h-6.5 items-center gap-2 text-compact text-app-text-secondary">
-      <Hourglass size={12} className="shrink-0" aria-hidden="true" />
+    <div className={ROW}>
+      <WaitIcon size={12} className="shrink-0" aria-hidden="true" />
       <span className="min-w-0 truncate" title={`${tr('chat.closeWaiting')} ${waits.map((w) => waitText(w, tr, locale)).join(', ')}`}>
         {tr('chat.closeWaiting')}{' '}
         {shown.map((w, i) => (
@@ -103,7 +129,7 @@ function HandoffButton({ topicId, handoff }: { topicId: string; handoff: CloseHa
       size="compact"
       icon={Archive}
       testId="close-chat-handoff"
-      className="max-w-[65%]"
+      className={`max-w-[65%] ${TOUCH}`}
       title={tr('chat.closeHandoff', { name: handoff.name })}
       onClick={() => requestArchive({ topicId, handoffTo: handoff })}
     >

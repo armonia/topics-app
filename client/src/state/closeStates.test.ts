@@ -10,6 +10,7 @@ import { closeStateApi } from '../lib/api';
 import { loadCloseStates, readCloseState, setCloseState } from './closeStates';
 
 const closable: CloseState = { phase: 'closable', waits: [], handoff: null };
+const undeclared: CloseState = { phase: 'undeclared', waits: [], handoff: null };
 const waiting: CloseState = { phase: 'waiting', waits: [{ key: 'card:c1', kind: 'card', label: 'Fix the login', taskId: 'c1' }], handoff: null };
 
 /** One macrotask, so a resolved GET reaches its `.then`. */
@@ -37,6 +38,8 @@ describe('the close verdicts', () => {
     setCloseState('t2', waiting);
     setCloseState('t1', waiting);
     expect(readCloseState('t1')).toEqual(waiting);
+    setCloseState('t1', undeclared);
+    expect(readCloseState('t1')).toEqual(undeclared);
     setCloseState('t1', null);
     expect(readCloseState('t1')).toBeUndefined();
     expect(readCloseState('t2')).toEqual(waiting);
