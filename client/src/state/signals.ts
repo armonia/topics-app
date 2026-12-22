@@ -35,6 +35,7 @@ import { attentionOf, useAttentionRows, useAttentionStore, useTerminalAttention,
 import { projectAttention, projectChildSubjects } from './attentionRollups';
 import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useAgentActionStore } from './agentActions';
+import { topicList } from '../lib/topicList';
 
 /** Phases that mean "Claude STOPPED and is waiting for YOU" — the subset of
  *  NOTABLE that warrants a blue "awaiting feedback" tab/row highlight.
@@ -702,7 +703,7 @@ export function projectWorkFrom(
   attention: AttentionRows,
 ): { active: string[]; pending: boolean } {
   const active: string[] = [];
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     if (t.projectPath === projectPath && (sig.live.has(t.id) || sig.hydrated.has(t.id))) active.push(t.id);
   }
   for (const ts of terminalSessions) {
@@ -784,7 +785,7 @@ export function useProjectWorkStart(projectPath: string | undefined): number | u
       if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return;
       if (oldest === undefined || at < oldest) oldest = at;
     };
-    for (const t of Object.values(topics)) {
+    for (const t of topicList(topics)) {
       if (t.projectPath === projectPath) consider(t.id);
     }
     for (const ts of terminalSessions) {
