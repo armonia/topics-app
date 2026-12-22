@@ -18,7 +18,7 @@ import type { AgentMessage } from "./agent-loop";
 import { detachedTurnEnd, runDetachedTurn } from "./detached-turn";
 import type { RoundUsage } from "./turn-journal";
 
-export interface ChatReply {
+interface HostedAnswer {
   text: string;
   usage: RoundUsage;
   turnEnd: TurnEndInfo;
@@ -28,7 +28,7 @@ export interface ChatReply {
 export async function runChatReply(
   ask: { history: AgentMessage[]; model: string; effort?: string; workspace: string; signal?: AbortSignal },
   onRound: (u: RoundUsage) => void,
-): Promise<ChatReply> {
+): Promise<HostedAnswer> {
   const usage: RoundUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
   const said = { streamed: "", final: "" };
   const r = await runDetachedTurn(
