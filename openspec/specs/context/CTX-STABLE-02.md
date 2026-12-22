@@ -3,8 +3,10 @@
 Per il motore nativo le regole utente, l'elenco skill, l'indice di memoria e i file di progetto
 SHALL viaggiare nel prompt di sistema, dentro il blocco che porta `cache_control`, e non nel
 messaggio utente. Il testo che cambia da una chat all'altra (la frase col worktree, piano,
-obiettivo, memoria del topic) SHALL restare nel messaggio. Gli slot inline restano deduplicati;
-quello condiviso parte intero a ogni turno, anche dopo la ripresa dal database.
+obiettivo, memoria del topic) SHALL restare nel messaggio. Il contesto condiviso nel prompt di
+sistema SHALL restare quello con cui la conversazione è partita: un documento cambiato o tolto
+viaggia nel messaggio, col dedup per slot. La copia si rifissa solo quando il dedup riparte
+(sessione ricostruita dal database, compattazione, riavvio).
 
 #### Scenario: Due chat sullo stesso progetto
 
@@ -12,6 +14,13 @@ quello condiviso parte intero a ogni turno, anche dopo la ripresa dal database.
 - **WHEN** ognuna manda il primo messaggio
 - **THEN** il prompt di sistema è identico byte per byte ed è marcato per la cache
 - **AND** nessuno dei documenti condivisi compare nei messaggi
+
+#### Scenario: Un documento cambia a chat aperta
+
+- **GIVEN** una chat nativa che ha già mandato il primo messaggio
+- **WHEN** l'indice di memoria cambia e parte il turno successivo
+- **THEN** il prompt di sistema è identico byte per byte al precedente
+- **AND** il nuovo indice viaggia nel messaggio, una volta sola
 
 #### Scenario: Ripresa dopo un riavvio
 
