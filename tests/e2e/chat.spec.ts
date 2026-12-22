@@ -6,6 +6,7 @@ import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -864,6 +865,7 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
       const panel = page.getByTestId("session-profile-panel");
       await expect(panel).toBeVisible({ timeout: 5_000 });
 
+      await unfoldProfile(page);
       await expect(panel.getByTestId("session-profile-section-effort"), "il pannello mostra i tier di effort").toBeVisible();
 
       // L'autonomia NON sta più qui dentro: da quando decide davvero

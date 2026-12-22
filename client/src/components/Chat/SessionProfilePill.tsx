@@ -201,13 +201,16 @@ export function SessionProfilePill({
     // height and the profile sections fold into one summary row.
     const rect = buttonRef.current?.getBoundingClientRect();
     setRoomy(!rect || Math.max(rect.top, window.innerHeight - rect.bottom) >= ROOMY_PX);
-    setProfileOpen(null);
+    // A door that names a section (`/effort`, `/fast`) opens it unfolded: its
+    // control has to be there to take the focus.
+    setProfileOpen(focusSectionRef.current ? true : null);
     if (modelListReady()) { setOpen(true); return; }
     setLoadState('loading');
     loadModelList().then(() => { setLoadState('idle'); setOpen(true); }, onLoadError);
   };
   const toggle = () => {
     if (open) { close(); return; }
+    focusSectionRef.current = null;
     setInitialLevel(null);
     show();
   };
@@ -221,7 +224,11 @@ export function SessionProfilePill({
       if (mode === 'toggle' && openNowRef.current) { setOpen(false); return; }
       focusSectionRef.current = section && section !== 'model' ? section : null;
       setInitialLevel(null);
-      if (openNowRef.current) { focusSectionSoon(focusSectionRef); return; }
+      if (openNowRef.current) {
+        if (focusSectionRef.current) setProfileOpen(true);
+        focusSectionSoon(focusSectionRef);
+        return;
+      }
       showRef.current();
     };
     return () => { openRef.current = null; };
@@ -230,6 +237,7 @@ export function SessionProfilePill({
   useEffect(() => {
     openOnLevel.current = (target, returnFocus) => {
       returnFocusRef.current = returnFocus;
+      focusSectionRef.current = null;
       // The pill holds the focus as the panel opens, so the last Escape gives
       // it back here (the menu returns it to what held it on opening).
       buttonRef.current?.focus({ preventScroll: true });

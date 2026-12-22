@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 hermetic(test);
 
@@ -74,6 +75,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     for (const older of await popover.getByTestId("model-section-older").all()) await older.click();
     await assertNoEffortInList();
     // One effort control, in its own section.
+    await unfoldProfile(page);
     const effort = popover.getByTestId("session-profile-section-effort");
     await expect(effort).toBeVisible();
     for (const tier of ["low", "medium", "high", "xhigh", "max"]) {
@@ -93,6 +95,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
 
     // `low` is a non-default tier in this environment unless the provider
     // defaults to low; then pick `max` instead, so the click is an override.
+    await unfoldProfile(page);
     const low = panel.getByTestId("session-profile-effort-low");
     const target = (await low.getAttribute("data-default")) === "true" ? "max" : "low";
     const button = panel.getByTestId(`session-profile-effort-${target}`);
@@ -125,6 +128,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
 
     await pill.click();
     const panel = page.getByTestId("session-profile-panel");
+    await unfoldProfile(page);
     const low = panel.getByTestId("session-profile-effort-low");
     const target = (await low.getAttribute("data-default")) === "true" ? "max" : "low";
     await panel.getByTestId(`session-profile-effort-${target}`).click();
@@ -135,6 +139,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
 
     // A click on the default tier goes back to following the default (effort null).
     await pill.click();
+    await unfoldProfile(page);
     await panel.locator('[data-testid^="session-profile-effort-"][data-default="true"]').click();
     await page.keyboard.press("Escape");
     await expect(badge).toHaveCount(0, { timeout: 5_000 });
@@ -164,6 +169,7 @@ test.describe.serial("Effort, una sola superficie nel profilo di sessione", () =
     for (const tier of ["low", "medium"]) {
       await pill.click();
       const panel = page.getByTestId("session-profile-panel");
+      await unfoldProfile(page);
       const button = panel.getByTestId(`session-profile-effort-${tier}`);
       if ((await button.getAttribute("data-default")) === "true") { await page.keyboard.press("Escape"); continue; }
       await button.click();

@@ -7,6 +7,7 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 hermetic(test);
 
@@ -79,6 +80,7 @@ test.describe("composer controls bar", () => {
     await expect(pill).toBeVisible();
     await expect(pill.getByTestId("session-profile-pill-effort")).toHaveCount(0);
     await pill.click();
+    await unfoldProfile(page);
     const effort = page.getByTestId("session-profile-panel").getByTestId("session-profile-section-effort");
     await expect(effort).toBeVisible();
     await expect(effort.locator('[aria-pressed="true"]')).toHaveCount(0);

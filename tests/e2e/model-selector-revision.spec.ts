@@ -18,6 +18,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { hermetic } from "./fixtures/hermetic";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { JCODE_IDS, KEYS, NO_KEYS, claudeCode, engine, mockSnapshot, row, snapshotOf } from "./fixtures/model-panels-fleet";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 hermetic(test);
 // On WebKit a page the service worker controls (from its second load on) sends
@@ -277,6 +278,7 @@ test.describe("desktop 1440 × 900, with keys", () => {
 
   test("the panel's text: the band says who goes direct, no «≈», nothing under 10 px (AC-12, AC-32, AC-36)", async ({ page, request }) => {
     await openSelector(page, request, KEYS);
+    await unfoldProfile(page);
     await expect(page.getByTestId("model-selector-routing-line")).toContainText("Gli altri vanno diretti");
     for (const older of await panel(page).getByTestId("model-section-older").all()) await older.click();
     expect(await panel(page).innerText()).not.toContain("≈");

@@ -15,6 +15,7 @@ import { mkdirSync } from "node:fs";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
 
 hermetic(test);
@@ -83,8 +84,7 @@ async function openPanel(page: Page) {
   const panel = page.getByTestId("session-profile-panel");
   await panel.waitFor({ state: "visible", timeout: 10_000 });
   // With little room the profile sections fold under one row: open it.
-  const more = panel.getByTestId("session-profile-more");
-  if ((await more.count()) > 0 && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  await unfoldProfile(page);
   return panel;
 }
 

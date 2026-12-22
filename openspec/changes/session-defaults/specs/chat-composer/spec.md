@@ -23,6 +23,16 @@ Un clic sulla pillola, `/model`, `/effort` e ⌘⇧M SHALL aprire lo stesso pann
 - **WHEN** la persona apre il pannello
 - **THEN** la sola spunta è sulla riga di Opus 5.5, non su «Automatico»
 
+#### Scenario: poco spazio, le sezioni del profilo si ripiegano
+- **GIVEN** una pillola a metà schermo, con meno di 560 px sul lato più ampio
+- **WHEN** la persona apre il pannello con un clic
+- **THEN** i modelli tengono l'altezza e le altre sezioni stanno sotto una riga sola, che si apre sul posto
+
+#### Scenario: un comando che nomina una sezione la trova aperta
+- **GIVEN** la stessa pillola con poco spazio
+- **WHEN** la persona scrive `/effort` o `/fast`
+- **THEN** il pannello si apre con le sezioni del profilo già aperte e il focus sul controllo nominato
+
 ### Requirement: SPROF-03 - La ricerca dei modelli parte dall'inizio di una parola
 
 Una parola cercata nel selettore dei modelli SHALL trovare una riga solo se comincia una parola del suo testo (nome, id, azienda, motore): una lettera in mezzo a una parola non basta.

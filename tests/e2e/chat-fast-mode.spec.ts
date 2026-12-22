@@ -3,6 +3,7 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -86,6 +87,7 @@ async function openFastSwitch(page: Page) {
   if ((await pill.getAttribute("aria-expanded")) !== "true") await pill.click();
   const panel = page.getByTestId("session-profile-panel");
   await panel.waitFor({ state: "visible", timeout: 10_000 });
+  await unfoldProfile(page);
   return panel.getByTestId("session-profile-fast");
 }
 

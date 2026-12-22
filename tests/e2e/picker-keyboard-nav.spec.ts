@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot } from "../../shared/types";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
@@ -197,6 +198,7 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     // The effort badge left the composer row (card 2e4d42e3): the default tier
     // is read in the profile panel, on the button marked data-default and pressed.
     await page.getByTestId("session-profile-pill").click();
+    await unfoldProfile(page);
     const def = page.getByTestId("session-profile-panel").getByTestId(`session-profile-effort-${expectedDefault}`);
     await expect(def).toHaveAttribute("data-default", "true", { timeout: 5_000 });
     await expect(def).toHaveAttribute("aria-pressed", "true");
