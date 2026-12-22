@@ -3040,7 +3040,8 @@ di zero.
 #### Scenario: la gerarchia si legge ancora
 - **GIVEN** una chat dentro la card di un progetto aperto e una chat di primo livello
 - **WHEN** si confrontano le due righe
-- **THEN** partono alla stessa x, la prima sta dentro la card del progetto, e
+- **THEN** i nomi partono alla stessa x, la prima sta dentro la card del progetto
+  (col riquadro 4 px piu' in dentro da 768 px in su), e
   `SIDEBAR_INDENT_STEP` per i livelli piu' fondi SHALL restare maggiore di zero
 
 ### Requirement: LAYOUT-31 — Chiudere una vista di progetto la chiude anche dopo un ricaricamento

@@ -210,13 +210,19 @@ test.describe("sidebar: the air left of a label", () => {
     ).toBeGreaterThan(0);
 
     const step = (nested?.rowInset ?? NaN) - Math.min(...flat.map((l) => l.rowInset));
+    const nameStep = (nested?.gutter ?? NaN) - Math.min(...flat.map((l) => l.gutter));
 
     // Card 76c69af7: the first level of an open project is read from its CARD,
     // not from an indent: its chats start on the project name's column, with no
-    // empty gutter. Deeper levels still pay SIDEBAR_INDENT_STEP each.
+    // empty gutter. On the desktop its box sits 4px inside that card, and the
+    // name does not move. Deeper levels still pay SIDEBAR_INDENT_STEP each.
     expect(
-      Math.abs(step),
-      `the chat in the project's card is stepped ${step}px from a top-level chat row. ` + situation,
+      Math.abs(nameStep),
+      `the name of the chat in the project's card is stepped ${nameStep}px from a top-level chat's. ` + situation,
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(step - 4),
+      `the box of the chat in the project's card is ${step}px in, not 4. ` + situation,
     ).toBeLessThanOrEqual(1);
     await expect(
       page.locator('[data-project-island] [data-row-name="chat"]').filter({ hasText: NESTED_CHAT_NAME }),
