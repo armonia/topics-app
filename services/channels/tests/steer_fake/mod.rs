@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 use jarvis_channels::channel::{Channel, Inbound, SendResult};
 use jarvis_channels::outbox::Outbox;
-use jarvis_channels::rules::Rules;
+use jarvis_channels::rules::{Group, Rules};
 use jarvis_channels::store::{self, Db};
 use jarvis_channels::turn::{Meta, Submit, TurnConfig, TurnQueue};
 use serde_json::{Value, json};
@@ -309,8 +309,8 @@ pub fn env_at(name: &str, url: &str, took: Arc<Mutex<Took>>) -> Env {
     let shown = Arc::new(Mutex::new(Vec::new()));
     let channels: HashMap<String, Arc<dyn Channel>> = HashMap::from([("whatsapp".to_string(), Arc::new(Edits(Arc::clone(&shown))) as Arc<dyn Channel>)]);
     let outbox = Arc::new(Outbox::new(db.clone(), channels, None));
-    let rules = Rules { owners: vec!["whatsapp:7".into()], ..Default::default() };
-    let queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), TurnConfig { cmd: vec![], max_seconds: 60 }, rules);
+    let rules = Rules { owners: vec!["whatsapp:7".into(), "discord:7".into()], groups: vec![Group { channel: "discord".into(), chat: "*".into(), active: true, ..Default::default() }], ..Default::default() };
+    let queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), TurnConfig { cmd: vec![], max_seconds: 300 }, rules);
     Env { db, outbox, queue, took, shown, dir }
 }
 
