@@ -170,7 +170,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const footer = bubble.locator('[data-testid="message-meta-footer"]');
     await expect(footer).toBeVisible();
     await expect(footer).toContainText("3,9s");
-    await expect(footer).toContainText("786 token");
+    await expect(footer).toContainText("432 token letti");
+    await expect(footer).toContainText("354 token prodotti");
     await expect(footer).toContainText("0,02 $");
 
     // Old ToolCallBadge cards are NOT rendered for legacy tool calls (the
