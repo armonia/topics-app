@@ -13,7 +13,7 @@ import { EFFORT_TIERS } from "../../shared/effort";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
-import { PERMISSION_POLICY_VALUES, isPermissionPolicy, legacyAutonomyForPolicy } from "../lib/permission-policy";
+import { PERMISSION_POLICY_VALUES, effectivePolicyForTopic, isPermissionPolicy, legacyAutonomyForPolicy, policyLooseness } from "../lib/permission-policy";
 import { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 
@@ -162,6 +162,10 @@ export function createTopicUpdateRoutes(
         // as effort below): track changes so we can force an idle respawn.
         let spawnConfigChanged = false;
         const configBefore = { autonomy: topic.autonomyLevel, model: topic.model }; // see `owedChangesOf`
+        // The policy in force BEFORE this request (null = the current project / global default).
+        // Loosening is judged on the effective policy before and after, never on the raw fields:
+        // a topic that follows the default can be widened by a default or a leftover level too.
+        const policyBefore = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
         if (body.autonomyLevel !== undefined) {
           const valid: Topic['autonomyLevel'][] = ['ask', 'auto-apply', 'yolo'];
           // Un livello sconosciuto è un ERRORE del chiamante, non un `ask`.
@@ -176,21 +180,20 @@ export function createTopicUpdateRoutes(
             return json({ error: `autonomyLevel must be one of ${valid.join(', ')}`, code: 'invalid_autonomy_level' }, 400);
           }
           const next = body.autonomyLevel as Topic['autonomyLevel'];
-          // Moving a chat toward less control (ask < auto-apply < yolo) is the person's: an agent that
-          // could PATCH its own topic would otherwise free itself (card 3d385474). Tightening stays open.
-          const autonomyRank = (level: Topic['autonomyLevel'] | undefined) => valid.indexOf(level ?? 'auto-apply');
-          if (autonomyRank(next) > autonomyRank(topic.autonomyLevel) && !(await isVerifiedPerson(req, db))) {
-            return json(personOnlyBody('loosening the autonomy of a chat'), 403);
-          }
+          // Loosening is checked once, below, on the effective policy before and after.
           // L'autonomia decide `--permission-mode`, quindi è un flag di SPAWN
           // come provider e modello: senza il respawn la scelta non avrebbe
           // effetto finché la chat non riparte da sola — cioè sembrerebbe
           // un'impostazione che non fa niente.
           if (next !== topic.autonomyLevel) spawnConfigChanged = true;
-          // The explicit level wins over the default, but only when it CHANGES:
-          // a client echoing the current level back must not pin a topic that
-          // follows the project default.
-          if (next !== topic.autonomyLevel) topic.permissionPolicy = next ?? null;
+          // The explicit level wins over the default, but only when it differs from the
+          // level the EFFECTIVE policy already maps to: a client echoing it back must not
+          // pin a topic that follows the default, while a plan approval under an «ask»
+          // default (stored level already auto-apply) must still leave the plan.
+          if (next !== legacyAutonomyForPolicy(policyBefore)) {
+            topic.permissionPolicy = next ?? null;
+            spawnConfigChanged = true;
+          }
           topic.autonomyLevel = next;
         }
         // «Approva per me» and the other policies: null puts the topic back on the
@@ -201,18 +204,21 @@ export function createTopicUpdateRoutes(
             return json({ error: `permissionPolicy must be null or one of ${PERMISSION_POLICY_VALUES.join(', ')}`, code: 'invalid_permission_policy' }, 400);
           }
           const prev = topic.permissionPolicy ?? null;
-          // ask < review < auto-apply < yolo in how much control stays with the person
-          const control = ['ask', 'review', 'auto-apply', 'yolo'];
-          const looser = control.indexOf(next ?? 'review') > control.indexOf(prev ?? 'review');
-          if (looser && !(await isVerifiedPerson(req, db))) {
-            return json(personOnlyBody('loosening the permissions of a chat'), 403);
-          }
           if (next !== prev) {
             spawnConfigChanged = true;
             topic.permissionPolicy = next;
             // Keep the legacy level in step for the readers that predate the policy.
             if (next) topic.autonomyLevel = legacyAutonomyForPolicy(next);
           }
+        }
+        // One signature check for every way of widening: the policy in force after the
+        // request must not be looser than before unless a verified person sent it.
+        if (body.autonomyLevel !== undefined || body.permissionPolicy !== undefined) {
+          const policyAfter = effectivePolicyForTopic(db as never, { permission_policy: topic.permissionPolicy, project_path: topic.projectPath });
+          if (policyLooseness(policyAfter) > policyLooseness(policyBefore)) {
+            if (!(await isVerifiedPerson(req, db))) return json(personOnlyBody('loosening the permissions of a chat'), 403);
+          }
+          if (policyAfter !== policyBefore) spawnConfigChanged = true;
         }
         if (body.provider !== undefined) {
           const prev = topic.provider ?? null;

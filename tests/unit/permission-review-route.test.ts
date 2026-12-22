@@ -21,6 +21,9 @@ beforeAll(() => {
   insertCard(t.db, { id: "card-1", projectId: "proj", topicId: "card-topic" });
   insertTopic(t.db, { id: "yolo-topic", sessionKey: "sk-card-yolo", projectPath: "/work/proj" });
   insertCard(t.db, { id: "card-2", projectId: "proj", topicId: "yolo-topic" });
+  insertProject(t.db, { id: "proj-aa", path: "/work/aa", policy: "auto-apply" });
+  insertTopic(t.db, { id: "legacy-topic", sessionKey: "sk-legacy-yolo", projectPath: "/work/aa" });
+  insertTopic(t.db, { id: "free-topic", sessionKey: "sk-free-yolo", projectPath: "/work/aa", policy: "yolo" });
   insertTopic(t.db, { id: "ask-topic", sessionKey: "sk-ask", projectPath: "/work/proj", policy: "ask" });
 });
 afterAll(() => t.close());
@@ -129,5 +132,17 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
     reviewerSays = "FLAG\ndeploy";
     const refused = await ask("sk-card-yolo", "Bash", { command: "echo deploy" }, "tu-y-flag");
     expect(refused.cancelled).toBe(true);
+  });
+
+  test("a topic that follows an auto-apply default is not freed by a leftover yolo level", async () => {
+    const before = modelCalls;
+    const out = await ask("sk-legacy-yolo", "Bash", { command: "echo hi" }, "tu-legacy");
+    expect(out.decision).toBeUndefined();
+    expect(modelCalls).toBe(before);
+    cancelPermission("sk-legacy-yolo", "tu-legacy");
+  });
+
+  test("a topic whose effective policy is yolo is allowed without a question", async () => {
+    expect(await ask("sk-free-yolo", "Bash", { command: "echo hi" }, "tu-free")).toEqual({ decision: "allow" });
   });
 });
