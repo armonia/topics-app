@@ -337,6 +337,11 @@ function parsePatch(body: Record<string, unknown>): {
       errors.push({ field: key, message: "not a valid value for this field" });
       return;
     }
+    // SQLite folds a lone surrogate with the next character: the text read back would not be the one the guards judged.
+    if (/\p{Surrogate}/u.test(val)) {
+      errors.push({ field: key, message: "not valid Unicode text" });
+      return;
+    }
     if (allow && !allow.has(val)) {
       errors.push({
         field: key,
