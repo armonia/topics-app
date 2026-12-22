@@ -5,8 +5,10 @@ SHALL viaggiare nel prompt di sistema, dentro il blocco che porta `cache_control
 messaggio utente. Il testo che cambia da una chat all'altra (la frase col worktree, piano,
 obiettivo, memoria del topic) SHALL restare nel messaggio. Il contesto condiviso nel prompt di
 sistema SHALL restare quello con cui la conversazione è partita: un documento cambiato o tolto
-viaggia nel messaggio, col dedup per slot. La copia si rifissa solo quando il dedup riparte
-(sessione ricostruita dal database, compattazione, riavvio).
+viaggia nel messaggio, col dedup per slot. La copia si rifissa solo quando la cronologia viene
+ricostruita (sessione ricostruita dal database, riavvio): una compattazione la tiene, e dopo di
+essa un documento già corretto in un messaggio viaggia di nuovo nella versione attuale. Un turno
+di ripresa senza contesto (lean) non la tocca e non dichiara ritirato nulla.
 
 #### Scenario: Due chat sullo stesso progetto
 
@@ -33,3 +35,16 @@ viaggia nel messaggio, col dedup per slot. La copia si rifissa solo quando il de
 - **GIVEN** una sessione viva che ha già il contesto condiviso
 - **WHEN** arriva un invio che non lo porta, come `/compact`
 - **THEN** il prefisso resta quello del turno precedente
+
+#### Scenario: Compattazione e poi ripresa di una card
+
+- **GIVEN** una chat nativa che ha compattato la cronologia
+- **WHEN** parte un turno di ripresa senza contesto
+- **THEN** il prompt di sistema è identico byte per byte a quello di prima
+- **AND** nessun documento è dichiarato ritirato
+
+#### Scenario: Un documento cambia due volte attorno a una compattazione
+
+- **GIVEN** un documento corretto in un messaggio (B) e cambiato ancora (C) mentre il turno compatta
+- **WHEN** parte il turno successivo
+- **THEN** il messaggio porta C e il prompt di sistema resta quello di partenza

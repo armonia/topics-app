@@ -24,8 +24,36 @@ interface SessionState {
   scope: string;
   /** `slot → hash` di ciò che la CLI possiede. */
   sent: Map<string, string>;
-  /** Native only: the shared context this conversation put in its system prompt. */
-  pinned?: string;
+  /** Native only: see `PinnedContext`. */
+  pin?: PinnedContext;
+}
+
+/**
+ * The shared context a native conversation put in its system prompt. It lives as
+ * long as the history does: a compaction keeps it (same session id and epoch),
+ * so the system prompt stays the same and no later turn can find it gone.
+ */
+interface PinnedContext {
+  text: string;
+  /** `slot → hash` of the documents inside `text`. */
+  hashes: ReadonlyMap<string, string>;
+  /**
+   * Shared slots that have differed from `text` since: the history may still
+   * hold that correction, so after a compaction the current one is sent again.
+   */
+  overridden: ReadonlySet<string>;
+}
+
+/** The slots whose documents go in the system prompt on the native runtime. */
+export const SHARED_SLOTS: ReadonlySet<string> = new Set(["user-rules", "skills", "user-memory", "project-files"]);
+
+/** A scope without its compaction count. */
+function historyOf(scope: string): string {
+  return scope.replace(/#\d+(?=@|$)/, "#");
+}
+
+function pinFor(state: SessionState | undefined, scope: string): PinnedContext | undefined {
+  return state && historyOf(state.scope) === historyOf(scope) ? state.pin : undefined;
 }
 
 const states = new Map<string, SessionState>();
@@ -68,14 +96,19 @@ export function inlineScope(
  */
 export function getInlineSentState(sessionKey: string, scope: string): ReadonlyMap<string, string> {
   const existing = states.get(sessionKey);
-  if (!existing || existing.scope !== scope) return new Map();
-  return existing.sent;
+  if (existing?.scope === scope) return existing.sent;
+  // After a compaction only the system prompt is certain: its documents are
+  // known, the corrected ones are not (an empty hash matches nothing).
+  const pin = pinFor(existing, scope);
+  if (!pin) return new Map();
+  const known = new Map(pin.hashes);
+  for (const slot of pin.overridden) known.set(slot, "");
+  return known;
 }
 
 /** The system-prompt copy of the shared context for this scope, or undefined when the conversation is new. */
 export function getPinnedContext(sessionKey: string, scope: string): string | undefined {
-  const existing = states.get(sessionKey);
-  return existing?.scope === scope ? existing.pinned : undefined;
+  return pinFor(states.get(sessionKey), scope)?.text;
 }
 
 /**
@@ -98,10 +131,19 @@ export function markInlineSent(
 ): () => void {
   const previous = states.get(sessionKey);
   const snapshot: SessionState | undefined = previous
-    ? { scope: previous.scope, sent: new Map(previous.sent), pinned: previous.pinned }
+    ? { scope: previous.scope, sent: new Map(previous.sent), pin: previous.pin }
     : undefined;
 
-  states.set(sessionKey, { scope, sent: new Map(slots.map((s) => [s.slot, s.hash])), pinned });
+  const sent = new Map(slots.map((s) => [s.slot, s.hash]));
+  const held = pinFor(previous, scope);
+  let pin: PinnedContext | undefined;
+  if (held && held.text === pinned) {
+    const changed = [...SHARED_SLOTS].filter((id) => sent.get(id) !== held.hashes.get(id));
+    pin = { ...held, overridden: new Set([...held.overridden, ...changed]) };
+  } else if (pinned !== undefined) {
+    pin = { text: pinned, hashes: new Map([...sent].filter(([id]) => SHARED_SLOTS.has(id))), overridden: new Set() };
+  }
+  states.set(sessionKey, { scope, sent, pin });
 
   if (states.size > MAX_TRACKED_SESSIONS) {
     for (const oldest of states.keys()) {

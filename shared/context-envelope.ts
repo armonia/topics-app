@@ -328,6 +328,9 @@ export interface ContextEnvelope {
    */
   userMessage: { content: string; messageId?: string };
 
+  /** Assembled lean (a resume): the documents a full turn carries were left out on purpose. */
+  lean?: boolean;
+
   diagnostics: ContextDiagnostics;
 }
 
