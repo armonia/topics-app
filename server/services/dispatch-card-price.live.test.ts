@@ -64,6 +64,29 @@ describe("reservedMemGB with live weights", () => {
     expect(p.reservationPerCard([["a", AT], ["b", AT]], NOW).map(([, gb]) => gb)).toEqual([0.7, 0.7]);
   });
 
+  it("a board weight that is NaN, 0, negative or throws is no measure: the burst falls back to the 4 GB floor", () => {
+    const lv = { a: { nowGB: 0.5, peakGB: 0.6 } };
+    const bad: (() => number | null)[] = [() => Number.NaN, () => 0, () => -1, () => null, () => { throw new Error("no board"); }];
+    for (const measured of bad) {
+      const p = prices({ live: lv, burst: { a: null }, peaks: [0.2, 0.5, 0.7], extra: { measured } });
+      expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(4, 6);
+    }
+  });
+
+  it("an unknown card (taskOf throws) with an unmeasured burst keeps the standard price", () => {
+    const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: null }, extra: { taskOf: () => { throw new Error("gone"); } } });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeGreaterThanOrEqual(4);
+  });
+
+  it("a standard card with an 11 GB check in flight on a board measured at 0.7 reserves 11", () => {
+    const p = prices({
+      live: { a: { nowGB: 0.5, peakGB: 0.6 } },
+      burst: { a: null },
+      extra: { measured: () => 0.7, ownPeakGB: () => 11 },
+    });
+    expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(11, 6);
+  });
+
   it("a heavy card keeps the full price whatever the board measured: an 11 GB shard stays held", () => {
     const tasks: Record<string, CardPriceTask> = { a: { projectId: "repo", dispatchWeight: "heavy" } };
     const p = createCardPrices({
