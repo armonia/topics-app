@@ -8,8 +8,10 @@
 //! Only a request that never left (connection refused) or a 502/503 from a
 //! server not yet ready is sent again: a restart can land while the server
 //! runs the tool, and a blind retry would run a send or a post twice. Any
-//! other failure answers "outcome unknown" and the model decides. A Stop ends
-//! the wait.
+//! other failure answers "outcome unknown" and the model decides. The one
+//! exception is `ask_user_question`: the same question asked twice is one panel,
+//! and the answer is kept on the row, so a server that dies holding it is asked
+//! again. A Stop ends the wait.
 //!
 //! The Topics tools (`TOOL_HANDLERS`) take the same road: the host sends a
 //! name listed in `spec.topicsTools` (and only with `spec.topics` set, as
@@ -174,59 +176,76 @@ pub async fn load_skill(spec: &Value, input: &Value, abort: watch::Receiver<Opti
     post(spec, "/api/skills/load", "skill load", "skill", body, abort).await
 }
 
-/// A tool call to the server at `path`, retried only while it provably never left.
+/// An attempt that lasted this long was held by a live server: its loss starts a new outage.
+const HELD_FOR: Duration = Duration::from_secs(5);
+
+/// A tool call to the server at `path`, retried while it provably never left, or while it is a question for the person.
 async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut abort: watch::Receiver<Option<String>>) -> McpOut {
     let base = spec["server"]["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
     let url = format!("{base}{path}");
     let Some(http) = client() else { return err(format!("{what} failed: no HTTP client")) };
-    let token = spec["server"]["topicsHome"].as_str().and_then(daemon_token);
-    let deadline = Instant::now() + max_wait();
+    // Only the question is safe to send twice: nothing runs but the wait for the person.
+    let repeatable = path == "/api/topics-tools/call" && name == CHILD_FORBIDDEN;
+    // The budget is for the outage, not for the call: a question can wait for hours before a restart.
+    let mut down_since: Option<Instant> = None;
     let mut wait: u64 = 250;
     loop {
         if abort.borrow().is_some() {
             return err(format!("{what} not sent: the turn was stopped"));
         }
         let mut req = http.post(&url).header("content-type", "application/json").body(body.to_string());
-        if let Some(t) = &token {
+        // Read at every attempt: a restarted server may have written a new one.
+        if let Some(t) = spec["server"]["topicsHome"].as_str().and_then(daemon_token) {
             req = req.header("X-Daemon-Token", t);
         }
-        let not_ready: String = tokio::select! {
+        let started = Instant::now();
+        // Headers and body in one future: a held answer sends its headers long before its result, and a Stop must still end it.
+        let exchange = async {
+            let res = req.send().await?;
+            let status = res.status();
+            Ok::<_, reqwest::Error>((status, res.bytes().await))
+        };
+        let sent = tokio::select! {
             _ = abort.changed() => {
                 return err(format!("{what} interrupted: the turn was stopped; it may or may not have run"));
             }
-            sent = req.send() => match sent {
-                Ok(res) => {
-                    let status = res.status();
-                    if status.as_u16() == 502 || status.as_u16() == 503 {
-                        format!("server unavailable ({})", status.as_u16())
-                    } else {
-                        let parsed: Option<Value> = res.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok());
-                        let Some(v) = parsed.as_ref().filter(|v| status.is_success() && v["result"].is_object()) else {
-                            let msg = parsed.as_ref().and_then(|v| v["error"].as_str()).map(str::to_string);
-                            return err(msg.unwrap_or_else(|| format!("{what} failed ({})", status.as_u16())));
-                        };
-                        let result = &v["result"];
-                        let content = match &result["content"] {
-                            Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        return McpOut {
-                            content,
-                            is_error: result["isError"].as_bool().unwrap_or(false),
-                            specs: v["specs"].is_array().then(|| v["specs"].clone()),
-                            images: images_of(result, name),
-                        };
-                    }
+            sent = exchange => sent,
+        };
+        let not_ready: String = match sent {
+            Ok((status, _)) if status.as_u16() == 502 || status.as_u16() == 503 => {
+                format!("server unavailable ({})", status.as_u16())
+            }
+            // The server went away while it held the question.
+            Ok((status, Err(e))) if repeatable && status.is_success() => e.to_string(),
+            Ok((status, bytes)) => {
+                let parsed: Option<Value> = bytes.ok().and_then(|b| serde_json::from_slice(&b).ok());
+                let Some(v) = parsed.as_ref().filter(|v| status.is_success() && v["result"].is_object()) else {
+                    let msg = parsed.as_ref().and_then(|v| v["error"].as_str()).map(str::to_string);
+                    return err(msg.unwrap_or_else(|| format!("{what} failed ({})", status.as_u16())));
+                };
+                let result = &v["result"];
+                let content = match &result["content"] {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                return McpOut {
+                    content,
+                    is_error: result["isError"].as_bool().unwrap_or(false),
+                    specs: v["specs"].is_array().then(|| v["specs"].clone()),
+                    images: images_of(result, name),
+                };
+            }
+            Err(e) => {
+                if !repeatable && !never_left(&e) {
+                    return err(format!("{what} outcome unknown, not retried (the server may have run it): {e}"));
                 }
-                Err(e) => {
-                    if !never_left(&e) {
-                        return err(format!("{what} outcome unknown, not retried (the server may have run it): {e}"));
-                    }
-                    e.to_string()
-                }
+                e.to_string()
             }
         };
-        if Instant::now() > deadline {
+        if started.elapsed() > HELD_FOR {
+            (down_since, wait) = (None, 250);
+        }
+        if down_since.get_or_insert_with(Instant::now).elapsed() > max_wait() {
             return err(format!("server unreachable for {what}: {not_ready}"));
         }
         if !pause(wait, &mut abort).await {
