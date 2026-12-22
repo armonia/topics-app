@@ -2,7 +2,7 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.155 — 2026-12-22
+## 2.5.156 — 2026-12-22
 
 ### Sotto il cofano
 - topics/prompt-buffalo (card 162b9a37) (#5045)
@@ -34,7 +34,6 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Visual proof of the image renderer at four widths
 - Signing-key alarm: a mute server no longer silences it, "Not now" holds
 - The signing key asks for the person only after a gesture
-- **release** · changelog 2.5.155 with #5102
 - Closing the key registration ends it, wherever it had got to
 
 ## 2.5.153 — 2026-12-21
