@@ -1627,6 +1627,8 @@ describe("turn host pool protocol, delegation counter", () => {
  *
  * @covers CCLI-04
  */
+const ASK_INPUT = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
+
 describe("turn host pool protocol, Topics tools", () => {
   const TOKEN = "d".repeat(64);
   const saved = { TOPICS_HOME: process.env.TOPICS_HOME, PORT: process.env.PORT, NO_TLS: process.env.NO_TLS };
@@ -1676,6 +1678,7 @@ describe("turn host pool protocol, Topics tools", () => {
       "tt-profile": [{ tools: [waitFor("p1")] }, { text: "not mine" }],
       "tt-shot": [{ tools: [{ name: "browser_screenshot", input: { inline: true } }] }, { text: "looked" }],
       "tt-stop": [{ tools: [waitFor("hold", 60_000)] }, { text: "never" }],
+      "tt-ask": [{ tools: [{ name: "ask_user_question", input: ASK_INPUT }] }, { text: "asked" }],
     });
   });
   afterAll(async () => {
@@ -1731,6 +1734,19 @@ describe("turn host pool protocol, Topics tools", () => {
     const content = lastResults(fake, "tt-shot")[0]!.content as Array<{ type: string; source?: { media_type: string } }>;
     expect(content.map((b) => b.type)).toEqual(["text", "image"]);
     expect(["image/png", "image/jpeg"]).toContain(content[1]!.source!.media_type);
+  }, 40_000);
+
+  test("ask_user_question announces its form before the call runs, with the model's input, so the panel is on screen while the call waits", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${topicsSpec("tt-ask")}`);
+    // The call itself waits for the person, so the form has to be announced while it waits.
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"ask"')));
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    const names = ev.map((e) => e.e);
+    expect(ev.find((e) => e.e === "ask")).toMatchObject({ name: "ask_user_question", input: ASK_INPUT });
+    expect(names.indexOf("ask")).toBeGreaterThan(names.indexOf("tool_exec"));
+    expect(names).toContain("aborted");
   }, 40_000);
 
   test("a Stop while the tool waits ends the turn aborted at once and closes the request the tool held open", async () => {
