@@ -15,6 +15,7 @@
  */
 import type { TerminalSessionInfo, Topic } from '../types';
 import { MAIN_AGENT, agentName, agentOfPath, isAgentPath } from '../../../shared/agent-home';
+import { topicList, topicsBySessionKey } from './topicList';
 
 // The criterion lives in `shared/agent-home.ts` (the server reads it too, for the
 // card's origin); re-exported so the client keeps importing it from here.
@@ -131,7 +132,7 @@ export function groupAgentSessions(
   pending: ReadonlySet<string> = new Set(),
 ): AgentGroup[] {
   const agentIds = agentTopicIds(topics);
-  const own = Object.values(topics).filter((t) => !t.archived && agentIds.has(t.id));
+  const own = topicList(topics).filter((t) => !t.archived && agentIds.has(t.id));
   const byKey = new Map(own.map((t) => [t.sessionKey, t]));
   const node = (t: Topic): AgentSession => ({
     topic: t,
@@ -172,8 +173,7 @@ export function groupAgentSessions(
   // terminal that did (its key is its id); a chat no longer listed leaves them
   // at the top of the parent's agent, so they stay reachable.
   const agentTerms = agentTerminalIds(topics, terminals);
-  const allByKey = new Map<string, Topic>();
-  for (const t of Object.values(topics)) if (t.sessionKey) allByKey.set(t.sessionKey, t);
+  const allByKey = topicsBySessionKey(topics);
   const termNodes = new Map<string, AgentTerminal>();
   for (const t of terminals) {
     if (!agentTerms.has(t.id)) continue;
