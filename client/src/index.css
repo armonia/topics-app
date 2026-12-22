@@ -2337,6 +2337,32 @@ input[type="range"]::-webkit-slider-thumb {
  * the glyph (card 76c69af7). */
 .nav-tile > .row-actions button { align-items: flex-start; justify-content: flex-end; padding: 4px 3px 0 0; }
 
+/* THE DESKTOP TILE IS A THIRD OF A 250px COLUMN. Two figures do not fit right of a centred glyph, so the glyph steps
+ * left and the group stays in the middle. Where even that does not fit (a narrow column, or the split map in the
+ * corner) only what asks for you is drawn: the other one is in the tile's tooltip. */
+@media (min-width: 768px) {
+  .nav-tile-glyph { left: var(--tile-shift, 0px); }
+  .nav-tile:has(.nav-tile-badge):has(.nav-tile-side) { --tile-shift: -22px; }
+  .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) { --tile-shift: 0px; }
+  .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) .nav-tile-side { display: none; }
+  @container (width < 230px) {
+    .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) { --tile-shift: -8px; }
+    .nav-tile:has(.nav-tile-badge):has(.nav-tile-glyph) .nav-tile-side { display: none; }
+  }
+}
+/* WITH A MOUSE THE CLOSING CIRCLE TAKES THE FIGURES' PLACE: beside the glyph, on its middle line (11px over the
+ * tile's middle while the name is drawn, on it when the tile is icon-only). In the corner it read as detached. */
+@media (hover: hover) and (min-width: 768px) {
+  .nav-tile > .row-actions { top: calc(50% - 11px); right: auto; left: calc(50% + 7px + var(--tile-shift, 0px)); transform: translateY(-50%); }
+  .nav-tile > .row-actions button { align-items: center; justify-content: flex-start; padding: 0 0 0 4px; }
+  @container (width < 210px) { .nav-tile > .row-actions { top: 50%; } }
+  .row-card:hover:has(> .row-actions) .nav-tile-side,
+  .row-card:focus-within:has(> .row-actions) .nav-tile-side,
+  .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
+    opacity: 0;
+  }
+}
+
 /* INSIDE AN OPEN PROJECT'S CARD (card 76c69af7). Its rows run edge to edge like the header, so their names sit on
  * the project name's column and their times on the header's, and they stack at the row's own height: the one gap
  * of the list stays between blocks. 3px above the first row and under the last (the card's padding). */
@@ -2345,6 +2371,29 @@ input[type="range"]::-webkit-slider-thumb {
 [data-project-island] > :first-child + * { margin-top: 3px; }
 /* Stacked rows keep a hair between their grounds (two open tabs read as two), with the whole row still the target. */
 [data-project-island] > :not(:first-child) .row-card { border-block: 1px solid transparent; background-clip: padding-box; }
+
+/* ON THE DESKTOP a row's box is 4px inside the card and lighter than the header: as wide and as grey as it, a chat
+ * read as another project. The 4px come off the row's own padding, so the names stay on the project name's column.
+ * One gap everywhere, 4px between grounds: a row's hair (1 + 1) plus its 2px margin, and under the header 1px more
+ * for the hair the header does not have. */
+@media (min-width: 768px) {
+  [data-project-island] { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; }
+  [data-project-island] > :not(:first-child) .row-card,
+  [data-project-island] > .row-card:not(:first-child),
+  [data-project-island] > :not(:first-child) .nested-card-row {
+    margin-top: 2px;
+    border-block: 1px solid transparent;
+    background-clip: padding-box;
+  }
+  [data-project-island] > :not(:first-child) .row-card,
+  [data-project-island] > .row-card:not(:first-child) { margin-right: 4px; padding-inline: var(--row-px); }
+  [data-project-island] > :first-child + * { margin-top: 1px; }
+  [data-project-island] > :first-child + .row-card { margin-top: 3px; }
+  [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.5); }
+  .dark [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.03); }
+  /* The command still ends where the header's does, 8px from the card's edge. */
+  [data-project-island] > :not(:first-child) .row-card > .row-actions { right: -2px; }
+}
 
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
  * whether a row shows a command or not. */

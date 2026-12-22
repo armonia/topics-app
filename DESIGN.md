@@ -325,3 +325,6 @@ barra dei menu.
   colonna non riserva spazio a ciò che non c'è: tessere di due righe (glifo e nome, centrati), numeri
   sulla riga del glifo; dentro la card di un progetto le righe vanno da bordo a bordo, impilate alla
   loro altezza, col nome sulla colonna del nome del progetto e «ora» su una sola colonna.
+- 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
+  rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
+  cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
