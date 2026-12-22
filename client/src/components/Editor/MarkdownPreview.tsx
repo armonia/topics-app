@@ -19,7 +19,8 @@ import { registerFinder } from '../../state/findRegistry';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
-import { markdownComponents, MarkdownBaseDirContext, MarkdownImageResolverContext } from '../MessageContent';
+import { markdownComponents } from '../MessageContent';
+import { MarkdownBaseDirContext, MarkdownImageResolverContext } from '../markdownImageContext';
 import { DeepLinkAnchor } from '../ChatMarkdown';
 
 /**
