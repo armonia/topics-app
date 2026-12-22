@@ -154,7 +154,7 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
      */
     if (pathname === "/api/topics-tools/call" && method === "POST") {
       if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
-      const body = await readJSON(req) as { name?: unknown; input?: unknown; sessionKey?: unknown; profile?: unknown } | null;
+      const body = await readJSON(req) as { name?: unknown; input?: unknown; sessionKey?: unknown; profile?: unknown; callId?: unknown } | null;
       if (typeof body?.name !== "string") return errorResponse(400, "name required");
       if (typeof body.sessionKey !== "string" || !body.sessionKey) return errorResponse(400, "sessionKey required");
       const name = body.name;
@@ -164,6 +164,7 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
         sessionKey: body.sessionKey,
         topicsHome: topicsHome(),
         ...(typeof body.profile === "string" ? { profile: body.profile } : {}),
+        ...(typeof body.callId === "string" && body.callId ? { callId: body.callId } : {}),
       };
       return heldJson(req, async (signal) => ({ result: await executeTopicsTool(name, input, topics, signal) }));
     }
