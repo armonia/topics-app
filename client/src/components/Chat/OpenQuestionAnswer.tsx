@@ -1,13 +1,17 @@
 /**
  * How a person answers an open question, in the chat strip and in the bell
  * alike: its options (the recommended one first in colour) and, always, an
- * «Other» field for a free answer (Enter sends).
+ * «Other» field for a free answer (Enter sends). Its pictures scroll above
+ * the answers, which stay in reach. Touching a picture only opens it: an
+ * answer here leaves at once, so it takes the button, never a picture.
  */
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion } from '../../types';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
+import { Photo, QuestionImages } from './AskImages';
+import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
 
 interface Props {
   question: OpenQuestion;
@@ -22,9 +26,11 @@ interface Props {
   allowOther?: boolean;
   /** The surface is busy with something else: the options stay but do not fire. */
   disabled?: boolean;
+  /** False where the pictures have their own button (a row of the bell). */
+  pictures?: boolean;
 }
 
-export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false }: Props) {
+export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true }: Props) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState('');
@@ -34,26 +40,43 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
     setBusy(true);
     onAnswer(text).then(() => setOther('')).catch(() => { /* the caller already told the person */ }).finally(() => setBusy(false));
   };
+  const pictured = pictures && question.options.some((o) => o.image);
+  const inRow = pictured && optionsInRow(question);
+  const options = question.options.length > 0 && (
+    <div className={inRow ? PHOTO_ROW : 'flex flex-wrap gap-2'} data-testid={optionsTestId}>
+      {question.options.map((opt) => {
+        const button = (
+          <Button
+            key={opt.label}
+            variant={opt.recommended ? 'primary' : 'secondary'}
+            size="lg"
+            className={`min-h-11 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
+            title={opt.description}
+            testId={optionTestId}
+            onClick={busy || disabled ? false : () => send(opt.label)}
+          >
+            {opt.label}
+            {opt.recommended ? ` · ${tr('ask.recommended')}` : ''}
+          </Button>
+        );
+        return pictured && opt.image ? (
+          <div key={opt.label} className={`flex shrink-0 flex-col gap-1.5 ${inRow ? '' : 'w-full'}`}>
+            <Photo question={question} image={opt.image} alone={!inRow} />
+            {button}
+          </div>
+        ) : button;
+      })}
+    </div>
+  );
   return (
     <div className={`flex-col gap-2 ${className}`} data-testid="open-question-answer">
-      {question.options.length > 0 && (
-        <div className="flex flex-wrap gap-2" data-testid={optionsTestId}>
-          {question.options.map((opt) => (
-            <Button
-              key={opt.label}
-              variant={opt.recommended ? 'primary' : 'secondary'}
-              size="lg"
-              className="min-h-11 max-md:w-full md:min-h-9"
-              title={opt.description}
-              testId={optionTestId}
-              onClick={busy || disabled ? false : () => send(opt.label)}
-            >
-              {opt.label}
-              {opt.recommended ? ` · ${tr('ask.recommended')}` : ''}
-            </Button>
-          ))}
+      {pictures && (pictured || !!question.images?.length) && (
+        <div className="min-h-0 overflow-y-auto" data-testid="open-question-pictures">
+          <QuestionImages question={question} />
+          {pictured && <div className="@container">{options}</div>}
         </div>
       )}
+      {!pictured && options}
       {allowOther && <TextField
         value={other}
         onChange={setOther}

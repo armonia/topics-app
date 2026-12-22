@@ -378,7 +378,7 @@ export const TOOL_HANDLERS: Record<
   close_goal: (a, t) => callCloseGoal(a, t as { status?: unknown; summary?: unknown }),
   set_goal: (a, t) => callSetGoal(a, t as { content?: unknown }),
   update_goal_steps: (a, t) => callUpdateGoalSteps(a, t as { steps?: unknown }),
-  ask_open_question: (a, t) => callAskOpenQuestion(a, t as { question?: unknown; options?: unknown }),
+  ask_open_question: (a, t) => callAskOpenQuestion(a, t as { question?: unknown; images?: unknown; options?: unknown }),
   withdraw_open_question: (a, t) => callWithdrawOpenQuestion(a, t as { id?: unknown }),
   // `onProgress` come per le domande all'umano, e per lo stesso motivo: una
   // consegna fa girare i check pre-review, che durano minuti, e un client MCP
