@@ -24,6 +24,7 @@
  * quattro decisioni vere, e vanno provate senza un database.
  */
 
+import { isBlankForApi } from "./blank-text";
 import type { ToolCall } from "../../../shared/types";
 import { toolCallResultText } from "../../../shared/lean-tool-call";
 import type { AgentMessage, Block } from "./agent-loop";
@@ -202,7 +203,7 @@ export function historyFromPersistedThread(
       continue;
     }
     if (partial) continue;
-    if (!content.trim()) continue;
+    if (isBlankForApi(content)) continue;
     rows.push({ role: row.role === "assistant" ? "assistant" : "user", content });
   }
   // Regola 2: via tutto ciò che precede il primo `user`.
@@ -274,7 +275,7 @@ function joinContent(a: string | Block[], b: string | Block[]): string | Block[]
 
 function toBlocks(c: string | Block[]): Block[] {
   if (typeof c !== "string") return c;
-  return c.trim() ? [{ type: "text", text: c }] : [];
+  return isBlankForApi(c) ? [] : [{ type: "text", text: c }];
 }
 
 /** The persisted row of a turn with tool calls, back in the API's own shape. */
@@ -303,7 +304,7 @@ function expandToolCalls(content: string, calls: readonly ToolCall[], partial: b
   }
   // The closing sentence: dropped on a cut turn, it is a stump, not an answer.
   const trailing = content.slice(cursor);
-  if (!partial && trailing.trim()) out.push({ role: "assistant", content: trailing });
+  if (!partial && !isBlankForApi(trailing)) out.push({ role: "assistant", content: trailing });
   return out;
 }
 
