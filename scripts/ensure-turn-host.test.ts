@@ -3,6 +3,8 @@
  * missing or older than a source, and left alone when it is up to date. The
  * build command is a fake that records its calls and writes a binary: cargo
  * never runs here.
+ *
+ * @covers CCLI-04
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
