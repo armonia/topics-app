@@ -139,7 +139,10 @@ describe("la card parte sul nodo, non qui", () => {
   it("payload sopra il limite del nodo: scartato prima dell'invio, la card torna in coda senza macchina fissa", async () => {
     let sent = 0;
     const h = harness({ createRun: () => { sent++; return Promise.resolve({ runId: "r1" }); } });
-    h.seed(TASK, "x".repeat(NODE_RUN_BODY_LIMIT_BYTES + 1024));
+    // The limit is on WIRE bytes: JSON writes this control character as six of them. A sixth of the
+    // limit in memory crosses it, where a plain 200 MB string cost 3.9 GB of copies and, on a runner
+    // short of memory, more than the whole test timeout (36 s against 1.5 s on an idle machine).
+    h.seed(TASK, "\u0001".repeat(Math.ceil(NODE_RUN_BODY_LIMIT_BYTES / 6) + 1024));
 
     await dispatch(h);
 
@@ -149,7 +152,8 @@ describe("la card parte sul nodo, non qui", () => {
     expect(t.machineId ?? null).toBeNull();
     const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
     expect(notes).toContain("troppo grande");
-  });
+    // Still the heaviest case of the file, and its cost is memory: the deadline is wide on purpose.
+  }, 120_000);
 
   it("400 dal nodo (modello fuori catalogo): la card si parcheggia col motivo del nodo, non resta in coda come node_unreachable", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("create run answered 400: Il modello scelto non è nel catalogo attuale"), { reason: "rejected" })) });
