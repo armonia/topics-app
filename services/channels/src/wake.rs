@@ -98,6 +98,22 @@ pub(crate) fn promises_resume(text: &str) -> bool {
     t.contains("riprende da solo") || t.contains("riprendo da solo")
 }
 
+/// Quanto si crede alla promessa di ripresa di Topics: il riavvio, il giro di ripresa al boot e uno della sua spazzata
+/// periodica (`RESUME_SWEEP_MS`, 5 minuti, in lib/resume-sweep-clock.ts). Quando riprende, Topics lo fa quasi sempre entro
+/// due minuti. Ma una riga «cut-by-restart» non ha il blocco del verdetto che la sua regola cerca (`resumeVerdict` in
+/// lib/ripresa-boot.ts): 0 su 248 dal 20/11, e dei risvegli tagliati così ne ha ripresi 7 su 43 dal 05/12, nessuno dal
+/// 15/12. Il 21/12 (lavoro 3398, WhatsApp) l'esito del viaggio Kyiv→Salerno era scritto nella risposta tagliata dal cambio
+/// di release delle 19:46: il servizio aspettava la ripresa fino a `CAP_MS` e Attilio ha dovuto chiedere. Passata questa
+/// finestra il padre ha il giro con l'esito (`hand_over_orphan`).
+pub(crate) const RESUME_GRACE_MS: i64 = 6 * 60_000;
+
+/// Il taglio di un riavvio senza il cartello di Topics: la promessa di ripresa la deduce questo servizio, Topics non l'ha
+/// scritta. Un cartello («Riprende da solo appena si libera») Topics lo scrive solo quando rimanderà davvero il turno, e
+/// per un limite può volerci più di `RESUME_GRACE_MS`: quello si aspetta come prima.
+fn bare_restart_cut(b: &Broken) -> bool {
+    b.end == "cut-by-restart" && !promises_resume(&b.text)
+}
+
 /// Il padre non l'ha letta: Topics promette di riprenderla da sé.
 fn resumes_by_itself(b: &Broken) -> bool {
     b.end == "cut-by-restart" || promises_resume(&b.text)
@@ -982,9 +998,16 @@ impl TurnQueue {
             }
             true
         };
-        // una promessa ritirata (cartello di resa) non si aspetta più: senza, l'esito restava fermo fino a `CAP_MS`
+        // una promessa ritirata (cartello di resa) non si aspetta più: senza, l'esito restava fermo fino a `CAP_MS`.
+        // Né il solo «cut-by-restart» passato `RESUME_GRACE_MS`: senza cartello Topics non lo riprende quasi mai
         if promised && b.resumed.is_none() && !b.abandoned {
-            return waits("esito_attende_topics");
+            if !bare_restart_cut(b) || now - b.at.max(w.at) < RESUME_GRACE_MS {
+                return waits("esito_attende_topics");
+            }
+            if !has_note(&self.db, j.id, "esito_ripresa_mancata") {
+                add_note(&self.db, j.id, "esito_ripresa_mancata");
+                note(&self.db, "esito_ripresa_mancata", &format!("lavoro:{} {}", j.id, j.label));
+            }
         }
         if crate::quota::active(&self.db, crate::quota::path_of(j.meta.walled), now).is_some() {
             return waits("esito_attende_quota");
