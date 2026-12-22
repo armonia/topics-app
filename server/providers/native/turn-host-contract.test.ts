@@ -1405,6 +1405,7 @@ describe("turn host pool protocol, bash", () => {
         { text: "ran" },
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
+      "bash-stop-quiet": [{ tools: [bash("trap 'exec >/dev/null 2>&1; sleep 0.5; exit 0' TERM; sleep 60 >/dev/null 2>&1 & echo $$ > pid.txt; wait")] }, { text: "never" }],
       "bash-freeze": [{ tools: [bash("echo begun; sleep 1.2; echo finished", { timeout: 700 })] }, { text: "ran" }],
       "bash-ask": [{ tools: [bash("echo should-not-run > ran.txt"), { name: "read_file", input: { path: "yes.txt" } }] }, { text: "ran" }],
       "bash-rm": [{ tools: [bash("rm -rf /home/topics-contract/project"), bash("rm -rf /tmp/topics-contract-not-there")] }, { text: "ran" }],
@@ -1611,8 +1612,10 @@ describe("turn host pool protocol, bash", () => {
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${fullSpec("topic:bash07", "bash-stop", ws)}`);
     await h.until(() => h.of("t1").some((l) => l.includes('"e":"cmd_start"')));
-    await h.until(() => existsSync(join(ws, "pid.txt")));
-    const pid = Number(readFileSync(join(ws, "pid.txt"), "utf8").trim());
+    // The shell creates the file before `echo` fills it: wait for the whole line, not for the file.
+    const pidFile = join(ws, "pid.txt");
+    await h.until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"));
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
     expect(pid).toBeGreaterThan(1);
     h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
     const ev = await finishTurn(h);
@@ -1620,6 +1623,20 @@ describe("turn host pool protocol, bash", () => {
     expect(ev.map((e) => e.e)).not.toContain("done");
     expect(ev.map((e) => e.e)).toContain("cmd_end");
     expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+    const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+    expect(alive).toBe(false);
+  }, 40_000);
+
+  // A process closes its pipes before it is gone: here that gap is half a second, not microseconds.
+  test.skipIf(process.platform === "win32")("a stopped command that closes its pipes before it exits is waited for before the journal closes it", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash07b", "bash-stop-quiet", ws)}`);
+    const pidFile = join(ws, "pid.txt");
+    await h.until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"));
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    expect((await finishTurn(h)).map((e) => e.e)).toContain("cmd_end");
     const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
     expect(alive).toBe(false);
   }, 40_000);
