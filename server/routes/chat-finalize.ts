@@ -9,6 +9,7 @@ import { abortLogTitle, avvisoPerTurno, outageCutNotResent, resumesByItself } fr
 import { rowCarriesWork } from "./crashedTurnNotice";
 import { findPlanAwaitingApproval, planApprovalSchema, shouldAskPlanApproval } from "../lib/plan-approval";
 import { permissionModeForAutonomy } from "../lib/autonomy-mode";
+import { effectivePolicyForTopic } from "../lib/permission-policy";
 import { planApprovalOpened } from "../attention/wire";
 import { toolOutcomeAtTurnEnd } from "../lib/tool-finalize-status";
 import { mergeReattachedRow } from "./reattachMerge";
@@ -165,7 +166,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
     const pendingPlan = findPlanAwaitingApproval(blocks);
     const askingPlanApproval = shouldAskPlanApproval({
       reason,
-      permissionMode: permissionModeForAutonomy(matchedTopic?.autonomyLevel),
+      permissionMode: permissionModeForAutonomy(matchedTopic ? effectivePolicyForTopic(db as never, { permission_policy: matchedTopic.permissionPolicy, project_path: matchedTopic.projectPath }) : undefined),
       plan: pendingPlan,
     });
     if (askingPlanApproval && pendingPlan) {
