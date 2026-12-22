@@ -133,7 +133,7 @@ describe('statusVisual wiring', () => {
     // The lit count of the Board tile: the review slot counts "awaiting you", drawn
     // as the amber `needsYou` badge (amber fill, dark text, no glyph of its own).
     const counts = read('Sidebar/BoardTileCounts.tsx');
-    const lit = counts.slice(counts.indexOf('export function BoardTileBadge'), counts.indexOf('export function BoardTileDetail'));
+    const lit = counts.slice(counts.indexOf('export function BoardTileBadge'), counts.indexOf('export function BoardTileWork'));
     expect(lit).toContain('variant="needsYou"');
 
     const sections = objectOf(read('Sidebar/TopicTree.tsx'), 'STATE_SECTIONS');

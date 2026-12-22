@@ -564,15 +564,14 @@ Un conteggio SHALL contare il lavoro APERTO: le card in attesa di te e quelle in
 corso, al massimo due conteggi. Ciò che è chiuso o in coda (`done`, `todo`,
 `backlog`) NON SHALL annunciarsi.
 
-Ogni conteggio SHALL mostrare icona E numero insieme: un'icona senza il suo numero
-non si mostra. Fa eccezione il conteggio delle card che aspettano te: dal 18/12
-(card 76c69af7) è il badge ambra appeso all'angolo del glifo, come quello di
-Automazioni, e il numero basta. Le card in corso e il «Frenato» stanno nella
-riga di stato sotto il nome, come lo stato della tessera Agenti.
+Dal 22/12 (card 76c69af7) ogni conteggio è un numero in una pastiglia sulla riga
+del glifo: ambra a destra le card che aspettano te, azzurra a sinistra quelle in
+corso; il colore dice lo stato e il tooltip lo dice a parole. Sotto il nome non
+c'è niente: il «Frenato» prende il posto di sinistra, con il solo segno di pausa.
 
 #### Scenario: la tessera conta solo il lavoro aperto
 - **GIVEN** una board con una card in corso, due in coda (`todo`) e una chiusa (`done`)
-- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua icona
+- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua frase nel tooltip
 - **AND** NON SHALL mostrare conteggi per `todo` o `done`
 
 #### Scenario: i conteggi non sbordano
