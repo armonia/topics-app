@@ -28,7 +28,7 @@ import { nodesOf, useMachines } from '../../state/machinesStore';
 import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -1194,7 +1194,9 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // The compact delivery band is there when the card carries a delivery: a review to decide, a branch to merge, checks, files or a declared delivery.
   const hasDelivery = !!task && (canDecideReview(task) || hasDeliveryToMerge(task) || !!task.checksState || mediaPaths.length > 0 || !!deliveryWord);
   const headOutcome = deliveryWord ? (stripMarkdown(deliveryWord.content).split('\n').find((l) => l.trim()) ?? null) : null;
-  const pinnedDeliveryId = task?.status === 'done' ? deliveryWord?.id ?? null : null;
+  // A delivery with its five fields leads the column on a card to judge too: the list below must not paint it again.
+  const hasDigest = (task?.status === 'review' || task?.status === 'done') && !!deliveryWord && !!splitDeliverySummary(deliveryWord.content);
+  const pinnedDeliveryId = task?.status === 'done' || hasDigest ? deliveryWord?.id ?? null : null;
   const timelineRef = useRef<TimelineItem[]>([]);
   const timeline = useMemo(
     () => mergeTaskTimeline(threadComments, storeMessages, { status: task?.status ?? '', pinnedDeliveryId }, timelineRef.current),
@@ -1387,7 +1389,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
             <div className="shrink-0" data-testid="task-head-cap">
             <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
               hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
-              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested}
+              outcome={hasDigest ? null : headOutcome} scrollRequestedRef={detailsScrollRequested}
               setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
               stickRef={stickRef} task={task} tr={tr}
               expandedDetails={detailsOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>

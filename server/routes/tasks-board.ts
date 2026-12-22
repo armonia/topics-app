@@ -1186,6 +1186,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // first human word, so a note left under an open question took its
           // buttons away. Card f5805e88.
           quiet: body?.quiet === true,
+          // An agent's words are a note between agents unless it says a person
+          // must read them (`forPerson`) or it asks with options.
+          agentNote: commentAuthor !== PERSON_SIGNER && body?.forPerson !== true,
         });
         const task = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task });
