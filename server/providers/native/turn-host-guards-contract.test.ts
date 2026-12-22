@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 import { CODING_TOOLS, executeTool } from "./tools";
 import { decide, recordTurnCreatedPaths } from "./permissions";
 import type { AutonomyLevel } from "../../../shared/types";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "bash"].includes(t.name));
 const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -99,7 +100,7 @@ function expectSameVerdicts(results: Array<{ r: string; err?: boolean }>, expect
 }
 
 function git(cwd: string, ...args: string[]) {
-  const r = spawnSync("git", ["-c", "user.name=contract", "-c", "user.email=contract@example.invalid", ...args], { cwd, encoding: "utf-8" });
+  const r = spawnSync("git", ["-c", "user.name=contract", "-c", "user.email=contract@example.invalid", ...args], { cwd, encoding: "utf-8", env: gitEnv() });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
 }
 
@@ -228,7 +229,7 @@ describe("turn host gate, live checkout", () => {
     const expected = serverVerdicts(callsIn(), "auto-apply", live, guards, home);
     expect(expected.map((v) => (v ? v.slice(0, 9) : null))).toEqual(["Refused: ", "Refused: ", "Refused: ", null, null, null, "Refused: "]);
     expectSameVerdicts(results, expected);
-    const branch = spawnSync("git", ["-C", live, "branch", "--show-current"], { encoding: "utf-8" }).stdout.trim();
+    const branch = spawnSync("git", ["-C", live, "branch", "--show-current"], { encoding: "utf-8", env: gitEnv() }).stdout.trim();
     expect(branch).not.toContain("topics/");
   }, 90_000);
 
