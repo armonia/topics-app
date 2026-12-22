@@ -2,30 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "1ed91043dcc2288d41cca3520e1c7549d5e211b4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50564333398",
-      "shard": "3",
-      "at": "2026-12-20T01:40:05.994Z"
-    },
-    {
-      "file": "project-row-hub.spec.ts",
-      "title": "a short row hides the agents' mark whole, never a sliver of it",
-      "project": "chromium",
-      "attempts": 3,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.group\\\\/proj').filter({ has: getByTestId('project-toggle-gestionale-amministrazione-condomini') }).getByTestId('project-hub-week')",
-      "sha": "1ed91043dcc2288d41cca3520e1c7549d5e211b4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50564333398",
-      "shard": "4",
-      "at": "2026-12-20T01:43:34.009Z"
-    },
-    {
       "file": "project-row-hub.spec.ts",
       "title": "a long name keeps its letters before the hint keeps its words",
       "project": "chromium",
@@ -24000,6 +23976,30 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/50941640816",
       "shard": "7",
       "at": "2026-12-22T01:25:14.653Z"
+    },
+    {
+      "file": "project-split-persistence.spec.ts",
+      "title": "PRJSPLIT-1: the split of a lone pane is a chat, and it is still there after a reload",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('tab-sheet-level-layout-menu').getByRole('menuitem', { name: 'Dividi a destra', exact: true }).first()\n    - locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-sheet-split-right\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py-1.5 text-compact coarse:py-3 coarse:text-body-lg  \">…</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scr…",
+      "sha": "c6747b8123ca957bc1031b6115738fe678c4d339",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50934678376",
+      "shard": "4",
+      "at": "2026-12-22T01:31:21.378Z"
+    },
+    {
+      "file": "command-palette.spec.ts",
+      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    24 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
+      "sha": "c6747b8123ca957bc1031b6115738fe678c4d339",
+      "run": "https://github.com/armonia/topics-app/actions/runs/50934678376",
+      "shard": "6",
+      "at": "2026-12-22T01:30:58.012Z"
     }
   ]
 }
