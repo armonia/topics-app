@@ -1,0 +1,3 @@
+- [x] prompt rules and PR body in `scheduled-review-sense.ts`
+- [x] list kept whole (`scheduled-review.ts`, `tasks-land.ts`)
+- [x] tests in `scheduled-review.test.ts`
