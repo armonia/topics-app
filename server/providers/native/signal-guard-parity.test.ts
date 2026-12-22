@@ -11,7 +11,7 @@ import { GUARD, PREAMBLE } from "./signal-guard";
 
 const shell = resolve(import.meta.dir, "../../../native/turn-host/src/shell");
 
-test("the Rust host's guard scripts are the Bun host's", () => {
+test("the Rust host's guard scripts are the server's", () => {
   expect(readFileSync(join(shell, "guard.sh"), "utf8")).toBe(GUARD);
   expect(readFileSync(join(shell, "preamble.sh"), "utf8")).toBe(PREAMBLE);
 });
