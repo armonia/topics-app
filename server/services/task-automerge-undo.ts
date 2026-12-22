@@ -5,7 +5,6 @@
  * undo it run for minutes: the agent can start a rebase, commit or edit there
  * meanwhile. A `reset --hard` then throws that work away, and in the middle of a
  * rebase it makes the next step record the files of the old tree.
- * @covers LAND-32
  */
 import { existsSync } from "fs";
 import { resolve } from "path";

@@ -2,7 +2,7 @@
  * Fast static gates on the realign merge, on real git repos: red stops the land and puts the branch back,
  * green lands as before, "unmeasured" is its own outcome (not a conflict).
  * @covers LAND-13
- * @covers LAND-23
+ * @covers LAND-32
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "child_process";
