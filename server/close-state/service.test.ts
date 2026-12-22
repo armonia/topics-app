@@ -41,16 +41,16 @@ function world() {
   });
   running.push(states);
   const github = new Map<number, PrSnapshot>();
-  const woken: string[] = [];
+  const wakes: string[] = [];
   const isOpen = (sk: string) => (db.query("SELECT archived FROM topics WHERE session_key = ?").get(sk) as { archived: number } | null)?.archived === 0;
   const waits = createPrWaits({
     db, now: at, chatOpen: isOpen, read: async (_repo, n) => ({ ok: true, value: github.get(n) ?? OPEN_PR }),
-    wakeChat: async (target) => { woken.push(target.ownerId); return "done"; },
+    wakeChat: async (target) => { wakes.push(target.ownerId); return "done"; },
     onChanged: () => states.schedule(), watched: () => states.watchedPullRequests(),
     onEnded: (repo, n, state) => states.pullRequestEnded(repo, n, state),
   });
   const world = {
-    db, states, waits, github, woken, frames, working, cardsChanged, hook,
+    db, states, waits, github, wakes, frames, working, cardsChanged, hook,
     tick(minutes: number) { t += minutes * 60_000; },
     chat(id: string, ...messages: Array<["user" | "assistant", string]>) {
       db.run("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [id, `Chat ${id}`, id, `sk-${id}`, at().toISOString(), at().toISOString()]);
@@ -96,7 +96,7 @@ describe("a wait that ends by itself", () => {
     for (let i = 0; i < 4; i++) await w.waits.sweep(); // the watched ones are looked at one round in four
     await settle();
     expect(w.frames).toEqual([{ type: "close-state:updated", topicId: "a", state: { phase: "closable", waits: [], handoff: null } }]);
-    expect(w.woken).toEqual([]);
+    expect(w.wakes).toEqual([]);
     expect(w.archivable("a")).toBe(false); // nobody said it can go: the button, not the automatic archive
   });
 
@@ -179,7 +179,7 @@ describe("the words and the facts", () => {
     expect(w.of("a")).toMatchObject({ phase: "waiting", waits: [{ key: "pr:acme/widgets#7" }] });
     w.github.set(7, { ...OPEN_PR, state: "MERGED" });
     await w.waits.sweep();
-    expect(w.woken).toEqual(["sk-a"]);
+    expect(w.wakes).toEqual(["sk-a"]);
     expect(w.of("a")?.phase).toBe("closable");
   });
   test("«keep it open» naming one pull request settles with it; naming anything else it does not", async () => {
@@ -333,7 +333,7 @@ describe("handing the waits to the chat that already follows them", () => {
     expect(w.cardsChanged).toEqual(["c1"]);
     w.github.set(7, { ...OPEN_PR, state: "MERGED" });
     await w.waits.sweep();
-    expect(w.woken).toEqual(["sk-b"]);
+    expect(w.wakes).toEqual(["sk-b"]);
   });
   test("a hand-over during a look at GitHub does not lose the wait", async () => {
     const w = world();
@@ -346,7 +346,7 @@ describe("handing the waits to the chat that already follows them", () => {
     await round;
     w.github.set(7, { ...OPEN_PR, state: "MERGED" });
     await w.waits.sweep();
-    expect(w.woken).toEqual(["sk-b"]);
+    expect(w.wakes).toEqual(["sk-b"]);
   });
   test("two chats that only name the pull request: the receiver gets a wait that wakes it", async () => {
     const w = world();
@@ -356,7 +356,7 @@ describe("handing the waits to the chat that already follows them", () => {
     w.archive("a");
     w.github.set(5, { ...OPEN_PR, state: "MERGED" });
     await w.waits.sweep();
-    expect(w.woken).toEqual(["sk-b"]);
+    expect(w.wakes).toEqual(["sk-b"]);
   });
   test("refused: nothing moves when the other chat does not follow it any more, or a write fails half way", () => {
     const w = twoChats();
