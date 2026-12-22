@@ -320,3 +320,4 @@ test.describe("I fissati non scattano quando la sidebar scorre", () => {
     expect(scatti, "nessuna tessera deve essere animata da uno scorrimento").toBe(0);
   });
 });
+// scratch: run me
