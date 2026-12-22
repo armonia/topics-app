@@ -687,7 +687,11 @@ jobs:
         os: ${{ fromJSON(github.event_name != 'push' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+    # The macOS leg runs on GitHub's Intel pool, free on a public repository: on 22/12 the arm64 pool
+    # (macos-latest, macos-15) left legs without a runner until GitHub cancelled them at 15 min, with
+    # none of our Macs running; probed at the same minute, Intel started in 4-7 s. Same macOS version.
+    # The matrix value stays `macos-latest`, so the check keeps its name.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || (matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os) }}
     steps:
       - uses: actions/checkout@v5
         timeout-minutes: 5
@@ -3405,7 +3409,8 @@ jobs:
         os: ${{ fromJSON(needs.changes.outputs.tauri_systems || '["macos-latest","windows-latest","ubuntu-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macOS and
     # Windows stay on GitHub (card e2e2c6c9: out of scope).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+    # macOS on the Intel pool, for the reason written at process-groups.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || (matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os) }}
     steps:
       - uses: actions/checkout@v5
 
