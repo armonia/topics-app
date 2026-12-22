@@ -1376,6 +1376,12 @@ jobs:
           bun run check:ink
           rc=$?
           set -e
+          # Binds only on the reference runner: on a shared self-hosted node a red is load
+          # noise (9 of 11 merge-group reds, 21-22/12). The PR job `ink-budget` stays blocking.
+          if [ "$rc" -eq 1 ] && [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            echo "::warning title=Click-to-ink oltre il budget su un runner non di riferimento::Il budget vincola solo sul runner GitHub-hosted (job ink-budget della PR). Rimisura a macchina ferma prima di crederci."
+            exit 0
+          fi
           if [ "$rc" -eq 2 ]; then
             echo "::warning title=Click-to-ink non misurato::Il banco non ha prodotto nessun numero su questo runner. Questo verde NON dice niente sulla latenza click-to-ink: la spec gira anche nel job E2E, guarda li' se l'app e' rotta."
             exit 0
@@ -1389,7 +1395,8 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
         run: |
           if [ -f test-results/ink-latency.json ]; then
-            bunx spec-flow check-perf
+            # Same rule as check:ink above: annotate, never fail, on a self-hosted node.
+            if ! bunx spec-flow check-perf && [ "$RUNNER_ENVIRONMENT" != "self-hosted" ]; then exit 1; fi
           else
             echo "::warning title=check-perf non eseguito::check:ink non ha prodotto risultati su questo runner."
           fi
@@ -1913,9 +1920,9 @@ jobs:
   # 10 measured gestures. The INP of the engine source is judged in the same job, in WebKit.
   ink-budget:
     timeout-minutes: 30
-    needs: light-placement
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
+    # Always the reference runner: this is the blocking measure, never a shared light node.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
 
