@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "0c34f59a87fa2e9da418c1e05214eee99934fa9c",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50599194453",
-      "shard": "3",
-      "at": "2026-12-20T08:14:26.141Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "0c34f59a87fa2e9da418c1e05214eee99934fa9c",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50599194453",
-      "shard": "3",
-      "at": "2026-12-20T08:14:26.141Z"
-    },
-    {
-      "file": "sidebar-cards-chip.spec.ts",
-      "title": "a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: opening: frames between the two heights [40,40,40,41,53,122,128,128,128,128,128,128,128,128,128,128,128,128,128,128]\n\nexpect(received).toBeGreaterThanOrEqual(expected)\n\nExpected: >= 3\nReceived:    2",
-      "sha": "0c34f59a87fa2e9da418c1e05214eee99934fa9c",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50599194453",
-      "shard": "3",
-      "at": "2026-12-20T08:14:26.141Z"
-    },
-    {
-      "file": "chat-infinite-scroll.spec.ts",
-      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    Infinity",
-      "sha": "0c34f59a87fa2e9da418c1e05214eee99934fa9c",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50599194453",
-      "shard": "1",
-      "at": "2026-12-20T08:16:25.935Z"
-    },
-    {
-      "file": "sidebar.spec.ts",
-      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
-      "sha": "0c34f59a87fa2e9da418c1e05214eee99934fa9c",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50599194453",
-      "shard": "1",
-      "at": "2026-12-20T08:16:25.935Z"
-    },
-    {
       "file": "live-terminals.spec.ts",
       "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
       "project": "webkit",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51012030025",
       "shard": "1",
       "at": "2026-12-22T09:02:31.117Z"
+    },
+    {
+      "file": "board-settings-dropdown.spec.ts",
+      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    24 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
+      "sha": "4e202f70f3796a721a12dcd23c36a19fd8c5ec59",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51018161385",
+      "shard": "8",
+      "at": "2026-12-22T09:28:51.290Z"
+    },
+    {
+      "file": "project-channel-view.spec.ts",
+      "title": "on a phone the Channel section opens inside the window and shows the messages",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: no + menu with a pane-add-menu-kanban entry found",
+      "sha": "4e202f70f3796a721a12dcd23c36a19fd8c5ec59",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51018161385",
+      "shard": "8",
+      "at": "2026-12-22T09:28:51.290Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "4e202f70f3796a721a12dcd23c36a19fd8c5ec59",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51018161385",
+      "shard": "4",
+      "at": "2026-12-22T09:26:23.511Z"
+    },
+    {
+      "file": "sidebar-pinned-alignment.spec.ts",
+      "title": "PINALIGN-01: the matrix, three widths by 1, 2, 3 and 5 tiles",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: w=380 n=3: the tile content starts 44.2px away from the column\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    44.2",
+      "sha": "4e202f70f3796a721a12dcd23c36a19fd8c5ec59",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51018161385",
+      "shard": "1",
+      "at": "2026-12-22T09:26:41.980Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "4e202f70f3796a721a12dcd23c36a19fd8c5ec59",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51018161385",
+      "shard": "1",
+      "at": "2026-12-22T09:26:41.980Z"
     }
   ]
 }
