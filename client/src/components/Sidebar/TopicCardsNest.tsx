@@ -98,8 +98,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
       {cards.map((c) => {
         const phase = taskCardPhase(c);
         return (
-          // The row inset on both sides, like every child row: inside a
-          // project's card nothing reaches its edges.
+          // The same base as every child row (`rowIndent`): edge to edge in a project's card.
           <div
             key={c.id}
             data-testid="topic-card-row"

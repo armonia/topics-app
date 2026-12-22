@@ -342,7 +342,8 @@ test.describe("sidebar: an open project is one card", () => {
       const rhythm = await page.evaluate((project) => {
         const bar = document.querySelector<HTMLElement>('[aria-label="Topics sidebar"]')!;
         const island = bar.querySelector<HTMLElement>(`[data-testid="project-toggle-${project}"]`)!.closest<HTMLElement>("[data-project-island]")!;
-        const rows = Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"]')).map((el) => el.getBoundingClientRect());
+        const rows = Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))
+          .map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
         const card = island.getBoundingClientRect();
         const header = island.firstElementChild!.getBoundingClientRect();
         const nameLeft = (el: Element | null) => el?.getBoundingClientRect().left ?? null;
@@ -355,7 +356,9 @@ test.describe("sidebar: an open project is one card", () => {
           tileHeights: Array.from(bar.querySelectorAll('[data-testid="sidebar-nav-row"] > [role="treeitem"]')).map((t) => round(t.getBoundingClientRect().height)),
           rowHeights: rows.map((r) => round(r.height)),
           rowPitch: rows.slice(1).map((r, i) => round(r.top - rows[i]!.top)),
-          nameIndent: Array.from(island.querySelectorAll('[data-row-name="chat"]')).map((n) => round(nameLeft(n)! - projectName)),
+          nameIndent: Array.from(island.querySelectorAll('[data-row-name="chat"]'))
+            // A chat with children leads with its chevron, which is what sits on the column.
+            .filter((n) => !n.closest('[role="treeitem"]')!.querySelector("[aria-expanded]")).map((n) => round(nameLeft(n)! - projectName)),
           aboveFirstRow: round(rows[0]!.top - header.bottom),
           belowLastRow: round(card.bottom - rows[rows.length - 1]!.bottom),
           tilesToCard: round(cards[0]!.top - nav.bottom),
