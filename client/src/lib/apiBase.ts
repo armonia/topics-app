@@ -89,7 +89,7 @@ async function send(endpoint: string, options: RequestInit): Promise<Response> {
   });
 }
 
-async function readJson<T>(response: Response): Promise<T> {
+async function jsonOrThrow<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const { message, extra } = readErrorBody(await response.text(), response.statusText);
     // An identity refusal (401 with a code) has already flipped the pairing
@@ -102,7 +102,7 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  return readJson<T>(await send(endpoint, options));
+  return jsonOrThrow<T>(await send(endpoint, options));
 }
 
 /**
@@ -114,7 +114,7 @@ export async function requestIfChanged<T>(endpoint: string, etag: string | null,
   const headers = etag ? { ...options.headers, 'If-None-Match': etag } : options.headers;
   const response = await send(endpoint, { ...options, headers, cache: 'no-store' });
   if (etag && response.status === 304) return null;
-  return { data: await readJson<T>(response), etag: response.headers.get('ETag') };
+  return { data: await jsonOrThrow<T>(response), etag: response.headers.get('ETag') };
 }
 
 // ─── Response-envelope convention ─────────────────────────────────────────────
