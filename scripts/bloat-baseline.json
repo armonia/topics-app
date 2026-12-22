@@ -557,7 +557,7 @@
     "server/providers/native/provider.ts": {
       "lines": 1523,
       "why": [
-        "2026-11-07, lossless-restart: +180, the native turn runs in its own process under the AI broker (detached-turn.ts, turn-host.ts). What stays here is the provider contract that process needs: stop() detaching instead of aborting, reattach(), hasLiveSession(), the Stop that reaches a re-adopted turn, and the turn spec built from the same per-turn reads as the in-process path. The journal, the host and the broker client live in their own files."
+        "2026-11-07, lossless-restart: +180, the native turn runs in its own process under the AI broker (detached-turn.ts, the Rust turn host in native/turn-host). What stays here is the provider contract that process needs: stop() detaching instead of aborting, reattach(), hasLiveSession(), the Stop that reaches a re-adopted turn, and the turn spec built from the same per-turn reads as the in-process path. The journal, the host and the broker client live in their own files."
       ]
     },
 
@@ -703,7 +703,7 @@
       ]
     },
 
-    "server/providers/native/turn-host-contract.test.ts": 1413,
+    "server/providers/native/turn-host-contract.test.ts": 2942,
     "server/services/task-dispatcher.test.ts": 5426,
 
     "server/services/tasks-service-types.ts": 882,
@@ -802,7 +802,7 @@
       "expires": "2026-12-31"
     },
     "server/providers/native/turn-host-contract.test.ts": {
-      "why": "2026-12-21: contract of the turn host, one file so Bun and Rust run the same cases (card 7e654d95).",
+      "why": "2026-12-21: contract of the turn host, one file for the whole pool protocol of the Rust binary (card 7e654d95).",
       "expires": "2027-03-31"
     },
     "server/routes/tasks.ts": {

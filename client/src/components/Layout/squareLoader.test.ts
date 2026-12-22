@@ -279,9 +279,8 @@ describe("hollow body", () => {
     const tiny = new LoaderBody(16, fakeContext(tinyCount), { scale: 2 });
     const fine = new LoaderBody(20, fakeContext(fineCount), { scale: 2 });
     for (let i = 0; i < 40; i++) {
-      const cache = new Map();
-      tiny.step("think", 5 + i * 0.05, 0.05, cache);
-      fine.step("think", 5 + i * 0.05, 0.05, cache);
+      tiny.step("think", 5 + i * 0.05, 0.05);
+      fine.step("think", 5 + i * 0.05, 0.05);
     }
     tiny.draw("black");
     fine.draw("black");
