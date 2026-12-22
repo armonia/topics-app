@@ -25,7 +25,7 @@ import { usePaneStore } from '../../state/pane/store';
 import { useCopyTabLink } from '../../hooks/useCopyTabLink';
 import { describeTabTarget } from '../../../../shared/tab-link';
 import {
-  MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER,
+  MODAL_VEIL, MODAL_PANEL, MODAL_LAYER,
 } from '../../lib/modalStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -967,7 +967,7 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Command palette"
     >
-      {!isMobile && <div className={MODAL_BACKDROP} />}
+      {!isMobile && <div className={MODAL_VEIL} data-testid="command-palette-veil" />}
       {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}
       {isMobile ? (
         // The phone: the bottom doors' one sheet (`DoorSheet`), the same frame
