@@ -10,6 +10,7 @@ import type { ProvidersSnapshot } from "../../shared/types";
 import type { TurnEndInfo } from "../providers/stop-reason";
 import { fallbackHooks } from "./task-dispatcher-fallback-wiring";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 function freshDb(): Database {
   const db = new Database(":memory:");
@@ -148,7 +149,7 @@ describe("fallback when the plan is spent", () => {
     h.task("t1", codingModel);
     codexWall(3 * DAY);
     await h.dispatcher.tick(PID); await flush();
-    expect(h.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get("t1")!.task.model).toBe(CLAUDE_NEWEST.sonnet);
     expect(thread(h, "t1")).toContain("Codex esaurito fino al");
     expect(thread(h, "t1")).toContain("passo a Claude Sonnet");
   });
@@ -171,7 +172,7 @@ describe("fallback when the plan is spent", () => {
     await h.dispatcher.tick(PID); await h.dispatcher.tick("client-board"); await flush();
     expect(h.svc.get("plain")!.task.model).toBe(codingModel);
     expect(thread(h, "plain")).toContain("riparte dopo il");
-    expect(h.svc.get("client")!.task.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get("client")!.task.model).toBe(CLAUDE_NEWEST.sonnet);
   });
   test("a card with a bound session gets a new session on the other engine, with the old work in the thread", async () => {
     const h = harness();
@@ -183,7 +184,7 @@ describe("fallback when the plan is spent", () => {
     const t = h.svc.get("bound")!;
     expect(t.task.assignedTopicId).not.toBe("bound-bound");
     expect(t.task.status).toBe("todo");
-    expect(t.task.model).toBe("claude-sonnet-5-5");
+    expect(t.task.model).toBe(CLAUDE_NEWEST.sonnet);
     expect(thread(h, "bound")).toContain("topics/old-branch");
     expect(thread(h, "bound")).toContain("abcdef1234");
   });
@@ -195,7 +196,7 @@ describe("fallback when the plan is spent", () => {
     h.svc.setGlobalCap({ auto: false, max: 1 });
     codexWall(3 * DAY);
     await h.dispatcher.tick(PID); await flush();
-    expect(h.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get("t1")!.task.model).toBe(CLAUDE_NEWEST.sonnet);
     clearProviderHold("codex");
     await h.dispatcher.tick(PID); await flush();
     expect(h.svc.get("t1")!.task.model).toBe(codingModel);
@@ -226,7 +227,7 @@ describe("fallback when the plan is spent", () => {
     free.svc.updateBoardSettings(PID, { dispatchFallbackOrder: ["jcode", "claude"] });
     codexWall(3 * DAY);
     await free.dispatcher.tick(PID); await flush();
-    expect(free.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    expect(free.svc.get("t1")!.task.model).toBe(CLAUDE_NEWEST.sonnet);
   });
   test("the card keeps its own effort through the move and the way back", async () => {
     const h = harness();
@@ -236,7 +237,7 @@ describe("fallback when the plan is spent", () => {
     h.svc.setGlobalCap({ auto: false, max: 1 });
     codexWall(3 * DAY);
     await h.dispatcher.tick(PID); await flush();
-    expect(h.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get("t1")!.task.model).toBe(CLAUDE_NEWEST.sonnet);
     expect(h.svc.get("t1")!.task.modelEffort).toBe("high");
     clearProviderHold("codex");
     await h.dispatcher.tick(PID); await flush();
@@ -267,7 +268,7 @@ describe("fallback when the plan is spent", () => {
     h.svc.setGlobalCap({ auto: false, max: 1 });
     codexWall(3 * DAY);
     await h.dispatcher.tick(PID); await flush();
-    expect(h.svc.get("t1")!.task.model).toBe("claude-sonnet-5-5");
+    expect(h.svc.get("t1")!.task.model).toBe(CLAUDE_NEWEST.sonnet);
     // A brand new dispatcher over the same database: its memory is empty.
     const again = harness("topics", {}, { db: h.db, now: () => new Date().toISOString() });
     clearProviderHold("codex");
