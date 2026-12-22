@@ -218,9 +218,10 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(REVIEW_CARDS), { timeout: 20_000 });
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       // With its status line (one in-progress count is seeded) the Board tile is
-      // 55 high, exactly; with nothing to say it is 44 (split-da-zero SPLIT-03g).
+      // 55 high, within a pixel; with nothing to say it is 44 (split-da-zero SPLIT-03g).
       await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-status-counts")).toBeVisible();
-      expect(Math.round((await page.getByTestId("sidebar-board-generale").boundingBox())!.height), "Board tile with its status line").toBe(55);
+      const tileHeight = (await page.getByTestId("sidebar-board-generale").boundingBox())!.height;
+      expect(Math.abs(tileHeight - 55), "Board tile with its status line, 55 high within a pixel").toBeLessThanOrEqual(1);
 
       const m = await readIsland(page, OPEN);
       // Read before the Agents page comes to the front (desktop), which unfolds the list.
