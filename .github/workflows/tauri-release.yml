@@ -236,9 +236,6 @@ jobs:
       - name: Build PTY bridge sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-pty-bridge.sh macos
-      - name: Build turn host sidecar (macOS universal)
-        if: runner.os == 'macOS'
-        run: ./scripts/build-turn-host-sidecar.sh macos
       - name: Build PTY bridge sidecar (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -291,19 +288,19 @@ jobs:
       # Build the Rust turn host sidecar (binaries/turn-host-<triple>). Native turns
       # run only in this binary, and an installed app has no source tree to build it
       # from: the compiled server finds it beside its own executable
-      # (detached-turn.ts turnHostBinary). WITHOUT it every native turn fails in the
-      # chat. See scripts/build-turn-host.sh. Must run BEFORE tauri build so the
+      # (turn-host-binary.ts turnHostBinary). WITHOUT it every native turn fails in the
+      # chat. See scripts/build-turn-host-sidecar.sh. Must run BEFORE tauri build so the
       # externalBin (tauri.conf.json) resolves.
       - name: Build turn host sidecar (macOS universal)
         if: runner.os == 'macOS'
-        run: ./scripts/build-turn-host.sh macos
+        run: ./scripts/build-turn-host-sidecar.sh macos
       - name: Build turn host sidecar (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: ./scripts/build-turn-host.sh windows
+        run: ./scripts/build-turn-host-sidecar.sh windows
       - name: Build turn host sidecar (Linux)
         if: runner.os == 'Linux'
-        run: ./scripts/build-turn-host.sh linux
+        run: ./scripts/build-turn-host-sidecar.sh linux
 
       - name: Build client (Vite → public/, the Tauri frontendDist)
         working-directory: client
