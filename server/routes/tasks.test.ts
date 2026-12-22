@@ -1054,7 +1054,7 @@ describe("board router (human, project-scoped)", () => {
       const projectStore = {
         slugify: (n: string) => n.toLowerCase(),
         getByPath: (path: string) => rows.find((r) => r.path === path) ?? null,
-        create: (input: { name: string; slug: string; path: string }) => {
+        createKeepingPolicies: (input: { name: string; slug: string; path: string }) => {
           if (rows.some((r) => r.slug === input.slug)) throw new Error("slug in uso");
           rows.push(input);
           return input;

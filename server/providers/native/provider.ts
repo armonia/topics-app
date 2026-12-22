@@ -33,7 +33,7 @@ import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { ensureIsolatedWorkspace, sessionWorkspace } from "./production-isolation";
-import { topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
+import { topicsToolNames, topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
 import { ensureMcpFleet, mcpFleetStatus, mcpToolSpecs, closeMcpFleet } from "./mcp-fleet";
 import { homedir } from "node:os";
 import { readAgents, registryHome, resolveAgentIdForWorkspace } from "../../agents/registry";
@@ -87,6 +87,8 @@ import {
   type ReattachOutcome,
 } from "./detached-turn";
 import type { TurnSpec } from "./turn-host";
+import type { RustHostExtras } from "./turn-spec";
+import { hostGuards } from "./host-guards";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -1048,7 +1050,7 @@ export class NativeProvider implements AIProvider {
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
       if (nativeDetachedEnabled()) {
-        const spec: TurnSpec = {
+        const spec: TurnSpec & RustHostExtras = {
           v: 1,
           sessionKey,
           model: turnModel,
@@ -1071,8 +1073,10 @@ export class NativeProvider implements AIProvider {
           autonomy: turnOpts.autonomy,
           workspace: workspace ?? "",
           topics: topics ?? null,
+          ...(topics ? { topicsTools: topicsToolNames() } : {}),
           server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() },
           hold: providerHold(),
+          guards: hostGuards(),
         };
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));

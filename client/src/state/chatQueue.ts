@@ -412,6 +412,14 @@ function parseClaim(raw: string | null): Claim | null {
   return null;
 }
 
+/** What this window took out of a queue and is sending: until `releaseClaim`. */
+const claimed = new Map<string, QueuedTurn[]>();
+
+/** True while a message of this session that satisfies `test` waits for its turn, or left the queue and its send is not over. */
+export function isWaitingToSend(sessionKey: string, test: (content: string) => boolean): boolean {
+  return [...getQueue(sessionKey), ...(claimed.get(sessionKey) ?? [])].some((i) => test(i.content));
+}
+
 /**
  * Estrae la testa, ma solo se nessun altro l'ha già presa.
  *
@@ -449,6 +457,8 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
   let end = 1;
   // A `sent` item travels alone, and nothing is merged into it.
   while (!head.sent && end < items.length && !items[end].sent && sameOptions(head.options, items[end].options)) end++;
+  // Before the queue announces itself: who asks `isWaitingToSend` must not see a gap.
+  claimed.set(sessionKey, items.slice(0, end));
   setQueue(sessionKey, items.slice(end));
   return items.slice(0, end);
 }
@@ -482,6 +492,7 @@ export function mergeBatch(batch: QueuedTurn[]): { content: string; options?: Se
 }
 
 export function releaseClaim(sessionKey: string, clientId: string): void {
+  if (claimed.delete(sessionKey)) emit(sessionKey);
   const existing = parseClaim(storage.getItem(CLAIM_PREFIX + sessionKey));
   if (existing && existing.clientId !== clientId) return;
   storage.removeItem(CLAIM_PREFIX + sessionKey);

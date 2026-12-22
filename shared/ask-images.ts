@@ -32,6 +32,17 @@ export function askImagePath(ref: string): string {
   return raw;
 }
 
+/** One picture reference as an agent wrote it, or undefined when it is not one. */
+export function cleanImageRef(raw: unknown): string | undefined {
+  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+}
+
+/** The pictures of a question as an agent wrote them: strings only, at most `MAX_QUESTION_IMAGES`. */
+export function cleanImageRefs(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(cleanImageRef).filter((i): i is string => i !== undefined).slice(0, MAX_QUESTION_IMAGES);
+}
+
 /** Every picture of a set of questions, question images first, no repeats. */
 export function questionImageRefs(questions: readonly QuestionWithImages[]): string[] {
   const seen = new Set<string>();

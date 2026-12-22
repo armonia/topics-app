@@ -70,6 +70,14 @@ export interface EngineOptions {
   onTick?: (instant: Date) => void;
 }
 
+// The second `status IN` repeats the WHERE of the partial index
+// `scheduled_job_runs_open`: SQLite uses it only on a term written like that,
+// and without it both statements read the whole run history (DBSLOW-07).
+const OPEN_RUNS = "status IN ('pending', 'starting', 'running')";
+export const FAIL_STALE_STARTING_SQL = `UPDATE scheduled_job_runs SET status = 'failed_to_start', finished_at = ?, reason = 'Never started.'
+  WHERE status = 'starting' AND ${OPEN_RUNS} AND process_ref IS NULL AND task_id IS NULL AND started_at < ?`;
+export const IN_FLIGHT_COUNT_SQL = `SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE status IN ('starting','running') AND ${OPEN_RUNS}`;
+
 export function createScheduleEngine(db: Database, options: EngineOptions) {
   const now = options.now ?? (() => new Date());
   const resolveLocal = options.resolveLocal ?? deviceTimeZone;
@@ -308,8 +316,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   /** `starting` rows that never got a process or a turn within the grace do not block the next occurrences. */
   function failStaleStarting(instant: Date) {
-    db.prepare(`UPDATE scheduled_job_runs SET status = 'failed_to_start', finished_at = ?, reason = 'Never started.'
-      WHERE status = 'starting' AND process_ref IS NULL AND task_id IS NULL AND started_at < ?`)
+    db.prepare(FAIL_STALE_STARTING_SQL)
       .run(instant.toISOString(), new Date(instant.getTime() - STARTING_GRACE_MS).toISOString());
   }
 
@@ -432,7 +439,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
   }
 
   function inFlight(): number {
-    return (db.query("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE status IN ('starting','running')").get() as { n: number }).n;
+    return (db.query(IN_FLIGHT_COUNT_SQL).get() as { n: number }).n;
   }
 
   return {
