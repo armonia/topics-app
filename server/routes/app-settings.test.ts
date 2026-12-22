@@ -775,6 +775,12 @@ describe("letting agents start their own jobs is the person's", () => {
     expect(stored()).toBe(AUTO);
   });
 
+  test("a lone surrogate cannot hide `auto` from the guard: refused with 400, the setting stays", async () => {
+    // Not JSON as sent (one quote too many), valid once SQLite has folded the surrogate with that quote.
+    expect(await gated('{"agentJobs":"auto","x":"\ud800""}')).toBe(400);
+    expect(stored()).toBe(null);
+  });
+
   test("auto to ask, clearing, and every other change of the JSON stay open", async () => {
     expect(await gated(JSON.stringify(OWNER))).toBe(200);
     expect(await gated(JSON.stringify({ ...OWNER, agentJobs: "ask", digest: { hours: [9] } }))).toBe(200);

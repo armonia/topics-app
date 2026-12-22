@@ -1,6 +1,6 @@
 ### Requirement: PERSON-SIG-13 - The person chooses once whether the jobs agents create start on their own
 
-`scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` block included, and a `PATCH enabled:true` without the signature SHALL pass; scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it. The tools settings page SHALL show the choice as a switch that writes only that key and keeps the rest of the JSON.
+`scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` block included, and a `PATCH enabled:true` without the signature SHALL pass; scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it. A `PUT /api/app-settings` text value holding a lone surrogate SHALL answer 400 and change nothing, since the store would read back another text than the one judged. The tools settings page SHALL show the choice as a switch that writes only that key and keeps the rest of the JSON.
 
 #### Scenario: Agents start their own jobs
 - **GIVEN** a registered key and `agentJobs` at `auto`
@@ -11,6 +11,11 @@
 - **GIVEN** a registered key and `agentJobs` at `ask`
 - **WHEN** an unsigned PUT writes `auto`
 - **THEN** it answers 403 and the setting stays, while the signed request passes and going back to `ask` needs no signature
+
+#### Scenario: A value the store would read back differently
+- **GIVEN** `agentJobs` at `ask`
+- **WHEN** an unsigned PUT sends a lone surrogate next to a stray quote so that only the stored text parses as `auto`
+- **THEN** it answers 400 and the setting stays
 
 #### Scenario: The switch keeps the delivery settings
 - **GIVEN** a `scheduledDelivery` with an owner and quiet hours
