@@ -45,10 +45,18 @@ export interface FakeRound {
   pieceMs?: number;
   /**
    * Answer the first `times` requests that reach this round with a bare HTTP
-   * `status` (and `retry-after` seconds when given), then play the round as
+   * `status` (and `retry-after`, seconds or an HTTP date, when given), then play the round as
    * scripted: the API's overload, to see a client try again.
    */
-  failFirst?: { status: number; times: number; retryAfterSec?: number; body?: string };
+  failFirst?: { status: number; times: number; retryAfterSec?: number | string; body?: string };
+  /** The stream index of the round's first block (default 0): a value no client can hold is a broken answer. */
+  firstIndex?: number;
+  /**
+   * The output cap cuts this round while the request's `max_tokens` is below
+   * this: the text goes out whole, each tool input stops halfway through its
+   * JSON, and the round closes with `stop_reason: "max_tokens"`.
+   */
+  cutBelow?: number;
   /**
    * The only access token this round accepts: a request carrying any other
    * answers 401 `authentication_error`, as the API does for a revoked token.
@@ -56,6 +64,12 @@ export interface FakeRound {
   requireToken?: string;
   /** The prompt size the round reports (`usage.input_tokens`); default 10. */
   inputTokens?: number;
+  /**
+   * The prompt-cache share of the round's usage: tokens read from the cache,
+   * tokens written to it, and how many of those were written with the 1h TTL.
+   * Absent = the fields are not sent at all.
+   */
+  cache?: { read: number; creation: number; creation1h: number };
 }
 
 /** What the OAuth token endpoint (`/v1/oauth/token`) answers; mutable between tests. */
@@ -75,11 +89,22 @@ export function pieceTexts(n: number): string[] {
 export interface FakeAnthropic {
   baseUrl: string;
   /**
+   * GET answers by path, for the pages next to the Messages API: the plan's
+   * windows (`/api/oauth/usage`), the account engine's dashboard
+   * (`/api/proxy-status`). Gets the `authorization` sent, so an answer can
+   * depend on the account; mutable between tests. Any other path answers `{}`.
+   */
+  pages: Record<string, (authorization: string) => unknown>;
+  /**
    * Every request served: when, for which scenario and round, the conversation
    * it carried (so a test can read the `tool_result` a round was given) and the
    * ids of the `tool_use` blocks it answered with.
    */
-  requests: Array<{ at: number; scen: string; round: number; messages: FakeMessage[]; toolUseIds: string[]; authorization: string; toolNames: string[] }>;
+  requests: Array<{
+    at: number; scen: string; round: number; messages: FakeMessage[]; toolUseIds: string[]; authorization: string; toolNames: string[];
+    /** The whole parsed body (system, tools, marks), and the headers as sent: name, value, name, value. */
+    body: Record<string, unknown>; rawHeaders: string[];
+  }>;
   /** Every call to the OAuth token endpoint, with its parsed JSON body. */
   tokenRequests: Array<{ at: number; body: Record<string, unknown>; headers: Record<string, string | string[] | undefined> }>;
   /** What the OAuth token endpoint answers next. */
@@ -95,6 +120,16 @@ export interface FakeMessage { role: string; content: unknown }
 
 function sse(type: string, data: Record<string, unknown>): string {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+}
+
+/** The cache fields of `usage`, shaped as the API sends them. */
+function cacheUsage(c: FakeRound["cache"]): Record<string, unknown> {
+  if (!c) return {};
+  return {
+    cache_read_input_tokens: c.read,
+    cache_creation_input_tokens: c.creation,
+    cache_creation: { ephemeral_5m_input_tokens: c.creation - c.creation1h, ephemeral_1h_input_tokens: c.creation1h },
+  };
 }
 
 function scenarioOf(messages: Array<{ role: string; content: unknown }>): { scen: string; round: number } {
@@ -122,6 +157,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   const failed = new Map<string, number>();
   const tokenRequests: FakeAnthropic["tokenRequests"] = [];
   const oauth: FakeOAuth = { status: 200, body: null };
+  const pages: FakeAnthropic["pages"] = {};
   let n = 0;
   const server: Server = createServer((req, res) => {
     let raw = "";
@@ -139,14 +175,14 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
       }
       if (req.method !== "POST" || !req.url?.startsWith("/v1/messages")) {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end("{}");
+        res.end(JSON.stringify(pages[req.url ?? ""]?.(String(req.headers.authorization ?? "")) ?? {}));
         return;
       }
-      let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string }> } = {};
+      let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string }>; [k: string]: unknown } = {};
       try { body = JSON.parse(raw); } catch { /* an empty body answers like an unknown scenario */ }
       const { scen, round } = scenarioOf(body.messages ?? []);
       const authorization = String(req.headers.authorization ?? "");
-      const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[], authorization, toolNames: (body.tools ?? []).map((t) => t.name) };
+      const record = { at: Date.now(), scen, round, messages: body.messages ?? [], toolUseIds: [] as string[], authorization, toolNames: (body.tools ?? []).map((t) => t.name), body, rawHeaders: req.rawHeaders };
       requests.push(record);
       const spec: FakeRound = scripts[scen]?.[round] ?? { text: scen ? `FINE-${scen}` : "ok" };
       if (spec.requireToken != null && authorization !== `Bearer ${spec.requireToken}`) {
@@ -169,8 +205,9 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
       }
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       const write = (s: string) => { try { res.write(s); } catch { /* the client went away */ } };
-      write(sse("message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", content: [], model: body.model ?? "fake", usage: { input_tokens: spec.inputTokens ?? 10, output_tokens: 0 } } }));
-      let index = 0;
+      write(sse("message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", content: [], model: body.model ?? "fake", usage: { input_tokens: spec.inputTokens ?? 10, output_tokens: 0, ...cacheUsage(spec.cache) } } }));
+      const cut = Number(body.max_tokens) < (spec.cutBelow ?? 0);
+      let index = spec.firstIndex ?? 0;
       if (spec.redactedThinking) {
         write(sse("content_block_start", { index, content_block: { type: "redacted_thinking", data: "e2e-encrypted" } }));
         write(sse("content_block_stop", { index }));
@@ -202,7 +239,8 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         const id = `toolu_${scen}_${round}_${index}_${n}`;
         record.toolUseIds.push(id);
         write(sse("content_block_start", { index, content_block: { type: "tool_use", id, name: t.name, input: {} } }));
-        const json = JSON.stringify(t.input);
+        const whole = JSON.stringify(t.input);
+        const json = cut ? whole.slice(0, Math.floor(whole.length / 2)) : whole;
         const pieces = t.argStreamMs ? 30 : 1;
         const size = Math.ceil(json.length / pieces);
         for (let p = 0; p < pieces; p++) {
@@ -214,7 +252,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
         index++;
       }
       if (spec.holdMs) await sleep(spec.holdMs);
-      write(sse("message_delta", { delta: { stop_reason: spec.tools?.length ? "tool_use" : "end_turn" }, usage: { output_tokens: 20 } }));
+      write(sse("message_delta", { delta: { stop_reason: cut ? "max_tokens" : spec.tools?.length ? "tool_use" : "end_turn" }, usage: { output_tokens: 20 } }));
       write(sse("message_stop", {}));
       res.end();
     });
@@ -226,6 +264,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   const port = (server.address() as AddressInfo).port;
   return {
     baseUrl: `http://127.0.0.1:${port}`,
+    pages,
     requests,
     tokenRequests,
     oauth,

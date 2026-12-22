@@ -15,13 +15,15 @@ import { parse, type Command, type Node, type Script, type Word, type WordPart }
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
-import { looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, wordSkeleton } from "./rm-guard-opaque";
+import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
 const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
 const REASON_UNPARSED = "comando che non si riesce ad analizzare";
+/** Array assignments handed to a command, each read again inside the one before, past which the walk stops (its stack). */
+const MAX_ARRAY_NESTING = 4;
 
 /** Variables a target may start with, resolved from the environment the agent's shell inherits. */
 const RESOLVED_VARIABLES = new Set(["HOME", "TMPDIR", "TMP"]);
@@ -51,6 +53,8 @@ type ShellState = {
   source: string;
   /** The whole command as the agent wrote it, before any `bash -c` or `eval` unwrapping. */
   root: string;
+  /** Array assignments handed to a command (`declare x=(…)`) read again around this point. */
+  arrays: number;
   scope?: TurnScope;
 };
 
@@ -286,14 +290,35 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
   return allowed ? null : REASON_FORCED;
 }
 
-/** Every `$(…)`, backtick and `<(…)` inside these words runs too: each is judged in a subshell. */
+/** Every `$(…)`, backtick and `<(…)` in these words runs too, in arithmetic and `[[ ]]` as well: each judged as on its own. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
-  // Code the walk cannot reach is unverifiable when it mentions rm.
-  if (words.some((w) => w && opaqueParts(w.parts) && /\brm\b/.test(w.text))) return REASON_UNRESOLVED;
   for (const word of words) if (word) nestedScripts(word.parts, scripts);
   for (const script of scripts) {
     const verdict = judgeScript(script, { ...state });
+    if (verdict) return verdict;
+  }
+  for (const source of words.map((w) => w && strandedSubstitution(w))) {
+    const verdict = source ? judgeSource(source, state) : null;
+    if (verdict) return verdict;
+  }
+  if (words.some((w) => w && hiddenCode(w.parts))) return REASON_UNPARSED;
+  // Text bash reads again as arithmetic or as a pattern is not cleared when it names rm.
+  if (words.some((w) => w && opaqueParts(w.parts) && /\brm\b/.test(w.text))) return REASON_UNRESOLVED;
+  return null;
+}
+
+/** What is left of a node once its code was judged harmless: with rm in its text it is not cleared. */
+function mentionsRmIn(node: { pos: number; end: number }, state: ShellState): string | null {
+  return /\brm\b/.test(state.source.slice(node.pos, node.end)) ? REASON_UNRESOLVED : null;
+}
+
+/** `declare -a x=($(…))`, `local`, `export`: the parser keeps such an argument as text, bash expands its elements. */
+function judgeArrayArguments(args: Word[], state: ShellState): string | null {
+  for (const word of args) {
+    if (!assignsArray(word.text)) continue;
+    if (state.arrays >= MAX_ARRAY_NESTING) return REASON_UNPARSED;
+    const verdict = judgeSource(word.text, { ...state, arrays: state.arrays + 1 });
     if (verdict) return verdict;
   }
   return null;
@@ -389,6 +414,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const file = args[0] ? literalWord(args[0], state) : "";
     return file === null && mentionsRm(state) ? REASON_UNRESOLVED : null;
   }
+  if (evaluatedArgumentCode(name, args)) return REASON_UNPARSED;
   if (!LAUNCHERS.has(name)) return null;
   if (name === "env") {
     const split = judgeEnvSplit(args, state);
@@ -398,7 +424,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const value = literalWord(w, state);
     if (value === null) return false;
     const inner = basename(value);
-    return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
+    return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner) || evaluatesArguments(inner);
   });
   if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
     const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
@@ -440,8 +466,14 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
 }
 
 function judgeCommand(command: Command, state: ShellState): string | null {
-  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...command.redirects.map((r) => r.target)];
-  const nested = judgeNested(words, state);
+  // `a[$(…)]=1`: bash expands the index of an assignment too.
+  const indexes = command.prefix.map((a): Word | undefined => (a.index !== undefined ? { text: a.index, value: plainEscapes(a.index), pos: a.pos, end: a.end, parts: a.indexParts ?? undefined } : undefined));
+  // `x=($(…))`: the elements of an array are expanded when it is assigned.
+  const elements = command.prefix.flatMap((a) => a.array ?? []);
+  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...elements, ...command.redirects.map((r) => r.target)];
+  // An index, or an element `[i]=v` of an array list, is arithmetic: text with code in it is not read.
+  const evaluated = [...indexes, ...elements.filter((w) => w.text.startsWith("["))].some(literalCode);
+  const nested = judgeNested(words, state) ?? judgeArrayArguments(command.suffix, state) ?? (evaluated ? REASON_UNPARSED : null);
   if (nested) return nested;
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
@@ -518,14 +550,20 @@ function judgeNode(node: Node, state: ShellState): string | null {
       return judgeNested(node.wordlist, state) ?? judgeBranches([node.body], state);
     case "Case":
       return judgeNested([node.word], state) ?? judgeBranches(node.items.map((item) => item.body), state);
-    case "ArithmeticFor":
-      return judgeBranches([node.body], state);
+    case "ArithmeticFor": {
+      const header = [node.initialize, node.test, node.update].map((e) => e && arithmeticWord(e, state.source.slice(e.pos, e.end)));
+      return judgeNested(header, state) ?? judgeBranches([node.body], state);
+    }
+    case "TestCommand":
+      return judgeNested(testWords(node.expression), state) ?? (testArithmeticWords(node.expression).some(literalCode) ? REASON_UNPARSED : null) ?? mentionsRmIn(node, state);
+    case "ArithmeticCommand":
+      return judgeNested([arithmeticWord(node.expression, node.body)], state) ?? mentionsRmIn(node, state);
     case "Function":
     case "Coproc":
       return judgeBranches([node.body], state);
     default:
-      // `[[ … ]]`, `(( … ))` and the rest are not walked: with rm in the command they cannot be cleared.
-      return /\brm\b/.test(state.source.slice(node.pos, node.end)) ? REASON_UNRESOLVED : null;
+      // A node this walk does not know: with rm in the command it cannot be cleared.
+      return mentionsRmIn(node, state);
   }
 }
 
@@ -563,6 +601,7 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
     envTainted: assignsGuardVariable(command),
     source: command,
     root: command,
+    arrays: 0,
     scope,
   };
   return judgeScript(script, state);
@@ -739,7 +778,7 @@ function provenSafe(command: string, scope?: TurnScope): boolean {
   const script = parse(command);
   if (script.errors?.length) return false;
   const proof: Proof = {
-    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, scope },
+    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, scope },
     spans: [],
   };
   if (!script.commands.every((statement) => proveNode(statement, proof, false))) return false;

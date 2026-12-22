@@ -26,13 +26,57 @@ import { resolveAgentToolFilter, filterByName, parseAgentToolFilter } from "../a
 import { homedir } from "node:os";
 import { gatewayHttpHandler } from "../mcp/gateway";
 import { readGatewaySettings, writeGatewaySettings, type GatewaySettings } from "../mcp/gateway/config";
+import { executeTopicsTool, type TopicsToolContext } from "../providers/native/topics-tools";
+import { loadSkill } from "../providers/native/tools";
+import { topicsAppBaseUrl } from "../providers/claude-code-session";
+import { topicsHome } from "../services/daemon-state";
+import { SSE_PING_MS } from "../lib/sse-ping";
+
+const HOLD_OPEN_BYTE = new TextEncoder().encode(" ");
+
+/**
+ * A JSON answer that may take minutes: a Topics tool can wait on a process or
+ * on a person. Bun cuts a silent response at its idle timeout (255 s, see
+ * `lib/sse-ping.ts`), so the body writes one space every `SSE_PING_MS` until
+ * the value is ready. JSON allows whitespace before a value, so the caller
+ * parses the same object. The caller closing the request aborts the signal
+ * `run` gets: a stopped turn stops its tool, as `turnSignal` does in-process.
+ */
+function heldJson(req: Request, run: (signal: AbortSignal) => Promise<unknown>): Response {
+  const stop = new AbortController();
+  const gone = () => stop.abort("caller-gone");
+  req.signal?.addEventListener("abort", gone, { once: true });
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const write = (bytes: Uint8Array) => { try { controller.enqueue(bytes); } catch { /* the caller is gone */ } };
+      timer = setInterval(() => write(HOLD_OPEN_BYTE), SSE_PING_MS);
+      void run(stop.signal)
+        .then(
+          (value) => write(new TextEncoder().encode(JSON.stringify(value))),
+          (err: unknown) => write(new TextEncoder().encode(JSON.stringify({ result: { content: err instanceof Error ? err.message : String(err), isError: true } }))),
+        )
+        .finally(() => {
+          clearInterval(timer);
+          req.signal?.removeEventListener("abort", gone);
+          try { controller.close(); } catch { /* already cancelled */ }
+        });
+    },
+    cancel() {
+      clearInterval(timer);
+      gone();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "application/json" } });
+}
 
 /** Same roster `/api/agent-config` reads: the engine's own agents, by id and name. */
 function registryAgents(): Array<{ id: string; name: string }> {
   return readAgents(registryHome(), (p) => p.replace(/^~(?=\/|$)/, homedir())).map((a) => ({ id: a.id, name: a.name }));
 }
 
-export function createMcpRouter(ctx: AppContext): RouteHandler {
+/** `home`: where `/api/skills/load` reads the skills; this machine's home when absent (tests pass a scratch one). */
+export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): RouteHandler {
   const { json, readJSON, errorResponse } = ctx;
 
   return async (req: Request, url: URL, pathname: string, method: string): Promise<Response | null> => {
@@ -83,7 +127,7 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
     }
     /**
      * One call on the machine's MCP fleet, for a native turn running in its own
-     * process (`providers/native/turn-host.ts`). The fleet stays mounted here;
+     * process (`providers/native/turn-host.ts`, or the Rust host, `native/turn-host/src/mcp.rs`). The fleet stays mounted here;
      * the answer carries the fleet's current specs, so a child the call just
      * mounted is offered to the turn's next round.
      */
@@ -96,6 +140,48 @@ export function createMcpRouter(ctx: AppContext): RouteHandler {
       const input = body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : {};
       const result = await executeMcpTool(body.name, input);
       return json({ result, specs: mcpToolSpecs() });
+    }
+    /**
+     * One Topics tool (`TOOL_HANDLERS`), for a native turn whose host does not
+     * carry the table: the Rust one (`native/turn-host/src/mcp.rs`). The Bun
+     * host runs the same `executeTopicsTool` in-process, with the context the
+     * provider builds (`topicsContext`): this server's own origin and home, the
+     * turn's session key and profile. The two come from the spec through the
+     * body; origin and home are this server's, never the caller's, so the
+     * route cannot be pointed at another host. The answer is
+     * `{ result: { content, isError?, images? } }`, the shape of
+     * `/api/mcp/call`, and the same daemon token opens it.
+     */
+    if (pathname === "/api/topics-tools/call" && method === "POST") {
+      if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
+      const body = await readJSON(req) as { name?: unknown; input?: unknown; sessionKey?: unknown; profile?: unknown } | null;
+      if (typeof body?.name !== "string") return errorResponse(400, "name required");
+      if (typeof body.sessionKey !== "string" || !body.sessionKey) return errorResponse(400, "sessionKey required");
+      const name = body.name;
+      const input = body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : {};
+      const topics: TopicsToolContext = {
+        baseUrl: topicsAppBaseUrl(),
+        sessionKey: body.sessionKey,
+        topicsHome: topicsHome(),
+        ...(typeof body.profile === "string" ? { profile: body.profile } : {}),
+      };
+      return heldJson(req, async (signal) => ({ result: await executeTopicsTool(name, input, topics, signal) }));
+    }
+    /**
+     * The `skill` tool's body, for the Rust turn host (`native/turn-host/src/mcp.rs`).
+     * Its own route rather than `/api/topics-tools/call`: a skill is a coding
+     * tool, not a `TOOL_HANDLERS` entry, and needs no session or profile. The
+     * name gate of `slash-command-source.ts` and the answer's bytes stay in
+     * `loadSkill`, one place. `cwd` is the turn's workspace. Same token and
+     * answer shape as `/api/mcp/call`.
+     */
+    if (pathname === "/api/skills/load" && method === "POST") {
+      if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
+      const body = await readJSON(req) as { name?: unknown; cwd?: unknown } | null;
+      if (!body || typeof body !== "object") return errorResponse(400, "a JSON object is required");
+      // The model's `name` as it came, any type: `loadSkill` words a wrong one.
+      const cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : undefined;
+      return json({ result: loadSkill(body.name, { home: opts.home, cwd }) });
     }
     /**
      * The agents' tools as one inventory (MCP, skills, CLIs), for the user menu

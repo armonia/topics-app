@@ -739,6 +739,21 @@ async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number):
 }
 
 /**
+ * The `skill` tool's answer, shared by this loop and the server route the Rust
+ * host calls (`POST /api/skills/load`, `routes/mcp.ts`), so the two read the
+ * same folders through the same name gate and answer the same bytes. `cwd` is
+ * where project commands live: a command with the skill's name wins and the
+ * skill reads as unknown, as in the listing.
+ */
+export function loadSkill(name: unknown, opts: { home?: string; cwd?: string } = {}): ToolResult {
+  const src = readSlashCommandSource(String(name ?? ""), opts);
+  if (!src || src.kind !== "skill") {
+    return { content: `skill sconosciuta: ${name}. Usa solo i nomi elencati nel prompt di sistema.`, isError: true };
+  }
+  return { content: truncate(src.body, 60_000) };
+}
+
+/**
  * Esegue un tool e restituisce ciò che il modello leggerà.
  *
  * Gli errori NON vengono sollevati: tornano come `isError: true` con il testo
@@ -899,13 +914,8 @@ export async function executeTool(
       // Il corpo di una skill NON passa da `read_file`: quella è murata dentro
       // la workspace, e le skill stanno in casa dell'utente (`~/.agents/skills`).
       // Il cancello sui nomi è in `slash-command-source.ts` e non si riscrive qui.
-      case "skill": {
-        const src = readSlashCommandSource(String(input.name ?? ""));
-        if (!src || src.kind !== "skill") {
-          return { content: `skill sconosciuta: ${input.name}. Usa solo i nomi elencati nel prompt di sistema.`, isError: true };
-        }
-        return { content: truncate(src.body, 60_000) };
-      }
+      case "skill":
+        return loadSkill(input.name);
 
       default:
         return { content: `tool sconosciuto: ${name}`, isError: true };
