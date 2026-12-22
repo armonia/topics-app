@@ -17,7 +17,7 @@ impl Frames {
             let raw: Vec<u8> = self.pending.drain(..end.0 + end.1).collect();
             let text = String::from_utf8_lossy(&raw[..end.0]);
             let data: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("data:")).map(str::trim_start).collect();
-            if let Ok(v) = serde_json::from_str::<Value>(&data.join("\n")) {
+            if let Ok(v) = crate::json_text::parse(&data.join("\n")) {
                 out.push(v);
             }
         }
@@ -96,6 +96,11 @@ impl Round {
     /// The round's `tool_use` blocks.
     pub fn tool_uses(&self) -> Vec<&Value> {
         self.blocks().into_iter().filter(|b| b["type"] == "tool_use").collect()
+    }
+
+    /// The input of the call at `index` as far as the model has written it.
+    pub fn input_so_far(&self, index: &Value) -> &str {
+        index.as_u64().and_then(|i| self.partial_json.get(&(i as usize))).map_or("", String::as_str)
     }
 
     /// `forApi`: the blocks without the scaffolding built while streaming.
@@ -227,7 +232,7 @@ impl Round {
                 steps.extend(self.deliver(index).map(Step::Text));
                 if let Some(raw) = self.partial_json.remove(&index) {
                     if let Some(b) = self.slot(index).as_mut() {
-                        let parsed = if raw.is_empty() { Some(json!({})) } else { serde_json::from_str::<Value>(&raw).ok() };
+                        let parsed = if raw.is_empty() { Some(json!({})) } else { crate::json_text::parse(&raw).ok() };
                         // Truncated arguments are reported as an empty call, never faked into a real one.
                         b["input"] = parsed.clone().unwrap_or_else(|| json!({}));
                         if parsed.is_none() {
