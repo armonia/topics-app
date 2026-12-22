@@ -100,6 +100,12 @@ export interface FakeHub {
   feedback: FeedbackRow[];
   /** The projects' priorities, as `project-settings` writes them. */
   priorities: Record<string, string>;
+  /**
+   * Set: every answer carries `to` where a name reads `from`, so one row of a
+   * spec borrows a project's data. Renamed here, at the source, it holds on
+   * every way the data reaches a window: the snapshot GET and the pushed frame.
+   */
+  rename: { from: string; to: string } | null;
   /** Set: `project-settings` answers 500 with this reason, the way the hub refuses. */
   refuseSettings: string | null;
   /** The contradictions check of the agents' context, as `contesto/check` moves it. */
@@ -553,7 +559,7 @@ const LOG_LINES = [
 ];
 
 export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(), opts: { quiet?: boolean; jobs?: boolean; automations?: boolean; projects?: { dirs: Record<string, string> }; context?: boolean } = {}): Promise<FakeHub> {
-  const hub: FakeHub = { items, posts: [], devPids: [], streams: { opened: 0, closed: 0 }, proxy: defaultFakeProxy(), overrides: [], budgets: defaultFakeBudgets(), withdrawn: [], silent: false, failing: [], answersOverride: {}, backup: null, feedback: [], priorities: {}, refuseSettings: null, contextCheck: defaultContextCheck(), checkMs: 3000, activity: null, contextDoctor: defaultContextDoctor(), close: async () => {} };
+  const hub: FakeHub = { items, posts: [], devPids: [], streams: { opened: 0, closed: 0 }, proxy: defaultFakeProxy(), overrides: [], budgets: defaultFakeBudgets(), withdrawn: [], silent: false, failing: [], answersOverride: {}, backup: null, feedback: [], priorities: {}, rename: null, refuseSettings: null, contextCheck: defaultContextCheck(), checkMs: 3000, activity: null, contextDoctor: defaultContextDoctor(), close: async () => {} };
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!.replace(/^\/api\//, "");
     if (req.method === "GET" && path === "logs/stream") {
@@ -567,7 +573,8 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
     }
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
+      const json = JSON.stringify(body);
+      res.end(hub.rename ? json.split(`"${hub.rename.from}"`).join(`"${hub.rename.to}"`) : json);
     };
     // The icon of a project, the image the hub serves for the names it knows.
     if (opts.jobs && req.method === "GET" && path === "project-icon") {
