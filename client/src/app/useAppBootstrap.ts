@@ -1,5 +1,4 @@
 import { useState, useEffect, type ComponentType } from 'react';
-import { mountPersonKeyAlarm } from '../components/personKeyAlarm';
 import { sweepAskDrafts } from '../components/Chat/askDraft';
 import { initDevBundleReload } from '../lib/devBundleReload';
 import { initDevLayoutProbe } from '../lib/devLayoutProbe';
@@ -28,8 +27,6 @@ export function useAppBootstrap(): ComponentType | null {
   // import was fragile: Vite minification could flatten the path string and
   // the strip-assert script would false-green.
   const [DevOverlay, setDevOverlay] = useState<ComponentType | null>(null);
-  // The alarm for the person's signing key lives in a root of its own.
-  useEffect(() => { mountPersonKeyAlarm(); }, []);
   useEffect(() => {
     if (import.meta.env.DEV) {
       void (async () => {

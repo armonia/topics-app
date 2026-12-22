@@ -9,7 +9,7 @@
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
 import { isPersonOnly, withPasskeyRetry } from './passkey';
-import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader, requestBodyBytes } from './personKey';
+import { PERSON_SIGNATURE_HEADER, offerFirstKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
 // certificate. WKWebView (the Tauri shell's engine) refuses that cert, so the
@@ -174,6 +174,7 @@ export function installNetShim(): void {
     if (!(await isPersonOnly(first))) return first;
     const body = await requestBodyBytes(init, request);
     if (!body) return first;
+    if (await offerFirstKey(apiFetch)) return first;
     const target = new URL(url);
     const signed = await personSignatureHeader(method, target.pathname + target.search, body);
     if (!signed) return first;
@@ -226,7 +227,4 @@ export function installNetShim(): void {
     }
     window.EventSource = ShimmedEventSource as typeof EventSource;
   }
-  // Hand the server the public half of the person's signing key (first one wins).
-  // Where the shell publishes it itself (macOS keychain) this sends nothing.
-  void enrollPersonKey(apiFetch);
 }

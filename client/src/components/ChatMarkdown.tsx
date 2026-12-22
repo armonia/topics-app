@@ -26,6 +26,7 @@ import { openDeepLinkFromClick } from '../lib/deepLinkClick';
 import { completePartialMarkdown, createTailGate, openFenceStart, splitMarkdownBlocks } from '../lib/markdownBlocks';
 import { rehypeStreamFade, useStreamArrivals } from '../lib/streamFade';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
+import { MarkdownImage } from './MarkdownImage';
 import { useToast } from './Shared/Toast';
 
 /**
@@ -112,6 +113,7 @@ export function DeepLinkAnchor({ href, children }: { href?: string; children?: R
 
 const DEFAULT_COMPONENTS: Components = {
   a: ({ href, children }) => <DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>,
+  img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };
 
 interface MathMods {
