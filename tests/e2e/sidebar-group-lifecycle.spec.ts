@@ -228,3 +228,4 @@ test.describe.serial("Gruppi — ciclo di vita nella sidebar", () => {
     expect(deborda, "la card non allarga la colonna").toBeLessThanOrEqual(1);
   });
 });
+// scratch: run me

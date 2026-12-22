@@ -113,3 +113,4 @@ test.describe("Sidebar · le rotte partono dalla stessa colonna", () => {
     expect(xCon!, "with the favicon the name sits one glyph further right").toBeGreaterThan(xWithout!);
   });
 });
+// scratch: run me

@@ -2776,3 +2776,4 @@ test.describe("Sidebar — avanti e indietro fra lista e fissati", () => {
       .toEqual([compagno.id]);
   });
 });
+// scratch: run me
