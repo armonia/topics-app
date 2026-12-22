@@ -3,7 +3,9 @@ export interface OpenQuestion {
   id: string;
   topicId: string;
   question: string;
-  options: { label: string; description?: string; recommended?: boolean }[];
+  /** Pictures the question is about, as `ask_user_question` carries them (`shared/ask-images.ts`). */
+  images?: string[];
+  options: { label: string; description?: string; recommended?: boolean; image?: string }[];
   createdAt: string;
 }
 

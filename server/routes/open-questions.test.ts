@@ -4,12 +4,14 @@
  * route: `chat.open-question-answer.test.ts`).
  * @covers OPENQ-01
  * @covers OPENQ-09
+ * @covers OPENQ-10
  */
 import { describe, expect, test, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { createGoalsRouter } from "./goals";
+import { validateOutbound } from "../../shared/ws-outbound";
 
 let db: Database;
 let broadcasts: Array<Record<string, unknown>>;
@@ -84,6 +86,52 @@ describe("open questions", () => {
     for (const tail of ["1", "2"]) db.run("INSERT INTO open_questions (id, topic_id, question, created_at) VALUES (?, 't1', ?, '2026-12-22')", [`cccccccc-${tail}`, `C${tail}?`]);
     expect(await withdraw("cccccccc")).toBe(404);
     expect(await withdraw("cccccccc-1")).toBe(200);
+  });
+
+  // @covers OPENQ-10
+  test("the pictures of the question and of its options are stored, listed and announced", async () => {
+    const asked = await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", {
+      question: "Which cover?",
+      images: [" /m/now.png ", "", 7, "/m/b.png", "/m/c.png", "/m/d.png", "/m/e.png"],
+      options: [{ label: "Blue", image: " /m/blue.png " }, { label: "Red", image: 3 }],
+    });
+    expect(asked.status).toBe(201);
+    const expected = {
+      question: "Which cover?",
+      images: ["/m/now.png", "/m/b.png", "/m/c.png", "/m/d.png"],
+      options: [{ label: "Blue", image: "/m/blue.png" }, { label: "Red" }],
+    };
+    expect(asked.body.question).toMatchObject(expected);
+    for (const path of ["/api/topics/t1/open-questions", "/api/open-questions"]) {
+      expect((await call("GET", path)).body.questions[0]).toMatchObject(expected);
+    }
+    const frame = broadcasts.at(-1)!;
+    expect((frame.questions as unknown[])[0]).toMatchObject(expected);
+    expect(validateOutbound(frame).ok).toBe(true);
+    const wrong = { ...frame, questions: [{ ...(frame.questions as object[])[0], images: "/m/now.png" }] };
+    expect(validateOutbound(wrong).ok).toBe(false);
+  });
+
+  // @covers OPENQ-10
+  test("a row written before the pictures reads as it did, and a question without any stays a plain list", async () => {
+    db.run("INSERT INTO open_questions (id, topic_id, question, options_json, created_at) VALUES ('old', 't1', 'Old?', '[{\"label\":\"Yes\"}]', '2026-12-18')");
+    await call("POST", "/api/sessions/topic:aaaaaaaa/open-questions", { question: "New?", options: ["Yes"] });
+    const { questions } = (await call("GET", "/api/topics/t1/open-questions")).body;
+    for (const q of questions) {
+      expect(q.options).toEqual([{ label: "Yes" }]);
+      expect("images" in q).toBe(false);
+    }
+    expect(db.query("SELECT options_json FROM open_questions WHERE question = 'New?'").get()).toEqual({ options_json: '[{"label":"Yes"}]' });
+  });
+
+  // @covers OPENQ-10
+  test("asked again with the pictures it forgot, the question keeps its id and gains them", async () => {
+    const path = "/api/sessions/topic:aaaaaaaa/open-questions";
+    const first = (await call("POST", path, { question: "Which?", options: ["A", "B"] })).body.question;
+    const second = (await call("POST", path, { question: "Which?", images: ["/m/a.png"], options: ["A", "B"] })).body.question;
+    expect(second).toEqual({ ...first, images: ["/m/a.png"] });
+    // Without pictures the repeat changes nothing: those already there stay.
+    expect((await call("POST", path, { question: "Which?" })).body.question).toEqual(second);
   });
 
   test("a session with no topic is refused", async () => {

@@ -9,6 +9,7 @@
  */
 import type { Database } from "bun:sqlite";
 
+import { cleanImageRef, cleanImageRefs, questionImageRefs } from "../../shared/ask-images";
 import { answersOpenQuestion, type OpenQuestion } from "../../shared/open-questions";
 export type { OpenQuestion };
 export type OpenQuestionOption = OpenQuestion["options"][number];
@@ -16,13 +17,33 @@ export type OpenQuestionOption = OpenQuestion["options"][number];
 const MAX_OPTIONS = 6;
 const MAX_QUESTION_CHARS = 600;
 
+type QuestionBody = Pick<OpenQuestion, "options" | "images">;
+
+/**
+ * `options_json` holds the option list, or `{ images, options }` when the
+ * question carries pictures of its own: every row written before the pictures
+ * is a list, and stays one.
+ */
+function encodeBody({ images, options }: QuestionBody): string {
+  return JSON.stringify(images?.length ? { images, options } : options);
+}
+
+function decodeBody(json: string): QuestionBody {
+  try {
+    const body = JSON.parse(json) as OpenQuestionOption[] | QuestionBody;
+    return Array.isArray(body) ? { options: body } : { images: cleanImageRefs(body.images), options: body.options ?? [] };
+  } catch {
+    return { options: [] }; // a bad row shows no options
+  }
+}
+
 function mapRow(r: Record<string, unknown>): OpenQuestion {
-  let options: OpenQuestionOption[] = [];
-  try { options = JSON.parse(String(r.options_json)) as OpenQuestionOption[]; } catch { /* a bad row shows no options */ }
+  const { images, options } = decodeBody(String(r.options_json));
   return {
     id: String(r.id),
     topicId: String(r.topic_id),
     question: String(r.question),
+    ...(images?.length ? { images } : {}),
     options,
     createdAt: String(r.created_at),
   };
@@ -40,6 +61,8 @@ export function normalizeOptions(raw: unknown): OpenQuestionOption[] {
     const opt: OpenQuestionOption = { label };
     const description = String(item?.description ?? "").trim();
     if (description) opt.description = description;
+    const image = cleanImageRef(item?.image);
+    if (image) opt.image = image;
     if (item?.recommended === true && !recommended) { opt.recommended = true; recommended = true; }
     out.push(opt);
     if (out.length >= MAX_OPTIONS) break;
@@ -64,17 +87,23 @@ export function listAllOpenQuestions(db: Database): OpenQuestion[] {
 
 export function askOpenQuestion(
   db: Database,
-  input: { topicId: string; question: string; options: OpenQuestionOption[] },
+  input: { topicId: string; question: string } & QuestionBody,
 ): OpenQuestion {
   const question = input.question.trim().slice(0, MAX_QUESTION_CHARS);
+  const read = (id: string) => mapRow(db.prepare("SELECT * FROM open_questions WHERE id = ?").get(id) as Record<string, unknown>);
   // The same sentence asked twice while still open is one question, not two.
+  // Asked again WITH pictures, it is the agent adding the ones it forgot.
   const same = listOpenQuestions(db, input.topicId).find((q) => q.question === question);
-  if (same) return same;
+  if (same) {
+    if (questionImageRefs([input]).length === 0) return same;
+    db.prepare("UPDATE open_questions SET options_json = ? WHERE id = ?").run(encodeBody(input), same.id);
+    return read(same.id);
+  }
   const id = crypto.randomUUID();
   db.prepare(
     "INSERT INTO open_questions (id, topic_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, 'open', ?)",
-  ).run(id, input.topicId, question, JSON.stringify(input.options), new Date().toISOString());
-  return mapRow(db.prepare("SELECT * FROM open_questions WHERE id = ?").get(id) as Record<string, unknown>);
+  ).run(id, input.topicId, question, encodeBody(input), new Date().toISOString());
+  return read(id);
 }
 
 /** The shortest id prefix that names a question: the one the answer message shows the agent. */

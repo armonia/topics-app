@@ -22,6 +22,7 @@ import {
   setGoal,
   setGoalLoop,
 } from "../services/goals";
+import { cleanImageRefs } from "../../shared/ask-images";
 import {
   askOpenQuestion,
   closeOpenQuestion,
@@ -112,7 +113,7 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         const body = await readJSON(req);
         const question = typeof body?.question === "string" ? body.question.trim() : "";
         if (!question) return errorResponse(400, "question required");
-        const created = askOpenQuestion(db, { topicId: topic.id, question, options: normalizeOptions(body?.options) });
+        const created = askOpenQuestion(db, { topicId: topic.id, question, images: cleanImageRefs(body?.images), options: normalizeOptions(body?.options) });
         announceQuestions(topic.id);
         return json({ question: created }, 201);
       }
