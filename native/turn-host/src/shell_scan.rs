@@ -99,6 +99,11 @@ impl<'a> Scanner<'a> {
 
     /// `findClosingShellDelimiter`: the offset of the `closing` byte that ends what opens at `start`, or none.
     pub fn closing_delimiter(&mut self, start: usize, end: usize, closing: u8, comments: bool) -> Option<usize> {
+        self.closing_delimiter_in(start, end, closing, comments, true)
+    }
+
+    /// `findClosingShellDelimiter` with its `braces` flag: false for `$[ ]`, whose end a `${` does not hide.
+    pub fn closing_delimiter_in(&mut self, start: usize, end: usize, closing: u8, comments: bool, braces: bool) -> Option<usize> {
         let (saved_pos, saved_end, saved_unb) = (self.pos, self.end, self.unbalanced);
         self.end = end.min(self.end);
         let mut stack = vec![closing];
@@ -144,7 +149,7 @@ impl<'a> Scanner<'a> {
                         pos += 2;
                         continue;
                     }
-                    b'{' => {
+                    b'{' if braces => {
                         stack.push(b'}');
                         pos += 2;
                         continue;
@@ -430,6 +435,7 @@ impl<'a> Scanner<'a> {
     /// `scanArithmeticBody` from a `((` at `pos`: true when it is arithmetic, with `pos` past its `))`.
     pub fn scan_arith(&mut self) -> bool {
         self.pos += 2;
+        let body_start = self.pos;
         let mut depth = 1usize;
         let mut paren = 0usize;
         let mut parent_paren = 0usize;
@@ -499,6 +505,12 @@ impl<'a> Scanner<'a> {
                 b')' if depth == 1 => return false,
                 _ => self.pos += 1,
             }
+        }
+        // Never closed, with code in it: bash runs none of it, and unbash's reading of it
+        // (arithmetic or a substitution) is not ported. Not read is refused.
+        let body = &self.b[body_start..self.pos.min(self.end)];
+        if depth > 0 && body.windows(2).any(|w| matches!(w, [b'$' | b'<' | b'>', b'('])) || depth > 0 && body.contains(&b'`') {
+            self.errors += 1;
         }
         self.pos = self.pos.min(self.end);
         true

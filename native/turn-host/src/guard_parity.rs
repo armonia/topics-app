@@ -190,6 +190,75 @@ fn code_inside_an_array_assignment_gets_the_verdict_it_gets_outside() {
 }
 
 #[test]
+fn text_bash_evaluates_again_is_refused_and_arrays_in_arithmetic_are_code() {
+    let outside = refuse(HIDE);
+    let subshells = [
+        "echo $((x=( $(HIDE) )))",
+        "echo $((x+=( $(HIDE) )))",
+        "(( x=( $(HIDE) ) ))",
+        "echo $((declare -a x=( $(HIDE) )))",
+        "echo $((x=( `HIDE` )))",
+        "cd /tmp && echo $((x=( $(HIDE) )))",
+        "echo $((x=($(HIDE))))",
+    ];
+    let mut wrong: Vec<String> = subshells.iter().map(|f| f.replace("HIDE", HIDE)).filter(|cmd| refuse(cmd) != outside).collect();
+    let evaluated = [
+        "let 'a[$(HIDE)]=1'",
+        "let \"a[\\$(HIDE)]=1\"",
+        "let $'a[\\x24(HIDE)]=1'",
+        "[[ 'a[$(HIDE)]' -eq 0 ]]",
+        "[[ 0 -lt \"a[\\$(HIDE)]\" ]]",
+        "[[ -v 'a[$(HIDE)]' ]]",
+        "declare -a 'x=($(HIDE))'",
+        "declare -a x='($(HIDE))'",
+        "typeset -a 'x=($(HIDE))'",
+        "f() { local -a 'x=($(HIDE))'; }",
+        "readonly -a 'x=($(HIDE))'",
+        "declare 'a[$(HIDE)]=1'",
+        "declare -i x='a[$(HIDE)]'",
+        "unset 'a[$(HIDE)]'",
+        "read 'a[$(HIDE)]' <<< x",
+        "printf -v 'a[$(HIDE)]' x",
+        "builtin let 'a[$(HIDE)]=1'",
+        "x=( ['$(HIDE)']=1 )",
+        "declare -a x=( ['$(HIDE)']=1 )",
+        "a['$(HIDE)']=1",
+        "a[$'\\x24(HIDE)']=1",
+        "(( 'a[$(HIDE)]' ))",
+        "echo $(( \"a[\\$(HIDE)]\" ))",
+        "echo ${a['$(HIDE)']}",
+        "echo $(let 'a[$(HIDE)]=1')",
+        "echo $(( $(unset 'a[$(HIDE)]') ))",
+        "[[ -n $(read 'a[$(HIDE)]' <<< x) ]]",
+    ];
+    for cmd in evaluated.iter().map(|f| f.replace("HIDE", HIDE)) {
+        if !refuse(&cmd).is_some_and(|r| r.contains(UNPARSED)) {
+            wrong.push(cmd);
+        }
+    }
+    for cmd in [
+        "let i++",
+        "let 'i=i+1'",
+        "[[ $a -eq 0 ]]",
+        "[[ 'a[$(x)]' == y ]]",
+        "declare -a x=(a b)",
+        "unset 'a[0]'",
+        "read -r line",
+        "printf -v x '%s' \"$(date)\"",
+        "printf '%s\\n' '$(not run)'",
+        "declare -i n=5",
+        "export PS1='$(git branch)'",
+        "x=( '$(not run)' )",
+        "local -a files=($(git ls-files '*.ts'))",
+    ] {
+        if refuse(cmd).is_some() {
+            wrong.push(format!("harmless: {cmd}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} forms read unlike the server: {wrong:#?}", wrong.len());
+}
+
+#[test]
 fn nested_assignments_cost_linear_time() {
     let nest = |d: usize, payload: &str| format!("{}{payload}{}", "x=$(".repeat(d), ")".repeat(d));
     // 20 levels took seconds and 40 never answered: each level parsed its value twice.

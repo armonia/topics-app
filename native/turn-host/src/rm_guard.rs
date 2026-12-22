@@ -7,7 +7,7 @@
 use crate::guards::Scope;
 use crate::js_path::{basename, exists, inside, join, realpath, resolve, resolve_abs};
 use crate::rm_floor::{build_output_in_worktree, legacy_refusal, under_erasable_folder, REASON_FORCED, REASON_ROOT};
-use crate::rm_opaque::{hidden_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
+use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{nested_scripts, parse, Command, Node, Script};
 use regex::Regex;
@@ -379,6 +379,13 @@ fn judge_nested(words: &[Option<&Word>], st: &St) -> Reason {
 /// inside the one before, past which the command is refused (the walk's stack).
 const MAX_ARRAY_NESTING: usize = 4;
 
+/// `NAME[...]=` or `NAME[...]+=`: an assignment to an index, whatever quotes the index holds.
+fn indexed_assignment_word(text: &str) -> bool {
+    let b = text.as_bytes();
+    let name = b.iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count();
+    name > 0 && !b[0].is_ascii_digit() && b.get(name) == Some(&b'[') && (text.contains("]=") || text.contains("]+="))
+}
+
 /// `x=(...)` or `x+=(...)` written plainly: a word that assigns an array (`ARRAY_ASSIGNMENT`).
 fn array_assignment(text: &str) -> bool {
     let b = text.as_bytes();
@@ -526,6 +533,9 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
         let unknown = args.first().is_some_and(|w| literal_word(w, st).is_none());
         return (unknown && mentions_rm(st.root)).then_some(REASON_UNRESOLVED);
     }
+    if evaluated_argument_code(name, args, array_assignment) {
+        return Some(REASON_UNPARSED);
+    }
     if !LAUNCHERS.contains(&name) {
         return None;
     }
@@ -537,7 +547,7 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
     let at = args.iter().position(|w| {
         literal_word(w, st).is_some_and(|v| {
             let inner = basename(&v);
-            matches!(inner, "rm" | "ssh" | "eval") || SHELLS.contains(&inner) || LAUNCHERS.contains(&inner)
+            matches!(inner, "rm" | "ssh" | "eval") || SHELLS.contains(&inner) || LAUNCHERS.contains(&inner) || evaluates_arguments(inner)
         })
     });
     let Some(at) = at else {
@@ -588,7 +598,11 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     words.extend(c.indexes.iter().map(Some));
     words.extend(c.arrays.iter().map(Some));
     words.extend(c.redirects.iter().map(|r| r.target.as_ref()));
-    if let Some(v) = judge_nested(&words, st).or_else(|| judge_array_arguments(&c.suffix, st)) {
+    // An index, or an element `[i]=v` of an array list, is arithmetic: text with code in it is not read.
+    // `a['...']=1` stays one word here, where unbash reads an assignment: the whole word is checked.
+    let quoted_index = c.name.as_ref().filter(|n| indexed_assignment_word(&n.text));
+    let evaluated = c.indexes.iter().chain(c.arrays.iter().filter(|w| w.text.starts_with('['))).chain(quoted_index).any(literal_code);
+    if let Some(v) = judge_nested(&words, st).or_else(|| judge_array_arguments(&c.suffix, st)).or_else(|| evaluated.then_some(REASON_UNPARSED)) {
         return Some(v);
     }
     let name_word = c.name.as_ref()?;
@@ -673,9 +687,11 @@ fn judge_node(n: &Node, st: &mut St) -> Reason {
             judge_nested(&[Some(word)], st).or_else(|| judge_branches(&bodies, st))
         }
         Node::Body(b) => judge_branches(&[Some(b)], st),
-        Node::Opaque { pos, end, words } => {
+        Node::Opaque { pos, end, words, evaluated } => {
             let words: Vec<Option<&Word>> = words.iter().map(Some).collect();
-            judge_nested(&words, st).or_else(|| mentions_rm(slice(st.source, *pos, *end)).then_some(REASON_UNRESOLVED))
+            judge_nested(&words, st)
+                .or_else(|| evaluated.iter().any(literal_code).then_some(REASON_UNPARSED))
+                .or_else(|| mentions_rm(slice(st.source, *pos, *end)).then_some(REASON_UNRESOLVED))
         }
     }
 }

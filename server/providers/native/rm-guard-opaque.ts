@@ -94,10 +94,81 @@ export function hiddenCode(parts: WordPart[] | undefined, quoted = false): boole
     if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return quoted && /\$\(|`/.test(part.text);
     if (part.type === "DoubleQuoted" || part.type === "LocaleString") return hiddenCode(part.parts, true);
     if (part.type === "BraceExpansion" || part.type === "ExtendedGlob") return hiddenCode(part.parts, quoted);
-    if (part.type === "ParameterExpansion") return hiddenCode(part.operand?.parts, quoted) || hiddenCode(parameterInnerParts(part), true);
-    if (part.type === "ArithmeticExpansion") return hiddenCode(arithmeticParts(part.expression), true);
+    if (part.type === "ParameterExpansion") {
+      const inner = parameterInnerParts(part);
+      return hiddenCode(part.operand?.parts, quoted) || literalCodeIn(inner) || hiddenCode(inner, true);
+    }
+    if (part.type === "ArithmeticExpansion") {
+      const inner = arithmeticParts(part.expression);
+      return literalCodeIn(inner) || hiddenCode(inner, true);
+    }
     return false;
   });
+}
+
+/** Text that is code once bash reads it again: `$(`, `<(` or a backtick. */
+const CODE_TEXT = /\$\(|<\(|`/;
+
+/** Whether the literal text of these parts (quotes removed, expansions left out) holds code. */
+function literalCodeIn(parts: WordPart[]): boolean {
+  return parts.some((part) => {
+    if (part.type === "Literal" || part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return CODE_TEXT.test(part.value);
+    if (part.type === "DoubleQuoted" || part.type === "LocaleString") return literalCodeIn(part.parts);
+    return false;
+  });
+}
+
+/**
+ * Whether bash, reading this word's text again as an arithmetic index or an
+ * array list, would find code in it (`'a[$(cmd)]'`, `"x=(\\$(cmd))"`). The guard
+ * does not evaluate such text: where bash does, it is refused.
+ */
+export function literalCode(word: Word | undefined): boolean {
+  return !!word && literalCodeIn(word.parts ?? [{ type: "Literal", value: word.value, text: word.text }]);
+}
+
+/** Builtins that read their arguments again as names with an index, arithmetic or array lists. */
+const SECOND_READ_COMMANDS = new Set(["let", "declare", "typeset", "local", "readonly", "unset", "read"]);
+
+/** Whether `name` is a command that reads text of its arguments again as code (`printf` only for `-v`). */
+export function evaluatesArguments(name: string): boolean {
+  return SECOND_READ_COMMANDS.has(name) || name === "printf";
+}
+
+/**
+ * Whether these arguments of `name` hold code bash runs when the builtin reads
+ * them again: any argument of `let`, `declare` and the like (an array assignment
+ * written plainly is judged as one instead), the variable of `printf -v`.
+ */
+export function evaluatedArgumentCode(name: string, args: Word[]): boolean {
+  // A `<(…)` there is unreadable too: the parser keeps `1<(…)` as plain text.
+  if (SECOND_READ_COMMANDS.has(name)) return args.some((w) => !assignsArray(w.text) && (literalCode(w) || !!w.parts?.some((p) => p.type === "ProcessSubstitution")));
+  if (name !== "printf") return false;
+  return args.some((w, i) => (w.text === "-v" && literalCode(args[i + 1])) || (/^-v./.test(w.text) && literalCode(w)));
+}
+
+/** The words of a `[[ … ]]` test bash evaluates as arithmetic: both sides of `-eq` and the like, the name of `-v`. */
+export function testArithmeticWords(expression: TestExpression): Word[] {
+  const out: Word[] = [];
+  const stack: TestExpression[] = [expression];
+  while (stack.length) {
+    const e = stack.pop()!;
+    if (e.type === "TestUnary") {
+      if (e.operator === "-v") out.push(e.operand);
+    } else if (e.type === "TestBinary") {
+      if (ARITHMETIC_TESTS.has(e.operator)) out.push(e.left, e.right);
+    } else if (e.type === "TestLogical") stack.push(e.right, e.left);
+    else if (e.type === "TestNot") stack.push(e.operand);
+    else stack.push(e.expression);
+  }
+  return out;
+}
+
+const ARITHMETIC_TESTS = new Set(["-eq", "-ne", "-lt", "-le", "-gt", "-ge"]);
+
+/** As unbash's `unescapeBareValue`: a backslash keeps the next char, a backslash-newline disappears. */
+export function plainEscapes(text: string): string {
+  return text.replace(/\\(\n|[\s\S])?/g, (_, next: string | undefined) => (next === undefined ? "\\" : next === "\n" ? "" : next));
 }
 
 /**
