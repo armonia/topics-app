@@ -116,8 +116,6 @@ export function AppSidebar({
           // after a drag: React and the gesture write the SAME element,
           // and two copies of the same strings would diverge at the first touch-up.
           width: isMobile ? mobileDrawerStyle(sidebarCollapsed).width : `${sidebarWidth}px`,
-          // Starts below the signing-key alarm banner (personKeyAlarm.ts) when it is up.
-          ...(isMobile ? {} : { top: 'var(--person-key-alarm-h, 0px)' }),
           transform: isMobile
             ? mobileDrawerStyle(sidebarCollapsed).transform
             : (sidebarCollapsed ? 'translateX(-100%)' : 'translateX(0)'),
@@ -205,7 +203,7 @@ export function AppSidebar({
             centre of the reload button landed on the search button. */}
         <div
           data-update-slot
-          className="flex-shrink-0 empty:hidden"
+          className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
           style={{
             paddingInline: ROW_INSET,
             paddingBottom: isMobile ? `calc(${ROW_INSET}px + var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY}, 0px))` : ROW_INSET,

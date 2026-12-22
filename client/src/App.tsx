@@ -769,9 +769,6 @@ function App() {
         // it as it does behind the buttons (01/10).
         paddingBottom: bandOwned ? 0 : 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
         [BAND_OWN_PROPERTY]: bandOwned ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))' : '0px',
-        // The signing-key alarm banner (personKeyAlarm.ts) publishes its height here:
-        // the app starts below it instead of sitting under it.
-        paddingTop: 'var(--person-key-alarm-h, 0px)',
         position: 'fixed',
         top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
         bottom: viewportHeight != null ? undefined : 0,
@@ -1114,7 +1111,7 @@ function App() {
             of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
             front on the phone the banner sat behind that row, its reload
             button answering as the «+» door. */}
-        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
+        <div data-update-slot-main className="flex flex-shrink-0 justify-end gap-1.5 empty:hidden"
           style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), var(--sab))` }} />
       </div>
 
