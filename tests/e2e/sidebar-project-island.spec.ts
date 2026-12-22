@@ -389,7 +389,8 @@ test.describe("sidebar: an open project is one card", () => {
           // Every badge and indicator the tile draws (and the closing circle): none
           // may cover the glyph (owner, 18/12: «26» sat on the Automazioni glyph).
           const marks = Array.from(el.querySelectorAll<HTMLElement>('[data-notification-count], [data-testid^="board-count-"], [data-testid="sidebar-board-brake"], [data-testid="sidebar-agents-work"], [data-testid="sidebar-automations-down"], [data-testid="row-close-tab"]'))
-            .map((m) => ({ m, r: m.getBoundingClientRect() }))
+            // The closing command is judged by its visible circle: its button is the finger target, not ink.
+            .map((m) => ({ m, r: (m.dataset.testid === "row-close-tab" ? m.firstElementChild ?? m : m).getBoundingClientRect() }))
             .filter(({ r }) => r.width > 0 && r.height > 0)
             .map(({ m, r }) => ({
               id: m.dataset.testid ?? m.tagName,
