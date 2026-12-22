@@ -10,6 +10,7 @@ mod auth;
 mod bash;
 mod cache;
 mod guards;
+mod heavy;
 #[cfg(test)]
 mod guard_parity;
 mod hooks;
@@ -131,8 +132,8 @@ async fn run_single() -> ! {
     };
     let client = reqwest::Client::builder().build().expect("http client");
     let (tx, rx) = mpsc::unbounded_channel();
-    let mut emit = |ev: Value| print(&ev.to_string());
-    let turn = guarded(turn::run(&client, spec, rx, &mut emit));
+    let journal: usage::Journal = Arc::new(move |ev| print(&ev.to_string()));
+    let turn = guarded(turn::run(&client, spec, rx, journal));
     tokio::pin!(turn);
     let mut open = true;
     loop {
@@ -214,17 +215,19 @@ async fn main() {
         lock(&turns).insert(id.to_string(), tx);
         let (id, client, turns, killed) = (id.to_string(), client.clone(), turns.clone(), killed.clone());
         running.spawn(async move {
-            let dropped = |id: &str| lock(&killed).contains(id);
-            let mut emit = |ev: Value| {
-                if !dropped(&id) {
-                    write_line(&id, &ev.to_string());
-                }
+            let journal: usage::Journal = {
+                let (id, killed) = (id.clone(), killed.clone());
+                Arc::new(move |ev| {
+                    if !lock(&killed).contains(&id) {
+                        write_line(&id, &ev.to_string());
+                    }
+                })
             };
-            if let Err(closing) = guarded(turn::run(&client, msg, rx, &mut emit)).await {
-                closing.into_iter().for_each(&mut emit);
+            if let Err(closing) = guarded(turn::run(&client, msg, rx, journal.clone())).await {
+                closing.iter().for_each(|ev| journal(ev));
             }
             lock(&turns).remove(&id);
-            if !dropped(&id) {
+            if !lock(&killed).contains(&id) {
                 write_line(&id, &format!("{FRAME}exit 0"));
             }
             lock(&killed).remove(&id);

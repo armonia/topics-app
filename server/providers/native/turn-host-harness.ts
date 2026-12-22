@@ -1,7 +1,7 @@
 /**
  * The harness of the turn host contracts: the binary under test and one pool
  * process with an empty HOME of its own (`turn-host-contract.test.ts`,
- * `turn-host-guards-contract.test.ts`).
+ * `turn-host-guards-contract.test.ts`, `turn-host-heavy-contract.test.ts`).
  */
 import type { FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { installFakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
