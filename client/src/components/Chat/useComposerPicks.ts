@@ -9,7 +9,6 @@ import {
   isDraftTopicId,
   providerOnlyKey,
   providerOverrideKey,
-  rememberAutonomySelection,
   rememberEffort,
   rememberProviderSelection,
   safeStore,
@@ -355,7 +354,6 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
     // Remembered as the last choice of ANY chat, same scheme as
     // provider/model and effort, so a new chat inherits it instead of always
     // starting from the app default.
-    rememberAutonomySelection(safeStore(), level);
     if (isDraftTopic) {
       // No server row to PATCH: the draft exists only here. It is persisted
       // device-locally like provider/model, Fast Mode and effort, and the
