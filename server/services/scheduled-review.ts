@@ -45,6 +45,9 @@ import { personPlace, sameCommit } from "./auto-land";
 import { asksOnlyApproval, effectiveReviewerCovers, type PersonPath } from "../../shared/workflow";
 import { judgeNoCode, type ThreadLine } from "./scheduled-review-nocode";
 
+/** A reviewer's note or reason lists every request of the card: this is how much of it is kept. */
+export const MAX_SENSE_TEXT = 4_000;
+
 export interface ScheduledReviewCard {
   id: string;
   projectId: string;
@@ -234,7 +237,7 @@ export async function reviewScheduled(card: ScheduledReviewCard, deps: Scheduled
   const { outcome, reason } = decided() ? pass("skipped") : await passOnCard(card, guarded, now);
   if (outcome === "skipped") return outcome;
   if (card.deliveryCommit) deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} ${short(card.deliveryCommit)} ${outcome}`);
-  try { deps.record?.({ taskId: card.id, commit: card.deliveryCommit, outcome, reason: reason.slice(0, 400), at: now.toISOString() }); }
+  try { deps.record?.({ taskId: card.id, commit: card.deliveryCommit, outcome, reason: reason.slice(0, MAX_SENSE_TEXT), at: now.toISOString() }); }
   catch (e) { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} esito non registrato: ${String(e)}`); }
   return outcome;
 }
@@ -270,7 +273,7 @@ async function senseCovered(card: ScheduledReviewCard, files: readonly string[],
     if (v.kind === "answer" || v.kind === "reject" || v.kind === "unmeasured") return v;
     return { kind: "person", why: "a technical question the reviewer did not answer" };
   }
-  return { kind: "ok", note: chunks === 1 ? notes[0]! : `giudicata in ${chunks} pezzi: ${notes.join(" | ")}`.slice(0, 400) };
+  return { kind: "ok", note: chunks === 1 ? notes[0]! : `giudicata in ${chunks} pezzi: ${notes.join("\n")}`.slice(0, MAX_SENSE_TEXT) };
 }
 
 /** A card in review with no branch and no commit: closed only on the proof in its thread, never when the words or a person say otherwise. */
