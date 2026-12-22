@@ -52,6 +52,7 @@ const VIEWPORTS = [
   { name: "phone-375", width: 375, height: 812, touch: true, sat: 47, sab: 34 },
   { name: "tablet-768", width: 768, height: 1024, touch: false, sat: 0, sab: 0 },
   { name: "desktop-1440", width: 1440, height: 900, touch: false, sat: 0, sab: 0 },
+  { name: "desktop-3440", width: 3440, height: 1440, touch: false, sat: 0, sab: 0 },
 ];
 
 interface IslandRead {
@@ -192,6 +193,8 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(page.getByText("Logo nuovo")).toHaveCount(0);
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
 
+      // Kept in the results too: the pull request's screens job collects them.
+      await page.screenshot({ path: test.info().outputPath(`${vp.name}.png`) });
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({ path: join(SHOTS, `${vp.name}.png`) });
@@ -228,6 +231,10 @@ test.describe("sidebar: an open project is one card", () => {
       test.info().annotations.push({ type: "board-chip", description: JSON.stringify(place) });
       expect(place.chip.top, "the chip sits under the name").toBeGreaterThanOrEqual(place.name.bottom - 0.5);
       expect(place.chip.bottom, "the chip stays inside the project's row").toBeLessThanOrEqual(place.row.bottom + 0.5);
+      if (vp.touch) {
+        // The row's own target is its first 44px: the chip's 44px hit area starts below them.
+        expect((place.chip.top + place.chip.bottom) / 2 - 22, "the chip's hit area takes nothing from the row's target").toBeGreaterThanOrEqual(place.row.top + 44 - 0.5);
+      }
       expect(place.rail.bottom <= place.chip.top + 0.5 || place.rail.left >= place.chip.right - 0.5, `the row's commands never cover the chip: ${JSON.stringify(place)}`).toBe(true);
       await expect(projectRow(page, NO_TASKS)).toBeVisible();
       expect(await page.getByTestId(`project-board-${NO_TASKS}`).count(), "board chip on a project with no tasks").toBe(0);
@@ -391,4 +398,35 @@ test.describe("sidebar: an open project is one card", () => {
       await context.close();
     });
   }
+
+  // The widest the chip gets: three numbers of two digits, in the column's 256.
+  // Last on purpose: it adds cards to the board the tests above count.
+  test("three two-digit counts stay inside the project's row", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
+    const board = boardIdForPath(paths[OPEN]!);
+    for (const status of ["review", "in_progress", "todo"]) {
+      for (let i = 1; i <= 12; i++) {
+        const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `${status} ${i}`, status } });
+        expect(res.ok(), `card ${status} ${i} created`).toBe(true);
+        tasks.push([board, ((await res.json()) as { id: string }).id]);
+      }
+    }
+    await resetPaneStore(request, []);
+    await seedProjectPane(request, paths[OPEN]!);
+    await seedProjectInnerChats(request, paths[OPEN]!, ids[OPEN]!);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${E2E_BASE}/?windowChrome=mac`);
+    const boardChip = page.getByTestId(`project-board-${OPEN}`);
+    for (const id of ["board-count-review", "board-count-in_progress", "board-count-pending"]) {
+      await expect(boardChip.getByTestId(id)).toHaveAttribute("data-count", /^\d{2}$/, { timeout: 20_000 });
+    }
+    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+    const fit = await boardChip.evaluate((el) => {
+      const row = el.closest<HTMLElement>("[data-tab-state]")!.getBoundingClientRect();
+      const chip = el.getBoundingClientRect();
+      return { chipRight: chip.right, rowRight: row.right };
+    });
+    expect(fit.chipRight, "the chip stays inside the row").toBeLessThanOrEqual(fit.rowRight + 0.5);
+    await page.screenshot({ path: test.info().outputPath("three-counts-1440.png") });
+  });
 });

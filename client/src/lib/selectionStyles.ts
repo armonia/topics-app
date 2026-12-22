@@ -627,10 +627,12 @@ export const ROW_H = 'h-11 md:h-[34px] coarse:h-11';
  * hover commands, a chip with three numbers takes about 105). {@link ROW_H}
  * plus the line, held as padding, so everything on the first line keeps its
  * height and its place, the hover rail included (`--row-actions-top`, index.css).
+ * Under a finger the line is 44 tall: the chip's 44px hit area stays inside it
+ * and takes nothing from the row's own target above.
  */
-export const ROW_H_TWO_LINES = 'h-20 pb-9 md:h-[60px] md:pb-[26px] coarse:h-20 coarse:pb-9 [--row-actions-top:22px] md:[--row-actions-top:17px] coarse:[--row-actions-top:22px]';
+export const ROW_H_TWO_LINES = 'h-[88px] pb-11 md:h-[60px] md:pb-[26px] coarse:h-[88px] coarse:pb-11 [--row-actions-top:22px] md:[--row-actions-top:17px] coarse:[--row-actions-top:22px]';
 /** The second line itself, over the padding {@link ROW_H_TWO_LINES} keeps. */
-export const ROW_SECOND_LINE = 'absolute inset-x-2 bottom-0 flex items-center h-9 md:h-[26px] coarse:h-9';
+export const ROW_SECOND_LINE = 'absolute inset-x-2 bottom-0 flex items-center h-11 md:h-[26px] coarse:h-11';
 /** L'altra famiglia — vedi {@link ROW_H}. Uguale a {@link ROW_ACTION_BOX} in
  *  altezza, e l'uguaglianza la blocca `selectionStyles.test.ts`. */
 export const CARD_H = 'h-9 md:h-7';

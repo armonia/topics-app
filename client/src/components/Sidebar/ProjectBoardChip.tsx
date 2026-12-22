@@ -1,8 +1,9 @@
 import { Kanban } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
-import { WorkCountChips, workCountText } from './BoardTileCounts';
+import { WorkCountChips } from './BoardTileCounts';
 import { RowChip } from './RowCountChip';
+import { workCountText } from './workCountText';
 
 /**
  * The project's board, as a chip INSIDE the open project's row, on a second

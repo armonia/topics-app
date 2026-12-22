@@ -6,6 +6,7 @@ import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
 import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { workCountText } from './workCountText';
 
 /**
  * The Board tile's counts, beside its glyph: the three numbers of every board
@@ -39,11 +40,6 @@ const TEST_ID: Record<WorkCountKind, string> = {
   working: 'count-in_progress',
   pending: 'count-pending',
 };
-
-/** What a number says in words: its tooltip, and its part of the name of the button around it. */
-export function workCountText(tr: ReturnType<typeof useT>, { kind, n }: WorkCount): string {
-  return tr(kind === 'needsYou' ? 'attention.board.waiting' : kind === 'working' ? 'board.counts.working' : 'board.counts.pending', { n });
-}
 
 /**
  * One glyph and a number per state of work, the glyphs of `loaderState.ts`:

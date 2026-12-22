@@ -4699,7 +4699,8 @@ destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
 Un tastino Board SHALL comparire DENTRO la riga del progetto aperto (dal 22/12: non
 più una sotto-tab), su una seconda linea sotto il nome, solo se il progetto ha task
 aperti sulla board: porta i contatori per stato della tab Board del progetto e apre
-la kanban filtrata su quel progetto. I comandi della riga non SHALL mai coprirlo. Automazioni,
+la kanban filtrata su quel progetto. I comandi della riga non SHALL mai coprirlo, e al tocco la sua
+area di 44 px non SHALL prendere nulla dal bersaglio del nome del progetto. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
