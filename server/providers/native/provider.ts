@@ -1562,9 +1562,9 @@ function readTopicAutonomy(sessionKey: string): string | null {
     // «Approva per me» has no reviewer channel in this engine: it keeps the
     // topic's own level, which already carries the engine's fixed refusals.
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded at the first call, like the database
-    const { effectivePolicyForTopic } = require("../../lib/permission-policy");
-    const policy = effectivePolicyForTopic(getDatabase(), row);
-    return policy === "review" ? row.autonomy_level ?? null : policy;
+    const { effectivePolicyForTopic, legacyAutonomyForPolicy } = require("../../lib/permission-policy");
+    // The stored level can lag the policy (a leftover «yolo» under a stricter default): the policy decides.
+    return legacyAutonomyForPolicy(effectivePolicyForTopic(getDatabase(), row));
   } catch {
     return null;
   }
