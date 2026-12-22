@@ -10,7 +10,8 @@
  * parent topic's override because the child was created with no topic.
  */
 import type { AgentProfile } from "./agent-profiles";
-import { SUBAGENT_MODELS, SUBAGENT_EFFORTS, PLAIN_SUBAGENT_MODEL } from "../../shared/subagent-models";
+import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
@@ -187,7 +188,8 @@ export function resolveSubagentLaunch(input: {
     // default too: models pass the enum value out of habit, not as a choice.
     // Taste work is lifted back to Opus below, whatever got us here.
     // The concrete id, not the CLI alias: price and context window are read from it.
-    model = PLAIN_SUBAGENT_MODEL;
+    // The newest Sonnet served (live list, `CLAUDE_NEWEST` as the floor).
+    model = newestClaudeId("sonnet");
     modelSource = "plain";
   } else if (isMechanicalAgentType(agentType) && isClaudeModel(parent.model)) {
     // An explicit "inherit" on a mechanical role counts as the default: models
@@ -203,7 +205,7 @@ export function resolveSubagentLaunch(input: {
   } else if (!parent.model) {
     // A parent whose model is not recorded (a chat on the engine's own default)
     // must not hand its child that default, which can be Opus: cheap instead.
-    model = PLAIN_SUBAGENT_MODEL;
+    model = newestClaudeId("sonnet");
     modelSource = "plain";
   } else {
     modelNote = parent.model

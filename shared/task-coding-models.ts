@@ -1,5 +1,6 @@
 import type { ProvidersSnapshot } from './types';
 import { FREE_AUTO_SELECTION, FREE_RUNTIME, isFreeModelId } from './free-models';
+import { parseClaudeModelId } from './claude-model-id';
 
 /** Provider families the Topics native engine can actually execute. Exported
  * so the chat-side resolver (`resolve-topic-provider.ts`) checks the exact
@@ -144,7 +145,13 @@ export function nativeModelId(model: string): string {
 
 /** AICTRL-05 #4: "il motore serve QUESTO modello ora", un helper solo condiviso col lato chat invece di due copie che derivano. `nativeModels` assente = non verificabile, e la regola resta permissiva: mai piu' severa per un dato che manca. allow-italian: la scelta su cosa fare quando il dato manca */
 export function isTopicsModelServed(model: string | null | undefined, nativeModels: string[] | undefined): boolean {
-  return !model || !nativeModels || nativeModels.includes(nativeModelId(model));
+  if (!model || !nativeModels) return true;
+  // An alias (`opus`, `sonnet[1m]`) is the newest of its family on the engine
+  // (`servedModelId`): served when the catalog has that family. Before, an
+  // external caller sending `opus` was called unroutable.
+  const alias = /^(opus|sonnet|haiku|fable)(?:\[1m\])?$/i.exec(model.trim());
+  if (alias) return nativeModels.some((id) => parseClaudeModelId(id)?.family === alias[1]!.toLowerCase());
+  return nativeModels.includes(nativeModelId(model));
 }
 
 /** Discovery still running is not a verdict. A `topics` catalog in `loading`,

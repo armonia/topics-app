@@ -466,6 +466,28 @@ export async function pingPromptCache(
   }
 }
 
+/**
+ * One 1-token request on `model` with the loop's own headers and body, the
+ * proof a model answers on this account before saved choices move to it
+ * (`services/model-follow.ts`): a model the API lists can still be refused,
+ * Sonnet 5.5 answered 400 in September until the user-agent followed the CLI.
+ * Returns the HTTP status, 0 when there is no token or no answer.
+ */
+export async function probeModel(model: string, timeoutMs = 30_000): Promise<number> {
+  const token = await getAccessToken().catch(() => null);
+  if (!token) return 0;
+  const { body, longWindow } = buildRoundRequest({ model, history: [{ role: "user", content: "ping" }], maxTokens: 1 });
+  try {
+    const res = await fetch(anthropicMessagesUrl(), {
+      method: "POST", headers: apiHeaders(token, longWindow), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel().catch(() => undefined);
+    return res.status;
+  } catch {
+    return 0;
+  }
+}
+
 async function streamOnce(
   token: string,
   opts: AgentTurnOptions,
