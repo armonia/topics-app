@@ -93,13 +93,19 @@ describe("machines overview", () => {
     // Expired while the node hangs again: the last reading comes back at once, marked with its age.
     hang = true;
     t += 60_000;
-    const warm = await timed();
-    expect(warm.ms).toBeLessThan(100);
-    const w1 = warm.o.machines.find((m) => m.id === "node-1")!;
+    // No stopwatch: a 100 ms ceiling is a stall of a loaded runner away from failing (the read takes ~2 ms). The read
+    // must come back while the node's 3 s hang is still running, so it races a few dozen turns of the loop: one that
+    // waits on the node loses the race, one that answers wins it at once whatever the speed of the machine.
+    const warm = await Promise.race([
+      timed(),
+      (async () => { for (let i = 0; i < 100; i++) await new Promise((r) => setTimeout(r, 0)); return null; })(),
+    ]);
+    expect(warm, "the expired read waited for the hanging node").not.toBeNull();
+    const w1 = warm!.o.machines.find((m) => m.id === "node-1")!;
     expect(w1.state).toBe("live");
     expect(w1.stale).toBe(true);
     expect(w1.ageMs).toBe(60_000);
-    console.log(`overview: first read ${Math.round(cold.ms)} ms (node hangs 3000 ms), expired ${warm.ms.toFixed(1)} ms`);
+    console.log(`overview: first read ${Math.round(cold.ms)} ms (node hangs 3000 ms), expired ${warm!.ms.toFixed(1)} ms`);
   }, 10_000);
 
   test("a node behind a loopback tunnel is matched by the hostname or IP it reports itself", async () => {
