@@ -16,10 +16,13 @@ import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../.
 import { effectivePolicyForTopic, type PermissionPolicy } from "../../server/lib/permission-policy";
 import { createProjectsRouter } from "../../server/routes/projects";
 import { createTopicsRouter } from "../../server/routes/topics";
+import { createTaskService } from "../../server/services/tasks";
 import { topicsHome } from "../../server/services/daemon-state";
 import type { AppContext, RouteHandler, Topic } from "../../server/types";
 
-const ROOT = realpathSync(testTmpDir("permission-widening"));
+// setupTestDataDir wants the path as testTmpDir gave it; projects want the real one (macOS symlinks /tmp).
+const SANDBOX = testTmpDir("permission-widening");
+const ROOT = realpathSync(SANDBOX);
 const AGENT_TOKEN = "d".repeat(64);
 let ctx: AppContext;
 let topicsRouter: RouteHandler;
@@ -28,16 +31,16 @@ let key: KeyObject;
 let seq = 0;
 
 beforeAll(async () => {
-  setupTestDataDir(join(ROOT, "data"));
+  setupTestDataDir(join(SANDBOX, "data"));
   ctx = await createTestAppContext();
   topicsRouter = createTopicsRouter(ctx);
   projectsRouter = createProjectsRouter(ctx);
 });
-afterAll(() => cleanupTestDataDir(ROOT));
+afterAll(() => cleanupTestDataDir(SANDBOX));
 beforeEach(async () => {
   key = (await enrollTestKey()).privateKey;
-  // Every case judges all live chats: the ones of the case before must not weigh in.
-  ctx.db.run("UPDATE topics SET archived = 1");
+  // Every case judges all chats: pinned to the tightest, the ones before cannot weigh in.
+  ctx.db.run("UPDATE topics SET permission_policy = 'ask'");
   setGlobalPolicy(ctx.db as never, "review");
 });
 afterEach(() => { clearTestKey(); });
@@ -113,6 +116,13 @@ const roads: Record<string, Setup> = {
     const dir = folder();
     const id = project(dir, from);
     const t = chat({ projectPath: dir });
+    return { topicId: t.id, take: (signed) => send(projectsRouter, "POST", `/api/projects/${id}/archive`, {}, signed) };
+  },
+  "POST /api/projects/:id/archive (only an archived chat loosens, like a card's)": (from, to) => {
+    setGlobalPolicy(ctx.db as never, to);
+    const dir = folder();
+    const id = project(dir, from);
+    const t = chat({ projectPath: dir, archived: true });
     return { topicId: t.id, take: (signed) => send(projectsRouter, "POST", `/api/projects/${id}/archive`, {}, signed) };
   },
   "DELETE /api/projects/:id": (from, to) => {
@@ -234,5 +244,31 @@ describe("an agent's roads", () => {
     const res = await send(topicsRouter, "POST", `${session(t)}/new-topic`, { title: "born from ask" }, false);
     expect(res.status).toBe(200);
     expect(effective(String(res.body.topicId))).toBe("ask");
+  });
+});
+
+describe("writes nobody can sign keep the policy the chat had", () => {
+  test("a card moved to a looser board takes its chat along, still ask", () => {
+    const [here, loose] = [folder(), folder()];
+    const source = project(here, "ask");
+    const target = project(loose, "yolo");
+    const t = chat({ projectPath: here, archived: true });
+    const tasks = createTaskService(ctx.db);
+    const card = tasks.create({ projectId: source, text: "moved card" });
+    ctx.db.prepare("UPDATE tasks SET assigned_topic_id = ?, status = 'done' WHERE id = ?").run(t.id, card.id);
+    tasks.moveToProject({ taskId: card.id, projectId: source, toProjectId: target });
+    expect(stored(t.id)).toEqual({ project_path: loose, permission_policy: "ask", autonomy_level: "ask" });
+  });
+
+  test("an automatic registration inside a strict project loosens no chat", () => {
+    setGlobalPolicy(ctx.db as never, "yolo");
+    const outer = folder();
+    const inner = folder(outer);
+    project(outer, "ask");
+    const t = chat({ projectPath: inner });
+    const slug = `auto-${++seq}`;
+    ctx.projectStore.createKeepingPolicies({ name: slug, slug, path: inner });
+    expect(effective(t.id)).toBe("ask");
+    expect(stored(t.id).permission_policy).toBe("ask");
   });
 });

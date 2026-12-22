@@ -492,20 +492,20 @@ export function scaffoldNewProject(
     workspaceDir: string;
     homeDir: string;
     knownDirs: readonly string[];
-    projectStore?: Pick<ProjectStore, "getByPath" | "slugify" | "create"> | null;
+    projectStore?: Pick<ProjectStore, "getByPath" | "slugify" | "createKeepingPolicies"> | null;
   },
 ): { dir: string; exists: boolean } {
   const dir = join(newProjectParentDir(deps.knownDirs, deps), safeName);
   if (existsSync(dir)) return { dir, exists: true };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "CLAUDE.md"), `# ${safeName}\n`);
-  const store = deps.projectStore;
-  if (store && !store.getByPath(dir)) {
+  const projectStore = deps.projectStore;
+  if (projectStore && !projectStore.getByPath(dir)) {
     // Slug already taken by another project: try a derived one instead of
     // leaving the folder orphaned and invisible.
-    const base = store.slugify(safeName);
+    const base = projectStore.slugify(safeName);
     for (const slug of [base, `${base}-${projectIdForPath(dir).split("-").pop()}`]) {
-      try { store.create({ name: safeName, slug, path: dir, color: null, icon: null }); break; }
+      try { projectStore.createKeepingPolicies({ name: safeName, slug, path: dir, color: null, icon: null }); break; }
       catch { /* slug conflict: try the next one */ }
     }
   }
