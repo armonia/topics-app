@@ -1076,7 +1076,7 @@ longer exists.
 
 | server | who puts it there |
 |---|---|
-| installed app | shipped beside `topics-server` (`scripts/build-turn-host.sh`, `externalBin`) |
+| installed app | shipped beside `topics-server` (`scripts/build-turn-host-sidecar.sh`, `externalBin`) |
 | release folder | built at `bun install`; a build that fails fails the release |
 | checkout, production | `start-prod.sh` before each launch, and the server again at boot |
 | checkout, development | the server at boot |
