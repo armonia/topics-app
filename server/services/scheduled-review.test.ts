@@ -2,14 +2,15 @@
  * Decisions of the scheduled review pass, with fake doors.
  *
  * @covers LAND-17
+ * @covers KANBAN-REVIEW-REQUESTS-01
  */
 import { describe, expect, test } from "bun:test";
 import { conflictedFiles, failedTestNames } from "./scheduled-review-inspect";
 import { resolveWorkflowRules } from "../../shared/workflow";
 import { autoLandVerdict, scheduledReviewCmd, type AutoLandCard } from "./auto-land";
-import { buildSensePrompt, claimedMainShas, diffIsClipped, newSenseNonce, parseSense, senseModelFor, splitDiff, threadLinesOf } from "./scheduled-review-sense";
+import { buildSensePrompt, claimedMainShas, deliveryPrBody, diffIsClipped, earlierSendBack, prMark, newSenseNonce, parseSense, senseModelFor, splitDiff, threadLinesOf } from "./scheduled-review-sense";
 import { bouncesSinceHuman, scheduledBounceMessage } from "./red-bounce";
-import { MAX_DIFF_CHUNKS, reviewScheduled, scheduledReviewDue, type InspectionReport, type OutcomeRecord, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseOptions, type SenseVerdict } from "./scheduled-review";
+import { MAX_DIFF_CHUNKS, redeliveryMessage, reviewScheduled, scheduledReviewDue, type InspectionReport, type OutcomeRecord, type ScheduledReviewCard, type ScheduledReviewDeps, type SenseOptions, type SenseVerdict } from "./scheduled-review";
 import { judgeNoCode, touchesPeopleOrMoney, type ThreadLine } from "./scheduled-review-nocode";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
@@ -689,6 +690,40 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
     expect(buildSensePrompt(base)).not.toContain("<<<PR-BODY");
     expect(buildSensePrompt({ ...base, options: { chunk: { index: 1, of: 2 } } })).toContain("non visto qui");
     expect(buildSensePrompt({ ...base, options: { mustAnswer: true } })).not.toContain("UNA riga per richiesta");
+  });
+
+  test("a PR body that could not be read is not an empty one, and the body has a ceiling", async () => {
+    const answers = (exitCode: number, stdout: string) => deliveryPrBody("/repo", "b", async () => ({ spawnFailed: false, timedOut: false, exitCode, stdout, stderr: "" }) as never);
+    expect(await answers(1, "")).toBeNull();
+    expect(await answers(0, "not json")).toBeNull();
+    expect(await answers(0, '{"body":""}')).toBe("");
+    const long = buildSensePrompt({ ...base, prBody: "p".repeat(20_000) });
+    expect(long).toContain(`${"p".repeat(8_000)}\n[...cut]`);
+    expect(long).not.toContain("p".repeat(8_001));
+    expect(long).toContain("Card, PR, thread e diff");
+  });
+
+  test("a list sent as an array is joined line by line", () => {
+    const read = (v: object) => parseSense(JSON.stringify({ nonce: "n", ...v }), "n");
+    expect(read({ verdict: "ok", note: ["fatta: a", "minore: b"] })).toEqual({ kind: "ok", note: "fatta: a\nminore: b" });
+    expect(read({ verdict: "reject", why: ["fix it", "non fatta: a"] })).toEqual({ kind: "reject", why: "fix it\nnon fatta: a" });
+  });
+
+  test("a sense send-back stands until the PR body changes or the agent writes; a red stands until the commit does", async () => {
+    const marker = "Ripasso a orario su `abcdef12`";
+    const bounce = (tail: string) => ({ author: "system", kind: "comment", content: `Rimandata\n\n${marker}: write the reason${tail}` });
+    const sense = bounce(`\n\n${prMark("old body")}`);
+    const reply = { author: "agent", kind: "comment", content: "the reason is X" };
+    const read = (thread: (typeof reply)[], body: string | null) => earlierSendBack(thread, marker, async () => body);
+    expect(await read([sense], "old body")).toContain("write the reason");
+    expect(await read([sense], null)).toContain("write the reason");
+    expect(await read([sense], "old body, and why")).toBeNull();
+    expect(await read([sense, reply], "old body")).toBeNull();
+    expect(await read([bounce(""), reply], "new body")).toBe("write the reason");
+    // The repeated send-back keeps the mark, so a later edit of the body is still seen.
+    const again = { author: "system", kind: "comment", content: redeliveryMessage("abcdef1234", (await read([sense], "old body"))!) };
+    expect(await earlierSendBack([sense, again], "Ripasso a orario su `abcdef12`", async () => "old body")).toContain(prMark("old body"));
+    expect(await earlierSendBack([sense, again], "Ripasso a orario su `abcdef12`", async () => "new")).toBeNull();
   });
 
   test("threadLinesOf tells a person from the card's writer and from the system", () => {
