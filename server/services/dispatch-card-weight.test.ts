@@ -12,9 +12,12 @@
  * @covers MACHINE-36
  */
 import { describe, it, expect } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   MEASURED_WEIGHT_FLOOR_GB, MEASURED_WEIGHT_KEPT, MEASURED_WEIGHT_MIN_CARDS, MEASURED_WEIGHT_WINDOW_MS,
-  createCardWeightMeter,
+  createCardWeightMeter, fileCardWeightStore,
 } from "./dispatch-card-weight";
 import { AGENT_COST_CEILING_MEM_GB } from "../../shared/board";
 
@@ -259,5 +262,38 @@ describe("the baseline, the window and the votes at their edges", () => {
     const trees = [3, 1, 2, 5, 4];
     trees.forEach((t, i) => card(`c${i}`, t + 0.01, i % 2 ? "x" : "y"));
     expect(m.machineMeasuredGB()).toBeCloseTo(4.6, 2);
+  });
+});
+
+describe("the votes survive a server restart (MACHINE-36)", () => {
+  it("a new meter on the same file prices the board at once, check peaks included", () => {
+    const dir = mkdtempSync(join(tmpdir(), "card-weights-"));
+    try {
+      const store = fileCardWeightStore(join(dir, "card-weights.json"));
+      const peaks: Record<string, number> = {};
+      const before = createCardWeightMeter({ store, checkPeakGB: (id) => peaks[id] ?? null });
+      before.sample(0.8, []);
+      for (const id of ["a", "b", "c"]) {
+        before.sample(1.8, [{ taskId: id, projectId: B }]);
+        before.finish(id);
+      }
+      // The checks run after the turn ended.
+      Object.assign(peaks, { b: 3, c: 3 });
+      expect(before.measuredGB(B)).toBe(3);
+      expect(createCardWeightMeter({ store }).measuredGB(B)).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a corrupt file reads as nothing measured", () => {
+    const dir = mkdtempSync(join(tmpdir(), "card-weights-"));
+    try {
+      const path = join(dir, "card-weights.json");
+      writeFileSync(path, "{broken");
+      expect(createCardWeightMeter({ store: fileCardWeightStore(path) }).measuredGB(B)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
