@@ -204,7 +204,7 @@ test.describe("Live copies of the topics map", () => {
     return topic.id;
   }
 
-  test("LEAK-02: a project window keeps no past map after 40 topic updates", async ({ page, request }) => {
+  test("LEAK-02b: a project window keeps no past map after 40 topic updates", async ({ page, request }) => {
     const id = await openProjectChat(request, "Project map");
     await openWithArchive(page);
     await measure(page, "project", id, "Project map");
@@ -213,7 +213,7 @@ test.describe("Live copies of the topics map", () => {
   // A live chat, not an idle one. In a preview tab the pane's `sendMessage` changes at every topic
   // update, while the callbacks over the thread change at every message: only the two ALTERNATING
   // link one render to the one before. Without messages in between, the unfixed code stays at 3.
-  test("LEAK-02: a chat keeps no past map after 40 topic updates between its messages", async ({ page, request }) => {
+  test("LEAK-02c: a chat keeps no past map after 40 topic updates between its messages", async ({ page, request }) => {
     const chat = await createChat(request, "Chat map");
     const other = await createTopic(request, "Other map");
     await openPanes(
@@ -231,7 +231,7 @@ test.describe("Live copies of the topics map", () => {
 
   // The same alternation one level down: a project's preview chat gets its `sendMessage` from
   // ProjectWindow, not from the standalone group.
-  test("LEAK-02: a project's preview chat keeps no past map after 40 topic updates between its messages", async ({ page, request }) => {
+  test("LEAK-02d: a project's preview chat keeps no past map after 40 topic updates between its messages", async ({ page, request }) => {
     const chat = await createChat(request, "Project preview", { projectPath });
     const sibling = await openProjectChat(request, "Neighbour map");
     await openWithArchive(page);
