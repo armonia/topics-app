@@ -49,7 +49,7 @@ const AGENTS_IT: Dict = {
   'agentConfig.summary.toolsFiltered': 'filtrati',
   'agentConfig.summary.memory': '{n} schede',
   'agentConfig.summary.modelDefault': 'predefinito',
-  'agentConfig.summary.context': '{n} tok',
+  'agentConfig.summary.context': '{n} token',
   'agentConfig.summary.files': '{n} file',
   'agentConfig.tree.search': 'Cerca una chat, un thread o una persona',
   'agentConfig.tree.mentionShort': 'Se citato',

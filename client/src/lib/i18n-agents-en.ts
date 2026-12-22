@@ -49,7 +49,7 @@ const AGENTS_EN: Dict = {
   'agentConfig.summary.toolsFiltered': 'filtered',
   'agentConfig.summary.memory': '{n} notes',
   'agentConfig.summary.modelDefault': 'default',
-  'agentConfig.summary.context': '{n} tok',
+  'agentConfig.summary.context': '{n} tokens',
   'agentConfig.summary.files': '{n} files',
   'agentConfig.tree.search': 'Search a chat, a thread or a person',
   'agentConfig.tree.mentionShort': 'If mentioned',
