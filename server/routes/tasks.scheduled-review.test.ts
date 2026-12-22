@@ -497,7 +497,7 @@ describe("the scheduled review: the real sense door, with the PR read and the mo
 
   async function setup(verdict: SenseVerdict) {
     const db = freshDb();
-    let svc = createTaskService(db);
+    const svc = createTaskService(db);
     const prompts: string[] = [];
     const pr = { body: "first body" };
     let pass: () => Promise<number> = async () => 0;
