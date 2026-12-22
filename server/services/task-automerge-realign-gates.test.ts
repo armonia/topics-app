@@ -2,10 +2,11 @@
  * Fast static gates on the realign merge, on real git repos: red stops the land and puts the branch back,
  * green lands as before, "unmeasured" is its own outcome (not a conflict).
  * @covers LAND-13
+ * @covers LAND-23
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createTaskAutoMerge, type AutoMergeDeps } from "./task-automerge";
@@ -96,5 +97,52 @@ describe("static gates on the realign merge, before the land goes on", () => {
     expect(git(wt, "status", "--porcelain").trim()).toBe("");
     // The redelivery finds main already in: no second merge, the checks measure the tree as it is.
     expect(await landOn(dir, { staticGates: red }).realign("t1")).toMatchObject({ ok: true });
+  }, WITH_REAL_GIT);
+});
+
+describe("a red gate on a live worktree the agent has moved meanwhile", () => {
+  /** A behind branch checked out in the agent's worktree; `during` is what the agent does while the gates run. */
+  async function redLandWhile(during: (wt: string) => void) {
+    const dir = repo(true);
+    const wt = `${dir}-wt`;
+    created.push(wt);
+    git(dir, "worktree", "add", "-q", wt, BRANCH);
+    const staticGates = async () => {
+      during(wt);
+      return { kind: "red" as const, detail: "bun run gates:fast (exit 1)" };
+    };
+    const res = await landOn(dir, { staticGates }).tryMerge("t1", "Land");
+    return { dir, wt, res };
+  }
+  const head = (cwd: string) => git(cwd, "rev-parse", "HEAD").trim();
+
+  test("a rebase in progress: the worktree is left intact and the rebase still completes", async () => {
+    let stopped = "";
+    const { wt, res } = await redLandWhile((cwd) => {
+      // `--exec false` stops the rebase after the first replayed commit, HEAD detached.
+      expect(() => git(cwd, "rebase", "--exec", "false", "main")).toThrow();
+      stopped = head(cwd);
+    });
+    expect(res).toMatchObject({ status: "skipped", code: "realign-gates-red", reason: expect.stringContaining("rebase") });
+    expect(head(wt)).toBe(stopped);
+    expect(existsSync(git(wt, "rev-parse", "--git-path", "rebase-merge").trim())).toBe(true);
+    expect(git(wt, "status", "--porcelain").trim()).toBe("");
+    git(wt, "rebase", "--continue");
+    expect(readFileSync(join(wt, "main-one.txt"), "utf8")).toBe("one\n");
+    expect(readFileSync(join(wt, "branch.txt"), "utf8")).toBe("work\n");
+  }, WITH_REAL_GIT);
+
+  test("a commit made on top of the land merge survives", async () => {
+    let added = "";
+    const { dir, res } = await redLandWhile((cwd) => { commit(cwd, "fix.txt", "fix\n"); added = head(cwd); });
+    expect(res).toMatchObject({ code: "realign-gates-red" });
+    expect(refs(dir)[0]).toBe(added);
+  }, WITH_REAL_GIT);
+
+  test("an uncommitted edit survives the reset of the merge", async () => {
+    const { wt, res } = await redLandWhile((cwd) => writeFileSync(join(cwd, "branch.txt"), "half written\n"));
+    expect(res).toMatchObject({ code: "realign-gates-red" });
+    expect(readFileSync(join(wt, "branch.txt"), "utf8")).toBe("half written\n");
+    expect(existsSync(join(wt, "main-one.txt"))).toBe(false);
   }, WITH_REAL_GIT);
 });
