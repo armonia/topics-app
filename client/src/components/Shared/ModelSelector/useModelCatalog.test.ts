@@ -220,6 +220,31 @@ describe('without ready accounts: the connect box (revision §4.6, AC-16, AC-17,
   });
 });
 
+describe('a saved choice the server still offers is never called gone', () => {
+  // 22/12: 565 of 591 open chats ran on `topics`, and each read «no longer available» under its own model.
+  const anthropic = (value: { provider: string; model: string }, snapshot = MEASURED) => {
+    const own = group(buildModelCatalog(snapshot, 'chat', value), 'anthropic');
+    return [...own.rows, ...own.older].filter((row) => row.stale || rowSelected(row, value));
+  };
+
+  test('a chat on the Topics engine selects the row of its model, short or long id', () => {
+    for (const model of ['claude-opus-5-5', 'claude-opus-5-5[1m]']) {
+      const rows = anthropic({ provider: 'topics', model });
+      expect(rows.map((row) => [row.label, !!row.stale])).toEqual([['Opus 5.5', false]]);
+    }
+  });
+
+  test('a saved [1m] selects the bare row when the engine lists no long twin', () => {
+    const bareOnly = snapshotOf([entry('claude-code', 'Claude Code', ['claude-opus-5-6']), ENGINE]);
+    const rows = anthropic({ provider: 'claude-code', model: 'claude-opus-5-6[1m]' }, bareOnly);
+    expect(rows.map((row) => [row.label, !!row.stale])).toEqual([['Opus 5.6', false]]);
+  });
+
+  test('a model nobody lists stays a disabled row', () => {
+    expect(anthropic({ provider: 'topics', model: 'claude-opus-3' }).map((row) => !!row.stale)).toEqual([true]);
+  });
+});
+
 describe('cards (scope task)', () => {
   test('only coding engines, with «Automatico» within Codex', () => {
     const fleet = snapshotOf([CLAUDE_CODE, CODEX_ENTRY, entry('openai', 'OpenAI', ['gpt-api-only'], { capabilities: ['streaming'] })]);
