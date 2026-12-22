@@ -15,11 +15,16 @@ import { askOpenQuestion, listOpenQuestions } from "../services/open-questions";
 import type { AIProvider } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 import { createChatRouter } from "./chat";
+import { createGoalsRouter } from "./goals";
+import type { StreamHandler } from "../providers/types";
 
 const ROOT = testTmpDir("chat-openq");
 let ctx: AppContext;
 let chat: ReturnType<typeof createChatRouter>;
 const frames: Array<Record<string, unknown>> = [];
+/** What reached the agent, and the handler that lets a test end its turn. */
+const sent: string[] = [];
+const handlers = new Map<string, StreamHandler>();
 
 beforeAll(async () => {
   setupTestDataDir(`${ROOT}/data`);
@@ -30,8 +35,10 @@ beforeAll(async () => {
     capabilities: new Set(["streaming"]),
     contextStrategy: "history-aware",
     connected: true,
-    registerStreamHandler: () => {}, unregisterStreamHandler: () => {},
-    sendChat: () => new Promise<{ runId?: string }>(() => {}),
+    registerStreamHandler: (sessionKey: string, _runId: string | undefined, h: StreamHandler) => { handlers.set(sessionKey, h); },
+    unregisterStreamHandler: () => {},
+    // What the route hands over, whole: the answer must be in it.
+    sendChat: (...args: unknown[]) => { sent.push(JSON.stringify(args)); return new Promise<{ runId?: string }>(() => {}); },
     defaultModel: () => "fake-model",
     abort: async () => {}, start: () => {}, stop: () => {},
     complete: async () => ({ content: "" }),
@@ -100,6 +107,35 @@ describe("the message that answers an open question closes it", () => {
     // The turn above never ends: the answer is refused before its row exists.
     expect(await post(t.sessionKey, `${openQuestionAnswerLead(q)} yes`)).toBe(409);
     expect(openIds(t.id)).toEqual([q.id]);
+  });
+
+  test("answered while the agent works: open until the message is stored, then it reaches the agent", async () => {
+    const t = topic("openq-busy");
+    const q = askOpenQuestion(ctx.db, { topicId: t.id, question: "Update the channels too?", options: [] });
+    const answer = `${openQuestionAnswerLead(q)} yes, update them`;
+    const stored = () => ctx.db.prepare("SELECT 1 FROM messages WHERE session_key = ? AND content = ?").all(t.sessionKey, answer).length;
+    expect(await post(t.sessionKey, "a long job")).toBe(200);
+
+    // The window's send is refused and waits in its queue: nothing on the server may close the question.
+    expect(await post(t.sessionKey, answer)).toBe(409);
+    const goals = createGoalsRouter(ctx);
+    const url = new URL(`http://topics.test/api/topics/${t.id}/open-questions/${q.id}/answer`);
+    await goals(new Request(url, { method: "POST" }), url, url.pathname, "POST");
+    expect(stored()).toBe(0);
+    expect(openIds(t.id)).toEqual([q.id]);
+
+    // The turn ends and the queued message leaves.
+    handlers.get(t.sessionKey)!.onDone({ result: "Done.", turnEnd: { end: "end_turn" } });
+    let status = 409;
+    for (let i = 0; i < 100 && status === 409; i++) {
+      await Bun.sleep(20);
+      status = await post(t.sessionKey, answer);
+    }
+    expect(status).toBe(200);
+    for (let i = 0; i < 100 && !sent.some((s) => s.includes("yes, update them")); i++) await Bun.sleep(20);
+    expect(sent.some((s) => s.includes("yes, update them"))).toBe(true);
+    expect(stored()).toBe(1);
+    expect(openIds(t.id)).toEqual([]);
   });
 
   test("the same words in another chat close nothing there", async () => {

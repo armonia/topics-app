@@ -13,3 +13,9 @@ The system SHALL close an open question when the server stores the message that 
 - **GIVEN** an open question answered while the agent works
 - **WHEN** the person removes the queued message before it is sent
 - **THEN** the question is on the deck again
+
+#### Scenario: Answered while the agent is working
+
+- **GIVEN** an open question and a turn in flight
+- **WHEN** the person answers and the window queues the message behind that turn
+- **THEN** the question stays open on the server until the message is stored, and once the turn ends the message is in the chat, it reaches the agent and the question closes
