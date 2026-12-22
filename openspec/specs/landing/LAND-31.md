@@ -10,3 +10,8 @@ Una PR uscita dalla merge queue per `failed_checks` SHALL tornare in coda (mutat
 #### Scenario: secondo rosso sulla stessa testa
 - **GIVEN** la stessa testa esce di nuovo per `failed_checks`
 - **THEN** la card SHALL tornare all'agente con job, step e log, come oggi
+
+#### Scenario: PR tolta e rimessa a mano più volte
+- **GIVEN** la coda di una PR con più coppie uscita `manual` e nuovo ingresso sulla stessa testa
+- **WHEN** il land rilegge la PR in uno qualunque di quegli stati
+- **THEN** la board NON SHALL chiamare GitHub, e le uscite `manual` NON SHALL consumare il riaccodamento del primo `failed_checks`

@@ -188,6 +188,49 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(enqueued).toHaveLength(1);
   }, WITH_REAL_GIT);
 
+  test("(c3) the real queue timeline of #4965, pulled and put back by hand: the board touches nothing, and the one retry is still there", async () => {
+    const { dir } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    // 22/12, UTC: [removed "manual", added again]. Each pair sends the pull request to the back of the queue.
+    const pairs = [["10:07:28", "10:07:38"], ["10:18:02", "10:18:15"], ["10:23:55", "10:24:10"], ["10:47:47", "10:48:01"], ["11:07:01", "11:07:30"]];
+    const events = pairs.flatMap(([out, back]) => [
+      { __typename: "RemovedFromMergeQueueEvent", reason: "manual", createdAt: `2026-12-22T${out}Z` },
+      { __typename: "AddedToMergeQueueEvent", createdAt: `2026-12-22T${back}Z` },
+    ]);
+    const at = (nodes: object[], queued: boolean) => JSON.stringify({
+      mergeCommit: null, mergeQueueEntry: queued ? { state: "QUEUED", position: 10 } : null, mergedAt: null, number: 4965, state: "OPEN",
+      headRefOid: tip, timelineItems: { nodes: [{ __typename: "PullRequestCommit" }, ...nodes] },
+    });
+    const calls: string[] = [];
+    const port = new Proxy({}, { get: (_t, name) => async () => {
+      calls.push(String(name));
+      if (name === "repo") return { ok: true, value: "o/r" };
+      if (name === "requeueState") return { ok: true, value: { id: "PR_4965", headRefOid: tip, mergeable: "MERGEABLE", requiredRed: [] } };
+      return { ok: true, value: "enqueued" };
+    } }) as GithubPort;
+    const flaky: GithubJob = { id: 9201, name: "unit (4)", status: "completed", conclusion: "failure",
+      steps: [{ name: "Unit + integration tests", status: "completed", conclusion: "failure" }] };
+    const board = (json: string) => landOn(dir, { cardPullRequest: github(json), githubPort: () => port, staticGates: async () => null,
+      ejection: {
+        repo: async () => ({ ok: true as const, value: "o/r" }),
+        evidence: async (): Promise<{ ok: true; value: EjectionEvidence }> => ({ ok: true, value: {
+          run: { id: 1, html_url: "u" }, jobs: [flaky], log: async () => "  ✗ tests/integration/other.test.ts › a clock ceiling",
+          pullRequest: async () => ({ ok: true as const, value: { touched: ["sidebar.txt"], green: true } }),
+        } }),
+      } });
+
+    // Every state the board can read along the sequence: just removed, or back in the queue.
+    for (let i = 1; i <= events.length; i++) {
+      expect(await board(at(events.slice(0, i), i % 2 === 0)).tryMerge("t-4965", "Demo")).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci" });
+    }
+    expect(calls).toEqual([]);
+
+    // Manual removals do not count as failed checks: GitHub's first one after them still gets the retry.
+    const failed = { __typename: "RemovedFromMergeQueueEvent", reason: "failed_checks", createdAt: "2026-12-22T11:30:00Z" };
+    expect(await board(at([...events, failed], false)).tryMerge("t-4965", "Demo")).toMatchObject({ code: "pull-request-waiting-ci", note: expect.any(String) });
+    expect(calls).toContain("enqueuePullRequest");
+  }, WITH_REAL_GIT);
+
   test("(c) after an ejection from the queue the board neither realigns, pushes nor re-arms: a red of the card's own goes back to the agent with job and log", async () => {
     const { dir, origin } = behindRepo();
     const tip = git(dir, "rev-parse", BRANCH);
