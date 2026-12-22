@@ -303,6 +303,71 @@ describe("a card and the chats it runs in move together", () => {
   });
 });
 
+describe("a choice the follow never saw (hidden at the follow, visible again later)", () => {
+  const LATER = NOW + 6 * 60 * 60_000;
+  const at = (ms: number) => () => ms;
+  const moveRows = (ref: string) => (db.query("SELECT line, from_value, to_value FROM model_follow_moves WHERE ref = ?").all(ref) as Array<{ line: string; from_value: string; to_value: string }>);
+  const reopenTopic = (id: string) => db.run("UPDATE topics SET archived = 0 WHERE id = ?", [id]);
+
+  test("a chat archived at the follow and reopened later moves, and gets its move row", async () => {
+    await runModelFollow(deps());
+    expect(topicModel("archived")).toBe("claude-opus-5-5");
+    reopenTopic("archived");
+    const result = await runModelFollow(deps({ now: at(LATER) }));
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+    expect(result.applied.map((a) => a.ref)).toContain("topics:archived");
+    expect(moveRows("topics:archived")).toEqual([{ line: "claude:opus", from_value: "claude-opus-5-5", to_value: "claude-opus-5-6" }]);
+  });
+
+  test("a card archived at the follow and reopened later moves with its chat, and waits with it", async () => {
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('shelved-chat', 'c', 'c', 'sk-shelved-chat', 1, ?, ?, 'claude-sonnet-5-5', 'topics')", [STAMP, STAMP]);
+    db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, model, assigned_topic_id, archived) VALUES ('shelved', 'p1', 's', 'review', ?, ?, 'claude-code:claude-sonnet-5-5', 'shelved-chat', 1)", [STAMP, STAMP]);
+    await runModelFollow(deps());
+    expect([taskModel("shelved"), topicModel("shelved-chat")]).toEqual(["claude-code:claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    db.run("UPDATE tasks SET archived = 0 WHERE id = 'shelved'");
+    // The chat is mid-turn: the card waits with it.
+    await runModelFollow(deps({ now: at(LATER), inFlightSessionKeys: () => ["sk-shelved-chat"] }));
+    expect([taskModel("shelved"), topicModel("shelved-chat")]).toEqual(["claude-code:claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    await runModelFollow(deps({ now: at(LATER + 60_000), inFlightSessionKeys: () => [] }));
+    expect([taskModel("shelved"), topicModel("shelved-chat")]).toEqual(["claude-code:claude-sonnet-5-6", "claude-sonnet-5-6"]);
+  });
+
+  test("a chat moved by the follow and set back by hand stays on the old version", async () => {
+    await runModelFollow(deps());
+    expect(topicModel("native-opus")).toBe("claude-opus-5-6");
+    db.run("UPDATE topics SET model = 'claude-opus-5-5' WHERE id = 'native-opus'");
+    reopenTopic("archived");
+    await runModelFollow(deps({ now: at(LATER) }));
+    expect(topicModel("native-opus")).toBe("claude-opus-5-5");
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+  });
+
+  test("a chat created after the follow on the old version stays there", async () => {
+    await runModelFollow(deps());
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('fresh', 'f', 'f', 'sk-fresh', 0, ?, ?, 'claude-opus-5-5', 'topics')",
+      [new Date(NOW + 60_000).toISOString(), new Date(NOW + 60_000).toISOString()]);
+    reopenTopic("archived");
+    await runModelFollow(deps({ now: at(LATER) }));
+    expect(topicModel("fresh")).toBe("claude-opus-5-5");
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+  });
+
+  test("a check that only settles pending choices keeps the previous version, and a second check moves nothing", async () => {
+    await runModelFollow(deps());
+    // The chat that was mid-turn moves at the next check: a pending-only step must not forget `previous`.
+    await runModelFollow(deps({ now: at(NOW + 60_000), inFlightSessionKeys: () => [] }));
+    expect(topicModel("in-flight")).toBe("claude-opus-5-6");
+    expect((db.query("SELECT previous FROM model_follow_state WHERE line = 'claude:opus'").get() as { previous: string | null }).previous).toBe("claude-opus-5-5");
+    reopenTopic("archived");
+    const first = await runModelFollow(deps({ now: at(LATER) }));
+    expect(first.applied.map((a) => a.ref)).toEqual(["topics:archived"]);
+    const again = deps({ now: at(LATER + 6 * 60 * 60_000) });
+    const second = await runModelFollow(again);
+    expect(second.applied).toEqual([]);
+    expect(again.probed).toEqual([]);
+  });
+});
+
 describe("pin values", () => {
   test("prefix and [1m] are kept", () => {
     expect(splitPin("claude-code:claude-opus-5-5[1m]")).toEqual({ prefix: "claude-code:", bare: "claude-opus-5-5", long: true });

@@ -19,7 +19,12 @@
  * - a chat with a turn in flight, or bound to a card in progress, waits (a
  *   switch mid-work throws the prompt cache away); so does a choice for the
  *   Claude Code runtime while that CLI does not name the new id. Both are kept
- *   as `pending` and move at a later check.
+ *   as `pending` and move at a later check;
+ * - a chat or card hidden at the follow (archived, done) and visible again
+ *   later still owes the move when it is older than the follow, sits on the
+ *   version the line followed from, and was never moved: the follow never saw
+ *   it ({@link unseenChoices}). One that was moved and is back on the old
+ *   version was set back by a person and stays.
  *
  * Pure planning plus one transaction; the network (live list, probe), the
  * clock and the broadcasts are injected (`model-follow-wiring.ts`).
@@ -56,6 +61,8 @@ export interface FollowStateRow {
   followed: string;
   previous: string | null;
   pending: PendingPin[];
+  /** When the line followed `followed` (ISO). Null on a row written before it was recorded. */
+  followedAt: string | null;
 }
 
 /** What one line does this check. */
@@ -85,6 +92,11 @@ export interface Pin {
   busy?: "turn_in_flight" | "card_in_progress";
   /** Choices that share one verdict (a card, its chat, its blocker's chat, its fallback row). Absent = its own. */
   group?: string;
+  /**
+   * Creation time (ISO) of the chat or card that holds the choice: only those can
+   * be hidden at a follow and visible later. Absent on settings, always visible.
+   */
+  createdAt?: string;
 }
 
 export type PinTable =
@@ -242,7 +254,7 @@ export function movedValue(value: string, to: string): string {
 // ── Reading the database ───────────────────────────────────────────────────
 
 export function readFollowStates(db: Database): Map<string, FollowStateRow> {
-  const rows = db.query("SELECT line, followed, previous, pending FROM model_follow_state").all() as Array<{ line: string; followed: string; previous: string | null; pending: string }>;
+  const rows = db.query("SELECT line, followed, previous, pending, followed_at FROM model_follow_state").all() as Array<{ line: string; followed: string; previous: string | null; pending: string; followed_at: string | null }>;
   const out = new Map<string, FollowStateRow>();
   for (const r of rows) {
     let pending: PendingPin[] = [];
@@ -250,14 +262,60 @@ export function readFollowStates(db: Database): Map<string, FollowStateRow> {
       const parsed = JSON.parse(r.pending) as unknown;
       if (Array.isArray(parsed)) pending = parsed.filter((p): p is PendingPin => typeof p?.ref === "string" && typeof p?.from === "string");
     } catch { /* a broken list owes nothing */ }
-    out.set(r.line, { line: r.line, followed: r.followed, previous: r.previous, pending });
+    out.set(r.line, { line: r.line, followed: r.followed, previous: r.previous, pending, followedAt: r.followed_at });
+  }
+  return out;
+}
+
+/** The choices each line has moved: `line -> refs` (`model_follow_moves`). */
+export function readMovedRefs(db: Database): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const r of db.query("SELECT DISTINCT line, ref FROM model_follow_moves").all() as Array<{ line: string; ref: string }>) {
+    const set = out.get(r.line) ?? new Set<string>();
+    set.add(r.ref);
+    out.set(r.line, set);
+  }
+  return out;
+}
+
+/**
+ * The choices a follow never saw. `collectPins` reads only what may run now, so
+ * a chat archived (or a card done or archived) at the follow kept the old
+ * version, and once reopened it looked like a deliberate pick. Per line, a
+ * visible chat or card is owed the move when it sits on the version the line
+ * followed from, was created before the follow, has no move row for the line
+ * and is not already pending. A move row means the follow did move it and a
+ * person set it back: that choice stays. Known blind spot, accepted: a chat
+ * that was on ANOTHER version at the follow and is set to the old one by hand
+ * later is read as unseen too (telling them apart needs its message history).
+ */
+export function unseenChoices(
+  states: ReadonlyMap<string, FollowStateRow>,
+  pins: readonly Pin[],
+  moved: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, PendingPin[]> {
+  const out = new Map<string, PendingPin[]>();
+  for (const st of states.values()) {
+    if (!st.previous || !st.followedAt) continue;
+    const vendor: FollowStep["vendor"] = st.line.startsWith("codex:") ? "codex" : "claude";
+    const done = moved.get(st.line);
+    const owed = new Set(st.pending.map((p) => p.ref));
+    const found: PendingPin[] = [];
+    for (const pin of pins) {
+      if (!pin.createdAt || pin.createdAt >= st.followedAt) continue;
+      if (done?.has(pin.ref) || owed.has(pin.ref)) continue;
+      if (!sameVersion(vendor, splitPin(pin.value).bare, st.previous)) continue;
+      found.push({ ref: pin.ref, from: st.previous });
+    }
+    if (found.length > 0) out.set(st.line, found);
   }
   return out;
 }
 
 /**
  * Every saved model choice that may follow. Archived chats and done or
- * archived cards are left out: they never run again as they are.
+ * archived cards are left out: they never run again as they are (once one is
+ * visible again, {@link unseenChoices} catches it up).
  */
 export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<string>): Pin[] {
   const pins: Pin[] = [];
@@ -285,7 +343,7 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
   ).all() as Array<{ id: string; status: string; topic: string }>) link(r.topic, r.id, r.status);
 
   const groups = new UnionFind();
-  const topics = db.query("SELECT id, model, provider, session_key, archived FROM topics WHERE model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; provider: string | null; session_key: string; archived: number }>;
+  const topics = db.query("SELECT id, model, provider, session_key, archived, created_at FROM topics WHERE model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; provider: string | null; session_key: string; archived: number; created_at: string }>;
   for (const t of topics) {
     const cards = cardsOfTopic.get(t.id) ?? [];
     // An archived chat counts only as the chat of an open card.
@@ -296,24 +354,24 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
     const busy = inFlightSessionKeys.has(t.session_key) ? "turn_in_flight" as const
       : cards.some((c) => c.status === "in_progress") ? "card_in_progress" as const : undefined;
     for (const c of cards) groups.union(`topics:${t.id}`, `card:${c.task}`);
-    push({ table: "topics", key: t.id, value: t.model, runtime, busy });
+    push({ table: "topics", key: t.id, value: t.model, runtime, busy, createdAt: t.created_at });
   }
 
-  const tasks = db.query("SELECT id, model, status FROM tasks WHERE archived = 0 AND status != 'done' AND model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; status: string }>;
+  const tasks = db.query("SELECT id, model, status, created_at FROM tasks WHERE archived = 0 AND status != 'done' AND model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; status: string; created_at: string }>;
   for (const t of tasks) {
     groups.union(`tasks:${t.id}`, `card:${t.id}`);
-    push({ table: "tasks", key: t.id, value: t.model, runtime: runtimeOfPrefix(splitPin(t.model).prefix), busy: t.status === "in_progress" ? "card_in_progress" : undefined });
+    push({ table: "tasks", key: t.id, value: t.model, runtime: runtimeOfPrefix(splitPin(t.model).prefix), busy: t.status === "in_progress" ? "card_in_progress" : undefined, createdAt: t.created_at });
   }
   // The way back of a fallback move (`task-dispatcher-fallback.ts`): both ends are saved choices of the card.
   for (const f of db.query(
-    `SELECT f.task_id, f.from_model, f.to_model, t.status FROM task_fallback_moves f JOIN tasks t ON t.id = f.task_id
+    `SELECT f.task_id, f.from_model, f.to_model, t.status, t.created_at FROM task_fallback_moves f JOIN tasks t ON t.id = f.task_id
       WHERE t.archived = 0 AND t.status != 'done'`,
-  ).all() as Array<{ task_id: string; from_model: string | null; to_model: string; status: string }>) {
+  ).all() as Array<{ task_id: string; from_model: string | null; to_model: string; status: string; created_at: string }>) {
     const busy = f.status === "in_progress" ? "card_in_progress" as const : undefined;
     for (const [field, value] of [["from_model", f.from_model], ["to_model", f.to_model]] as const) {
       if (!value) continue;
       groups.union(`task_fallback_moves:${f.task_id}:${field}`, `card:${f.task_id}`);
-      push({ table: "task_fallback_moves", key: f.task_id, field, value, runtime: runtimeOfPrefix(splitPin(value).prefix), busy });
+      push({ table: "task_fallback_moves", key: f.task_id, field, value, runtime: runtimeOfPrefix(splitPin(value).prefix), busy, createdAt: f.created_at });
     }
   }
 
@@ -383,12 +441,18 @@ export function applyFollow(db: Database, steps: readonly FollowStep[], plan: Mo
         record.run(line, pin.ref, pin.value, next, nowIso);
       }
     }
+    // A step that keeps the followed version (it only settles owed choices) keeps
+    // `previous` and `followed_at`: both say what that follow was, and the
+    // catch-up of unseen choices reads them.
     const upsert = db.prepare(
-      `INSERT INTO model_follow_state (line, followed, previous, pending, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(line) DO UPDATE SET followed = excluded.followed, previous = excluded.previous, pending = excluded.pending, updated_at = excluded.updated_at`,
+      `INSERT INTO model_follow_state (line, followed, previous, pending, updated_at, followed_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(line) DO UPDATE SET
+         previous = CASE WHEN model_follow_state.followed = excluded.followed THEN COALESCE(model_follow_state.previous, excluded.previous) ELSE excluded.previous END,
+         followed_at = CASE WHEN model_follow_state.followed = excluded.followed THEN COALESCE(model_follow_state.followed_at, excluded.followed_at) ELSE excluded.followed_at END,
+         followed = excluded.followed, pending = excluded.pending, updated_at = excluded.updated_at`,
     );
     for (const step of steps) {
-      upsert.run(step.line, step.to, step.from[0] ?? null, JSON.stringify(plan.deferred.get(step.line) ?? []), nowIso);
+      upsert.run(step.line, step.to, step.from[0] ?? null, JSON.stringify(plan.deferred.get(step.line) ?? []), nowIso, nowIso);
     }
     if (applied.length > 0) {
       db.run(
@@ -471,10 +535,26 @@ export async function runModelFollow(deps: FollowDeps): Promise<FollowResult> {
   const cli = new Set(await deps.cliModels(rows.map((r) => r.id)));
   const states = readFollowStates(deps.db);
   const now = deps.now();
-  const steps = [...planClaude(rows, states, now), ...planCodex(deps.codexModels(), states)];
-  if (steps.length === 0) return { counts: {}, applied: [], refused: [] };
+  const codex = deps.codexModels();
+  let steps = [...planClaude(rows, states, now), ...planCodex(codex, states)];
+  const mayCatchUp = [...states.values()].some((st) => st.previous && st.followedAt);
+  if (steps.length === 0 && !mayCatchUp) return { counts: {}, applied: [], refused: [] };
 
   const pins = collectPins(deps.db, new Set(deps.inFlightSessionKeys()));
+  // Choices hidden at an earlier follow and visible now are owed like pending
+  // ones. Not on a line that gains a release in this same check: its old
+  // version is then two releases back, an older choice like any other.
+  const releasing = new Set(steps.filter((s) => s.from.length > 0).map((s) => s.line));
+  const unseen = unseenChoices(states, pins, readMovedRefs(deps.db));
+  for (const line of releasing) unseen.delete(line);
+  if (unseen.size > 0) {
+    for (const [line, found] of unseen) {
+      const st = states.get(line)!;
+      st.pending = [...st.pending, ...found];
+    }
+    steps = [...planClaude(rows, states, now), ...planCodex(codex, states)];
+  }
+  if (steps.length === 0) return { counts: {}, applied: [], refused: [] };
   const cliHas = (id: string) => cli.has(id);
   const first = planMoves(steps, pins, cliHas);
 

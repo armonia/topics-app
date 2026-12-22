@@ -10,7 +10,11 @@ versione successiva. Prima di spostare, una richiesta da 1 token SHALL provare
 che il modello nuovo risponde su questo account: senza 200 non si sposta nulla
 e si riprova al controllo dopo. Una chat con un turno in corso o legata a una
 card in corso SHALL aspettare; una chat archiviata o una card chiusa SHALL NOT
-muoversi. Solo il server primario scrive, in una transazione, con il prima e
+muoversi finché resta tale. Riaperta, se è nata prima del passaggio, è sulla
+versione da cui la famiglia è passata e non ha una riga in `model_follow_moves`,
+il passaggio non l'aveva vista: SHALL passare al controllo successivo, con le
+stesse attese (turno in corso, card in corso, CLI, card e chat insieme, prova).
+Solo il server primario scrive, in una transazione, con il prima e
 dopo di ogni scelta spostata in `model_follow_moves`, che non viene potata; il
 registro attività riceve solo il riassunto coi conteggi.
 
@@ -23,3 +27,8 @@ registro attività riceve solo il riassunto coi conteggi.
 - **GIVEN** il passaggio a `claude-opus-5-6` è già avvenuto
 - **WHEN** qualcuno rimette `claude-opus-5-5` e il controllo riparte
 - **THEN** la scelta resta `claude-opus-5-5`
+
+#### Scenario: chat archiviata al passaggio e riaperta dopo
+- **GIVEN** una chat archiviata su `claude-opus-5-5` al passaggio a `claude-opus-5-6`, senza riga in `model_follow_moves`
+- **WHEN** viene riaperta e parte il controllo periodico
+- **THEN** passa a `claude-opus-5-6` e riceve la sua riga; una chat spostata e rimessa a mano su 5.5, o nata dopo il passaggio su 5.5, resta dov'è
