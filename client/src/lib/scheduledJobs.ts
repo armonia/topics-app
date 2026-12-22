@@ -70,7 +70,7 @@ const BASE = '/api/scheduled-jobs';
 async function call<T>(path: string, init?: GestureInit): Promise<T> {
   const response = await apiFetch(path, {
     ...init,
-    // The mark says the person did it: a job made without it is born off (the server's rule).
+    // The mark says the person did it: without it, and with the setting on «ask», a job is born paused (the server's rule).
     headers: { 'X-Topics-Action-Origin': 'interface', ...(init?.body ? { 'content-type': 'application/json' } : {}) },
   });
   const body: unknown = await response.json().catch(() => null);
