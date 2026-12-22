@@ -37,7 +37,8 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardTileBadge, BoardTileWork, ProjectBoardCounts } from './BoardTileCounts';
+import { BoardDoorRow, BoardTileBadge, BoardTileWork, ProjectBoardCounts } from './BoardTileCounts';
+import { TileGlyph } from './TileCount';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
@@ -75,7 +76,6 @@ import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 const noToggle = () => {};
 import { AutomationsRow } from './AutomationsRow';
 import { AgentsRow } from './AgentsRow';
-import { DoorRow } from './DoorRow';
 import { Menu } from '@/ui/primitives/Menu';
 import type { MenuItemModel } from '@/ui/primitives/menu-model';
 import { useHubEverRead } from '@/state/hubLive';
@@ -1487,8 +1487,8 @@ export function TopicTree({
     // project sidebar (`sectionIsland`). Its header is flush with the card, no
     // margin, the way a section header sits in its island there (card
     // 76c69af7: same left, padding and height, pinned by the island e2e). The
-    // rows inside keep their 6px inset (ROW_INSET); 3px of padding at the
-    // bottom plus a row's 3px margin make 6px under the last child.
+    // rows inside take their inset and their one gap from index.css
+    // (`[data-project-island]`); this padding closes the card under the last.
     const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
@@ -2172,7 +2172,7 @@ export function TopicTree({
           // and the menu of a tab with «Fissa» added. It is still dragged like
           // every other row, carrying its pane's PANEL_ID: that is how it is
           // pinned (dropped on the Pinned) and moved into a group.
-          <DoorRow
+          <BoardDoorRow
             key="board-row"
             tile
             ariaLabel={BOARD_LABEL}
@@ -2202,16 +2202,15 @@ export function TopicTree({
                 own Board sub-tab now says whose tasks they are. */}
             {/* The same two layers as Automazioni and Agenti (card 76c69af7): the glyph with its figures
                 beside it, then the name. */}
-            <span className="relative flex">
-              <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
+            <TileGlyph glyph={<BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />}>
               <BoardTileWork className={NAV_TILE_SIDE} />
               <BoardTileBadge className={NAV_TILE_BADGE} />
-            </span>
+            </TileGlyph>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
             {/* Its cell in the split, like every row that stands for a pane:
                 top left, the closing circle owns the top right. */}
-            <span className="absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
-          </DoorRow>
+            <span className="nav-tile-split absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
+          </BoardDoorRow>
   ) : null;
 
   return (

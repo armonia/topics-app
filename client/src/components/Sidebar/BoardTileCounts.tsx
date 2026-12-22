@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
 import { useAttentionRows } from '../../state/attention';
@@ -8,8 +8,9 @@ import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts'
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useDispatchBrakes } from '../../state/dispatchBrakes';
-import { holdingBrakes } from '../Board/brakeText';
+import { brakeHeldText, holdingBrakes } from '../Board/brakeText';
 import { BoardBrakeTag } from './BoardBrakeTag';
+import { DoorRow } from './DoorRow';
 import { TileCount } from './TileCount';
 
 /** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
@@ -34,8 +35,8 @@ export function BoardTileBadge({ className }: { className: string }) {
 }
 
 /**
- * What runs behind the Board, on the glyph's line at its left (card 76c69af7): the brake while a provider's wall holds
- * cards, else the cards in work, else the ones waiting on their own work. The rest is in the pill's tooltip.
+ * What runs behind the Board, on the glyph's line (card 76c69af7): the brake while a provider's wall holds
+ * cards, else the cards in work, else the ones waiting on their own work. The rest is in the tile's tooltip.
  */
 export function BoardTileWork({ className }: { className: string }) {
   const tr = useT();
@@ -51,13 +52,29 @@ export function BoardTileWork({ className }: { className: string }) {
       tone={working ? 'working' : 'pending'}
       state={working ? 'working' : 'pending'}
       testId={`board-${TEST_ID[work.kind]}`}
-      title={tr(working ? 'board.counts.working' : 'board.counts.pending', { n: work.n })}
+      title={tr(COUNT_TEXT[work.kind], { n: work.n })}
       className={className}
     >
       {work.n}
     </TileCount>
   );
 }
+
+/** The Board tile: its tooltip says every count in words, the one a narrow tile has no room for included. */
+export function BoardDoorRow({ title, ...row }: ComponentProps<typeof DoorRow>) {
+  const tr = useT();
+  const counts = useTileCounts();
+  const brake = brakeHeldText(useDispatchBrakes(), tr);
+  const words = counts.map((c) => tr(COUNT_TEXT[c.kind], { n: c.n }));
+  return <DoorRow {...row} title={[title, ...words, brake].filter(Boolean).join(' · ')} />;
+}
+
+/** Each number in words. */
+const COUNT_TEXT: Record<WorkCountKind, string> = {
+  needsYou: 'attention.board.waiting',
+  working: 'board.counts.working',
+  pending: 'board.counts.pending',
+};
 
 /**
  * The same three numbers for ONE project's Board sub-tab, read through the
