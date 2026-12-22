@@ -17,11 +17,16 @@ import { VIDEO_ON } from "./video-evidence";
 const SHOTS = "test-results/visual-proof";
 const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
 
-async function proofShots(page: Page, name: string) {
+async function proofShots(page: Page, name: string, ready?: Locator) {
   mkdirSync(SHOTS, { recursive: true });
   const original = page.viewportSize() ?? { width: 1280, height: 800 };
   for (const width of PROOF_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
+    // The surface must be in the frame at THIS width before the shot, never skeletons from the resize.
+    if (ready) {
+      await ready.scrollIntoViewIfNeeded();
+      await expect(ready).toBeVisible();
+    }
     await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
   }
   await page.setViewportSize(original);
@@ -210,7 +215,7 @@ test.describe.serial("Permission policy", () => {
     const always = panel.getByTestId(`tool-permission-allow_always_project-${TOOL_CALL_ID}`);
     await expect(always).toBeVisible();
     await expect(always).toHaveText(IT["permission.decision.allow_always_project.label"]!);
-    await proofShots(page, "permission-request");
+    await proofShots(page, "permission-request", panel);
 
     await ready;
     await always.click();

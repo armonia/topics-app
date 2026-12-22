@@ -3,7 +3,7 @@
  * @covers PERMPOL-03, PERMPOL-04
  */
 import { describe, expect, test } from "bun:test";
-import { buildReviewPrompt, fixedVerdict, parseVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
+import { buildReviewPrompt, fixedVerdict, makeReviewerAsk, parseVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
 
 /** A reviewer model that says `answer` and records how many times it was asked. */
 function model(answer: string | Error) {
@@ -100,5 +100,33 @@ describe("PERMPOL-04 the model's verdict, and no verdict means the person decide
   test("a huge request is cut before it reaches the model", () => {
     const prompt = buildReviewPrompt({ toolName: "Write", input: { content: "x".repeat(50_000) } });
     expect(prompt.length).toBeLessThan(8000);
+  });
+});
+
+describe("PERMPOL-04 the reviewer's second model", () => {
+  test("a CLI that exits non-zero (an answer with `error`) falls to the default model before any flag", async () => {
+    const seen: Array<string | undefined> = [];
+    const provider = {
+      name: "claude-code",
+      connected: true,
+      complete: async (_m: unknown, o: { model?: string }) => {
+        seen.push(o.model);
+        return o.model ? { content: "Error: CLI exited with code 1", error: "exit 1" } : { content: "ALLOW\nfine" };
+      },
+    };
+    const ask = makeReviewerAsk((() => provider) as never);
+    const res = await reviewPermission({ toolName: "Edit", input: { file_path: "/work/repo/a.ts" }, cwd: "/work/repo" }, { ask });
+    expect(res).toMatchObject({ verdict: "allow", source: "model" });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBeUndefined();
+  });
+
+  test("the cap is measured on the text the model reads (indented JSON)", () => {
+    const input = { content: "x".repeat(3000), list: Array.from({ length: 150 }, () => "ab") };
+    const res = fixedVerdict({ toolName: "Write", input });
+    const len = JSON.stringify({ tool: "Write", input }, null, 1).length;
+    expect(len).toBeGreaterThan(4000);
+    expect(JSON.stringify({ tool: "Write", input }).length).toBeLessThanOrEqual(4000);
+    expect(res).toMatchObject({ verdict: "flag" });
   });
 });
