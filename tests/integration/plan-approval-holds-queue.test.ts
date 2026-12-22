@@ -45,8 +45,12 @@ describe("a plan approval at the end of a turn", () => {
     ctx.saveSingleTopic({
       id: "t-plan-holds", name: "plan", slug: "plan", parentId: null, links: [], sessionKey: sk,
       color: "#5865f2", icon: "MessageSquare", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      archived: false, provider: "claude-code", autonomyLevel: "ask", permissionPolicy: "ask",
+      archived: false, provider: "claude-code", autonomyLevel: "auto-apply",
     } as Topic);
+
+    // The topic pins no policy: it follows the «ask» default, and its stored legacy level says auto-apply.
+    // The plan must wait anyway: the policy in force decides, not the stored level.
+    ctx.db.prepare("UPDATE app_settings SET default_permission_policy = 'ask' WHERE id = 1").run();
 
     let captured: StreamHandler | undefined;
     const provider = {

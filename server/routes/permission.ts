@@ -417,8 +417,12 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    «Approva per me» wins over a leftover `yolo` level: the spawn mode
         //    follows the policy, so the reviewer must see the request too.
         const liveTopic = getTopicBySessionKey(sk);
-        const reviewing = !!topicRow && effectivePolicyForTopic(ctx.db as never, { ...topicRow, permission_policy: liveTopic?.permissionPolicy ?? topicRow.permission_policy }) === "review";
-        if (!reviewing && sessionIsFree(liveTopic?.autonomyLevel)) {
+        const effectivePolicy = topicRow ? effectivePolicyForTopic(ctx.db as never, { ...topicRow, permission_policy: liveTopic?.permissionPolicy ?? topicRow.permission_policy }) : null;
+        const reviewing = effectivePolicy === "review";
+        // The effective policy decides, not a leftover legacy level: a card that follows an
+        // «auto-apply» default must not be freed by an old `yolo` still stored on its row.
+        const sessionFree = effectivePolicy ? effectivePolicy === "yolo" : sessionIsFree(liveTopic?.autonomyLevel);
+        if (!reviewing && sessionFree) {
           return json({ decision: "allow" });
         }
 

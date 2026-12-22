@@ -72,6 +72,12 @@ export function effectivePolicyForTopic(db: Database, row: { permission_policy?:
   return resolvePolicyChain([row.permission_policy, projectDefaultPolicy(db, row.project_path)]);
 }
 
+/** How much control stays with the person: ask < review < auto-apply < yolo (higher = looser). */
+export function policyLooseness(policy: PermissionPolicy): number {
+  return PERMISSION_LOOSENESS.indexOf(policy);
+}
+const PERMISSION_LOOSENESS: readonly PermissionPolicy[] = ["ask", "review", "auto-apply", "yolo"];
+
 /** The plain-words rules of the project a path belongs to, trimmed. */
 export function permissionRulesForPath(db: Database, projectPath: string | null | undefined): string {
   const rules = projectForPath(db, projectPath)?.permission_rules;
