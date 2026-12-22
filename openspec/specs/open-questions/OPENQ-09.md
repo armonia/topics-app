@@ -19,3 +19,9 @@ The system SHALL close an open question when the server stores the message that 
 - **GIVEN** an open question and a turn in flight
 - **WHEN** the person answers and the window queues the message behind that turn
 - **THEN** the question stays open on the server until the message is stored, and once the turn ends the message is in the chat, it reaches the agent and the question closes
+
+#### Scenario: Answered as a steer into the running turn
+
+- **GIVEN** an open question and a turn that takes steered messages
+- **WHEN** the person answers with a steer
+- **THEN** the question closes only when the answer is stored: when the turn takes it, or, if it never does, when it goes as a turn of its own
