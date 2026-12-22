@@ -511,6 +511,8 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // every composer's snapshot now, so its label agrees with that request.
       if ("openaiModel" in patch || "openaiMaxTokens" in patch) getSnapshotManager().invalidate("openai");
       if ("claudeModel" in patch || "claudeMaxTokens" in patch) getSnapshotManager().invalidate("claude");
+      // The two agent engines inherit the same default and declare it in their snapshot.
+      if ("claudeModel" in patch) for (const name of ["claude-code", "topics"]) getSnapshotManager().invalidate(name);
       // L'interruttore della presence deve valere SUBITO. Senza questo, un
       // «accendi» avrebbe effetto al prossimo giro del servizio — fino a
       // quindici secondi di pannello acceso e profilo Discord vuoto, che si

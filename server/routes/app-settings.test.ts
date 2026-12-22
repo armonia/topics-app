@@ -567,8 +567,9 @@ describe("a read that failed is never answered as 'never touched'", () => {
       updateAppSettings({ calendarEnabled: null, calendarFeedUrl: null, calendarHorizonDays: null });
     }
     expect(r.status).toBe(503);
-    expect(invalidated).toEqual([["claude"]]);
-    expect(storedAtInvalidate).toEqual(["model-after-the-save"]);
+    // Every engine that inherits the Claude default redraws it.
+    expect(invalidated).toEqual([["claude"], ["claude-code"], ["topics"]]);
+    expect(storedAtInvalidate).toEqual(Array(3).fill("model-after-the-save"));
     expect(fetchesBeforeTheSave).toBe(1);
     expect(fetches).toBe(2);
     expect(getAppSettings().claudeModel).toBe("model-after-the-save");

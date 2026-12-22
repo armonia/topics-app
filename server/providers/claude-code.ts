@@ -1431,7 +1431,7 @@ export class ClaudeCodeProvider implements AIProvider {
    */
   completionModel(options?: CompletionOptions): string {
     // The newest Sonnet the installed CLI names, so a release needs no edit here; the constant before the first scan.
-    return options?.model ?? this.config.model ?? newestOfFamily("sonnet", cachedClaudeModels() ?? []) ?? DEFAULT_ONESHOT_MODEL;
+    return options?.model ?? resolveClaudeCodeModel() ?? this.config.model ?? newestOfFamily("sonnet", cachedClaudeModels() ?? []) ?? DEFAULT_ONESHOT_MODEL;
   }
 
   /**
