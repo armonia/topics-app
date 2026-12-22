@@ -89,7 +89,8 @@ describe("own ignored file", () => {
       finally { rmSync(t.d, { recursive: true, force: true }); }
     });
     test("one file with other bytes, or the same size and other bytes, or a file only here: own", async () => {
-      for (const extra of [{ "webrtc-bridge-aarch64-apple-darwin": "mine" }, { "pty-bridge-aarch64-apple-darwin": "Q".repeat(2048) }, { "pty-bridge-aarch64-apple-darwin": "short" }]) {
+      const cases: Record<string, string>[] = [{ "webrtc-bridge-aarch64-apple-darwin": "mine" }, { "pty-bridge-aarch64-apple-darwin": "Q".repeat(2048) }, { "pty-bridge-aarch64-apple-darwin": "short" }];
+      for (const extra of cases) {
         const t = pair(sidecars, extra);
         try { expect(await firstOwnIgnored([REL], t.wt, t.main)).toBe(REL); }
         finally { rmSync(t.d, { recursive: true, force: true }); }
