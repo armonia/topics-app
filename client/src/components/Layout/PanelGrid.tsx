@@ -512,6 +512,11 @@ export function PanelGrid({
 
   const exitZoom = useCallback(() => { paneZoomActions.exit(ZOOM_SURFACE_ID); }, []);
 
+  // Read at the gesture, not a dependency: `zoomDeps` carries the topics map,
+  // and a handler rebuilt on every topic update kept its render's closure scope
+  // (and with it the previous map) alive. Same chain as GroupLayout's.
+  const zoomDepsRef = useRefMirror(zoomDeps);
+
   // Returns whether it DID anything. The tab bar throws that answer away — a
   // double click either enlarges or it does not — but the chord listener needs
   // it: a surface that declines has to leave the event for the one it contains,
@@ -527,11 +532,11 @@ export function PanelGrid({
     // outcome and not the key that was pressed. `null` = the gesture is not on
     // offer, i.e. a single live cell exists: the same layout on which `canZoom`
     // is false.
-    const scope = resolveEntryScope(paneId, requested, zoomDeps);
+    const scope = resolveEntryScope(paneId, requested, zoomDepsRef.current);
     if (!scope) return false;
     paneZoomActions.toggle(ZOOM_SURFACE_ID, paneId, scope);
     return true;
-  }, [zoomDeps, exitZoom]);
+  }, [zoomDepsRef, exitZoom]);
 
   // Cmd-E / Alt-Cmd-E. `detail.panelId` is the App-level focused panel, which on
   // this surface IS one of `openPanels` — so the anchor is the panel itself, and
@@ -558,8 +563,9 @@ export function PanelGrid({
     const target = usePaneZoomStore.getState().bySurface[ZOOM_SURFACE_ID];
     if (!target) return false;
     if (target.scope === 'cell') return paneId === target.anchorPaneId;
-    return computeZoomPaneIds(resolveZoomAnchor(target.anchorPaneId, zoomDeps), zoomDeps).includes(paneId);
-  }, [zoomDeps]);
+    const deps = zoomDepsRef.current;
+    return computeZoomPaneIds(resolveZoomAnchor(target.anchorPaneId, deps), deps).includes(paneId);
+  }, [zoomDepsRef]);
 
   // Pruning. The cell set is already live by construction — `cellKeysForPanes`
   // walks the rows and returns only keys `itemMap` knows, i.e. cells the grid

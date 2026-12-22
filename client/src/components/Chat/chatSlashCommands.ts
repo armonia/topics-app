@@ -2,6 +2,7 @@ import { useCallback, useEffect, type RefObject } from 'react';
 import type { Topic, ChatMessage, CompactionMarker, UpdateTopicRequest } from '../../types';
 import type { SendMessageOptions } from '../../hooks/useChat';
 import { getSystemHealth, apiErrorCode, commandApi, type CommandResult } from '../../lib/api';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { errMessage } from '../../lib/errMessage';
 import { getProvidersSnapshotState } from '../../lib/providersSnapshotStore';
 import { isDraftTopicId } from '../../lib/composerMemory';
@@ -152,13 +153,18 @@ interface SlashCommandParams {
 }
 
 /** The slash-command funnel of the chat: true when the text was a command answered here. */
-export function useSlashCommandHandler({
-  topic, tr, locale, isGlobalOrchestrator, loadHistory, goal, declareGoal, closeGoal, confirm, sendMessage,
-  getCompactionMarkers, forkHere, askSideQuestion, currentMessages, currentStreaming, handleExportConversation,
-  setCommandResult, setCommandAnswer, setCommandLoading, commandTitleRef, composerControlsRef, compactSaidRef,
-  compactWatchRef, sendMessageRef, toggleFastModeRef, fastMode, onUpdateTopic,
-}: SlashCommandParams) {
+export function useSlashCommandHandler(params: SlashCommandParams) {
+  // Read when a command is sent, not captured: a handler rebuilt per message
+  // shares its closure context with the pane's other callbacks, and that chain
+  // retained old renders with their `topics` maps.
+  const paramsRef = useRefMirror(params);
   return useCallback(async (text: string): Promise<boolean> => {
+    const {
+      topic, tr, locale, isGlobalOrchestrator, loadHistory, goal, declareGoal, closeGoal, confirm, sendMessage,
+      getCompactionMarkers, forkHere, askSideQuestion, currentMessages, currentStreaming, handleExportConversation,
+      setCommandResult, setCommandAnswer, setCommandLoading, commandTitleRef, composerControlsRef, compactSaidRef,
+      compactWatchRef, sendMessageRef, toggleFastModeRef, fastMode, onUpdateTopic,
+    } = paramsRef.current;
     // The provider the topic DECLARES (CMD-08), the same one the menu is
     // filtered by (`ChatInput`): the refusals and the aliases below are
     // Claude Code's, and other providers run those names themselves.
@@ -481,5 +487,5 @@ export function useSlashCommandHandler({
     }
 
     return false;
-  }, [topic.sessionKey, topic.id, topic.provider, topic.projectPath, isGlobalOrchestrator, loadHistory, goal, declareGoal, closeGoal, confirm, sendMessage, getCompactionMarkers, tr, locale, forkHere, askSideQuestion, currentMessages, currentStreaming, handleExportConversation, setCommandResult, fastMode, onUpdateTopic, commandTitleRef, compactSaidRef, compactWatchRef, composerControlsRef, sendMessageRef, setCommandAnswer, setCommandLoading, toggleFastModeRef]);
+  }, [paramsRef]);
 }

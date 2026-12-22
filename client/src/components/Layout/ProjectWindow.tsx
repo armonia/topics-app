@@ -27,6 +27,7 @@ import { useProjectLayout } from './hooks/useProjectLayout';
 import { useProjectChatSync } from './hooks/useProjectChatSync';
 import { useProjectPersistenceSave } from './hooks/useProjectPersistenceSave';
 import type { SendMessageOptions, StopSessionOptions } from '@/hooks/useChat';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { draftWithMission, missionPrompt, type Mission } from '../../lib/missions';
 import { pickMissionSession } from '../../lib/missionTarget';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -127,6 +128,30 @@ export interface ProjectWindowPaneProps {
    *  call that tells the row (see `GroupLayout`'s `titleTabSlot`). */
   titleTabSlot?: HTMLElement | null;
   onTitleTab?: (taken: boolean) => void;
+}
+
+type SendMessage = ProjectWindowPaneProps['sendMessage'];
+
+/**
+ * One stable sender per preview pane, built at module level on purpose: a
+ * closure born inside the component shares its render's scope, which holds the
+ * whole `topics` map, and the chat's memoized callbacks then kept one old map
+ * alive per update. It reads the latest `pin` and `sendMessage` at the call.
+ */
+function createPreviewSenders(latest: { readonly current: { pin: (paneId: string) => void; sendMessage: SendMessage } }): (paneId: string) => SendMessage {
+  const senders = new Map<string, SendMessage>();
+  return (paneId) => {
+    let send = senders.get(paneId);
+    if (!send) {
+      send = (sk, content, options) => {
+        // Writing in a preview pane keeps it.
+        latest.current.pin(paneId);
+        return latest.current.sendMessage(sk, content, options);
+      };
+      senders.set(paneId, send);
+    }
+    return send;
+  };
 }
 
 export function ProjectWindowPane({
@@ -268,6 +293,8 @@ export function ProjectWindowPane({
   useEffect(() => () => publishProjectSplitMap(projectPath, undefined), [projectPath]);
   const { setRows, setRowHeights, setSidebarCollapsed } = layout.setters;
   const pinPaneById = layout.handlers.pinPaneById;
+  const previewSendRef = useRefMirror({ pin: pinPaneById, sendMessage });
+  const [previewSenderFor] = useState(() => createPreviewSenders(previewSendRef));
   const handleOpenFile = layout.handlers.openFile;
   const handleOpenProcessLog = layout.handlers.openProcessLog;
   const handleAddPaneToGroup = layout.handlers.addToGroup;
@@ -489,12 +516,7 @@ export function ProjectWindowPane({
       case 'chat': {
         const topic = pane.topicId ? topics[pane.topicId] : null;
         if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">Topic not found</div>;
-        const wrappedSendMessage = pane.preview
-          ? async (sk: string, content: string, options?: SendMessageOptions) => {
-              pinPaneById(pane.id);
-              return sendMessage(sk, content, options);
-            }
-          : sendMessage;
+        const wrappedSendMessage = pane.preview ? previewSenderFor(pane.id) : sendMessage;
         // Interacting with a provisional tab keeps it: a click or a key inside
         // the chat pins it, like typing in a VS Code preview editor.
         const pinOnInteract = pane.preview ? () => pinPaneById(pane.id) : undefined;
@@ -651,7 +673,7 @@ export function ProjectWindowPane({
     topics, focusedPanelId, projectPath, wrapperPaneId,
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-    handleOpenFile, pinPaneById, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
+    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
     windowVisible, startMission, browserIsland, sidebarCollapsed,
   ]);
 
