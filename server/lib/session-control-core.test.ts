@@ -33,6 +33,7 @@ function makeDeps(seed: Topic[] = []): SessionControlDeps & { saved: Topic[] } {
     saved,
     getTopicById: (id) => topics[id] ?? null,
     loadTopics: () => ({ topics }),
+    countTopics: () => Object.keys(topics).length,
     saveSingleTopic: (topic) => {
       topics[topic.id] = topic;
       saved.push(topic);
