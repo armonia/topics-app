@@ -1,5 +1,6 @@
 
 import type { Database } from "bun:sqlite";
+import { writeKeepingPolicies } from "../lib/permission-policy";
 
 import { parseReviewChecks, serializeReviewChecks } from "./review-checks";
 
@@ -623,7 +624,8 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // changes, so the topic id (Discord thread, callbacks) stays intact.
       const targetPath = (db.prepare("SELECT path FROM projects WHERE id = ?").get(target) as { path: string | null } | undefined)?.path;
       if (targetPath) {
-        db.prepare(
+        // Nobody signs a card move: a chat it would loosen keeps its policy.
+        writeKeepingPolicies(db, () => db.prepare(
           `WITH RECURSIVE subtree(id) AS (
              SELECT id FROM tasks WHERE id = ?
              UNION ALL
@@ -631,7 +633,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
            )
            UPDATE topics SET project_path = ?
             WHERE id IN (SELECT assigned_topic_id FROM tasks WHERE id IN (SELECT id FROM subtree) AND assigned_topic_id IS NOT NULL)`,
-        ).run(taskId, targetPath);
+        ).run(taskId, targetPath));
       }
       // Re-append the root at the end of the target board; children keep their
       // relative order (kanban_order is just a per-board sort key).

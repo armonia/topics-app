@@ -6,7 +6,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isVerifiedPerson, personOnlyBody } from "./person-signature";
-import { effectivePolicies, liveTopicRows, widenedChats, type PermissionPolicy, type PolicyWorld } from "./permission-policy";
+import { effectivePolicies, allTopicRows, widenedChats, type PermissionPolicy, type PolicyWorld } from "./permission-policy";
 
 /** A refusal body when `after` widens any chat of `before` and the caller is not a verified person; else null. */
 export async function wideningRefusal(
@@ -27,7 +27,7 @@ export async function wideningRefusal(
  * project or the default, and no verified person asked; else null.
  */
 export async function worldRefusal(req: Request, db: Database, world: PolicyWorld, what: string): Promise<Response | null> {
-  const rows = liveTopicRows(db);
+  const rows = allTopicRows(db);
   const refusal = await wideningRefusal(req, db, effectivePolicies(db, rows), effectivePolicies(db, rows, world), what);
   return refusal ? Response.json(refusal, { status: 403 }) : null;
 }
