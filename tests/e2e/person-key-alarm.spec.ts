@@ -7,7 +7,7 @@
  * after "Replace the key" is answered with an `ok` verdict. The shell is faked
  * by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01. Shots at 390 and 1440 for the review.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 
@@ -80,3 +80,53 @@ for (const width of [390, 1440]) {
     await expect(alarm).toHaveCount(0);
   });
 }
+
+/** The shell of a Mac with no key, and what the TEST server's answer about its own key is. */
+async function macWithNoKey(page: Page, enrolled: boolean): Promise<void> {
+  await fakeTauriShell(page, () => {
+    const seen = ((window as unknown as { __keyCommands: string[] }).__keyCommands = []) as string[];
+    return (cmd: string) => {
+      seen.push(cmd);
+      if (cmd === "person_key_status") return { state: "missing", remedy: null, managed: false };
+      return null;
+    };
+  });
+  await page.route("**/api/person-key", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { enrolled, fingerprint: enrolled ? "0123456789abcdef" : null, codeChannel: false } })
+      : route.continue());
+}
+
+const appReady = (page: Page) =>
+  expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+
+for (const width of [375, 1440]) {
+  test(`no key ever registered: nothing at start, an offer when an action needs it, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await macWithNoKey(page, false);
+    const asked = page.waitForResponse((r) => r.url().endsWith("/api/person-key"), { timeout: 10_000 }).catch(() => null);
+    await page.goto("/");
+    await appReady(page);
+    await asked;
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await page.screenshot({ path: `test-results/visual-proof/person-key-none-${width}.png` });
+    const alarm = page.getByTestId("person-key-alarm");
+    await expect(alarm).toHaveCount(0);
+    // The public key is what CREATES a key on macOS: not at start.
+    expect(await page.evaluate(() => (window as unknown as { __keyCommands: string[] }).__keyCommands)).not.toContain("person_public_key");
+
+    await page.route("**/api/app-settings", (route) =>
+      route.request().method() === "PUT" ? route.fulfill({ status: 403, json: { error: "only the person", code: "person_only" } }) : route.continue());
+    await page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}" }).then((r) => r.status));
+    await expect(page.getByTestId("person-key-register-first")).toBeVisible();
+    await page.screenshot({ path: `test-results/visual-proof/person-key-offer-${width}.png` });
+    await page.getByTestId("person-key-not-now").click();
+    await expect(alarm).toHaveCount(0);
+  });
+}
+
+test("the server holds a key this app does not have: the alarm stays", async ({ page }) => {
+  await macWithNoKey(page, true);
+  await page.goto("/");
+  await expect(page.getByTestId("person-key-alarm-action")).toBeVisible({ timeout: 15_000 });
+});

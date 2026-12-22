@@ -160,9 +160,10 @@ type Send = (path: string, init?: RequestInit) => Promise<Response>;
  * Why the server did not take this app's key, and the fingerprint of the key being registered:
  * `code` = it wants the code from the owner's verified channel, `no_channel` = it would, and none is
  * configured, `phone` = it waits for the paired phone to approve the fingerprint (macOS), `phone_expired`
- * = the wait for the phone ran out and the person may start it again.
+ * = the wait for the phone ran out and the person may start it again, `first_key` = an action asked for
+ * the signature and no key was ever registered (no fingerprint yet: '').
  */
-export type EnrollNeed = { kind: 'code' | 'no_channel' | 'phone' | 'phone_expired'; fingerprint: string } | null;
+export type EnrollNeed = { kind: 'code' | 'no_channel' | 'phone' | 'phone_expired' | 'first_key'; fingerprint: string } | null;
 
 let enrollNeed: EnrollNeed = null;
 const needListeners = new Set<(need: EnrollNeed) => void>();
@@ -180,6 +181,11 @@ export function subscribeEnrollNeed(listener: (need: EnrollNeed) => void): () =>
   return () => {
     needListeners.delete(listener);
   };
+}
+
+/** The person puts off the proposal: the next refused action makes it again. */
+export function dismissEnrollNeed(): void {
+  setEnrollNeed(null);
 }
 
 const JSON_MARKED = { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' };
@@ -204,6 +210,38 @@ function isSecureEnclaveKey(publicKey: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether the server holds a registered key. It may still be starting: null when it never said within the wait. */
+async function serverHoldsKey(send: Send): Promise<boolean | null> {
+  for (let asked = 0; asked * PHONE_WAIT.everyMs < PHONE_WAIT.forMs; asked++) {
+    if (asked > 0) await pause(PHONE_WAIT.everyMs);
+    const answer = await send('/api/person-key')
+      .then((r) => r.json() as Promise<{ enrolled?: unknown }>)
+      .catch(() => null);
+    if (typeof answer?.enrolled === 'boolean') return answer.enrolled;
+  }
+  return null;
+}
+
+/**
+ * True when no key was ever registered: this app has none AND the server says it has none. The shell alone
+ * cannot tell: on macOS its `missing` means only "no key on this Mac", which is an alarm when the server still
+ * trusts one, and a plain fresh install when it does not. A silent server is not a "none": the alarm stays.
+ */
+export async function neverEnrolled(send: Send, status: PersonKeyStatus | null): Promise<boolean> {
+  return status?.state === 'missing' && (await serverHoldsKey(send)) === false;
+}
+
+/** At start: registers the key this app has. A first key is not made here, it waits for `proposeFirstKey`. */
+export async function enrollAtStart(send: Send): Promise<boolean> {
+  if (await neverEnrolled(send, await readPersonKeyStatus())) return false;
+  return enrollPersonKey(send);
+}
+
+/** An action was refused for want of a signature: when no key was ever registered, offers to register one. */
+export async function proposeFirstKey(send: Send): Promise<void> {
+  if ((await neverEnrolled(send, await readPersonKeyStatus())) && !enrollNeed) setEnrollNeed({ kind: 'first_key', fingerprint: '' });
 }
 
 let phoneWait: Promise<boolean> | null = null;
