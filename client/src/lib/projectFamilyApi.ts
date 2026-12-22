@@ -27,6 +27,19 @@ export async function setProjectFamily(id: string, change: { parentId?: string |
   return body;
 }
 
+/** Sets (or clears, with `null`) the bridge chat shown in the project view. */
+export async function setProjectChannel(id: string, channelChat: string | null): Promise<Project> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ channelChat }),
+  });
+  const body = (await res.json().catch(() => null)) as (Project & { error?: string }) | null;
+  if (!res.ok || !body) throw new Error(body?.error ?? `HTTP ${res.status}`);
+  return body;
+}
+
 /** A project row as the pure family logic reads it. */
 export function toFamilyRow(p: Project): FamilyRow {
   return { id: p.id, path: p.path, name: p.name, archived: p.archived, parentId: p.parentId ?? null, mergeMode: p.mergeMode ?? 'accorpa' };
