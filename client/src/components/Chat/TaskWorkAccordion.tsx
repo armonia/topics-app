@@ -14,8 +14,8 @@
  * Which messages fold, and which never do, is decided by `taskWorkFold.ts` and
  * proven there.
  */
-import { useId, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, FileDiff, Users, Workflow, X } from 'lucide-react';
+import { useContext, useId, useMemo, useState, type ReactNode } from 'react';
+import { Check, ChevronDown, ChevronRight, FileDiff, Users, Workflow, X } from 'lucide-react';
 import { useT, useLocale } from '../../hooks/useT';
 import type { ChatMessage, ToolCall } from '../../types';
 import { formatDurationMs, formatToolCounts, isWhollyFailed } from './toolGrouping';
@@ -24,10 +24,18 @@ import { DisclosureBody } from './DisclosureBody';
 import { baseName, summarizeTools, summarizeWork } from './taskWorkFold';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { BrowserMarkerChip } from './BrowserOpenMarker';
+import { TurnHeaderContext } from './turnHeaderContext';
 import { useFindFocusInFold } from '../../state/chatFindFocus';
 
 /** Up to this many file names spell themselves out; past it, a count. */
 const FILES_SPELLED = 2;
+
+/**
+ * Which folds the person opened, by message id, kept outside the component: the
+ * bubble can remount right after the click (full tool output read, turn data
+ * refreshed), and a state kept inside it came back closed (CHAT-USAB-09).
+ */
+const openedFolds = new Set<string>();
 
 export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-work-accordion', messageId, foldedTexts }: {
   /** The message whose work folds (the board task's per-message fold)... */
@@ -44,7 +52,15 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
 }) {
   const tr = useT();
   const locale = useLocale();
-  const [open, setOpen] = useState(false);
+  const foldKey = (msg?.id ?? messageId) ? `${msg?.id ?? messageId}:${testId}` : undefined;
+  const [open, setOpenState] = useState(() => (foldKey ? openedFolds.has(foldKey) : false));
+  const setOpen = (next: boolean | ((v: boolean) => boolean)) => {
+    setOpenState((v) => {
+      const value = typeof next === 'function' ? next(v) : next;
+      if (foldKey) { if (value) openedFolds.add(foldKey); else openedFolds.delete(foldKey); }
+      return value;
+    });
+  };
   // The chat find bar landed on a result inside the fold (CHAT-FIND-02): it
   // opens on that edge, as the rows inside do, and stays open.
   const findSeq = useFindFocusInFold({
@@ -57,6 +73,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
     setSeenFindSeq(findSeq);
     setOpen(true);
   }
+  const header = useContext(TurnHeaderContext);
   const disclose = useDisclosureToggle();
   const bodyId = useId();
   const summary = useMemo(() => (tools ? summarizeTools(tools) : summarizeWork(msg ? [msg] : [])), [msg, tools]);
@@ -125,6 +142,12 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
               <Users size={11} /> {summary.subAgents}
             </span>
           )}
+          {!label && header?.agent && (
+            <span data-testid="turn-agent" className="flex-shrink-0 text-mini text-app-text-secondary">{header.agent}</span>
+          )}
+          {!label && header?.model && (
+            <span data-testid="turn-model" title={header.model} className="min-w-0 truncate whitespace-nowrap text-mini text-app-text-muted">{header.model}</span>
+          )}
           {!label && <span className="min-w-0 flex-1 truncate text-mini text-app-text-muted">
             {formatToolCounts(summary.counts, tr)}
           </span>}
@@ -136,12 +159,19 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
               <FileDiff size={11} /> {files}
             </span>
           )}
-          {!label && summary.durationMs !== undefined && (
+          {!label && (header?.durationMs ?? summary.durationMs) !== undefined && (
             <span
               data-testid="task-work-duration"
               className="flex-shrink-0 tabular-nums text-mini text-app-text-muted"
             >
-              {tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs, locale) })}
+              {header?.durationMs !== undefined
+                ? formatDurationMs(header.durationMs, locale)
+                : tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs!, locale) })}
+            </span>
+          )}
+          {!label && header && (
+            <span data-testid="turn-outcome" data-failed={header.failed ? 'true' : 'false'} className="flex-shrink-0 inline-flex">
+              {header.failed ? <X size={11} className="text-red-500" aria-label={tr('tool.failed')} /> : <Check size={11} className="text-green-500" aria-label={tr('chat.turnOutcome.ok')} />}
             </span>
           )}
         </span>
