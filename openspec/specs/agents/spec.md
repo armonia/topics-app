@@ -1402,10 +1402,27 @@ thread keeps the question; a person's turn keeps its panels and confirmations.
 
 Rows written before this change carry no `byPerson` and no `tool-budget-resume` mark: a turn that straddles the update may read a person's Retry as the machine's, or a budget resume as a person's, once; accepted, no migration.
 
-### Requirement: PERSONKEY-ALARM-01 — The signing-key alarm is read in full and stays until the key is resolved
-When the shell's verdict on the person's signing key is not `ok`, the app SHALL show a banner (not a toast) with the whole remedy text wrapped on as many lines as it needs, with no ellipsis, and no close button. The banner SHALL stay until the verdict becomes `ok` (after the "replace the key" action or a `person-key:changed` frame with a key).
+### Requirement: PERSONKEY-ALARM-01 — The signing key asks for the person only after a gesture, and every notice closes
+At start the app SHALL only look at its signing key: it SHALL NOT make one, SHALL NOT call the paired phone and SHALL NOT send a code. When the server holds NO key there is nothing to alarm about, whether this app has a key or not, and nothing SHALL show. When the server holds a key and this app has none (`missing`), or another one (`mismatch`), or the key cannot be read (`keychain_error`), the app SHALL show an alarm. Each question to the server SHALL have its own deadline, and with a server that never answers a missing key SHALL stay an alarm.
 
-#### Scenario: Mismatch banner wraps and stays
-- **GIVEN** the registered key does not match the app's (`mismatch`), at 390 and 1440 px
-- **WHEN** the app loads
-- **THEN** the banner text has `scrollWidth <= clientWidth`, the banner offers only the replace action, and after it is pressed the banner is gone (`tests/e2e/person-key-alarm.spec.ts`)
+The one exception off macOS: a first software key that nobody has to approve registers itself.
+
+The alarm, and the offer to register a first key, SHALL be a notice in the place of the update notices: at the foot of the sidebar, or under the panes when the sidebar is closed. It SHALL NOT cover the window's title bar nor push the layout. It carries a short title, one line, one action and a close button. The offer SHALL come only when an action of the person was refused for want of the signature and the server holds no key; closed, it SHALL NOT come back in that window for ten minutes.
+
+The registration SHALL run in a dialog opened by the action. While it waits for the phone it says what to do there, and shows the key's fingerprint on a line of its own, in groups of four. An expired wait says that the phone did not answer, with "Try again" and "Close". Closing the dialog SHALL stop the wait, and nothing SHALL come back by itself. No text for the person SHALL name an environment variable.
+
+#### Scenario: A key made and never registered
+- **GIVEN** the app has its key and `GET /api/person-key` answers `enrolled: false`
+- **WHEN** the app starts
+- **THEN** no registration is sent and nothing shows (`tests/e2e/person-key-alarm.spec.ts`)
+
+#### Scenario: Offer, wait, expired, closed
+- **GIVEN** a server with no key, at 375 px with the drawer closed and at 1440 px
+- **WHEN** an action is refused with `person_only`, the person presses "Register the key", the phone never answers, and the person closes the dialog
+- **THEN** the notice, the wait and "The phone did not answer" show in turn, and after the close nothing comes back and nothing more is sent
+
+#### Scenario: The server trusts another key
+- **GIVEN** the registered fingerprint is not this app's
+- **WHEN** the app starts
+- **THEN** the alarm shows inside the sidebar, the sidebar still starts at the top of the window, the notice moves under the panes when the sidebar closes, and its close button removes it
+

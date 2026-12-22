@@ -1,82 +1,178 @@
 /**
- * THE SIGNING-KEY ALARM IS READ IN FULL AND STAYS UNTIL THE KEY IS RESOLVED (card 5f72fa4e).
+ * THE SIGNING KEY ASKS FOR THE PERSON ONLY WHEN THE PERSON ASKED (PERSONKEY-ALARM-01).
  *
- * With the registered key not matching the app's, the shell's verdict is
- * `mismatch`. The alarm is a banner, not a toast: its text wraps (no ellipsis,
- * scrollWidth <= clientWidth), it has no close button, and it goes away only
- * after "Replace the key" is answered with an `ok` verdict. The shell is faked
- * by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01. Shots at 390 and 1440 for the review.
+ * An app whose key was made and never registered used to call the paired phone at every launch, and left «the
+ * phone did not approve» across the top of the window: over the traffic lights, pushing the whole app down, with
+ * no way to close it (22/12). Here: a server with no key means a silent start; a refused action brings a notice
+ * in the sidebar, in the place of the update notices; its button opens the dialog that waits for the phone; an
+ * expired wait can be closed and does not come back. A key the server trusts and this app lacks is still an alarm.
+ *
+ * The shell is faked by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { openTopic } from "./helpers";
+import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 
 hermetic(test);
 
-for (const width of [390, 1440]) {
-  test(`mismatch alarm stays and wraps at ${width}px`, async ({ page }) => {
+/** 64 raw bytes: the shape of a Secure Enclave key, the one only the phone can approve. */
+const LOCAL_KEY = Buffer.alloc(64, 7).toString("base64");
+
+/** The shell of a Mac that HAS its key, and what the server holds. Counts the registrations sent. */
+async function macWithKey(page: Page, server: { enrolled: boolean; fingerprint: string | null }) {
+  const posts: string[] = [];
+  await fakeTauriShell(page, (key: string) => (cmd: string) => {
+    if (cmd === "person_key_status") return { state: "ok", remedy: null, managed: false };
+    if (cmd === "person_public_key") return key;
+    return null;
+  }, LOCAL_KEY);
+  await page.route("**/api/person-key", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { ...server, codeChannel: false } });
+    posts.push(route.request().postData() ?? "");
+    return route.fulfill({ status: 403, json: { error: "the phone approves it" } });
+  });
+  await page.route("**/api/app-settings", (route) =>
+    route.request().method() === "PUT" ? route.fulfill({ status: 403, json: { error: "only the person", code: "person_only" } }) : route.continue());
+  return posts;
+}
+
+async function start(page: Page) {
+  const asked = page.waitForResponse((r) => r.url().endsWith("/api/person-key"));
+  await page.goto("/");
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+  await asked;
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
+const refusedAction = (page: Page) =>
+  page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}" }).then((r) => r.status));
+const anything = (page: Page) => page.locator('[data-testid^="person-key"]');
+
+for (const width of [375, 1440]) {
+  test(`a server with no key: silent start, then offer, wait, expired and closed at ${width}px`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 900 });
-    await fakeTauriShell(page, () => {
-      let state = "mismatch";
-      return (cmd: string) => {
-        if (cmd === "person_key_status") return { state, remedy: null, managed: true };
-        if (cmd === "person_key_replace") {
-          state = "ok";
-          return { state, remedy: null, managed: true };
-        }
-        return null;
-      };
-    });
-    await page.goto("/");
-    const alarm = page.getByTestId("person-key-alarm");
-    await expect(alarm).toBeVisible({ timeout: 15_000 });
-    const text = page.getByTestId("person-key-alarm-text");
-    const fits = await text.evaluate((el) => el.scrollWidth <= el.clientWidth && !el.className.includes("truncate") && !el.className.includes("line-clamp"));
-    expect(fits).toBe(true);
-    await expect(alarm.getByRole("button")).toHaveCount(1);
-    // The banner takes room: the first element of the sidebar starts below it.
-    const bannerBottom = await alarm.evaluate((el) => el.getBoundingClientRect().bottom);
-    const probe = page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first();
-    if (width >= 768) {
-      const sidebarTop = await probe.evaluate((el) => el.getBoundingClientRect().top);
-      expect(sidebarTop).toBeGreaterThanOrEqual(bannerBottom - 1);
+    const name = `key-notice-${Date.now()}`;
+    const topic = width < 768 ? { id: (await createTopic(request, name)).id, name } : null;
+    await page.clock.install();
+    const posts = await macWithKey(page, { enrolled: false, fingerprint: null });
+    await start(page);
+    expect(posts, "nobody is asked at start").toHaveLength(0);
+    await expect(anything(page)).toHaveCount(0);
+    // On a narrow window a chat in front closes the drawer: the notice must be reachable without it.
+    if (topic) {
+      await openTopic(page, new RegExp(topic.name));
+      await expect(page.locator("[data-drawer]").first()).toHaveAttribute("data-drawer", "closed");
     }
-    // AA contrast of the banner text on its ground (>= 4.5:1).
-    const ratio = await text.evaluate((el) => {
-      // Canvas normalises any CSS colour syntax (oklch, color-mix...) to RGBA.
-      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-      const toPixel = (c: string) => {
-        ctx.clearRect(0, 0, 1, 1);
-        ctx.fillStyle = "#000";
-        ctx.fillStyle = c;
-        ctx.fillRect(0, 0, 1, 1);
-        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
-      };
-      const f = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
-      const relativeBrightness = (m: number[]) => 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]);
-      let ground = [255, 255, 255, 255];
-      for (let n: Element | null = el; n; n = n.parentElement) {
-        const c = toPixel(getComputedStyle(n).backgroundColor);
-        if (c[3] === 255) { ground = c; break; }
-      }
-      const a = relativeBrightness(toPixel(getComputedStyle(el).color)), b = relativeBrightness(ground);
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    });
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
-    // The banner is as tall as its wrapped text (never a clipped sliver), and the app under it is
-    // painted before the shot: no black page, fonts and layout settled.
-    await expect
-      .poll(() => text.evaluate((el) => (el.closest('[data-testid="person-key-alarm"]') as HTMLElement).offsetHeight >= el.scrollHeight && el.scrollHeight >= el.clientHeight))
-      .toBe(true);
-    const textBox = await text.boundingBox();
-    const alarmBox = await alarm.boundingBox();
-    expect(alarmBox!.height).toBeGreaterThanOrEqual(textBox!.height);
-    if (width < 768) expect(textBox!.height).toBeGreaterThan(24); // wrapped onto several lines
-    await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe("rgb(0, 0, 0)");
-    await page.screenshot({ path: `test-results/visual-proof/person-key-alarm-${width}.png` });
-    await page.getByTestId("person-key-alarm-action").click();
-    await expect(alarm).toHaveCount(0);
+
+    // An action is refused: the notice, reachable with the sidebar open (1440) and closed (375).
+    expect(await refusedAction(page)).toBe(403);
+    const notice = page.getByTestId("person-key-notice");
+    await expect(notice).toBeInViewport();
+    expect((await notice.boundingBox())!.y, "at the foot of the window, never over its title bar").toBeGreaterThan(450);
+    expect(posts, "the notice alone asks nobody").toHaveLength(0);
+
+    await page.getByTestId("person-key-action").click();
+    const dialog = page.getByTestId("person-key-dialog");
+    await expect(dialog).toHaveAttribute("data-step", "phone");
+    await expect(page.getByTestId("person-key-fingerprint")).toHaveText(/^([0-9a-f]{4} ){3}[0-9a-f]{4}$/);
+    expect(posts).toHaveLength(1);
+
+    await page.clock.fastForward(130_000);
+    await expect(dialog).toHaveAttribute("data-step", "phone_expired");
+    await page.getByTestId("person-key-retry").click();
+    await expect(dialog).toHaveAttribute("data-step", "phone");
+    await page.clock.fastForward(130_000);
+    await expect(dialog).toHaveAttribute("data-step", "phone_expired");
+
+    await page.getByTestId("person-key-close").click();
+    await expect(anything(page)).toHaveCount(0);
+    const sent = posts.length;
+    await refusedAction(page);
+    await page.clock.fastForward(60_000);
+    await expect(anything(page), "closed, it does not come back by itself").toHaveCount(0);
+    expect(posts).toHaveLength(sent);
+    if (topic) await deleteTopic(request, topic.id).catch(() => {});
   });
 }
+
+test("the server trusts another key: an alarm in the sidebar that pushes nothing and closes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const posts = await macWithKey(page, { enrolled: true, fingerprint: "0123456789abcdef" });
+  await start(page);
+  const notice = page.getByTestId("person-key-notice");
+  await expect(notice).toBeInViewport();
+  const sidebar = page.locator('[aria-label="Topics sidebar"]:visible').first();
+  const [n, s] = [(await notice.boundingBox())!, (await sidebar.boundingBox())!];
+  expect(s.y, "the app is not pushed down").toBe(0);
+  expect(n.x).toBeGreaterThanOrEqual(s.x);
+  expect(n.x + n.width).toBeLessThanOrEqual(s.x + s.width);
+  expect(posts, "an alarm asks nobody").toHaveLength(0);
+  // With the sidebar closed it moves under the panes: still there, still at the foot.
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect.poll(async () => (await sidebar.boundingBox())?.x ?? -1).toBeLessThan(0);
+  await expect(page.locator("[data-update-slot-main]").getByTestId("person-key-notice")).toBeInViewport();
+  await notice.getByTestId("update-banner-dismiss").click();
+  await expect(anything(page)).toHaveCount(0);
+});
+
+test("the paired phone reads the request and approves that key", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let ask: (() => void) | null = null;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    ws.connectToServer();
+    ask = () => ws.send(JSON.stringify({ type: "person-key:enroll-requested", fingerprint: "0123456789abcdef" }));
+  });
+  const approved: unknown[] = [];
+  await page.route("**/api/person-key/approve", (route) => {
+    approved.push(route.request().postDataJSON());
+    return route.fulfill({ json: { approved: true } });
+  });
+  await page.goto("/");
+  await expect(page.locator('[data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => ask !== null).toBe(true);
+  ask!();
+  await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveText("0123 4567 89ab cdef");
+  await page.screenshot({ path: "test-results/visual-proof/person-key-approve-375.png" });
+  await page.getByRole("alertdialog").getByRole("button").last().click();
+  await expect.poll(() => approved).toEqual([{ fingerprint: "0123456789abcdef" }]);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("closed while it prepares the key and opened again: the late answer starts nothing", async ({ page }) => {
+  await page.clock.install();
+  const posts = await macWithKey(page, { enrolled: false, fingerprint: null });
+  await start(page);
+  await refusedAction(page);
+  // From here the question about the key is held, one release per attempt.
+  const held: Array<() => void> = [];
+  await page.route("**/api/person-key", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await new Promise<void>((go) => held.push(go));
+    await route.fulfill({ json: { enrolled: false, fingerprint: null, codeChannel: false } });
+  });
+  const dialog = page.getByTestId("person-key-dialog");
+  await page.getByTestId("person-key-action").click();
+  await expect(dialog).toHaveAttribute("data-step", "working");
+  await expect.poll(() => held.length).toBe(1);
+  await page.getByTestId("person-key-close").click();
+  await expect(dialog).toHaveCount(0);
+  held[0]!();
+  await page.clock.fastForward(20_000);
+  await expect(anything(page)).toHaveCount(0);
+  expect(posts, "closed: the phone is not called").toHaveLength(0);
+
+  // Ten minutes later the offer is back, and a second attempt runs clean of the first.
+  await page.clock.fastForward(10 * 60_000);
+  const refused = refusedAction(page);
+  await expect.poll(() => held.length).toBeGreaterThan(1);
+  held.slice(1).forEach((go) => go());
+  expect(await refused).toBe(403);
+  const before = held.length;
+  await page.getByTestId("person-key-action").click();
+  await expect.poll(() => held.length).toBeGreaterThan(before);
+  held.slice(before).forEach((go) => go());
+  await expect(dialog).toHaveAttribute("data-step", "phone");
+  expect(posts).toHaveLength(1);
+});
