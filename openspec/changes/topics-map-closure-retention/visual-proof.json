@@ -1,0 +1,52 @@
+[
+  {
+    "component": "client/src/components/Layout/GroupLayout.tsx",
+    "widths": {
+      "375": "review-project-375.jpg",
+      "768": "review-project-768.jpg",
+      "1440": "review-project-1440.jpg",
+      "3440": "review-project-3440.jpg"
+    },
+    "reference": "before-project-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PanelGrid.tsx",
+    "widths": {
+      "375": "review-chat-375.jpg",
+      "768": "review-chat-768.jpg",
+      "1440": "review-chat-1440.jpg",
+      "3440": "review-chat-3440.jpg"
+    },
+    "reference": "before-chat-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "review-chat-375.jpg",
+      "768": "review-chat-768.jpg",
+      "1440": "review-chat-1440.jpg",
+      "3440": "review-chat-3440.jpg"
+    },
+    "reference": "before-chat-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": {
+      "375": "review-chat-375.jpg",
+      "768": "review-chat-768.jpg",
+      "1440": "review-chat-1440.jpg",
+      "3440": "review-chat-3440.jpg"
+    },
+    "reference": "before-chat-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectWindow.tsx",
+    "widths": {
+      "375": "review-project-preview-375.jpg",
+      "768": "review-project-preview-768.jpg",
+      "1440": "review-project-preview-1440.jpg",
+      "3440": "review-project-preview-3440.jpg"
+    },
+    "reference": "before-project-preview-1440.jpg"
+  }
+]

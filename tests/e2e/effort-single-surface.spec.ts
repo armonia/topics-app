@@ -5,11 +5,14 @@ import { expect, test } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 hermetic(test);
 
 /**
- * PIANO §1b.1 + §1b.2 — l'effort si cambia in UN posto solo, ed è uno slider.
+ * PIANO §1b.1: l'effort si cambia in UN posto solo, la sezione effort del
+ * pannello del profilo di sessione (card 2e4d42e3: lo slider è diventato una
+ * fila di pulsanti, uno per tier).
  *
  * 1b.1: viveva in due superfici — il popover del modello e il
  *       SessionConfigPopover — con due grafiche e due idee di "default".
@@ -19,7 +22,7 @@ hermetic(test);
  * 1b.2: cinque pill non dicono che `max` viene dopo `xhigh`. La scala è
  *       ordinata: si guida con uno slider.
  */
-test.describe.serial("Effort — una sola superficie, uno slider", () => {
+test.describe.serial("Effort, una sola superficie nel profilo di sessione", () => {
   let topicId: string;
   let topicName: string;
 
@@ -41,72 +44,65 @@ test.describe.serial("Effort — una sola superficie, uno slider", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("il picker del modello non offre più i bottoni dell'effort", async ({ page }) => {
+  test("l'effort vive nella sua sezione, non nella lista dei modelli", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "EFFORTUI-01" });
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await picker.click();
-    // Since the shared execution-first selector (card 05807e8e, d20667ff7) the
-    // picker opens the common `Menu`, whose testid is `provider-model-popover`.
-    const popover = page.getByTestId("provider-model-popover");
+    // The session profile panel (card 2e4d42e3) holds the model list AND the
+    // effort, in two separate sections: the effort must not leak into the list.
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
+    const models = popover.getByTestId("session-profile-section-model");
 
-    const assertNoEffort = async () => {
-      // Nessuno dei cinque bottoni di prima, e nessuna label "Effort" dentro il
-      // popover del modello: quel pannello parla di provider e modelli.
+    const assertNoEffortInList = async () => {
       for (const tier of ["low", "medium", "high", "xhigh", "max"]) {
-        await expect(popover.getByTestId(`effort-opt-${tier}`)).toHaveCount(0);
+        await expect(models.getByTestId(`effort-opt-${tier}`)).toHaveCount(0);
+        await expect(models.getByTestId(`session-profile-effort-${tier}`)).toHaveCount(0);
       }
-      await expect(popover.getByRole("group", { name: "Reasoning effort tier" })).toHaveCount(0);
-
-      // E nemmeno l'effort in SOLA LETTURA. Erano rimasti due badge: il tier in
-      // forza sul bottone, e quello del provider accanto a ogni intestazione di
-      // gruppo. Leggerli lì significava cercare l'effort nel controllo sbagliato —
-      // il difetto che questa spec esiste per chiudere. Ora si legge in un posto
-      // solo, il pannello che lo cambia.
       await expect(page.getByTestId("effort-tier-badge")).toHaveCount(0);
       for (const prov of ["claude-code", "claude", "codex", "openai"]) {
         await expect(popover.getByTestId(`effort-tier-${prov}`)).toHaveCount(0);
       }
     };
 
-    // One panel since the one selector (MSEL-02): every company, every row,
-    // and the effort in none of them.
     await expect(popover.getByTestId("model-selector-panel")).toBeVisible();
-    await assertNoEffort();
-    // The folded older generations must not grow it back either.
+    await assertNoEffortInList();
     for (const older of await popover.getByTestId("model-section-older").all()) await older.click();
-    await assertNoEffort();
+    await assertNoEffortInList();
+    // One effort control, in its own section.
+    await unfoldProfile(page);
+    const effort = popover.getByTestId("session-profile-section-effort");
+    await expect(effort).toBeVisible();
+    for (const tier of ["low", "medium", "high", "xhigh", "max"]) {
+      await expect(effort.getByTestId(`session-profile-effort-${tier}`)).toHaveCount(1);
+    }
   });
 
-  test("lo slider nel pannello di sessione scrive l'override sulla topic", async ({ page, request }) => {
+  test("un pulsante effort nel pannello scrive l'override sulla topic", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "EFFORTUI-01" });
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    await page.getByTestId("chat-session-config").click();
-    const panel = page.getByTestId("chat-session-config-panel");
+    await page.getByTestId("session-profile-pill").click();
+    const panel = page.getByTestId("session-profile-panel");
     await panel.waitFor({ state: "visible", timeout: 5_000 });
 
-    const slider = panel.getByTestId("session-effort-slider");
-    await expect(slider).toBeVisible();
-    // Nessun override ancora: il pollice sta sul default, non su un valore
-    // scelto dall'umano.
-    await expect(slider).not.toHaveAttribute("data-effort-overridden", "true");
+    // `low` is a non-default tier in this environment unless the provider
+    // defaults to low; then pick `max` instead, so the click is an override.
+    await unfoldProfile(page);
+    const low = panel.getByTestId("session-profile-effort-low");
+    const target = (await low.getAttribute("data-default")) === "true" ? "max" : "low";
+    const button = panel.getByTestId(`session-profile-effort-${target}`);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
 
-    // `low` è il primo tier della scala: qualunque sia il default del provider
-    // in questo ambiente, portarcisi sopra è un override esplicito.
-    await slider.fill("0");
-    await expect(slider).toHaveAttribute("data-effort-tier", "low");
-    await expect(slider).toHaveAttribute("data-effort-overridden", "true");
-
-    // …e finisce sul server, non solo nel DOM. Non esiste una GET per la
-    // singola topic (solo la PATCH): la verità sta nell'elenco.
+    // The truth is on the server, not just in the DOM.
     await expect
       .poll(async () => {
         const res = await request.get(`/api/topics`);
@@ -114,100 +110,76 @@ test.describe.serial("Effort — una sola superficie, uno slider", () => {
         const data = (await res.json()) as { topics?: Record<string, { effort?: string | null }> };
         return data.topics?.[topicId]?.effort;
       }, { timeout: 10_000 })
-      .toBe("low");
+      .toBe(target);
   });
 
-  test("l'effort si VEDE sul controllo che lo cambia, sempre", async ({ page }) => {
+  test("l'effort compare sulla pillola solo quando si discosta dal default", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "EFFORTUI-01" });
-    // Il difetto segnalato: «un tasto per l'effort che cambia la label dall'altra
-    // select». L'override finiva scritto nel bottone del MODELLO — che apre la
-    // lista dei modelli — mentre a cambiarlo era il pannello di sessione, che al
-    // suo posto mostrava un'icona di cursori: un bottone senza nessun segno di
-    // cosa governasse. Ora il valore sta AL POSTO dell'icona, sul trigger che lo
-    // cambia, e ci sta anche quando nessuno ha scelto niente.
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const trigger = page.getByTestId("chat-session-config");
-    await trigger.waitFor({ state: "visible", timeout: 10_000 });
-    const badge = trigger.getByTestId("session-effort-badge");
+    const pill = page.getByTestId("session-profile-pill");
+    await pill.waitFor({ state: "visible", timeout: 10_000 });
+    const badge = pill.getByTestId("session-profile-pill-effort");
+    // Following the default: nothing to say about effort on the pill.
+    await expect(badge).toHaveCount(0);
+    await expect(pill).not.toHaveAttribute("data-effort", /.+/);
 
-    // Senza override si legge comunque il tier in forza — quello del provider —
-    // ed è marcato come tale: il badge non dice solo QUANTO, dice anche CHI l'ha
-    // deciso. (Se questo ambiente ha un provider senza tier il badge non c'è: in
-    // quel caso non esiste un effort in forza da mostrare, e inventarne uno
-    // sarebbe peggio del silenzio.)
-    const hadDefault = (await badge.count()) > 0;
-    if (hadDefault) await expect(badge).toHaveAttribute("data-effort-source", "default");
-
-    await trigger.click();
-    const slider = page.getByTestId("chat-session-config-panel").getByTestId("session-effort-slider");
-    await slider.fill("0");
+    await pill.click();
+    const panel = page.getByTestId("session-profile-panel");
+    await unfoldProfile(page);
+    const low = panel.getByTestId("session-profile-effort-low");
+    const target = (await low.getAttribute("data-default")) === "true" ? "max" : "low";
+    await panel.getByTestId(`session-profile-effort-${target}`).click();
     await page.keyboard.press("Escape");
 
-    await expect(badge).toHaveText("low", { timeout: 5_000 });
-    await expect(badge).toHaveAttribute("data-effort-source", "override");
+    await expect(badge).toHaveText(target, { ignoreCase: true, timeout: 5_000 });
+    await expect(pill).toHaveAttribute("data-effort", target);
+
+    // A click on the default tier goes back to following the default (effort null).
+    await pill.click();
+    await unfoldProfile(page);
+    await panel.locator('[data-testid^="session-profile-effort-"][data-default="true"]').click();
+    await page.keyboard.press("Escape");
+    await expect(badge).toHaveCount(0, { timeout: 5_000 });
+    await expect
+      .poll(async () => {
+        const res = await request.get(`/api/topics`);
+        const data = (await res.json()) as { topics?: Record<string, { effort?: string | null }> };
+        return data.topics?.[topicId]?.effort ?? null;
+      }, { timeout: 10_000 })
+      .toBeNull();
   });
 
-  test("cambiare effort non sposta di un pixel la barra del composer", async ({ page }) => {
+  test("cambiare effort non sposta l'inizio della pillola", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "EFFORTUI-01" });
-    // Il layout shift segnalato. Le sigle dei tier hanno lunghezze diverse (LOW 3,
-    // MEDIUM 6, XHIGH 5): a larghezza libera ogni cambio allargava o stringeva il
-    // bottone e trascinava con sé quello che gli sta intorno. Qui si MISURA, non
-    // si guarda: stessa scatola prima e dopo.
+    // The fixed-width effort slot is gone with the effort button (card 2e4d42e3):
+    // the pill now grows with the effort badge, by design. What must not move is
+    // its left edge, nor the row's height.
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const trigger = page.getByTestId("chat-session-config");
-    const picker = page.getByTestId("provider-model-picker");
-    await trigger.waitFor({ state: "visible", timeout: 10_000 });
-    await picker.waitFor({ state: "visible", timeout: 10_000 });
+    const pill = page.getByTestId("session-profile-pill");
+    await pill.waitFor({ state: "visible", timeout: 10_000 });
+    const before = await pill.boundingBox();
+    if (!before) throw new Error("composer non misurabile");
 
-    // IL PASSAGGIO CHE NON ERA MAI STATO MISURATO: da nessun override al primo
-    // override. Le due misure di sotto partivano entrambe da un override già
-    // messo, quindi il salto peggiore — quello in cui il badge NASCE, o cambia
-    // aspetto — restava fuori dalla rete. È anche il primo che vede chi usa
-    // l'app, perché una chat nuova non ha override.
-    const boxPristine = await trigger.boundingBox();
-    if (!boxPristine) throw new Error("composer non misurabile");
-
-    await trigger.click();
-    const slider = page.getByTestId("chat-session-config-panel").getByTestId("session-effort-slider");
-    await slider.fill("0");
-    await expect(slider).toHaveAttribute("data-effort-tier", "low");
-    await page.keyboard.press("Escape");
-    await expect(trigger.getByTestId("session-effort-badge")).toHaveText("low", { timeout: 5_000 });
-
-    const boxLow = await trigger.boundingBox();
-    const pickerLow = await picker.boundingBox();
-    if (!boxLow || !pickerLow) throw new Error("composer non misurabile");
-
-    // Lo slot del badge ha larghezza fissa e ospita anche l'icona di ripiego:
-    // mettere il primo override non deve muovere il bottone di un pixel.
-    expect(boxLow.width).toBeCloseTo(boxPristine.width, 1);
-    expect(boxLow.x).toBeCloseTo(boxPristine.x, 1);
-
-    // `medium` è la sigla più lunga della scala: se una larghezza fissa non ci
-    // fosse, il salto si vedrebbe proprio qui.
-    await trigger.click();
-    await slider.fill("1");
-    await expect(slider).toHaveAttribute("data-effort-tier", "medium");
-    await page.keyboard.press("Escape");
-    await expect(trigger.getByTestId("session-effort-badge")).toHaveText("medium", { timeout: 5_000 });
-
-    const boxMedium = await trigger.boundingBox();
-    const pickerMedium = await picker.boundingBox();
-    if (!boxMedium || !pickerMedium) throw new Error("composer non misurabile");
-
-    expect(boxMedium.width).toBeCloseTo(boxLow.width, 1);
-    expect(boxMedium.x).toBeCloseTo(boxLow.x, 1);
-    // Il picker sta a SINISTRA del trigger: qualunque cosa lo faccia cambiare di
-    // larghezza al cambio di effort farebbe scivolare il trigger — lo stesso
-    // shift, dall'altro lato. Oggi il picker non mostra più niente che dipenda
-    // dall'effort, e questa misura è ciò che tiene ferma quella separazione.
-    expect(pickerMedium.width).toBeCloseTo(pickerLow.width, 1);
+    for (const tier of ["low", "medium"]) {
+      await pill.click();
+      const panel = page.getByTestId("session-profile-panel");
+      await unfoldProfile(page);
+      const button = panel.getByTestId(`session-profile-effort-${tier}`);
+      if ((await button.getAttribute("data-default")) === "true") { await page.keyboard.press("Escape"); continue; }
+      await button.click();
+      await page.keyboard.press("Escape");
+      await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(tier, { ignoreCase: true, timeout: 5_000 });
+      const box = await pill.boundingBox();
+      if (!box) throw new Error("composer non misurabile");
+      expect(box.x).toBeCloseTo(before.x, 1);
+      expect(box.height).toBeCloseTo(before.height, 1);
+    }
   });
 
   test("la finestra del modello si legge in un badge, non in un suffisso tagliato", async ({ page, request }) => {
@@ -220,7 +192,7 @@ test.describe.serial("Effort — una sola superficie, uno slider", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     // L'identità resta l'id ESATTO della CLI, suffisso compreso: è quello che
     // viene mandato al provider, e non deve essere ricostruito dall'etichetta.
@@ -233,7 +205,7 @@ test.describe.serial("Effort — una sola superficie, uno slider", () => {
     await picker.click();
     // The chosen row says 1M: its 1M switch on, or (a saved id no engine lists
     // here, e.g. a CI runner without `claude`) its window column.
-    const chosen = page.getByTestId("provider-model-popover").locator('[data-testid="model-row-wrap"]').filter({ has: page.locator('[aria-pressed="true"]') }).first();
+    const chosen = page.getByTestId("session-profile-panel").locator('[data-testid="model-row-wrap"]').filter({ has: page.locator('[aria-pressed="true"]') }).first();
     await expect(chosen).toContainText("1M");
     await page.keyboard.press("Escape");
   });
@@ -249,14 +221,14 @@ test.describe.serial("Effort — una sola superficie, uno slider", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await expect(picker).toHaveAttribute("data-model", "claude-haiku-4-5", { timeout: 10_000 });
 
     // E nella lista: ogni riga porta il suo numero, così la finestra si vede
     // NEL momento in cui si sceglie e non dopo, sul bottone.
     await picker.click();
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
     // The topic carries an explicit claude-code choice; the one selector shows
     // every row of that engine in its company section (MSEL-02), the saved one

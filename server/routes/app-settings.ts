@@ -20,6 +20,7 @@ import { normalizeTimeZone } from "../lib/device-time-zone";
 import { normalizePreJobAwakeMinutes } from "../services/power-schedule";
 import { normalizeMachineHealthSetting } from "../lib/machine-health-settings";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
+import { sessionDefaultsView } from "../lib/session-defaults";
 import { normalizeProcessReaperSetting } from "../lib/process-reaper";
 import { hasRootSentinel } from "../services/worktree-root-ledger";
 import { defaultWorktreeRootDir, worktreeRootDir } from "../services/worktree-root";
@@ -264,6 +265,13 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   // Same closed set as `--model` on `spawn_agent` itself, so a typo cannot
   // reach `resolveSubagentLaunch` as a silently-ignored string.
   taskSubagentModel: { kind: "string", allow: new Set<string>(SUBAGENT_MODELS) },
+  // The default session profile (`server/lib/session-defaults.ts`): the same
+  // rules a new chat's own provider and effort are held to, so a default can
+  // never be something a topic itself would refuse.
+  sessionDefaultProvider: { kind: "string", allowFrom: registeredProviderNames },
+  sessionDefaultModel: { kind: "string", normalize: (raw) => raw.trim().slice(0, 200) || null },
+  sessionDefaultEffort: { kind: "string", allow: EFFORT_CLAUDE },
+  sessionDefaultFast: { kind: "bool" },
   // The two settings of the single «waits on a person» rule. Both are lists
   // stored as JSON; a list that cleans down to nothing is refused (clear it
   // with null), so a typo cannot silently switch the rule off.
@@ -455,6 +463,13 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
     if (pathname === "/api/app-settings/profile-token" && method === "DELETE") {
       updateAppSettings({ profileShareToken: null });
       return json({ ok: true });
+    }
+
+    // GET /api/session-defaults: the default session profile with no project,
+    // the global layer alone (`server/lib/session-defaults.ts`). Written
+    // through PUT /api/app-settings like every other global setting.
+    if (pathname === "/api/session-defaults" && method === "GET") {
+      return json(sessionDefaultsView(null));
     }
 
     if (pathname !== "/api/app-settings") return null;

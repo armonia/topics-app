@@ -60,9 +60,13 @@ export interface ModelSelectorProps extends Omit<ModelListProps, 'layout' | 'foc
   align?: 'left' | 'right';
   testId?: string;
   ariaLabel?: string;
+  /** Extra classes on the panel (the composer's profile panel is opaque). */
+  className?: string;
+  /** Desktop height cap, when the panel holds more than the models. */
+  maxPanelPx?: number;
 }
 
-export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClose, initialLevel, ...list }: ModelSelectorProps) {
+export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClose, initialLevel, className = '', maxPanelPx = MAX_PANEL_PX, ...list }: ModelSelectorProps) {
   const { isMobile } = useMobile();
   const [ready, setReady] = useState(modelListReady);
   const [maxHeight, setMaxHeight] = useState<number | null>(null);
@@ -88,12 +92,12 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
       if (!rect) return;
       const below = window.innerHeight - rect.bottom;
       const above = rect.top;
-      setMaxHeight(Math.min(MAX_PANEL_PX, Math.max(below, above) - EDGE_PX) - SURFACE_CHROME_PX);
+      setMaxHeight(Math.min(maxPanelPx, Math.max(below, above) - EDGE_PX) - SURFACE_CHROME_PX);
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [open, isMobile, anchorRef]);
+  }, [open, isMobile, anchorRef, maxPanelPx]);
 
   // On close the focus belongs to the trigger (MSEL-08). The menu gives it
   // back to what held it when the panel opened, and inside another surface
@@ -120,7 +124,7 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
       align={align}
       role="dialog"
       minWidth={0}
-      className="overflow-hidden"
+      className={`overflow-hidden ${className}`}
       testId={testId}
       ariaLabel={ariaLabel}
     >
@@ -151,7 +155,7 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
  * children when closed), so a level chosen in one opening does not survive it.
  */
 function SelectorBody({ list, anchorRef, onClose, initialLevel, isMobile, style, levelHeight, ceiling }: {
-  list: Omit<ModelSelectorProps, 'open' | 'anchorRef' | 'align' | 'testId' | 'ariaLabel' | 'onClose' | 'initialLevel'>;
+  list: Omit<ModelSelectorProps, 'open' | 'anchorRef' | 'align' | 'testId' | 'ariaLabel' | 'onClose' | 'initialLevel' | 'className' | 'maxPanelPx'>;
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   initialLevel: ProvidersTarget | null;
