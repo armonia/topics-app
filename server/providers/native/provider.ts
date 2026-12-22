@@ -89,6 +89,7 @@ import {
 import type { TurnSpec } from "./turn-spec";
 import { TurnHostStartError } from "./turn-host-binary";
 import { hostGuards } from "./host-guards";
+import { runChatReply } from "./chat-reply-turn";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -1337,20 +1338,25 @@ export class NativeProvider implements AIProvider {
     // so the sum of the rounds is the bill, the price of their total is not.
     // Null as soon as one round cannot be priced.
     const priced: { usd: number | null } = { usd: 0 };
-    const out = await runAgentTurn(
+    const signal = options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined;
+    const onRoundUsage = (round: RoundUsage) => {
+      const usd = apiCallCostUsd(model, round);
+      priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
+    };
+    const workspace = this.config.defaultWorkspace ?? "";
+    // An answer to a person runs in the turn host; judges and titles stay here.
+    const inHost = options?.purpose === "chat-reply" && nativeDetachedEnabled();
+    const out = inHost ? await runChatReply({ history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
       {
         model,
         effort: options?.reasoningEffort,
-        signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
+        signal,
         history,
         tools: () => [],
         // Sent once, never continued: no cache write on the last message.
         cacheMode: "oneShot",
-        toolContext: { workspace: this.config.defaultWorkspace ?? "" },
-        onRoundUsage: (round) => {
-          const usd = apiCallCostUsd(model, round);
-          priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
-        },
+        toolContext: { workspace },
+        onRoundUsage,
       },
       {
         onTextDelta: (c) => { text += c; },

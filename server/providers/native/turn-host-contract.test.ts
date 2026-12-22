@@ -2616,9 +2616,9 @@ describe("turn host pool protocol, Topics tools", () => {
  * (`prompt-cache.ts`): the last loaded tool, the last system block and the last
  * message, 1h each, nothing else, read off the body the fake API received. The
  * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the
- * server's builder, so a host that marks elsewhere pays a cache write on every ping. A
- * host spec carries no `cacheMode`: the one-shot mode is the server's own
- * `complete()` and never reaches a host. MCP tools and their deferral behind
+ * server's builder, so a host that marks elsewhere pays a cache write on every ping. The
+ * one-shot mode (`cacheMode`) is proven with the chat replies that use it, in
+ * `routes/chat.stray-turn-answer.test.ts`. MCP tools and their deferral behind
  * `tool_search` have their own block below.
  */
 const MARK = { type: "ephemeral", ttl: "1h" };

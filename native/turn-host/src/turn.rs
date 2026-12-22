@@ -326,7 +326,9 @@ async fn agent_loop(
             let sent = compaction::estimate_chars(&history, overhead);
             // After the estimate, as `buildRoundRequest` runs after it.
             crate::cache::mark_tools(spec, &history);
-            crate::cache::mark_history(&mut history);
+            if !crate::cache::one_shot(spec) {
+                crate::cache::mark_history(&mut history);
+            }
             let round = match round_with_retry(client, spec, &history, max_tokens, &mut token, ctl, emit).await {
                 Ok(r) => r,
                 Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause, usage: None },

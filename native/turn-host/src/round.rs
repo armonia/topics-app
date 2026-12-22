@@ -34,7 +34,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
     if let Some(extra) = spec["system"].as_str().filter(|s| !s.is_empty()) {
         system.push(json!({"type":"text","text":extra}));
     }
-    crate::cache::mark_system(&mut system);
+    crate::cache::mark_system(&mut system, crate::cache::mark_for(spec));
     let mut body = json!({
         "model": bare,
         "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)),
@@ -49,7 +49,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
         body["output_config"] = o;
     }
     let mut tools = crate::deferral::offer(spec, history);
-    crate::cache::mark_list(&mut tools);
+    crate::cache::mark_list(&mut tools, crate::cache::mark_for(spec));
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
