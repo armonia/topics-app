@@ -252,11 +252,11 @@ describe("the census at 600 transcripts in the window", () => {
       stat: (path: string) => { const st = statSync(path); return { mtimeMs: st.mtimeMs, size: st.size }; },
       readTail: (path: string, bytes: number) => {
         const length = Math.min(bytes, statSync(path).size);
-        const buf = Buffer.alloc(length);
+        const tail = Buffer.alloc(length);
         const fd = openSync(path, "r");
-        try { readSync(fd, buf, 0, length, statSync(path).size - length); } finally { closeSync(fd); }
+        try { readSync(fd, tail, 0, length, statSync(path).size - length); } finally { closeSync(fd); }
         reads.files++; reads.bytes += length;
-        return buf.toString("utf-8");
+        return tail.toString("utf-8");
       },
     };
     const scan = () => scanExternalClaudeSessions({
