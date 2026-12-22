@@ -68,3 +68,9 @@ MISURA: `bun test server/services/topics-check-daily.test.ts` con modello finto:
 #### Scenario: firma d'errore già vista
 - **GIVEN** una firma d'errore presente anche nei 7 giorni prima
 - **THEN** SHALL NOT entrare nella lettura del giorno
+
+#### Scenario: molti blocchi, nessun profilo pesante da solo
+- **GIVEN** almeno 10 blocchi reali sopra 1 s nelle 24 ore, sparsi fra profili sotto soglia
+- **WHEN** girano le voci di prestazione
+- **THEN** SHALL uscire un solo ritrovamento `lag:stalls`
+
