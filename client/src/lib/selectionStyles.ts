@@ -1282,7 +1282,8 @@ export function sidebarRowCard(
 export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
 // From the top: centred, a line under one name moved its glyph off the others (card 76c69af7).
 export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-start gap-0.5 min-h-11 px-1 pt-[15px] @[210px]:pt-1 leading-none select-none';
-export const NAV_TILE_LABEL = `hidden @[210px]:block whitespace-nowrap ${TAB_LABEL_TYPE}`;
+// The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
+export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
 export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
 export const NAV_TILE_BADGE = 'nav-tile-badge absolute left-full -top-1 ml-px'; // beside the glyph's corner, never over it («26» covered it, card 76c69af7)
 
