@@ -83,6 +83,8 @@ export interface Pin {
   runtime: PinRuntime;
   /** Set when the choice must not move now. */
   busy?: "turn_in_flight" | "card_in_progress";
+  /** Choices that share one verdict (a card, its chat, its blocker's chat, its fallback row). Absent = its own. */
+  group?: string;
 }
 
 export type PinTable =
@@ -92,7 +94,8 @@ export type PinTable =
   | "board_settings"
   | "agent_profiles"
   | "board_workflow_rules"
-  | "readable_view_settings";
+  | "readable_view_settings"
+  | "task_fallback_moves";
 
 export interface Move {
   pin: Pin;
@@ -192,13 +195,17 @@ export function planCodex(models: readonly CodexRow[], states: ReadonlyMap<strin
  * The bare id is what is asked: the CLI reads `[1m]` as a suffix of any id
  * (the saved `claude-opus-5-5[1m]` runs, and the binary has no such literal).
  */
-export function planMoves(steps: readonly FollowStep[], pins: readonly Pin[], cliHas: (id: string) => boolean): MovePlan {
-  const moves: Move[] = [];
-  const deferred = new Map<string, PendingPin[]>();
+export function planMoves(
+  steps: readonly FollowStep[],
+  pins: readonly Pin[],
+  cliHas: (id: string) => boolean,
+  refusedLines: ReadonlySet<string> = new Set(),
+): MovePlan {
+  // First every choice each line would move, and whether it may move now.
+  const candidates: Array<{ pin: Pin; step: FollowStep; from: string; blocked: boolean }> = [];
   const taken = new Set<string>();
   for (const step of steps) {
     const owed = new Map(step.pending.map((p) => [p.ref, p.from]));
-    const waiting: PendingPin[] = [];
     for (const pin of pins) {
       if (taken.has(pin.ref)) continue;
       const { bare } = splitPin(pin.value);
@@ -206,15 +213,22 @@ export function planMoves(steps: readonly FollowStep[], pins: readonly Pin[], cl
         ?? (owed.has(pin.ref) && sameVersion(step.vendor, bare, owed.get(pin.ref)!) ? owed.get(pin.ref)! : undefined);
       if (from === undefined) continue;
       if (step.vendor === "codex" ? pin.runtime === "cli" || pin.runtime === "native" : pin.runtime === "codex") continue;
-      const cliBlocked = step.vendor === "claude" && pin.runtime !== "native" && !cliHas(step.to);
-      if (pin.busy || cliBlocked) {
-        waiting.push({ ref: pin.ref, from });
-        continue;
-      }
       taken.add(pin.ref);
-      moves.push({ pin, line: step.line, to: step.to });
+      const cliBlocked = step.vendor === "claude" && pin.runtime !== "native" && !cliHas(step.to);
+      candidates.push({ pin, step, from, blocked: Boolean(pin.busy) || cliBlocked || refusedLines.has(step.line) });
     }
-    deferred.set(step.line, waiting);
+  }
+  // Then one verdict per group: a card and the chats it runs in move together
+  // or wait together, or the card would say 5.6 and resume its chat on 5.5
+  // (and `taskModelMatchesSession` parks a card whose chat disagrees).
+  const blockedGroups = new Set(candidates.filter((c) => c.blocked).map((c) => c.pin.group ?? c.pin.ref));
+  const moves: Move[] = [];
+  const deferred = new Map<string, PendingPin[]>(steps.filter((s) => !refusedLines.has(s.line)).map((s) => [s.line, []]));
+  for (const c of candidates) {
+    // A refused line records nothing: its choices are found again at the next check.
+    if (refusedLines.has(c.step.line)) continue;
+    if (blockedGroups.has(c.pin.group ?? c.pin.ref)) deferred.get(c.step.line)!.push({ ref: c.pin.ref, from: c.from });
+    else moves.push({ pin: c.pin, line: c.step.line, to: c.step.to });
   }
   return { moves, deferred };
 }
@@ -256,21 +270,51 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
   if (settings?.claude_model) push({ table: "app_settings", key: "claude_model", value: settings.claude_model, runtime: "any" });
   if (settings?.codex_model) push({ table: "app_settings", key: "codex_model", value: settings.codex_model, runtime: "codex" });
 
-  const busyTopics = new Set(
-    (db.query("SELECT DISTINCT assigned_topic_id AS id FROM tasks WHERE status = 'in_progress' AND archived = 0 AND assigned_topic_id IS NOT NULL").all() as Array<{ id: string }>).map((r) => r.id),
-  );
-  const topics = db.query("SELECT id, model, provider, session_key FROM topics WHERE archived = 0 AND model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; provider: string | null; session_key: string }>;
+  // The chats an open card runs in: its own (archived like every card chat),
+  // and its blocker's when it reuses that context, done blocker included.
+  const cardsOfTopic = new Map<string, Array<{ task: string; status: string }>>();
+  const link = (topic: string, task: string, status: string) => {
+    const list = cardsOfTopic.get(topic) ?? [];
+    list.push({ task, status });
+    cardsOfTopic.set(topic, list);
+  };
+  for (const r of db.query("SELECT id, status, assigned_topic_id AS topic FROM tasks WHERE archived = 0 AND status != 'done' AND assigned_topic_id IS NOT NULL").all() as Array<{ id: string; status: string; topic: string }>) link(r.topic, r.id, r.status);
+  for (const r of db.query(
+    `SELECT t.id, t.status, b.assigned_topic_id AS topic FROM tasks t JOIN tasks b ON b.id = t.blocked_by_task_id
+      WHERE t.archived = 0 AND t.status != 'done' AND t.reuse_blocker_context = 1 AND b.assigned_topic_id IS NOT NULL`,
+  ).all() as Array<{ id: string; status: string; topic: string }>) link(r.topic, r.id, r.status);
+
+  const groups = new UnionFind();
+  const topics = db.query("SELECT id, model, provider, session_key, archived FROM topics WHERE model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; provider: string | null; session_key: string; archived: number }>;
   for (const t of topics) {
+    const cards = cardsOfTopic.get(t.id) ?? [];
+    // An archived chat counts only as the chat of an open card.
+    if (t.archived && cards.length === 0) continue;
     const prefixRuntime = runtimeOfPrefix(splitPin(t.model).prefix);
     const runtime: PinRuntime = prefixRuntime !== "any" ? prefixRuntime
       : t.provider === "claude-code" ? "cli" : t.provider === "topics" ? "native" : t.provider === "codex" ? "codex" : "any";
-    const busy = inFlightSessionKeys.has(t.session_key) ? "turn_in_flight" as const : busyTopics.has(t.id) ? "card_in_progress" as const : undefined;
+    const busy = inFlightSessionKeys.has(t.session_key) ? "turn_in_flight" as const
+      : cards.some((c) => c.status === "in_progress") ? "card_in_progress" as const : undefined;
+    for (const c of cards) groups.union(`topics:${t.id}`, `card:${c.task}`);
     push({ table: "topics", key: t.id, value: t.model, runtime, busy });
   }
 
   const tasks = db.query("SELECT id, model, status FROM tasks WHERE archived = 0 AND status != 'done' AND model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; status: string }>;
   for (const t of tasks) {
+    groups.union(`tasks:${t.id}`, `card:${t.id}`);
     push({ table: "tasks", key: t.id, value: t.model, runtime: runtimeOfPrefix(splitPin(t.model).prefix), busy: t.status === "in_progress" ? "card_in_progress" : undefined });
+  }
+  // The way back of a fallback move (`task-dispatcher-fallback.ts`): both ends are saved choices of the card.
+  for (const f of db.query(
+    `SELECT f.task_id, f.from_model, f.to_model, t.status FROM task_fallback_moves f JOIN tasks t ON t.id = f.task_id
+      WHERE t.archived = 0 AND t.status != 'done'`,
+  ).all() as Array<{ task_id: string; from_model: string | null; to_model: string; status: string }>) {
+    const busy = f.status === "in_progress" ? "card_in_progress" as const : undefined;
+    for (const [field, value] of [["from_model", f.from_model], ["to_model", f.to_model]] as const) {
+      if (!value) continue;
+      groups.union(`task_fallback_moves:${f.task_id}:${field}`, `card:${f.task_id}`);
+      push({ table: "task_fallback_moves", key: f.task_id, field, value, runtime: runtimeOfPrefix(splitPin(value).prefix), busy });
+    }
   }
 
   for (const b of db.query("SELECT project_id, dispatch_model FROM board_settings WHERE dispatch_model IS NOT NULL AND dispatch_model != ''").all() as Array<{ project_id: string; dispatch_model: string }>) {
@@ -290,7 +334,23 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
   }
   const readable = db.query("SELECT model FROM readable_view_settings WHERE id = 1").get() as { model: string } | null;
   if (readable?.model) push({ table: "readable_view_settings", key: "1", value: readable.model, runtime: runtimeOfPrefix(splitPin(readable.model).prefix) });
-  return pins;
+  return pins.map((pin) => ({ ...pin, group: groups.find(pin.ref) }));
+}
+
+/** Disjoint sets over string keys: which choices share one verdict. */
+class UnionFind {
+  private readonly parent = new Map<string, string>();
+  find(key: string): string {
+    let root = key;
+    while (this.parent.has(root) && this.parent.get(root) !== root) root = this.parent.get(root)!;
+    if (key !== root) this.parent.set(key, root);
+    return root;
+  }
+  union(a: string, b: string): void {
+    const ra = this.find(a);
+    const rb = this.find(b);
+    if (ra !== rb) this.parent.set(ra, rb);
+  }
 }
 
 // ── Writing ─────────────────────────────────────────────────────────────────
@@ -338,7 +398,7 @@ export function applyFollow(db: Database, steps: readonly FollowStep[], plan: Mo
   return { counts, applied };
 }
 
-const COLUMN: Record<Exclude<PinTable, "board_workflow_rules" | "app_settings">, { col: string; key: string }> = {
+const COLUMN: Record<Exclude<PinTable, "board_workflow_rules" | "app_settings" | "task_fallback_moves">, { col: string; key: string }> = {
   topics: { col: "model", key: "id" },
   tasks: { col: "model", key: "id" },
   board_settings: { col: "dispatch_model", key: "project_id" },
@@ -354,6 +414,11 @@ function moveOne(db: Database, pin: Pin, next: string): boolean {
     if (!models || models[pin.field!] !== pin.value) return false;
     models[pin.field!] = next;
     return db.run("UPDATE board_workflow_rules SET reviewer_models = ? WHERE scope = ?", [JSON.stringify(models), pin.key]).changes > 0;
+  }
+  if (pin.table === "task_fallback_moves") {
+    // The field is one of two literal columns, never a name read from a row.
+    const col = pin.field === "from_model" ? "from_model" : "to_model";
+    return db.run(`UPDATE task_fallback_moves SET ${col} = ? WHERE task_id = ? AND ${col} = ?`, [next, pin.key, pin.value]).changes > 0;
   }
   if (pin.table === "app_settings") {
     // The key is the column itself (`claude_model`, `codex_model`): an allowlist, never a name read from a row.
@@ -424,7 +489,9 @@ export async function runModelFollow(deps: FollowDeps): Promise<FollowResult> {
     }
     kept.push(step);
   }
-  const plan = kept.length === steps.length ? first : planMoves(kept, pins, cliHas);
+  // A refused line still counts for the groups: a card whose chat could not move keeps its model too.
+  const refusedLines = new Set(refused.map((r) => r.line));
+  const plan = refusedLines.size === 0 ? first : planMoves(steps, pins, cliHas, refusedLines);
   const { counts, applied } = applyFollow(deps.db, kept, plan, new Date(now).toISOString());
   if (applied.length > 0) {
     const lines = [...new Set(applied.map((a) => `${splitPin(a.from).bare} -> ${splitPin(a.to).bare}`))].join(", ");

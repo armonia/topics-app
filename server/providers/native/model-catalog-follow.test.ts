@@ -14,6 +14,7 @@ import { CLAUDE_NEWEST, parseClaudeModelId } from "../../../shared/claude-model-
 import {
   TESTED_MODELS,
   modelsFromBody,
+  newestClaudeId,
   mergeCatalog,
   nativeCatalog,
   servedModelId,
@@ -22,7 +23,6 @@ import { splitLongWindow } from "./long-window";
 import { DEFAULT_MODEL } from "./provider";
 import { cloudModelFor } from "../claude-cloud/node";
 import { engineModelOf } from "../../lib/native-subagents";
-import { PLAIN_SUBAGENT_MODEL } from "../../../shared/subagent-models";
 import { FALLBACK_MODEL } from "../../usage/project-calls";
 
 describe("ogni modello ammesso ha un prezzo", () => {
@@ -127,7 +127,7 @@ describe("nessun predefinito Opus o Sonnet sotto il milione", () => {
     DEFAULT_MODEL,
     "cloudModelFor(null)": cloudModelFor(null),
     "cloudModelFor(sonnet)": cloudModelFor("sonnet"),
-    PLAIN_SUBAGENT_MODEL,
+    "newestClaudeId(sonnet)": newestClaudeId("sonnet"),
     FALLBACK_MODEL,
     "engineModelOf(opus)": engineModelOf("opus"),
     "engineModelOf(sonnet[1m])": engineModelOf("sonnet[1m]"),

@@ -1,4 +1,3 @@
-import { CLAUDE_NEWEST } from "./claude-model-id";
 
 /**
  * The closed set of models and efforts a `spawn_agent` child may be launched
@@ -8,4 +7,3 @@ import { CLAUDE_NEWEST } from "./claude-model-id";
  */
 export const SUBAGENT_MODELS = ["inherit", "sonnet", "opus", "fable", "haiku"] as const;
 export const SUBAGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-export const PLAIN_SUBAGENT_MODEL: string = CLAUDE_NEWEST.sonnet;

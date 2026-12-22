@@ -54,7 +54,7 @@ const CODEX: CodexRow[] = [
 ];
 
 function seed(): void {
-  for (const t of ["model_follow_state", "activity_log", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules"]) db.run(`DELETE FROM ${t}`);
+  for (const t of ["model_follow_state", "activity_log", "task_fallback_moves", "tasks", "topics", "board_settings", "agent_profiles", "board_workflow_rules"]) db.run(`DELETE FROM ${t}`);
   db.run("INSERT OR IGNORE INTO app_settings (id) VALUES (1)");
   db.run("UPDATE app_settings SET claude_model = 'claude-opus-5-5[1m]', codex_model = 'gpt-5.6-sol', updated_at = ? WHERE id = 1", [STAMP]);
   const topic = (id: string, model: string, provider: string | null, archived = 0) =>
@@ -220,6 +220,65 @@ describe("successor follow", () => {
     expect(topicModel("older")).toBe("claude-opus-5-5");
     // Sonnet is another family: untouched by an Opus release.
     expect(topicModel("sonnet")).toBe("claude-sonnet-5-6[1m]");
+  });
+});
+
+describe("a card and the chats it runs in move together", () => {
+  const archivedTopic = (id: string, model: string, provider: string) =>
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+      [id, id, id, `sk-${id}`, STAMP, STAMP, model, provider]);
+  const card = (id: string, model: string, status: string, topicId: string | null, extra: { blockedBy?: string; reuse?: number } = {}) =>
+    db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, model, assigned_topic_id, blocked_by_task_id, reuse_blocker_context) VALUES (?, 'p1', ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, id, status, STAMP, STAMP, model, topicId, extra.blockedBy ?? null, extra.reuse ?? 0]);
+
+  test("an open card's archived chat moves with the card, and waits when the card waits", async () => {
+    archivedTopic("review-chat", "claude-sonnet-5-5", "claude-code");
+    card("review-card", "claude-code:claude-sonnet-5-5", "review", "review-chat");
+    // The chat is mid-turn: its card waits with it.
+    archivedTopic("busy-chat", "claude-opus-5-5", "topics");
+    card("busy-card", "claude-opus-5-5", "todo", "busy-chat");
+    // The card waits for the CLI: its chat (on the native engine) waits with it.
+    archivedTopic("cli-chat", "claude-opus-5-5", "topics");
+    card("cli-card", "claude-code:claude-opus-5-5", "backlog", "cli-chat");
+    // A done card's chat stays where it was.
+    archivedTopic("done-chat", "claude-opus-5-5", "topics");
+    card("done-card", "claude-opus-5-5", "done", "done-chat");
+
+    await runModelFollow(deps({
+      inFlightSessionKeys: () => ["sk-busy-chat"],
+      cliModels: async () => CLI.filter((id) => id !== "claude-opus-5-6"),
+    }));
+    expect([taskModel("review-card"), topicModel("review-chat")]).toEqual(["claude-code:claude-sonnet-5-6", "claude-sonnet-5-6"]);
+    expect([taskModel("busy-card"), topicModel("busy-chat")]).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
+    expect([taskModel("cli-card"), topicModel("cli-chat")]).toEqual(["claude-code:claude-opus-5-5", "claude-opus-5-5"]);
+    expect(topicModel("done-chat")).toBe("claude-opus-5-5");
+
+    // Both free now: they move together at the next check.
+    await runModelFollow(deps({ inFlightSessionKeys: () => [] }));
+    expect([taskModel("busy-card"), topicModel("busy-chat")]).toEqual(["claude-opus-5-6", "claude-opus-5-6"]);
+    expect([taskModel("cli-card"), topicModel("cli-chat")]).toEqual(["claude-code:claude-opus-5-6", "claude-opus-5-6"]);
+  });
+
+  test("a card that rides its blocker's chat moves that chat too, even when the blocker is done", async () => {
+    archivedTopic("blocker-chat", "claude-opus-5-5", "topics");
+    card("blocker", "claude-opus-5-5", "done", "blocker-chat");
+    card("dependent", "claude-opus-5-5", "todo", null, { blockedBy: "blocker", reuse: 1 });
+    await runModelFollow(deps());
+    expect(taskModel("dependent")).toBe("claude-opus-5-6");
+    expect(topicModel("blocker-chat")).toBe("claude-opus-5-6");
+    expect(taskModel("blocker")).toBe("claude-opus-5-5");
+  });
+
+  test("the way back of a fallback move follows too, both columns", async () => {
+    card("fell-back", "claude-sonnet-5-5", "todo", null);
+    card("on-codex", "codex:gpt-6.2-sol", "todo", null);
+    db.run("INSERT INTO task_fallback_moves (task_id, from_model, engine, to_model, moved_at) VALUES ('fell-back', 'codex:gpt-6-luna', 'codex', 'claude-sonnet-5-5', ?)", [STAMP]);
+    db.run("INSERT INTO task_fallback_moves (task_id, from_model, engine, to_model, moved_at) VALUES ('on-codex', 'claude-opus-5-5', 'claude', 'codex:gpt-6.2-sol', ?)", [STAMP]);
+    await runModelFollow(deps());
+    const row = (id: string) => db.query("SELECT from_model, to_model FROM task_fallback_moves WHERE task_id = ?").get(id);
+    expect(taskModel("fell-back")).toBe("claude-sonnet-5-6");
+    expect(row("fell-back")).toEqual({ from_model: "codex:gpt-6-luna", to_model: "claude-sonnet-5-6" });
+    expect(row("on-codex")).toEqual({ from_model: "claude-opus-5-6", to_model: "codex:gpt-6.2-sol" });
   });
 });
 
