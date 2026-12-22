@@ -221,24 +221,27 @@ describe("successor follow", () => {
   });
 
   test("Codex moves only on a declared upgrade, never by comparing names", () => {
-    const steps = planCodex(CODEX, new Map());
+    const steps = planCodex(CODEX, new Map(), NOW);
     expect(steps.map((s) => [s.from, s.to])).toEqual([[["gpt-5.6-sol"], "gpt-6.2-sol"]]);
     // A declared target the catalog does not list is not followed.
-    expect(planCodex([{ slug: "gpt-5.6-sol", replacement: "gpt-7" }], new Map())).toEqual([]);
-    expect(planCodex([{ slug: "gpt-5.6-sol", replacement: "gpt-7" }, { slug: "gpt-7", listed: false }], new Map())).toEqual([]);
+    expect(planCodex([{ slug: "gpt-5.6-sol", replacement: "gpt-7" }], new Map(), NOW)).toEqual([]);
+    expect(planCodex([{ slug: "gpt-5.6-sol", replacement: "gpt-7" }, { slug: "gpt-7", listed: false }], new Map(), NOW)).toEqual([]);
   });
 
   test("next release: claude-opus-5-7 in the live list moves the 5.6 choices with no code edit", async () => {
     await runModelFollow(deps());
-    db.run("UPDATE topics SET model = 'claude-opus-5-5' WHERE id = 'older'");
+    // Picked on purpose after 5.6 was out: a chat created then, on 5.5.
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('picked-later', 'p', 'p', 'sk-picked-later', 0, ?, ?, 'claude-opus-5-5', 'topics')",
+      [new Date(NOW + 60_000).toISOString(), new Date(NOW + 60_000).toISOString()]);
     const live = [{ id: "claude-opus-5-7", createdAt: new Date(NOW).toISOString() }, ...LIVE];
     const d = deps({ liveRows: async () => live, cliModels: async () => ["claude-opus-5-7", ...CLI], codexModels: () => [] });
     await runModelFollow(d);
     expect(d.probed).toEqual(["claude-opus-5-7"]);
     expect(topicModel("native-opus")).toBe("claude-opus-5-7");
     expect((db.query("SELECT claude_model FROM app_settings WHERE id = 1").get() as { claude_model: string }).claude_model).toBe("claude-opus-5-7[1m]");
-    // 5.5 was not the newest before 5.7: it stays.
-    expect(topicModel("older")).toBe("claude-opus-5-5");
+    // 5.5 was not the newest before 5.7, and that pick came after the line left it: it stays.
+    expect(topicModel("picked-later")).toBe("claude-opus-5-5");
+    expect(topicModel("older")).toBe("claude-opus-4-8");
     // Sonnet is another family: untouched by an Opus release.
     expect(topicModel("sonnet")).toBe("claude-sonnet-5-6[1m]");
   });
@@ -300,6 +303,137 @@ describe("a card and the chats it runs in move together", () => {
     expect(taskModel("fell-back")).toBe("claude-sonnet-5-6");
     expect(row("fell-back")).toEqual({ from_model: "codex:gpt-6-luna", to_model: "claude-sonnet-5-6" });
     expect(row("on-codex")).toEqual({ from_model: "claude-opus-5-6", to_model: "codex:gpt-6.2-sol" });
+  });
+});
+
+describe("a choice the follow never saw (hidden at the follow, visible again later)", () => {
+  const LATER = NOW + 6 * 60 * 60_000;
+  const at = (ms: number) => () => ms;
+  const moveRows = (ref: string) => (db.query("SELECT line, from_value, to_value FROM model_follow_moves WHERE ref = ?").all(ref) as Array<{ line: string; from_value: string; to_value: string }>);
+  const reopenTopic = (id: string) => db.run("UPDATE topics SET archived = 0 WHERE id = ?", [id]);
+
+  test("a chat archived at the follow and reopened later moves, and gets its move row", async () => {
+    await runModelFollow(deps());
+    expect(topicModel("archived")).toBe("claude-opus-5-5");
+    reopenTopic("archived");
+    const result = await runModelFollow(deps({ now: at(LATER) }));
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+    expect(result.applied.map((a) => a.ref)).toContain("topics:archived");
+    expect(moveRows("topics:archived")).toEqual([{ line: "claude:opus", from_value: "claude-opus-5-5", to_value: "claude-opus-5-6" }]);
+  });
+
+  test("a card archived at the follow and reopened later moves with its chat, and waits with it", async () => {
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('shelved-chat', 'c', 'c', 'sk-shelved-chat', 1, ?, ?, 'claude-sonnet-5-5', 'topics')", [STAMP, STAMP]);
+    db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, model, assigned_topic_id, archived) VALUES ('shelved', 'p1', 's', 'review', ?, ?, 'claude-code:claude-sonnet-5-5', 'shelved-chat', 1)", [STAMP, STAMP]);
+    await runModelFollow(deps());
+    expect([taskModel("shelved"), topicModel("shelved-chat")]).toEqual(["claude-code:claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    db.run("UPDATE tasks SET archived = 0 WHERE id = 'shelved'");
+    // The chat is mid-turn: the card waits with it.
+    await runModelFollow(deps({ now: at(LATER), inFlightSessionKeys: () => ["sk-shelved-chat"] }));
+    expect([taskModel("shelved"), topicModel("shelved-chat")]).toEqual(["claude-code:claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    await runModelFollow(deps({ now: at(LATER + 60_000), inFlightSessionKeys: () => [] }));
+    expect([taskModel("shelved"), topicModel("shelved-chat")]).toEqual(["claude-code:claude-sonnet-5-6", "claude-sonnet-5-6"]);
+  });
+
+  test("a chat moved by the follow and set back by hand stays on the old version", async () => {
+    await runModelFollow(deps());
+    expect(topicModel("native-opus")).toBe("claude-opus-5-6");
+    db.run("UPDATE topics SET model = 'claude-opus-5-5' WHERE id = 'native-opus'");
+    reopenTopic("archived");
+    await runModelFollow(deps({ now: at(LATER) }));
+    expect(topicModel("native-opus")).toBe("claude-opus-5-5");
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+  });
+
+  test("a chat created after the follow on the old version stays there", async () => {
+    await runModelFollow(deps());
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('fresh', 'f', 'f', 'sk-fresh', 0, ?, ?, 'claude-opus-5-5', 'topics')",
+      [new Date(NOW + 60_000).toISOString(), new Date(NOW + 60_000).toISOString()]);
+    reopenTopic("archived");
+    await runModelFollow(deps({ now: at(LATER) }));
+    expect(topicModel("fresh")).toBe("claude-opus-5-5");
+    expect(topicModel("archived")).toBe("claude-opus-5-6");
+  });
+
+  test("a check that only settles pending choices keeps the previous version, and a second check moves nothing", async () => {
+    await runModelFollow(deps());
+    // The chat that was mid-turn moves at the next check: a pending-only step must not forget `previous`.
+    await runModelFollow(deps({ now: at(NOW + 60_000), inFlightSessionKeys: () => [] }));
+    expect(topicModel("in-flight")).toBe("claude-opus-5-6");
+    expect(JSON.parse((db.query("SELECT history FROM model_follow_state WHERE line = 'claude:opus'").get() as { history: string }).history))
+      .toEqual([{ from: "claude-opus-5-5", at: new Date(NOW).toISOString() }]);
+    reopenTopic("archived");
+    const first = await runModelFollow(deps({ now: at(LATER) }));
+    expect(first.applied.map((a) => a.ref)).toEqual(["topics:archived"]);
+    const again = deps({ now: at(LATER + 6 * 60 * 60_000) });
+    const second = await runModelFollow(again);
+    expect(second.applied).toEqual([]);
+    expect(again.probed).toEqual([]);
+  });
+});
+
+describe("a choice the follow never saw, several releases later", () => {
+  const H = 60 * 60_000;
+  const at = (ms: number) => () => ms;
+  const LIVE_57 = [{ id: "claude-opus-5-7", createdAt: new Date(NOW + 10 * H).toISOString() }, ...LIVE];
+  const CLI_57 = ["claude-opus-5-7", ...CLI];
+  const with57 = (ms: number, over: Partial<FollowDeps> = {}) => deps({ now: at(ms), liveRows: async () => LIVE_57, cliModels: async () => CLI_57, ...over });
+  const setArchived = (id: string, archived: number) => db.run("UPDATE topics SET archived = ? WHERE id = ?", [archived, id]);
+  const fromValues = (ref: string) => (db.query("SELECT from_value, to_value FROM model_follow_moves WHERE ref = ? ORDER BY id").all(ref) as Array<{ from_value: string; to_value: string }>);
+
+  test("two releases back: archived on 5.5 through 5.6 and 5.7, reopened, goes straight to 5.7", async () => {
+    await runModelFollow(deps());
+    await runModelFollow(with57(NOW + 12 * H));
+    expect(topicModel("archived")).toBe("claude-opus-5-5");
+    setArchived("archived", 0);
+    await runModelFollow(with57(NOW + 18 * H));
+    expect(topicModel("archived")).toBe("claude-opus-5-7");
+    expect(fromValues("topics:archived")).toEqual([{ from_value: "claude-opus-5-5", to_value: "claude-opus-5-7" }]);
+  });
+
+  test("moved to 5.6, archived on 5.6 through the 5.7 follow, reopened: goes to 5.7", async () => {
+    await runModelFollow(deps());
+    expect(topicModel("native-opus")).toBe("claude-opus-5-6");
+    setArchived("native-opus", 1);
+    await runModelFollow(with57(NOW + 12 * H));
+    expect(topicModel("native-opus")).toBe("claude-opus-5-6");
+    setArchived("native-opus", 0);
+    await runModelFollow(with57(NOW + 18 * H));
+    expect(topicModel("native-opus")).toBe("claude-opus-5-7");
+  });
+
+  test("a choice moved from 5.5 and set back to 5.5 by hand stays there after the 5.7 follow too", async () => {
+    await runModelFollow(deps());
+    db.run("UPDATE topics SET model = 'claude-opus-5-5' WHERE id = 'native-opus'");
+    await runModelFollow(with57(NOW + 12 * H));
+    setArchived("archived", 0);
+    await runModelFollow(with57(NOW + 18 * H));
+    expect(topicModel("native-opus")).toBe("claude-opus-5-5");
+    expect(topicModel("archived")).toBe("claude-opus-5-7");
+  });
+
+  test("a chat on a version the line never followed from stays, reopened or not", async () => {
+    db.run("INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at, model, provider) VALUES ('ancient', 'a', 'a', 'sk-ancient', 1, ?, ?, 'claude-opus-4-8', 'topics')", [STAMP, STAMP]);
+    await runModelFollow(deps());
+    await runModelFollow(with57(NOW + 12 * H));
+    setArchived("ancient", 0);
+    setArchived("archived", 0);
+    await runModelFollow(with57(NOW + 18 * H));
+    expect(topicModel("ancient")).toBe("claude-opus-4-8");
+    expect(topicModel("older")).toBe("claude-opus-4-8");
+    expect(topicModel("archived")).toBe("claude-opus-5-7");
+  });
+
+  test("reopened right before the check that brings 5.7: on 5.7 within two checks, then nothing moves", async () => {
+    await runModelFollow(deps());
+    setArchived("archived", 0);
+    await runModelFollow(with57(NOW + 12 * H));
+    await runModelFollow(with57(NOW + 18 * H));
+    expect(topicModel("archived")).toBe("claude-opus-5-7");
+    const again = with57(NOW + 24 * H);
+    const result = await runModelFollow(again);
+    expect(result.applied).toEqual([]);
+    expect(again.probed).toEqual([]);
   });
 });
 
