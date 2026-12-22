@@ -89,6 +89,13 @@ describe('answerFromText', () => {
     });
   });
 
+  // @covers OPENQ-09
+  test('the answer to a pinned question is not the answer to the ask in front of it', () => {
+    const ask = { toolCallId: 't', toolName: 'ask', schema: { kind: 'questions' as const, questions: [{ question: 'Which?', header: 'W', options: [] }] } };
+    expect(answerFromText(ask as never, 'Answer to open question aaaaaaaa «Room?»: the big one')).toBeNull();
+    expect(answerFromText(ask as never, 'the big one')).not.toBeNull();
+  });
+
   test('non prova ad agganciare il testo a un’opzione', () => {
     // Rispondere «A» quando l'umano ha scritto «boh, la prima» sarebbe un
     // indovinello: chi interpreta la prosa è il modello, non questa funzione.

@@ -7,10 +7,11 @@ import { hasMachineMark } from "../../shared/prompt-number";
 import { isReusableHeadstone } from "../lib/empty-turn-headstone";
 import { keepFirstTimes } from "../lib/tool-call-times";
 import type { ContentBlock, ReattachedPartial, StoredMessage, ToolCall } from "../types";
+import { closeQuestionsAnsweredBy } from "../services/open-questions";
 import type { AppStatements, DbRow } from "./app-statements";
 import type { MessageThreadReads } from "./message-thread-reads";
 
-export function createMessageThreadWrites({ db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread }: { db: Database; stmts: AppStatements; parseBlocksCol: MessageThreadReads["parseBlocksCol"]; rowToMessage: MessageThreadReads["rowToMessage"]; metaParams: MessageThreadReads["metaParams"]; writeMessage: MessageThreadReads["writeMessage"]; loadActiveThread: MessageThreadReads["loadActiveThread"] }) {
+export function createMessageThreadWrites({ db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread, onQuestionsAnswered }: { db: Database; stmts: AppStatements; parseBlocksCol: MessageThreadReads["parseBlocksCol"]; rowToMessage: MessageThreadReads["rowToMessage"]; metaParams: MessageThreadReads["metaParams"]; writeMessage: MessageThreadReads["writeMessage"]; loadActiveThread: MessageThreadReads["loadActiveThread"]; onQuestionsAnswered: (topicId: string) => void }) {
   /** Sort order and parent id for a row appended at the end of the active thread. */
   function nextAppendSlot(sessionKey: string): { maxOrder: number; parentId: string | null } {
     const maxOrder = (stmts.getMaxSortOrder.get(sessionKey) as { max_order: number }).max_order;
@@ -121,6 +122,9 @@ export function createMessageThreadWrites({ db, stmts, parseBlocksCol, rowToMess
       $branch_index: 0,
       ...metaParams(stored, col),
     }));
+    // Every road a person's message takes (turn, steer, saving hold) writes its row here.
+    const answeredIn = role === "user" ? closeQuestionsAnsweredBy(db, sessionKey, content) : null;
+    if (answeredIn) onQuestionsAnswered(answeredIn);
     return stored;
   }
 
