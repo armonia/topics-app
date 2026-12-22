@@ -501,3 +501,17 @@ describe("historyFromPersistedThread — nomi e id dei tool come li vuole l'API"
     expect(use.id).toBe("toolu_01");
   });
 });
+
+import { isBlankForApi } from "./blank-text";
+describe("isBlankForApi", () => {
+  test("control characters and spaces count as blank, text does not", () => {
+    for (const t of ["", " ", "\u001d", "\u001c\u001f \n", "\u200b"]) expect(isBlankForApi(t)).toBe(true);
+    expect(isBlankForApi("ciao")).toBe(false);
+  });
+});
+
+test("a user row of only U+001D yields no blank text block", () => {
+  const out = historyFromPersistedThread([u("domanda"), a("risposta", 1), u("\u001d"), u("dopo")]);
+  const blank = JSON.stringify(out).includes("\\u001d");
+  expect(blank).toBe(false);
+});
