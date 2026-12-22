@@ -13,6 +13,7 @@
  */
 
 import type { Database } from "bun:sqlite";
+import { writeKeepingPolicies } from "../lib/permission-policy";
 import type { Project } from "../types";
 import type { PublishMode } from "../../shared/types";
 import { randomUUID } from "node:crypto";
@@ -78,6 +79,8 @@ export interface ProjectStore {
   get(id: string): Project | null;
   getBySlug(slug: string): Project | null;
   getByPath(path: string): Project | null;
+  /** `create` for a registration nobody signed: a chat the new project would loosen keeps its policy. */
+  createKeepingPolicies(input: Parameters<ProjectStore["create"]>[0]): Project;
   list(opts?: { archived?: boolean }): Project[];
   update(
     id: string,
@@ -221,6 +224,9 @@ export function createProjectStore(db: Database): ProjectStore {
     getBySlug(slug) {
       const row = stmts.getBySlug.get(slug);
       return row ? rowToProject(row) : null;
+    },
+    createKeepingPolicies(input) {
+      return writeKeepingPolicies(db, () => this.create(input));
     },
     getByPath(path) {
       const row = stmts.getByPath.get(path);

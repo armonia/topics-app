@@ -107,10 +107,10 @@ export interface PolicyWorld {
   globalPolicy?: PermissionPolicy;
 }
 
-/** The chats in play: every live topic, as its effective policy is judged on these rows. */
-export function liveTopicRows(db: Database): PolicyRow[] {
+/** The chats in play: every topic, archived ones too (a card's chat is born archived and keeps running). */
+export function allTopicRows(db: Database): PolicyRow[] {
   try {
-    return db.prepare("SELECT id, permission_policy, project_path FROM topics WHERE archived = 0").all() as PolicyRow[];
+    return db.prepare("SELECT id, permission_policy, project_path FROM topics").all() as PolicyRow[];
   } catch {
     return [];
   }
@@ -150,9 +150,19 @@ export function widenedChats(before: ReadonlyMap<string, PermissionPolicy>, afte
   return widened;
 }
 
-/** The tighter of two policies. */
-export function stricterPolicy(a: PermissionPolicy, b: PermissionPolicy): PermissionPolicy {
-  return policyLooseness(a) <= policyLooseness(b) ? a : b;
+/**
+ * A write nobody can sign (an automatic registration, a card moved to another
+ * board): it goes through, and every chat it would have loosened is pinned to
+ * the policy it had.
+ */
+export function writeKeepingPolicies<T>(db: Database, write: () => T): T {
+  const before = effectivePolicies(db, allTopicRows(db));
+  const out = write();
+  for (const id of widenedChats(before, effectivePolicies(db, allTopicRows(db)))) {
+    const kept = before.get(id)!;
+    db.prepare("UPDATE topics SET permission_policy = ?, autonomy_level = ? WHERE id = ?").run(kept, legacyAutonomyForPolicy(kept), id);
+  }
+  return out;
 }
 
 /**
