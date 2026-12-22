@@ -114,6 +114,9 @@ test.describe("a running shell with a scrolling tail", () => {
             await scroller.hover();
             await page.mouse.wheel(0, -900);
             await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 10_000 }).toBeGreaterThan(300);
+          } else {
+            // The queued bubble grows the footer: let the follow settle at the bottom before measuring, or the probe records the setup, not a jump.
+            await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 10_000 }).toBeLessThanOrEqual(4);
           }
           let n = 5;
           const feed = setInterval(() => {
