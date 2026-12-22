@@ -30,7 +30,7 @@ test.describe.serial("Provider/Model picker", () => {
   });
 
   // Il pane-store è UNO per l'intera suite seriale: i file eseguiti prima
-  // lasciano le loro pane aperte, e `getByTestId("provider-model-picker")` —
+  // lasciano le loro pane aperte, e `getByTestId("session-profile-pill")` —
   // uno per pane chat montata — finisce in strict-mode violation. Riportiamo
   // lo store al solo topic seminato dal beforeAll.
   test.beforeEach(async ({ request }) => {
@@ -66,7 +66,7 @@ test.describe.serial("Provider/Model picker", () => {
     });
 
     // Open the picker
-    const pickerBtn = page.getByTestId("provider-model-picker");
+    const pickerBtn = page.getByTestId("session-profile-pill");
     await pickerBtn.waitFor({ state: "visible", timeout: 5_000 });
     await pickerBtn.click();
 
@@ -77,7 +77,7 @@ test.describe.serial("Provider/Model picker", () => {
     // `claude-code` rows are in the panel already. The isolated test server
     // (scripts/start-test-server.sh) makes that engine ready, so this is a
     // hard assertion, never a conditional skip (card ac9e80cc).
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
     const enabledModel = popover
       .locator('[data-testid="model-row"][data-provider="claude-code"]:not([aria-disabled="true"])')

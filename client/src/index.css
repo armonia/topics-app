@@ -4181,6 +4181,17 @@ html.native-frost:not(.dark) [data-sheet-open] {
   background-color: hsl(220 20% 94% / 0.72);
   @apply backdrop-blur-xl backdrop-saturate-150;
 }
+/* AN OPAQUE POPOVER, for a panel that floats over text and is read line by
+ * line (the composer's session profile). Through the 0.72 frost the chat under
+ * it stayed legible and mixed with the panel's own rows. Same ground as the
+ * web popover, alpha 1, no blur to pay for. The selectors outweigh the two
+ * frost rules above (0,3,1) whatever the order. */
+html .glass-surface.popover-opaque,
+html.native-frost.dark .glass-surface.popover-opaque,
+html.native-frost:not(.dark) .glass-surface.popover-opaque {
+  background-color: var(--popover-bg, var(--bg-surface));
+  @apply backdrop-filter-none;
+}
 
 /* Input bubbles (chat composer, board composer) read as REAL glass: a LIGHT
  * translucent tint over the dark frost they float on. The 0.72 near-black of
