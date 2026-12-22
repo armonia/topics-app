@@ -4,8 +4,8 @@
  * Card 0b363072 (owner, 06/12 and 11/12): the project tabs in the sidebar wrap their
  * child cards the way the panels of the project sidebar do (`sectionIsland`,
  * the same component), the accordion arrow sits to the RIGHT of the title, and
- * a «Board» sub-tab, only on a project with open tasks, opens the board
- * filtered on it; Automazioni, Agenti and Board sit on one row of tiles.
+ * a board chip inside the project's own row (22/12, it was a sub-tab), only on
+ * a project with open tasks, opens the board filtered on it; Automazioni, Agenti and Board sit on one row of tiles.
  * The open cards a chat opened nest under that chat's row (owner, 15/12: they
  * come back after the redesign had dropped them), closed ones never.
  *
@@ -43,7 +43,7 @@ const OPEN_CHATS = ["Rifinire la landing", "Form contatti", "Prezzi in pagina", 
 const CLOSED_CHATS = ["Import dei contatti", "Report mensile", "Errori di login"];
 /** The chat that opened two open cards and a closed one: its nest holds the two. */
 const OPENER_CHAT = OPEN_CHATS[0]!;
-/** Open, with chats but no task on the board: it must show no Board sub-tab. */
+/** Open, with chats but no task on the board: it must show no board chip. */
 const NO_TASKS = "note-interne";
 const NO_TASKS_CHATS = ["Verbale riunione", "Idee per il blog", "Lista fornitori"];
 
@@ -74,7 +74,7 @@ async function readIsland(page: Page, name: string): Promise<IslandRead> {
     let children = 0;
     if (island) {
       const box = island.getBoundingClientRect();
-      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid^="project-board-"], [data-testid="topic-card-row"]'))) {
+      for (const row of Array.from(island.querySelectorAll<HTMLElement>('[role="treeitem"], [data-testid="topic-card-row"]'))) {
         const r = row.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
         children++;
@@ -171,7 +171,7 @@ test.describe("sidebar: an open project is one card", () => {
       const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
       if (await collapse.count()) await collapse.first().click();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
-      // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
+      // The nav tiles and the board chip come with live data: wait for them, not for time.
       await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });
       // The chat that opened cards counts them in a chip of its own row (17/12),
@@ -216,10 +216,21 @@ test.describe("sidebar: an open project is one card", () => {
         );
         expect(small, "touch targets under 44x44").toEqual([]);
       }
-      // The project's Board sub-tab: on the project with tasks, never on the one without.
-      await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible();
+      // The project's board chip: on the project with tasks, never on the one without,
+      // INSIDE the project's own row, under the name, and out from under the hover commands.
+      const boardChip = page.getByTestId(`project-board-${OPEN}`);
+      await expect(boardChip.getByTestId("board-count-in_progress")).toHaveAttribute("data-count", "1");
+      const place = await boardChip.evaluate((el) => {
+        const row = el.closest<HTMLElement>("[data-tab-state]")!;
+        const box = (n: Element) => { const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+        return { chip: box(el), row: box(row), name: box(row.querySelector('[data-row-name="project"]')!), rail: box(row.querySelector(".row-actions")!) };
+      });
+      test.info().annotations.push({ type: "board-chip", description: JSON.stringify(place) });
+      expect(place.chip.top, "the chip sits under the name").toBeGreaterThanOrEqual(place.name.bottom - 0.5);
+      expect(place.chip.bottom, "the chip stays inside the project's row").toBeLessThanOrEqual(place.row.bottom + 0.5);
+      expect(place.rail.bottom <= place.chip.top + 0.5 || place.rail.left >= place.chip.right - 0.5, `the row's commands never cover the chip: ${JSON.stringify(place)}`).toBe(true);
       await expect(projectRow(page, NO_TASKS)).toBeVisible();
-      expect(await page.getByTestId(`project-board-${NO_TASKS}`).count(), "Board sub-tab on a project with no tasks").toBe(0);
+      expect(await page.getByTestId(`project-board-${NO_TASKS}`).count(), "board chip on a project with no tasks").toBe(0);
 
       // Automazioni, Agenti and Board: one row, same y, every tile at least 44x44.
       const nav = await page.evaluate(() =>
@@ -263,7 +274,8 @@ test.describe("sidebar: an open project is one card", () => {
             right: i.right - h.right,
             top: h.top - i.top,
             padding: parseFloat(cs.paddingLeft),
-            height: h.height,
+            // The first line: an open project's row holds a second one in its padding.
+            height: h.height - parseFloat(cs.paddingBottom),
           };
         };
         const toggle = document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${projectName}"]`);
@@ -339,6 +351,11 @@ test.describe("sidebar: an open project is one card", () => {
 
       const closed = await readIsland(page, CLOSED);
       expect(closed.island, "a closed project is a plain row, not a card").toBe(false);
+
+      // The chip opens the board filtered on the project, without folding it.
+      await boardChip.click();
+      await expect(page.getByRole("tab", { name: /Board/ }).or(page.locator('[data-pane-type="kanban"]')).first()).toBeAttached({ timeout: 15_000 });
+      if (!vp.touch) await expect(boardChip, "the project stays open").toBeVisible();
       await context.close();
     });
   }
