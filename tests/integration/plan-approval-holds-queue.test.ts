@@ -45,7 +45,7 @@ describe("a plan approval at the end of a turn", () => {
     ctx.saveSingleTopic({
       id: "t-plan-holds", name: "plan", slug: "plan", parentId: null, links: [], sessionKey: sk,
       color: "#5865f2", icon: "MessageSquare", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-      archived: false, provider: "claude-code", autonomyLevel: "ask",
+      archived: false, provider: "claude-code", autonomyLevel: "ask", permissionPolicy: "ask",
     } as Topic);
 
     let captured: StreamHandler | undefined;
