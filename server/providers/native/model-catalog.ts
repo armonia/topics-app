@@ -206,12 +206,6 @@ export async function liveModelIds(): Promise<string[]> {
   return cache?.ids ?? [];
 }
 
-/** Tests: set the live list as if `/v1/models` had answered it. */
-export function setLiveModelIdsForTests(ids: string[] | null): void {
-  cache = ids ? { ids, at: Date.now() } : null;
-  lastFailureAt = 0;
-}
-
 /**
  * The engine's catalog: the tested list plus the live releases newer than it.
  * Sync on purpose, from the cached live list: the routing rule and the turn
