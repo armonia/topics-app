@@ -1093,6 +1093,8 @@ describe("turn host pool protocol, refusals and stops", () => {
     await h.until(() => h.of("t1").filter((l) => l.includes('"e":"cmd_start"')).length === 2);
     h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
     const ev = await finishTurn(h);
+    // Said once each on the journal; `result` is the last round's prose again, as in the server's own loop.
+    expect(ev.filter((e) => e.e === "text").map((e) => e.d)).toEqual(["First. ", "Second. "]);
     expect(ev.find((e) => e.e === "aborted")!.m).toEqual({
       result: "Second. ", turnEnd: { end: "cancelled", cause: "user" },
       usage: { inputTokens: 558, outputTokens: 40, cacheRead: 40, cacheCreation: 8, cacheCreation1h: 8 },
