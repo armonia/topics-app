@@ -746,6 +746,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // The clock of a real approval: a queue removal older than it is re-armed (`lastApprovalAt`).
         recordPathEvent(ctx.db, bReview.taskId, "approved");
+        // Why it was approved, when the verdict says so (`review_task`): a comment of the signer, after the gates.
+        const note = typeof body?.note === "string" ? body.note.trim() : "";
+        if (note) {
+          try { svc.addComment({ taskId: bReview.taskId, author: signer, content: note, projectId: bReview.projectId, origin: actionOrigin }); }
+          catch { /* the verdict counts more than its note */ }
+        }
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
         // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
         // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).

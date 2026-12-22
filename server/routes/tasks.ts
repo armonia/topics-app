@@ -35,7 +35,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
-import { readTaskByRef } from "../lib/task-id-prefix";
+import { readTaskByRef, resolveTaskIdRef } from "../lib/task-id-prefix";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -1343,6 +1343,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const sk = decodeURIComponent(commentsRoute.sessionKey);
       const sess = provenSession(req, sk);
       if (sess instanceof Response) return sess;
+      const full = resolveTaskIdRef(db, commentsRoute.taskId, sess.projectId);
+      if ("conflict" in full) return json(full.conflict, 409);
+      commentsRoute.taskId = full.id;
       const gated = fanOutGate(commentsRoute.taskId, "do NOT write in the shared thread");
       if (gated) return gated;
       const body = (await readJSON(req)) as any;
@@ -1392,7 +1395,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         });
         const task = svc.get(commentsRoute.taskId, { projectId: sess.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
-        return json(comment, 201);
+        return json({ ...comment, taskTitle: task?.text }, 201);
       } catch (e) { return fail(e); }
     }
 
@@ -1574,6 +1577,10 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         return readTaskByRef(db, item.taskId, sess.projectId, (id) => svc.get(id, { projectId: sess.projectId }), json);
       }
       if (method === "PATCH") {
+        // The 8-character id an agent quotes writes as well as it reads.
+        const full = resolveTaskIdRef(db, item.taskId, sess.projectId);
+        if ("conflict" in full) return json(full.conflict, 409);
+        item.taskId = full.id;
         const gatedPatch = fanOutGate(item.taskId, "do NOT change the task's status, title or assignee");
         if (gatedPatch) return gatedPatch;
         const body = (await readJSON(req)) as any;

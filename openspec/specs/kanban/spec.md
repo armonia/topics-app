@@ -395,6 +395,26 @@ Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `
 - **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
 - **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
 
+Lo stesso riferimento breve SHALL valere per `update_task` e `comment_task`, con le stesse risposte: un prefisso ambiguo o sconosciuto non scrive nulla.
+
+### Requirement: KANBAN-LIST-TASKS-01 — list_tasks torna righe corte
+
+`list_tasks` SHALL tornare una riga per card con id breve, stato, titolo, macchina e motivo dell'attesa, con i filtri `status` e `query` (titolo, descrizione o inizio dell'id), e SHALL restare sotto 10.000 caratteri qualunque sia la board. Quando taglia, SHALL dire quante righe mancano.
+
+#### Scenario: board lunga
+- **GIVEN** una board con 300 card
+- **WHEN** l'agente chiama `list_tasks`
+- **THEN** la risposta SHALL essere sotto 10.000 caratteri, con le card in review per prime e il conteggio delle mancanti
+
+### Requirement: KANBAN-REVIEW-TOOL-01 — il verdetto su una card in revisione ha uno strumento
+
+`review_task` SHALL dare il verdetto (unire o rimandare con il motivo) sulla card in review chiamando la stessa rotta della board usata finora, con le credenziali della sessione: stessi controlli, stessa firma, nessun `force`. Non SHALL essere offerto all'agente di una card né al coordinatore globale, e una chat che chiede il permesso SHALL chiederlo anche per questo strumento.
+
+#### Scenario: verdetto rifiutato
+- **GIVEN** una card in review senza l'ok a vista di una persona, o con i check rossi
+- **WHEN** l'agente chiama `review_task` con `merge`
+- **THEN** la rotta SHALL rifiutare e la card SHALL restare in review
+
 
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 

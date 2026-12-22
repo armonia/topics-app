@@ -15,6 +15,7 @@ import { workKindOf } from './workKind';
 import { parseToolCallDetail } from '../../../../shared/tool-call-detail';
 import { deriveToolDetail, goalStepsAsTodo, isGoalStepsTool, isSetGoalTool, pageHost } from '../../../../shared/tool-detail';
 import { phraseFor } from '../../state/toolPhraseFallback';
+import { taskTitleIn } from '../../../../shared/task-tool';
 
 export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
   // A failed call opened nothing. The SDK path keeps the detail it built at
@@ -189,7 +190,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       return { name: SUB_AGENT_LABEL, ...(summary ? { summary } : {}), ...(tooltip ? { tooltip } : {}) };
     }
     case 'task_card':
-      return { name: 'Card', summary: typeof detail.args?.text === 'string' ? detail.args.text : detail.taskId };
+      return { name: 'Card', summary: typeof detail.args?.text === 'string' ? detail.args.text : taskTitleIn(detail.result) ?? detail.taskId };
     case 'plan':
       return { name: 'Plan', summary: planSummary(detail.text) };
     case 'mcp':
