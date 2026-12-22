@@ -44,7 +44,8 @@ else
   say "binary missing at $bin: building"
 fi
 
-if [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ]; then
+# This script counts as a source of the marker: a fix to the build step retries.
+if [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ] && [ ! "${BASH_SOURCE[0]}" -nt "$failed" ]; then
   say "NOT BUILT: the last build of these same sources failed (log: $failed). Native turns will fail in the chat until a source changes or the marker is removed."
   exit 1
 fi
@@ -79,7 +80,9 @@ if [ -n "${TOPICS_TURN_HOST_TARGET_DIR:-}" ]; then
     mkdir -p "$(dirname "$bin")" && cp "$TOPICS_TURN_HOST_TARGET_DIR/release/turn-host" "$bin" || code=1
   fi
 else
-  (cd "$crate" && /bin/bash -c "$cmd") >"$log" 2>&1
+  # Pinned to the crate: a CARGO_TARGET_DIR inherited from the environment would
+  # put the binary where the server never looks for it.
+  (cd "$crate" && CARGO_TARGET_DIR="$crate/target" /bin/bash -c "$cmd") >"$log" 2>&1
   code=$?
 fi
 # A build that exits 0 without leaving a binary is still a failure.

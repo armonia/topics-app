@@ -130,6 +130,14 @@ describe("ensure-turn-host.sh", () => {
     expect(existsSync(f.bin)).toBe(true);
   });
 
+  test("a CARGO_TARGET_DIR inherited from the environment does not take the binary away", () => {
+    const f = fixture();
+    const inherited = join(f.root, "inherited-target");
+    const r = f.run({ CARGO_TARGET_DIR: inherited });
+    expect(r.status).toBe(0);
+    expect(existsSync(f.bin)).toBe(true);
+  });
+
   test("a read-only crate (a release folder) is opened for the build and locked again", () => {
     const f = fixture();
     spawnSync("chmod", ["-R", "a-w", f.crate]);
