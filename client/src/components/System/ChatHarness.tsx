@@ -15,17 +15,17 @@ import { Button } from '../../ui/primitives/Button';
 import { HarnessLayer } from './HarnessLayer';
 import { openSystemPlace, type SystemSection } from './systemNav';
 
-export function ChatHarness({ chatId, onAgents }: { chatId: string; onAgents: () => void }) {
+export function ChatHarness({ scopedTopicId, onAgents }: { scopedTopicId: string; onAgents: () => void }) {
   const tr = useT();
   const tokens = useTokenText();
-  const { layers, error, reload } = useContextInspector(chatId);
+  const { layers, error, reload } = useContextInspector(scopedTopicId);
   const [name, setName] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    void topicsApi.get(chatId).then((t) => { if (alive) setName(t.name); }).catch(() => { /* the layers below say it: same missing chat */ });
+    void topicsApi.get(scopedTopicId).then((t) => { if (alive) setName(t.name); }).catch(() => { /* the layers below say it: same missing chat */ });
     return () => { alive = false; };
-  }, [chatId]);
+  }, [scopedTopicId]);
 
   // The pane stays mounted behind the chat: opening it again from the
   // inspector must read what was switched off or rewritten in between.

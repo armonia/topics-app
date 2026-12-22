@@ -28,7 +28,7 @@ export function SystemPane() {
   const tr = useT();
   const [section, setSection] = useState<SystemSection>(() => readSystemSection());
   // Harness has two readings: the agents (null) and one chat, opened from its inspector.
-  const [chatId, setChatId] = useState<string | null>(() => harnessChatFromHash(window.location.hash));
+  const [scopedTopicId, setScopedTopicId] = useState<string | null>(() => harnessChatFromHash(window.location.hash));
   const { problems, reload } = useSystemHealth();
   const { reg } = useAgentRegistry();
   const counts = useSystemCounts();
@@ -40,11 +40,11 @@ export function SystemPane() {
     return null;
   };
   useEffect(() => {
-    const onHash = () => { const next = systemSectionFromHash(window.location.hash); if (next) { setSection(next); setChatId(harnessChatFromHash(window.location.hash)); } };
+    const onHash = () => { const next = systemSectionFromHash(window.location.hash); if (next) { setSection(next); setScopedTopicId(harnessChatFromHash(window.location.hash)); } };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const go = (next: SystemSection) => { setSection(next); setChatId(null); writeSystemSection(next); };
+  const go = (next: SystemSection) => { setSection(next); setScopedTopicId(null); writeSystemSection(next); };
   const severity = problems ? highestSeverity(problems) : null;
   return (
     <div data-testid="system-pane" className="flex h-full min-h-0 flex-col overflow-hidden bg-app-surface md:flex-row">
@@ -76,7 +76,7 @@ export function SystemPane() {
       </nav>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
         {section === 'health' && <SystemHealth problems={problems} reload={reload} />}
-        {section === 'harness' && (chatId ? <ChatHarness key={chatId} chatId={chatId} onAgents={() => go('harness')} /> : <SystemHarness />)}
+        {section === 'harness' && (scopedTopicId ? <ChatHarness key={scopedTopicId} scopedTopicId={scopedTopicId} onAgents={() => go('harness')} /> : <SystemHarness />)}
         {section === 'tools' && <SystemTools />}
         {section === 'memory' && <SystemMemory />}
         {section === 'log' && <SystemLog />}

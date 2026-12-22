@@ -57,8 +57,8 @@ export function openSystemPlace(section: SystemSection): void {
 }
 
 /** Opens Harness on the layers of one chat. */
-export function openChatHarness(chatId: string): void {
-  window.location.hash = `${PREFIX}/harness/${encodeURIComponent(chatId)}`;
+export function openChatHarness(scopedTopicId: string): void {
+  window.location.hash = `${PREFIX}/harness/${encodeURIComponent(scopedTopicId)}`;
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'system-page' } }));
 }
 
