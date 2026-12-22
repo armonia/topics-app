@@ -229,7 +229,9 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
   // occupies exactly 12px of margin box. A placeholder of any other height
   // would move the name above it by the difference, which is the very jump the
   // paragraph above exists to prevent.
-  if (!preview) return <span aria-hidden="true" className="block h-3" />;
+  // Owner feedback (card 76c69af7): a row with nothing to preview keeps its name on the same line as the time,
+  // so it renders nothing and the column centres the name.
+  if (!preview) return null;
   // Il marcatore dei messaggi TUOI. Senza, un «ok, procedi» sotto al nome si
   // legge come una risposta dell'agente, ed è il contrario: è la convenzione
   // delle app di messaggistica («Tu: …»), due lettere e i due punti. Non
