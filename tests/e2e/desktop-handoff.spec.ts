@@ -10,7 +10,7 @@ test.use({
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
 });
 
-const PERMALINK = '/tab/panel/board';
+const TAB_LINK = '/tab/panel/board';
 const ENDPOINT = '**/api/tabs/open-in-app';
 
 test('app running: the link goes to the app and the app shell never loads here', async ({ page }) => {
@@ -21,16 +21,16 @@ test('app running: the link goes to the app and the app shell never loads here',
   });
   // Keep the tab alive to look at it: in real use it closes itself.
   await page.addInitScript(() => { window.close = () => { (window as unknown as { closed_: boolean }).closed_ = true; }; });
-  await page.goto(PERMALINK);
+  await page.goto(TAB_LINK);
   await expect(page.getByTestId('desktop-handoff')).toBeVisible();
-  expect(asked).toEqual([{ path: PERMALINK }]);
+  expect(asked).toEqual([{ path: TAB_LINK }]);
   expect(await page.evaluate(() => (window as unknown as { closed_?: boolean }).closed_)).toBe(true);
 });
 
 test('app closed: the same page opens in the browser', async ({ page }) => {
   // Not stubbed: the real server, with no desktop app connected to it.
   const answer = page.waitForResponse(ENDPOINT);
-  await page.goto(PERMALINK);
+  await page.goto(TAB_LINK);
   expect(await (await answer).json()).toEqual({ opened: false });
   await expect(page.locator('[aria-label="Topics sidebar"]')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('desktop-handoff')).toHaveCount(0);
