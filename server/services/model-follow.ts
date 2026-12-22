@@ -544,9 +544,9 @@ export async function runModelFollow(deps: FollowDeps): Promise<FollowResult> {
   // Choices hidden at an earlier follow and visible now are owed like pending
   // ones. Not on a line that gains a release in this same check: its old
   // version is then two releases back, an older choice like any other.
-  const releasing = new Set(steps.filter((s) => s.from.length > 0).map((s) => s.line));
+  const newRelease = new Set(steps.filter((s) => s.from.length > 0).map((s) => s.line));
   const unseen = unseenChoices(states, pins, readMovedRefs(deps.db));
-  for (const line of releasing) unseen.delete(line);
+  for (const line of newRelease) unseen.delete(line);
   if (unseen.size > 0) {
     for (const [line, found] of unseen) {
       const st = states.get(line)!;
