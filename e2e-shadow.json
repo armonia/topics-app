@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"8f2c8fd6-3547-483e-8779-4ce616c451c0\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797781303360\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "f76e19698275c3d55dfea4e15210041702c9ffef",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50643695024",
-      "shard": "3",
-      "at": "2026-12-20T15:50:34.083Z"
-    },
-    {
-      "file": "question-survives-reload.spec.ts",
-      "title": "an answer queued behind a turn in flight says it is on its way, across a reload",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Test timeout of 30000ms exceeded.",
-      "sha": "f76e19698275c3d55dfea4e15210041702c9ffef",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50643695024",
-      "shard": "1",
-      "at": "2026-12-20T15:50:32.915Z"
-    },
-    {
-      "file": "board-column-volume.spec.ts",
-      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"a3964477-e707-4a6d-8bc5-b2cbaab1aa41\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"a3964477-e707-4a6d-8bc5-b2cbaab1aa41\"]')",
-      "sha": "f76e19698275c3d55dfea4e15210041702c9ffef",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50643695024",
-      "shard": "5",
-      "at": "2026-12-20T15:50:12.608Z"
-    },
-    {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/rapid-winterberry` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/rapid-winterberry` (il ramo è intatto).\", \"createdAt\": \"2026-12-20T15:37:15.452Z\", \"id\": \"7b80d177-7d41-47ff-a599-939ba84b2334\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"21fa84c9-03…",
-      "sha": "f76e19698275c3d55dfea4e15210041702c9ffef",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50643695024",
-      "shard": "5",
-      "at": "2026-12-20T15:50:12.608Z"
-    },
-    {
       "file": "command-palette-open.spec.ts",
       "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51121909543",
       "shard": "5",
       "at": "2026-12-22T17:41:38.050Z"
+    },
+    {
+      "file": "board-frenato.spec.ts",
+      "title": "Claude past the line: the chip, the column, the cards, the sidebar, the popover; then Codex with no card of its own",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('[data-task-card=\"4d657896-567f-486b-a052-c5fe545549f8\"]').getByTestId('board-brake-card')\nExpected: \"Aspetta il freno · Claude\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for locator('[data-task-card=\"4d657896-567f-486b-a052-c5fe545549f8\"]').getByTestId('board-brake-card')",
+      "sha": "7a8a0983e7dc63f600c817da6cbe316b6c4c1105",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51129323218",
+      "shard": "4",
+      "at": "2026-12-22T18:15:56.222Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "7a8a0983e7dc63f600c817da6cbe316b6c4c1105",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51129323218",
+      "shard": "5",
+      "at": "2026-12-22T18:18:19.375Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "on top: the strip holds the open tabs and the column leaves them out",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-order-id=\"3f5fbbf3-eb79-4c6c-8cb5-306229f2f630\"]')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-order-id=\"3f5fbbf3-eb79-4c6c-8cb5-306229f2f630\"]')\n    23 × locator resolved to 1 element\n       - unexpected value \"1\"",
+      "sha": "7a8a0983e7dc63f600c817da6cbe316b6c4c1105",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51129323218",
+      "shard": "5",
+      "at": "2026-12-22T18:18:19.375Z"
+    },
+    {
+      "file": "question-survives-reload.spec.ts",
+      "title": "an answered multi-select with free text reads right across a reload, closed and open",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "7a8a0983e7dc63f600c817da6cbe316b6c4c1105",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51129323218",
+      "shard": "6",
+      "at": "2026-12-22T18:17:43.568Z"
     }
   ]
 }
