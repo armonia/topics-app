@@ -8,10 +8,12 @@
 // message does not tell them apart; the usage endpoint does.
 
 import { setProviderHold, clearProviderHold, providerHold, recordPlanUsage, type UsageWindowKind } from "../../lib/provider-hold";
-import { recoverAfter401 } from "./auth";
+import { recoverAfter401, tokenUrlFromEnv } from "./auth";
 import type { PlanUsage, PlanUsageWindow } from "../../../shared/provider-hold";
 
-export const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+// The override is for tests, on the loopback only: this address gets the access token.
+export const USAGE_URL = tokenUrlFromEnv(process.env.OAUTH_USAGE_URL_OVERRIDE, "OAUTH_USAGE_URL_OVERRIDE", "l'access token")
+  ?? "https://api.anthropic.com/api/oauth/usage";
 
 // The endpoint and the CLI event describe the same two windows, so they share
 // one declaration (`shared/provider-hold.ts`). These aliases keep the local
