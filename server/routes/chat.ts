@@ -15,6 +15,7 @@
  * helper + the open-pane route. Behaviour is a verbatim move — only the route
  * dispatch wrapper changed.
  */
+import { isBlankForApi } from "../providers/native/blank-text";
 import { resolveFullIdSessionKey } from "./chat-session-key";
 import type { ChannelRecall } from "../lib/channel-recall"; import type { ChatTurnScope } from "./chat-turn-scope";
 import { prepareTurnMessages, takeTurnCheckpoint } from "./chat-prepare";
@@ -918,6 +919,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);
+      }
+      // A message made only of invisible control characters would poison the
+      // chat: the API rejects it as blank on every later turn.
+      const lastIn = messages[messages.length - 1];
+      if (!adottaTurnoVivo && lastIn?.role === "user" && typeof lastIn.content === "string"
+          && lastIn.content.length > 0 && isBlankForApi(lastIn.content) && /\p{Cc}/u.test(lastIn.content)) {
+        return json({ error: "message has no visible text", code: "blank_message" }, 400);
       }
       const subagentOfChat = getSubagentBySessionKey(ctx.db as never, sessionKey);
       // A native sub-agent's chat: whoever writes (a person, the resume, send_to_agent), a message is the child's prompt, never a chat command.

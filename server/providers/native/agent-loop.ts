@@ -19,6 +19,7 @@
  * simple and one more dependency on a path this central is paid for forever.
  */
 
+import { isBlankForApi } from "./blank-text";
 import { AllAccountsExhaustedError, switchAccountAfterExhaustion, getAccessToken, recoverAfter401 } from "./auth";
 import { claudeCliUserAgent } from "./cli-user-agent";
 import {
@@ -1266,7 +1267,7 @@ export async function runAgentTurn(
           }
           // The prose of the discarded round was already streamed: keep it in
           // the history and ask the model to go on, so it is not written twice.
-          const kept = round.blocks.filter((b) => b.type === "text" && (b.text ?? "").trim());
+          const kept = round.blocks.filter((b) => b.type === "text" && !isBlankForApi(b.text ?? ""));
           opts.history.pop();
           if (kept.length > 0) {
             opts.history.push({ role: "assistant", content: forApi(kept) });
