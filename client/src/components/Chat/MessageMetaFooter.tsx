@@ -2,7 +2,7 @@ import { contextTokens, costTokens, partsFromMessage } from '../../../../shared/
 import { formatDurationMs, formatCostCents } from './toolGrouping';
 import { safeNum, cacheBreakdown, costBreakdown } from '../../lib/cacheBreakdown';
 import { useT, useLocale } from '../../hooks/useT';
-import { formatTokens } from '../../lib/formatTokens';
+import { shortTokens } from '../../lib/formatTokens';
 
 interface Props {
   latencyMs?: number | null;
@@ -72,6 +72,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   const tr = useT();
   const locale = useLocale();
   const money = (cents: number) => formatCostCents(cents, locale);
+  const num = (n: number) => n.toLocaleString(locale);
   const prompt = safeNum(promptTokens);
   const completion = safeNum(completionTokens);
   const total = prompt + completion;
@@ -107,15 +108,15 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
           // le quattro voci sommano a `prompt`, così il numero grande smette di
           // sembrare rotto e si capisce da dove viene.
           [
-            `${costo.toLocaleString()} di costo · ${contesto.toLocaleString()} di contesto passato`,
-            `${prompt.toLocaleString()} letti, di cui:`,
-            `  ${cacheRead.toLocaleString()} riletti dalla cache`,
-            ...(write5m > 0 ? [`  ${write5m.toLocaleString()} scritti in cache (5 min)`] : []),
-            ...(write1h > 0 ? [`  ${write1h.toLocaleString()} scritti in cache (1 ora, costa 2×)`] : []),
-            `  ${fresh.toLocaleString()} freschi`,
-            `${completion.toLocaleString()} prodotti`,
+            `${num(contesto)} di contesto passato · ${num(costo)} di costo pesato (la cache riletta conta un decimo)`,
+            `${num(prompt)} letti, di cui:`,
+            `  ${num(cacheRead)} riletti dalla cache`,
+            ...(write5m > 0 ? [`  ${num(write5m)} scritti in cache (5 min)`] : []),
+            ...(write1h > 0 ? [`  ${num(write1h)} scritti in cache (1 ora, costa 2×)`] : []),
+            `  ${num(fresh)} freschi`,
+            `${num(completion)} prodotti`,
           ].join('\n')
-        : `${prompt.toLocaleString()} letti (prompt di ogni chiamata del turno, riletture dalla cache incluse) · ${completion.toLocaleString()} prodotti`;
+        : `${num(prompt)} letti (prompt di ogni chiamata del turno, riletture dalla cache incluse) · ${num(completion)} prodotti`;
 
   const safeLatency = safeNum(latencyMs);
   if (safeLatency > 0) {
@@ -126,38 +127,17 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
     parts.push({ text: latencyPrefix ? `${latencyPrefix} ${shown}` : shown, title: latencyTitle ?? tr('chat.meta.turnDurationTitle'), testId: 'message-duration' });
   }
   if (total > 0) {
-    // IL NUMERO IN CHIARO E' QUANTO E' COSTATO, come sulla card e sul grafico.
-    //
-    // Qui c'era `prompt + completion`, cioè la rilettura di cache contata a
-    // prezzo PIENO: la stessa formula della vecchia query della dashboard, e
-    // 34,7× il numero che la card mostrava per lo stesso turno. Tre superfici,
-    // tre risposte alla stessa domanda: nessuna delle tre veniva creduta.
-    //
-    // La regola sta in `shared/token-cost.ts` e la usano tutte e tre. «Quanto
-    // contesto è passato» non sparisce: è la prima riga del title, dove la
-    // contabilità si legge apposta invece che di sfuggita.
-    // Compatto: `4.5M`, non `4.531.312`.
-    parts.push({ text: tr('chat.meta.tokensOut', { n: formatTokens(costo) }), title: tokensTitle });
-  }
-  // Quanti di quei token erano rilettura e quanti roba nuova — IN CHIARO.
-  //
-  // La contabilità c'era già, ma solo nel `title`: dietro un hover, su una
-  // striscia di metadati che nessuno pensa di sorvolare. Restava visibile solo
-  // il costo della cache, cioè la conseguenza, mentre la domanda che si fa
-  // guardando un turno da un milione di token è la causa: quanto stavo
-  // rileggendo e quanto era nuovo.
-  //
-  // Le SCRITTURE stanno coi nuovi, come nello scorporo del costo: erano token
-  // freschi, pagati di più per tenerli in cache: metterle dalla parte della
-  // cache farebbe sembrare un risparmio un anticipo. Così le due voci sommano
-  // esatte a `prompt`, e la terza voce del title (i prodotti) resta fuori
-  // perché è output, non roba letta.
-  if (breakdownKnown && prompt > 0) {
+    // One unit in clear: RAW tokens, named for what they are. The weighted cost
+    // (`costo`) lives in the title only, so "10k" can never sit next to "87k
+    // from cache" and read as a total smaller than its part.
     parts.push({
-      text: `${tr('chat.meta.fromCache', { n: formatTokens(cacheRead) })} · ${tr('chat.meta.fresh', { n: formatTokens(bd.newTokens) })}`,
+      text: breakdownKnown && prompt > 0
+        ? tr('chat.meta.contextRead', { n: shortTokens(prompt, locale), cache: shortTokens(cacheRead, locale) })
+        : tr('chat.meta.contextReadPlain', { n: shortTokens(prompt, locale) }),
       title: tokensTitle,
       testId: 'message-token-split',
     });
+    if (completion > 0) parts.push({ text: tr('chat.meta.produced', { n: shortTokens(completion, locale) }), title: tokensTitle, testId: 'message-token-out' });
   }
   // La quota di cache, in COSTO e non in percentuale di token.
   //
@@ -169,14 +149,8 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   // differenza col totale — che resta l'ultima voce, invariata — è il resto.
   const cb = costBreakdown({ promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model });
   const safeCost = safeNum(costCents);
-  if (cb.known && cb.cacheCents > 0) {
-    parts.push({
-      text: tr('chat.meta.cacheCost', { cost: money(cb.cacheCents) }),
-      // Il title è la CONTABILITÀ del costo, come il title dei token lo è dei
-      // token: le voci sommano al totale. La scrittura in cache è nominata a
-      // parte perché è la sorpresa — costa 1,25× (o 2× a un'ora) un token
-      // fresco, non 0,1×, e in un turno lungo è una fetta grossa della spesa.
-      title: [
+  const costTitle = cb.known && cb.cacheCents > 0
+    ? [
         `${money(safeCost)} in tutto, di cui:`,
         `  ${money(cb.cacheCents)} di rilettura dalla cache (×${String(cb.readRate).replace('.', ',')})`,
         ...(cb.writeCents > 0 ? [`  ${money(cb.writeCents)} di scrittura in cache (×1,25, ×2 a un'ora)`] : []),
@@ -184,11 +158,14 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
         '',
         model ? `Modello: ${model}` : '',
         `Ripartizione del costo misurato in base al peso di ogni quota; su tutti i modelli Claude un token di risposta costa 5× uno di prompt.`,
-      ].filter(Boolean).join('\n'),
-    });
-  }
+      ].filter(Boolean).join('\n')
+    : undefined;
   if (safeCost > 0) {
-    parts.push({ text: money(safeCost) });
+    // The total says it is the total; the cache share says it is a part of it.
+    const text = cb.known && cb.cacheCents > 0
+      ? tr('chat.meta.costWithCache', { cost: money(safeCost), cache: money(cb.cacheCents) })
+      : tr('chat.meta.costTotal', { cost: money(safeCost) });
+    parts.push({ text, ...(costTitle ? { title: costTitle } : {}), testId: 'message-cost' });
   }
 
   if (parts.length === 0) return null;
@@ -200,13 +177,15 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
       data-variant={variant}
       className={
         inline
-          ? 'text-mini text-app-text-muted flex items-center gap-1.5 whitespace-nowrap'
+          ? 'contents text-mini text-app-text-muted'
           : 'mt-2 text-mini text-app-text-muted flex items-center gap-1.5 flex-wrap'
       }
     >
       {parts.map((p, i) => (
-        <span key={i} className={`flex items-center gap-1.5${inline ? ' flex-shrink-0' : ''}`}>
-          {(inline || i > 0) && <span className="text-app-text-muted/60">·</span>}
+        <span key={i} className={`flex items-center ${inline ? 'relative flex-shrink-0' : 'gap-1.5'}`}>
+          {inline
+            ? <span data-testid="meta-separator" aria-hidden="true" className="absolute right-full w-3 text-center text-app-text-muted/60">·</span>
+            : i > 0 && <span className="text-app-text-muted/60">·</span>}
           <span {...(p.title ? { title: p.title } : {})} {...(p.testId ? { 'data-testid': p.testId } : {})}>{p.text}</span>
         </span>
       ))}

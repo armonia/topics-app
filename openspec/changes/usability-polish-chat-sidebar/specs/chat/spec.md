@@ -69,16 +69,32 @@ se è venuto prima (riquadro P3).
 - **WHEN** il puntatore entra nel ragionamento
 - **THEN** il pulsante «Originale» compare
 
-### Requirement: CHAT-USAB-05 — La barra dei metadati del messaggio compare solo all'hover
+### Requirement: CHAT-USAB-05 — La riga dei metadati del messaggio è sempre visibile e coerente
 
-La barra dei metadati di un messaggio (ora relativa, durata, token, cache, costo) SHALL avere opacità 0 quando il messaggio non è in hover o focus, su ogni messaggio compreso l'ultimo, senza stati semitrasparenti fissi. Su touch SHALL comparire con un tap o una pressione lunga. Il suo spazio verticale SHALL restare riservato perché il testo non salti.
+La riga dei metadati di un messaggio finito (ora, durata, token, costo) SHALL essere visibile senza hover, focus o tap, su desktop e touch. SHALL contare i token grezzi, in una sola unità, con voci che dicono cosa sono; il costo pesato SHALL stare solo nel title. Il costo SHALL dirsi totale e la quota cache una sua parte.
 
-#### Scenario: Nascosta fuori dall'hover
-- **GIVEN** un turno finito con metadati
-- **WHEN** il puntatore è fuori dal messaggio
-- **THEN** la barra dei metadati ha opacità 0
-- **WHEN** il puntatore entra nel messaggio
-- **THEN** la barra ha opacità piena e il testo sopra non si sposta
+#### Scenario: Riga dei metadati sempre visibile
+- **GIVEN** un turno finito con 88k token letti, di cui 87k da cache, 1,4k prodotti, 5,3s e 3 centesimi
+- **WHEN** il messaggio è mostrato, senza che il puntatore lo tocchi, a 1440 e a 375 di larghezza
+- **THEN** la riga ha opacità piena e mostra «5,3s», «88 k token letti (di cui 87 k da cache)», «1,4 k token prodotti» e il costo «in tutto»
+- **AND** a 375 nessuna voce esce dal bordo della finestra
+
+#### Scenario: Riga che va a capo
+- **GIVEN** la stessa riga in una pane larga 375
+- **WHEN** le voci non stanno su una riga sola
+- **THEN** la riga va a capo
+- **AND** nessuna riga comincia con il separatore «·»
+
+#### Scenario: Una sola locale
+- **GIVEN** l'interfaccia in italiano
+- **WHEN** la riga mostra durata, token e velocità
+- **THEN** ogni decimale usa il separatore della locale dell'interfaccia
+
+#### Scenario: Velocità in tok/s
+- **GIVEN** l'ultimo turno di una sessione con una velocità in tok/s
+- **WHEN** si legge il title della voce
+- **THEN** dice che è la risposta prodotta divisa per il tempo di generazione
+- **AND** la voce è verde solo se i token vengono dall'usage del provider
 
 ### Requirement: CHAT-USAB-07 — Il sotto-agente mostra la sua linea di lavoro
 
