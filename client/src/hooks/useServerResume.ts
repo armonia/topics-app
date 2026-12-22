@@ -76,18 +76,23 @@ export function useServerResume(
    * hook's queue, with the frame its closure captured, until this component
    * renders again. A composer that does not re-render (a pane in the
    * background, a locked screen) piled one update per frame without end:
-   * measured in a headless bench, +11 MB of heap every 90 turns, and the
-   * renderer of the app went past 1.4 GB. So a frame that changes nothing
-   * does not reach React at all.
+   * measured in a headless bench, about 5 MB of heap after GC every 90 turns
+   * with one composer, and one share of the renderer's growth with ten. So a
+   * frame that changes nothing does not reach React at all.
    */
   const lastRef = useRef<{ key: string; resuming: boolean } | null>(null);
 
   useEffect(() => {
     if (!sessionKey || !onMessage) return;
     return onMessage((msg) => {
-      const before = lastRef.current?.key === sessionKey && lastRef.current.resuming;
+      const last = lastRef.current;
+      // Written for another session (the pane swapped topic in place): one
+      // write moves it here, or coming back to that session would relight a
+      // resume it finished while nobody listened for it.
+      const mine = last === null || last.key === sessionKey;
+      const before = mine && last !== null && last.resuming;
       const after = resumeStateAfter(before, msg, sessionKey);
-      if (after === before) return;
+      if (after === before && mine) return;
       const next = { key: sessionKey, resuming: after };
       lastRef.current = next;
       setSeen(next);

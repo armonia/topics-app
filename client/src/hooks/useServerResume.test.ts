@@ -75,9 +75,9 @@ describe("resumeStateAfter", () => {
  * The hook on a live socket. Every composer subscribes to EVERY frame of the
  * window, and React 19 keeps an update whose updater returned `prev` in the
  * hook's queue, frame included, until that composer renders again: a pane in
- * the background held one per frame for hours (heap +11 MB every 90 turns in
- * the headless bench, renderer past 1.4 GB on 22/12). A frame that changes
- * nothing must not call the setter at all.
+ * the background held one per frame for hours (51,552 queued updates after 180
+ * turns in the headless bench). A frame that changes nothing must not call the
+ * setter at all.
  */
 describe("useServerResume on the socket", () => {
   let harness: Harness | null = null;
@@ -86,10 +86,13 @@ describe("useServerResume on the socket", () => {
   function mountOn(sessionKey: string) {
     const handlers = new Set<(msg: WSMessage) => void>();
     const onMessage = (h: (msg: WSMessage) => void) => { handlers.add(h); return () => { handlers.delete(h); }; };
-    const Probe = () => (useServerResume(sessionKey, onMessage) ? "resuming" : "idle");
+    // The pane is not keyed on the session: `show` swaps the topic in place.
+    let current = sessionKey;
+    const Probe = () => (useServerResume(current, onMessage) ? "resuming" : "idle");
     harness = mount(createElement(Probe));
     const h = harness;
     return {
+      show: (key: string) => { current = key; h.rerender(); },
       send: (f: Record<string, unknown>) => { for (const fn of handlers) fn(frame(f)); },
       text: () => h.last().text,
       writes: () => h.stateWrites(),
@@ -118,5 +121,18 @@ describe("useServerResume on the socket", () => {
     wire.send({ type: "stream:content_chunk", sessionKey: KEY, content: "Il" });
     expect(wire.text()).toBe("idle");
     expect(wire.writes() - before).toBe(2);
+  });
+
+  test("a resume left on a chat the pane swapped away from does not come back when it returns", () => {
+    const wire = mountOn("A");
+    wire.send({ type: "stream:start", sessionKey: "A", messageId: "m1", resumedBy: "server" });
+    expect(wire.text()).toBe("resuming");
+    wire.show("B");
+    expect(wire.text()).toBe("idle");
+    wire.send({ type: "stream:thinking_chunk", sessionKey: "B", content: "x" });
+    // A ends while the pane listens for B: B's handler ignores it.
+    wire.send({ type: "stream:end", sessionKey: "A" });
+    wire.show("A");
+    expect(wire.text()).toBe("idle");
   });
 });
