@@ -27,5 +27,5 @@ export async function conflictRefusalForBranch(repoPath: string, branch: string,
   const files = conflictedFiles(merge.stdout);
   // The land regenerates these baselines by itself: a conflict on them alone is no reason to bounce the card.
   if (files.length > 0 && files.every((f) => Object.hasOwn(GENERATED_BASELINES, f))) return null;
-  return `Unisci main e risolvi il conflitto: il ramo consegnato non si unisce a origin/main.${files.length ? ` File in conflitto:\n${files.map((f) => `- ${f}`).join("\n")}` : ""}\nEsegui git fetch origin main && git merge origin/main, risolvi, committa e riconsegna.`;
+  return `Rifai la base su main e risolvi il conflitto: il ramo consegnato non si unisce a origin/main.${files.length ? ` File in conflitto:\n${files.map((f) => `- ${f}`).join("\n")}` : ""}\nEsegui git fetch origin main && git rebase origin/main (mai un merge di main nel ramo), risolvi durante la rebase, git rebase --continue e riconsegna.`;
 }

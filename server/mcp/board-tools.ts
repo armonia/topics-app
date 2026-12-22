@@ -312,6 +312,22 @@ export async function callWaitForMail(
   return `Waiting for the mail (wait ${res?.waitId}, until ${res?.expiresAt ?? "the deadline"}). ${tail}`;
 }
 
+export async function callWaitForPr(
+  args: ParsedArgs,
+  toolArgs: { repo?: unknown; number?: unknown; until?: unknown; expires_at?: unknown; expires_in_minutes?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.repo !== "string" || !toolArgs.repo.trim()) throw new Error("wait_for_pr: 'repo' (owner/name) is required");
+  if (typeof toolArgs.number !== "number") throw new Error("wait_for_pr: 'number' is required");
+  if (typeof toolArgs.until !== "string") throw new Error("wait_for_pr: 'until' is required");
+  const body: Record<string, unknown> = { repo: toolArgs.repo, number: toolArgs.number, until: toolArgs.until };
+  if (typeof toolArgs.expires_at === "string" && toolArgs.expires_at) body.expires_at = toolArgs.expires_at;
+  if (typeof toolArgs.expires_in_minutes === "number" && Number.isFinite(toolArgs.expires_in_minutes)) body.expires_in_minutes = toolArgs.expires_in_minutes;
+  if (!body.expires_at && body.expires_in_minutes === undefined) throw new Error("wait_for_pr: a deadline is required ('expires_at' or 'expires_in_minutes')");
+  const res = await httpJson<{ waitId?: string; expiresAt?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/pr-waits`, body, fetchImpl);
+  return `Waiting for ${toolArgs.repo}#${toolArgs.number} (${toolArgs.until}; wait ${res?.waitId}, until ${res?.expiresAt ?? "the deadline"}). You will get ONE message in this chat at the outcome or at the deadline, with no model turn in between. End your turn now.`;
+}
+
 export async function callCancelMailWait(
   args: ParsedArgs,
   toolArgs: { wait_id?: unknown },

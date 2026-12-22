@@ -2,12 +2,15 @@
  * Answering an open question, from the chat strip or from the bell: the answer
  * goes to the agent as an ordinary chat message that names the question (its
  * short id and its text), so it never reads as one of the messages the person
- * typed in the composer; the question closes only once the message went.
+ * typed in the composer; the question closes as soon as the message is on its way, not when the turn ends.
  */
 import type { OpenQuestion } from '../types';
 import { openQuestionApi } from './api';
 
 type Send = (sessionKey: string, content: string) => Promise<boolean>;
+
+/** How long a send may take to refuse before the question is closed anyway. */
+const SEND_GRACE_MS = 400;
 
 let sender: Send | null = null;
 
@@ -42,8 +45,10 @@ export async function answerOpenQuestion(
   send: Send | null = sender,
 ): Promise<boolean> {
   if (!send) return false;
-  const sent = await send(sessionKey, openQuestionAnswerText(q, answer));
-  if (!sent) return false;
+  // The question leaves the deck as soon as the message is on its way: a send resolves only when the agent's turn ends, and the deck must not wait for that.
+  const sending = send(sessionKey, openQuestionAnswerText(q, answer));
+  const outcome = await Promise.race([sending, new Promise<'pending'>((r) => setTimeout(() => r('pending'), SEND_GRACE_MS))]);
+  if (outcome === false) return false;
   await openQuestionApi.resolve(q.topicId, q.id);
   return true;
 }
