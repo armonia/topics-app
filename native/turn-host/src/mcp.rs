@@ -63,6 +63,17 @@ pub fn tool_allowed(spec: &Value, name: &str) -> bool {
     }
 }
 
+/// `detectUserInputRequest`'s names: the server builds the form's schema from the raw input.
+pub fn asks_the_person(spec: &Value, name: &str, input: &Value) -> bool {
+    if spec["policy"].is_object() {
+        return false;
+    }
+    name == "AskUserQuestion"
+        || name == "ask_user_question"
+        || name.ends_with("__ask_user_question")
+        || (is_mcp(name) && input.get("requestedSchema").is_some())
+}
+
 /// The tools one request offers: the spec's own and the MCP ones, narrowed by the profile.
 pub fn offered_tools(spec: &Value) -> Vec<Value> {
     ["tools", "mcpTools"]
