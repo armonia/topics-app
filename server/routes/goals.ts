@@ -22,6 +22,7 @@ import {
   setGoal,
   setGoalLoop,
 } from "../services/goals";
+import { cleanImageRefs } from "../../shared/ask-images";
 import {
   askOpenQuestion,
   closeOpenQuestion,
@@ -83,9 +84,9 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
     method: string,
   ): Promise<Response | null> {
     // Open questions: a question pinned above the chat that holds no turn.
-    // GET /api/topics/:id/open-questions lists them; the person answers one with
-    // POST .../:qid/answer (the client also sends the answer as a chat message,
-    // which is what reaches the agent); the agent asks and withdraws by session key.
+    // GET /api/topics/:id/open-questions lists them; the agent asks and withdraws
+    // by session key. No route answers one: the answer is a chat message, and the
+    // question closes when that message is stored (`closeQuestionsAnsweredBy`).
     {
       if (pathname === "/api/open-questions" && method === "GET") {
         return json({ questions: listAllOpenQuestions(db) });
@@ -93,13 +94,6 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
       const listParams = matchRoute(pathname, "/api/topics/:id/open-questions");
       if (listParams && method === "GET") {
         return json({ questions: listOpenQuestions(db, listParams.id) });
-      }
-      const answerParams = matchRoute(pathname, "/api/topics/:id/open-questions/:qid/answer");
-      if (answerParams && method === "POST") {
-        const closed = closeOpenQuestion(db, answerParams.id, answerParams.qid, "answered");
-        if (!closed) return errorResponse(404, "no such open question");
-        announceQuestions(answerParams.id);
-        return json({ ok: true });
       }
       const sessionParams = matchRoute(pathname, "/api/sessions/:sessionKey/open-questions");
       const sessionItemParams = matchRoute(pathname, "/api/sessions/:sessionKey/open-questions/:qid");
@@ -112,14 +106,14 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         if (method === "GET") return json({ questions: listOpenQuestions(db, topic.id) });
         if (method === "DELETE" && sessionItemParams) {
           const closed = closeOpenQuestion(db, topic.id, sessionItemParams.qid, "withdrawn");
-          if (!closed) return errorResponse(404, "no such open question");
+          if (!closed) return errorResponse(404, "no open question with this id: it was already answered or withdrawn, or the id is wrong");
           announceQuestions(topic.id);
           return json({ ok: true });
         }
         const body = await readJSON(req);
         const question = typeof body?.question === "string" ? body.question.trim() : "";
         if (!question) return errorResponse(400, "question required");
-        const created = askOpenQuestion(db, { topicId: topic.id, question, options: normalizeOptions(body?.options) });
+        const created = askOpenQuestion(db, { topicId: topic.id, question, images: cleanImageRefs(body?.images), options: normalizeOptions(body?.options) });
         announceQuestions(topic.id);
         return json({ question: created }, 201);
       }
