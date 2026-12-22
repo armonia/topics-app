@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Shared/SubmenuItem.tsx",
+    "widths": {
+      "375": "tab-375.jpg",
+      "768": "layout-768.jpg",
+      "1440": "layout-1440.jpg",
+      "3440": "layout-3440.jpg"
+    },
+    "reference": "No visual change: only WHEN a level opens on hover changed. The shots are the tab sheet of the real app with a level opened by a click: Layout at 768, 1440 and 3440; Tab at 375, where the phone sheet has no Layout level."
+  }
+]
