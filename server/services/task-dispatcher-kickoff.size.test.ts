@@ -46,6 +46,7 @@ function build() {
   return { kickoff: k.buildKickoff(task), fanout: k.buildFanoutKickoff(task, 1, 2) };
 }
 
+// The main-sync rule (rebase wording) counts against this budget: keep it short.
 describe("kickoff size budget", () => {
   const { kickoff, fanout } = withDataDir(null, build);
   test(`buildKickoff <= ${KICKOFF_MAX_BYTES} B`, () => {
