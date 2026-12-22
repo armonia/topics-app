@@ -4696,8 +4696,10 @@ Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in u
 card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto), con
 6 px fra le figlie e i bordi della card. La freccia dell'accordion SHALL stare a
 destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
-Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
-aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
+Un tastino Board SHALL comparire DENTRO la riga del progetto aperto (dal 22/12: non
+più una sotto-tab), su una seconda linea sotto il nome, solo se il progetto ha task
+aperti sulla board: porta i contatori per stato della tab Board del progetto e apre
+la kanban filtrata su quel progetto. I comandi della riga non SHALL mai coprirlo. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
@@ -4716,7 +4718,7 @@ aperta, chiusa e durante il passaggio. Una card chiusa, parcheggiata o fallita
 non è contata. Ogni riga apre la sua card sulla board.
 L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
 margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
-bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
+bordo sinistro, stesso padding e prima linea della stessa altezza, entro 1 px. Nelle tre voci di
 navigazione glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
 SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
 dal centro della sua voce.
@@ -4726,7 +4728,7 @@ dal centro della sua voce.
 - **GIVEN** due progetti aperti, uno con quattro chat e tre task, uno senza task
 - **WHEN** la barra laterale si disegna a 402, 768 e 1440 px
 - **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
-  del titolo, la sotto-tab Board c'è solo nel primo, e le tre voci di
+  del titolo, il tastino Board c'è solo nella riga del primo, e le tre voci di
   navigazione stanno alla stessa altezza, ognuna almeno 44x44
 - **AND** l'intestazione del progetto aperto ha margine zero e sta a filo della
   card in alto, a sinistra e a destra, con lo stesso padding e la stessa altezza
