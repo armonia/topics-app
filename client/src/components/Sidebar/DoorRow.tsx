@@ -95,7 +95,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
     >
       {children}
       {open && onClose && (
-        <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}${tile ? ' absolute right-0 top-0' : ''}`} paneId={paneId} name={name} onCloseTab={onClose} />
+        <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}${tile ? ' absolute right-0 top-0 scale-75 origin-top-right' : ''}`} paneId={paneId} name={name} onCloseTab={onClose} />
       )}
       {menu && (
         <ContextMenuPortal open x={menu.x} y={menu.y} onClose={closeMenu} minWidth={200} ariaLabel={name}>

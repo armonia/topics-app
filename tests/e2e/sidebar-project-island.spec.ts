@@ -234,6 +234,22 @@ test.describe("sidebar: an open project is one card", () => {
       expect(m.chevronLeft, "accordion arrow measured").not.toBeNull();
       expect(m.chevronLeft!, "the accordion arrow sits to the right of the title").toBeGreaterThanOrEqual(m.titleRight! - 0.5);
       expect(m.horizontalScroll, "no horizontal scroll in the sidebar").toBe(false);
+      // A chat row with no preview line: the name and the time on one line (owner, 22/12: the name sat above the time).
+      const chatLines = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-row-name="chat"]'))
+          .filter((n) => !n.parentElement?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
+          .map((n) => {
+            const row = n.closest<HTMLElement>('[role="treeitem"]');
+            const time = row?.querySelector<HTMLElement>(".row-trail .tabular-nums");
+            if (!time) return null;
+            const a = n.getBoundingClientRect();
+            const b = time.getBoundingClientRect();
+            return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2));
+          })
+          .filter((d): d is number => d !== null),
+      );
+      expect(chatLines.length, "chat rows without a preview measured").toBeGreaterThan(0);
+      expect(Math.max(...chatLines), `name and time on one line: ${JSON.stringify(chatLines)}`).toBeLessThanOrEqual(1.5);
       if (vp.touch) {
         // Under a finger every accordion in the tree is a 44x44 target (the glyph stays 14).
         const small = await page.evaluate(() =>
@@ -346,6 +362,16 @@ test.describe("sidebar: an open project is one card", () => {
             glyphOffCentre: g.left + g.width / 2 - (t.left + t.width / 2),
             labelTop: shown ? label!.getBoundingClientRect().top - t.top : null,
             labelBottom: shown ? t.bottom - label!.getBoundingClientRect().bottom : null,
+            // The name whole inside its tile (owner, 22/12: «Automazioni» was cut at both sides at 1440).
+            labelOutside: shown ? Math.max(0, t.left - label!.getBoundingClientRect().left, label!.getBoundingClientRect().right - t.right) : 0,
+            // The closing circle clear of the name (it almost touched «Agenti» at 375).
+            circleGap: (() => {
+              const c = el.querySelector<HTMLElement>('[data-testid="row-close-tab"]');
+              if (!c || !shown) return null;
+              const cr = c.getBoundingClientRect();
+              const lr = label!.getBoundingClientRect();
+              return Math.max(cr.left - lr.right, lr.left - cr.right, lr.top - cr.bottom);
+            })(),
           };
         }),
       );
@@ -367,6 +393,8 @@ test.describe("sidebar: an open project is one card", () => {
       expect(spread(tiles.map((t) => t.glyphTop)), `glyphs at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       for (const t of tiles) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      for (const t of tiles) expect(t.labelOutside, `${t.id} name inside its tile: ${JSON.stringify(t)}`).toBeLessThanOrEqual(0.5);
+      for (const t of tiles) if (t.circleGap !== null) expect(t.circleGap, `${t.id} closing circle clear of the name: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(6);
       for (const t of tiles) expect(t.marks.filter((m) => m.overlap > 0), `${t.id}: a badge or indicator covers the glyph: ${JSON.stringify(t)}`).toEqual([]);
       const badged = tiles.filter((t) => t.marks.some((m) => m.id === "board-count-review" || m.id === "sidebar-automations-tail")).map((t) => t.id).sort();
       expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-automations", "sidebar-board-generale"]);
