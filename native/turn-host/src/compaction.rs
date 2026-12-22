@@ -380,6 +380,24 @@ pub fn compact(messages: &[Value], o: &CompactOpts) -> Compacted {
     Compacted { messages: next, before, after }
 }
 
+/// `parseClaudeModelId`: family and version of `claude-<family>-<major>[-<minor>][-<date>]`, 5.6 as 506.
+fn family_rank(id: &str) -> Option<(&str, u32)> {
+    let bare = id.split('[').next()?.trim();
+    let mut parts = bare.strip_prefix("claude-")?.split('-');
+    let family = parts.next().filter(|f| ["opus", "sonnet", "haiku", "fable", "mythos"].contains(f))?;
+    let mut rest: Vec<&str> = parts.collect();
+    if rest.last().is_some_and(|d| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit())) {
+        rest.pop();
+    }
+    let number = |s: &str| (s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u32>().ok()).flatten();
+    let (major, minor) = match rest.as_slice() {
+        [major] => (number(major)?, 0),
+        [major, minor] => (number(major)?, number(minor)?),
+        _ => return None,
+    };
+    Some((family, major * 100 + minor))
+}
+
 /// `windowFor`: the model's window in tokens; an unknown model gets the cautious 200k.
 pub fn window_for(model: &str) -> f64 {
     if model.ends_with("[1m]") || model.ends_with("-1m") {
@@ -393,6 +411,8 @@ pub fn window_for(model: &str) -> f64 {
     const TABLE: &[(&str, f64)] = &[
         ("claude-sonnet-4-6", 200_000.0),
         ("claude-sonnet-5-5", 1_000_000.0),
+        ("claude-opus-5-6", 1_000_000.0),
+        ("claude-sonnet-5-6", 1_000_000.0),
         ("claude-mythos-5", 1_000_000.0),
         ("claude-haiku-3-5", 200_000.0),
         ("claude-haiku-4-5", 200_000.0),
@@ -408,6 +428,13 @@ pub fn window_for(model: &str) -> f64 {
         ("claude-opus-4", 200_000.0),
         ("claude-opus-5", 200_000.0),
     ];
+    // A release newer than every row of its family reads the newest of them (`newerThanTableKey`).
+    if let Some((family, rank)) = family_rank(lower.rsplit([':', '/']).next().unwrap_or("")) {
+        let newest = TABLE.iter().filter_map(|(k, w)| family_rank(k).filter(|(f, _)| *f == family).map(|(_, r)| (r, *w))).max_by_key(|(r, _)| *r);
+        if let Some((_, w)) = newest.filter(|(r, _)| rank > *r) {
+            return w;
+        }
+    }
     let mut rows: Vec<&(&str, f64)> = TABLE.iter().collect();
     rows.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
     if let Some((_, w)) = rows.iter().find(|(k, _)| lower.contains(k)) {

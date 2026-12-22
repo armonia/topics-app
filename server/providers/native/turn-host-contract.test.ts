@@ -13,6 +13,7 @@ import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { events, startHost } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
+import { contextWindowFor } from "../../../shared/context-window";
 import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, COMPACT_AT, COMPACT_TO } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
 import { CODING_TOOLS } from "./tools";
@@ -509,6 +510,7 @@ describe("turn host pool protocol, compaction", () => {
       "compact-cap": [{ text: "compacted fine", inputTokens: 3_000 }],
       "compact-full": [{ text: "fits now", inputTokens: 40_000, failFirst: { status: 400, times: 1, body: TOO_LONG } }],
       "compact-dead": [{ text: "never", failFirst: { status: 400, times: 9, body: TOO_LONG } }],
+      "window-new": [{ text: "whole", inputTokens: 200_000 }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -577,6 +579,19 @@ describe("turn host pool protocol, compaction", () => {
     expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD + JSON.stringify({ cache_control: MARK }).length - 1), 40_000), calibrated: true });
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("fits now");
   }, 40_000);
+
+  test("a release newer than every row reads the window of its family's newest one, not an older minor's", async () => {
+    // About 250k tokens: past the threshold of a 200k window, far from that of 1M.
+    // Many turns, so the oldest could be dropped: one huge message is kept whole and would hide a compaction.
+    const turn = [{ role: "user", content: "x".repeat(50_000) }, { role: "assistant", content: [{ type: "text", text: "noted" }] }];
+    const history = [...Array.from({ length: 20 }, () => turn).flat(), { role: "user", content: "SCEN:window-new" }];
+    for (const model of ["claude-opus-5-6", "claude-sonnet-5-7", "claude-opus-6"]) {
+      expect(contextWindowFor(model).tokens).toBe(LONG_MODEL_WINDOW);
+      const ev = await run({ sessionKey: `topic:window-${model}`, model, history, calibration: { charsPerToken: 4, calibrated: false } });
+      expect(ev.filter((e) => e.e === "compaction")).toEqual([]);
+      expect(ev.map((e) => e.e)).toContain("done");
+    }
+  }, 60_000);
 
   test("when compacting frees nothing more, the turn ends with the readable full-context error, not the raw 400", async () => {
     const ev = await run({ sessionKey: "topic:compact03", history: fullHistory("compact-dead") });
