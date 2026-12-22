@@ -1280,12 +1280,18 @@ export function sidebarRowCard(
  * fits a third of a 256px column without being cut. `@container`: below 210px of row a tile has
  * 52px, too few for «Automazioni», so the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
 export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
-// From the top: centred, a line under one name moved its glyph off the others (card 76c69af7).
-export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-start gap-0.5 min-h-11 px-1 pt-[15px] @[210px]:pt-1 leading-none select-none';
+// Glyph over name and nothing else, centred: a third line under one name left the other tiles half empty (card 76c69af7).
+export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
 // The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
 export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
-export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
-export const NAV_TILE_BADGE = 'nav-tile-badge absolute left-full -top-1 ml-px'; // beside the glyph's corner, never over it («26» covered it, card 76c69af7)
+// A tile's figures sit on the glyph's line, one pill shape, beside it and never over it: what asks for you on the right, what runs on the left.
+export const NAV_TILE_BADGE = 'nav-tile-badge absolute left-full top-0 ml-0.5';
+export const NAV_TILE_SIDE = 'absolute right-full top-0 mr-0.5';
+export const NAV_TILE_COUNT = 'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-mini font-semibold leading-4 tabular-nums';
+
+/** A tree row's left margin. The base is a variable: inside a project's card it is one step back, so the card's
+ *  first level starts on the project name's column, with no empty gutter (card 76c69af7). */
+export const rowIndent = (depth: number): string => `calc(var(--row-base, ${ROW_INSET}px) + ${depth * SIDEBAR_INDENT_STEP}px)`;
 
 /** The phone bottom bar's one step: between its buttons, from the glass edge,
  *  and around the notice cards that float right above it. */

@@ -3026,8 +3026,10 @@ favicon — a gap zero i due inchiostri arriverebbero a 2px e si leggerebbero co
 uno solo.
 
 Il rientro per profondita' NON e' compreso in questo tetto: e' una differenza
-VOLUTA, ed e' il modo in cui si legge la gerarchia. `SIDEBAR_INDENT_STEP` SHALL
-restare vivo e maggiore di zero.
+VOLUTA. Il primo livello di un progetto aperto si legge dalla sua card, non da un
+rientro (card 76c69af7): le sue chat SHALL cominciare sulla colonna del nome del
+progetto. Dal secondo livello `SIDEBAR_INDENT_STEP` SHALL restare vivo e maggiore
+di zero.
 
 #### Scenario: la prima lettera alla profondita' zero
 - **GIVEN** la sidebar aperta con almeno una riga di chat alla profondita' zero
@@ -3036,10 +3038,10 @@ restare vivo e maggiore di zero.
 - **THEN** quella distanza SHALL essere entro `SIDEBAR_LABEL_GUTTER_MAX`
 
 #### Scenario: la gerarchia si legge ancora
-- **GIVEN** due righe a profondita' diverse
-- **WHEN** si confrontano le due partenze del nome
-- **THEN** la differenza SHALL essere almeno `SIDEBAR_INDENT_STEP`, cioe' il
-  tetto sul rientro costante SHALL non aver spianato l'albero
+- **GIVEN** una chat dentro la card di un progetto aperto e una chat di primo livello
+- **WHEN** si confrontano le due righe
+- **THEN** partono alla stessa x, la prima sta dentro la card del progetto, e
+  `SIDEBAR_INDENT_STEP` per i livelli piu' fondi SHALL restare maggiore di zero
 
 ### Requirement: LAYOUT-31 — Chiudere una vista di progetto la chiude anche dopo un ricaricamento
 
@@ -4693,8 +4695,11 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 ### Requirement: LAYOUT-43 — Un progetto aperto è una card, e le tre voci di navigazione stanno su una riga
 
 Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
-card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto), con
-6 px fra le figlie e i bordi della card. La freccia dell'accordion SHALL stare a
+card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto). Le
+figlie SHALL andare da bordo a bordo come l'intestazione, impilate all'altezza
+della riga (44 px col dito, 34 col mouse, senza spazio fra l'una e l'altra), col
+nome sulla colonna del nome del progetto, «ora» su una sola colonna destra e lo
+stesso margine sopra la prima e sotto l'ultima. La freccia dell'accordion SHALL stare a
 destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
 Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
 aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
@@ -4717,12 +4722,13 @@ non è contata. Ogni riga apre la sua card sulla board.
 L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
 margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
 bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
-navigazione glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
+navigazione ci sono SOLO glifo e nome, centrati in verticale, in non più di
+44 px; glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
 SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
-dal centro della sua voce. Le tre voci SHALL avere la stessa struttura: glifo in
-alto, poi nome, poi riga di stato. Un badge SHALL stare appeso all'angolo del
-glifo senza coprirlo (i due rettangoli non si intersecano), e nessun altro
-indicatore (conteggi, «Frenato», cerchio di chiusura) SHALL coprire il glifo.
+dal centro della sua voce. Ogni numero o segno SHALL stare sulla riga del glifo,
+accanto, con la stessa altezza e forma in ogni voce (a destra ciò che aspetta te,
+a sinistra ciò che gira); le parole stanno nel tooltip. Nessun indicatore SHALL
+coprire il glifo, né il cerchio di chiusura un numero.
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 

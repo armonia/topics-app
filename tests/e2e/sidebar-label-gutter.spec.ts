@@ -34,7 +34,7 @@ import {
   seedProjectPane,
 } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
-import { SIDEBAR_LABEL_GUTTER_MAX, SIDEBAR_INDENT_STEP } from "../../client/src/lib/selectionStyles";
+import { SIDEBAR_LABEL_GUTTER_MAX } from "../../client/src/lib/selectionStyles";
 import { removeTmpDir } from "./helpers/file-project";
 
 hermetic(test);
@@ -211,33 +211,16 @@ test.describe("sidebar: the air left of a label", () => {
 
     const step = (nested?.rowInset ?? NaN) - Math.min(...flat.map((l) => l.rowInset));
 
-    // The gutter trim of card 14c086a5 closed the CONSTANT air on the left of
-    // every row. The indent per depth is a DIFFERENT number and a wanted one:
-    // this is the assertion that goes red when a trim, or a CSS that flattens
-    // the tree, takes it away as collateral damage. It is also the one that
-    // dies first if SIDEBAR_INDENT_STEP ever goes to zero.
+    // Card 76c69af7: the first level of an open project is read from its CARD,
+    // not from an indent: its chats start on the project name's column, with no
+    // empty gutter. Deeper levels still pay SIDEBAR_INDENT_STEP each.
     expect(
-      step,
-      `the nested chat starts at the same x as a top-level one: the tree is FLAT, ` +
-        `nothing distinguishes a child from its parent. ` + situation,
-    ).toBeGreaterThan(0);
-    expect(
-      step,
-      `the nested chat is indented ${step}px, less than the one declared step of ` +
-        `${SIDEBAR_INDENT_STEP}px (it sits ONE level under its project row, so ` +
-        `${SIDEBAR_INDENT_STEP} is the expected value). The hierarchy stopped being ` +
-        `readable. ` + situation,
-    ).toBeGreaterThanOrEqual(SIDEBAR_INDENT_STEP - 1);
-
-    // ONE LEVEL = ONE STEP, and this is the side that was red before card
-    // 1c8fd103: the project's tabs were drawn at depth 2, so a single nesting
-    // level cost 32px and the names carried air nobody had asked for. The
-    // upper bound is what keeps a "let's indent it a bit more" from coming
-    // back as a second step.
-    expect(
-      step,
-      `the nested chat is indented ${step}px: more than ONE step of ${SIDEBAR_INDENT_STEP}px ` +
-        `for ONE nesting level. ` + situation,
-    ).toBeLessThan(2 * SIDEBAR_INDENT_STEP);
+      Math.abs(step),
+      `the chat in the project's card is stepped ${step}px from a top-level chat row. ` + situation,
+    ).toBeLessThanOrEqual(1);
+    await expect(
+      page.locator('[data-project-island] [data-row-name="chat"]').filter({ hasText: NESTED_CHAT_NAME }),
+      `the nested chat is not inside its project's card, so nothing says it is a child. ` + situation,
+    ).toBeVisible();
   });
 });
