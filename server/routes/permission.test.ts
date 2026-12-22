@@ -681,7 +681,9 @@ describe("«Passa a libero»: consente ORA e libera la sessione", () => {
     expect(h.topicFor(sk).autonomyLevel).toBe("yolo");
 
     // Quello che fa il selettore di autonomia nel composer (PATCH del topic).
+    // The route pins the policy together with the level, so the effective policy follows.
     h.topicFor(sk).autonomyLevel = "auto-apply";
+    h.topicFor(sk).permissionPolicy = "auto-apply";
 
     try {
       const resp = (await h.call("POST", `/api/sessions/${sk}/permission`, {
