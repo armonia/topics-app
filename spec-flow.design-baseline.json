@@ -133,13 +133,19 @@
     },
     "client/src/components/Board/Card.tsx": {
       "raw-size": 21,
-      "raw-control": 25,
+      "raw-control": 15,
       "emoji": 1,
       "dash-heading": 2,
       "one-sided-border": 1
     },
     "client/src/components/Board/CardLive.tsx": {
       "raw-control": 1
+    },
+    "client/src/components/Board/CardMenu.tsx": {
+      "raw-control": 8
+    },
+    "client/src/components/Board/CardSteps.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Board/ChannelChipView.tsx": {
       "raw-control": 1

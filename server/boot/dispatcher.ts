@@ -335,6 +335,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
         {
           getTopicById: ctx.getTopicById,
           loadTopics: ctx.loadTopics,
+          countTopics: ctx.countTopics,
           saveSingleTopic: ctx.saveSingleTopic,
           slugify: ctx.slugify,
           broadcastToAll: ctx.broadcastToAll,

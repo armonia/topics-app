@@ -6,6 +6,7 @@
 import { describe, test, expect } from "bun:test";
 import { journalReader, journalingHandler, type RoundUsage } from "./turn-journal";
 import type { StreamHandler } from "../types";
+import { detectUserInputRequest } from "../ask-user-detector";
 
 function textRecorder() {
   let full = "";
@@ -32,6 +33,15 @@ describe("journal reader", () => {
     reader.pushBytes(bytes.subarray(0, cut));
     reader.pushBytes(bytes.subarray(cut));
     expect(r.text()).toBe("è «così»");
+  });
+
+  test("an ask written with the raw input, as the Rust host writes it, opens the form with the detector's schema", () => {
+    const asked: unknown[] = [];
+    const r = textRecorder();
+    const reader = journalReader({ ...r.handler, onUserInputRequired: (id, name, schema) => asked.push({ id, name, schema }) });
+    const input = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
+    reader.push(JSON.stringify({ e: "ask", id: "t1", name: "ask_user_question", input }) + "\n");
+    expect(asked).toEqual([{ id: "t1", name: "ask_user_question", schema: detectUserInputRequest({ name: "ask_user_question", input }) }]);
   });
 
   test("the model written in `start` reaches the usage listener", () => {

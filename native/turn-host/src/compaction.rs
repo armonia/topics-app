@@ -1,16 +1,15 @@
 //! Keeping a turn inside the model's window (port of `compaction.ts`,
 //! `compaction-user-words.ts` and the policy of `context-window.ts`).
 //!
-//! The decisions are the Bun ones, number for number: the contract test
+//! The decisions are those of `compaction.ts`, number for number: the contract test
 //! computes the expected history and token counts with `compaction.ts` and
 //! checks this host against them. Lengths are counted in UTF-16 units, as
 //! JavaScript's `.length` counts them, so both hosts cut at the same place.
 //!
 //! NOT ported: images. `enforceImageHistoryBudget`, the per-image token count
 //! (`imageShapeFromBuffer`) and the image placeholders of the lightening have
-//! nothing to act on here: this host's `read_file` refuses images, and the
-//! server sends a turn whose history carries an image to the Bun host
-//! (`hostChoice` in `detached-turn.ts`).
+//! no counterpart here yet: a history that carries an image is compacted
+//! without them (a known gap, see the module comment of `turn.rs`).
 
 use serde_json::{json, Value};
 
@@ -95,7 +94,7 @@ fn message_chars(m: &Value) -> usize {
         chars += b["text"].as_str().map_or(0, units) + b["thinking"].as_str().map_or(0, units);
         match &b["content"] {
             Value::String(s) => chars += units(s),
-            // Image blocks weigh nothing here; their tokens are counted apart (not ported).
+            // Image blocks weigh nothing here: base64 is not text. Their tokens are counted apart (`image_tokens`).
             Value::Array(nested) => chars += nested.iter().filter(|x| x["type"] != "image").map(json_units).sum::<usize>(),
             Value::Null => {}
             other => chars += json_units(other),
@@ -127,8 +126,13 @@ fn tokens_of(chars: usize, ratio: f64) -> usize {
     (chars as f64 / r).ceil() as usize
 }
 
+/// `estimateImageTokensTotal`.
+pub fn image_tokens(messages: &[Value]) -> usize {
+    messages.iter().map(crate::images::message_tokens).sum()
+}
+
 pub fn estimate_tokens(messages: &[Value], overhead: usize, ratio: f64) -> usize {
-    tokens_of(estimate_chars(messages, overhead), ratio)
+    tokens_of(estimate_chars(messages, overhead), ratio) + image_tokens(messages)
 }
 
 /// `promptTooLong`: the count and the ceiling of a "prompt is too long" refusal.
@@ -215,6 +219,12 @@ fn lighten_middle(messages: &[Value]) -> Vec<Value> {
             if b["type"] == "tool_result" && b["content"].as_str().is_some_and(|s| units(s) > drop_len) {
                 let mut nb = b.clone();
                 nb["content"] = json!(DROPPED);
+                return Some(nb);
+            }
+            // The words around an image go with it: its placeholder carries the path.
+            if let Some(text) = crate::images::placeholder_of(b) {
+                let mut nb = b.clone();
+                nb["content"] = text;
                 return Some(nb);
             }
             if b["type"] == "tool_use" && b.get("input").is_some_and(truthy) {
@@ -315,10 +325,11 @@ fn drop_oldest(messages: &[Value], target: f64, overhead: usize, ratio: f64) -> 
     if n <= KEEP_RECENT + 1 {
         return (messages.to_vec(), 0);
     }
-    let mut suffix = vec![0usize; n + 1];
+    let mut suffix = vec![(0usize, 0usize); n + 1];
     for i in (0..n).rev() {
-        suffix[i] = suffix[i + 1] + message_chars(&messages[i]);
+        suffix[i] = (suffix[i + 1].0 + message_chars(&messages[i]), suffix[i + 1].1 + crate::images::message_tokens(&messages[i]));
     }
+    let head_images = crate::images::message_tokens(&messages[0]);
     let last_cut = n - KEEP_RECENT;
     let mut best: Option<(Value, usize, usize)> = None;
     for i in 1..last_cut {
@@ -326,8 +337,8 @@ fn drop_oldest(messages: &[Value], target: f64, overhead: usize, ratio: f64) -> 
             continue;
         }
         let head = with_notice(&messages[0], i - 1, &recent_user_words(&messages[1..i]));
-        let chars = overhead + message_chars(&head) + suffix[i];
-        let fits = tokens_of(chars, ratio) as f64 <= target;
+        let chars = overhead + message_chars(&head) + suffix[i].0;
+        let fits = (tokens_of(chars, ratio) + head_images + suffix[i].1) as f64 <= target;
         best = Some((head, i, i - 1));
         if fits {
             break;
@@ -381,6 +392,24 @@ pub fn compact(messages: &[Value], o: &CompactOpts) -> Compacted {
     Compacted { messages: next, before, after }
 }
 
+/// `parseClaudeModelId`: family and version of `claude-<family>-<major>[-<minor>][-<date>]`, 5.6 as 506.
+fn family_rank(id: &str) -> Option<(&str, u32)> {
+    let bare = id.split('[').next()?.trim();
+    let mut parts = bare.strip_prefix("claude-")?.split('-');
+    let family = parts.next().filter(|f| ["opus", "sonnet", "haiku", "fable", "mythos"].contains(f))?;
+    let mut rest: Vec<&str> = parts.collect();
+    if rest.last().is_some_and(|d| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit())) {
+        rest.pop();
+    }
+    let number = |s: &str| (s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u32>().ok()).flatten();
+    let (major, minor) = match rest.as_slice() {
+        [major] => (number(major)?, 0),
+        [major, minor] => (number(major)?, number(minor)?),
+        _ => return None,
+    };
+    Some((family, major * 100 + minor))
+}
+
 /// `windowFor`: the model's window in tokens; an unknown model gets the cautious 200k.
 pub fn window_for(model: &str) -> f64 {
     if model.ends_with("[1m]") || model.ends_with("-1m") {
@@ -394,6 +423,8 @@ pub fn window_for(model: &str) -> f64 {
     const TABLE: &[(&str, f64)] = &[
         ("claude-sonnet-4-6", 200_000.0),
         ("claude-sonnet-5-5", 1_000_000.0),
+        ("claude-opus-5-6", 1_000_000.0),
+        ("claude-sonnet-5-6", 1_000_000.0),
         ("claude-mythos-5", 1_000_000.0),
         ("claude-haiku-3-5", 200_000.0),
         ("claude-haiku-4-5", 200_000.0),
@@ -409,6 +440,13 @@ pub fn window_for(model: &str) -> f64 {
         ("claude-opus-4", 200_000.0),
         ("claude-opus-5", 200_000.0),
     ];
+    // A release newer than every row of its family reads the newest of them (`newerThanTableKey`).
+    if let Some((family, rank)) = family_rank(lower.rsplit([':', '/']).next().unwrap_or("")) {
+        let newest = TABLE.iter().filter_map(|(k, w)| family_rank(k).filter(|(f, _)| *f == family).map(|(_, r)| (r, *w))).max_by_key(|(r, _)| *r);
+        if let Some((_, w)) = newest.filter(|(r, _)| rank > *r) {
+            return w;
+        }
+    }
     let mut rows: Vec<&(&str, f64)> = TABLE.iter().collect();
     rows.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
     if let Some((_, w)) = rows.iter().find(|(k, _)| lower.contains(k)) {
@@ -440,10 +478,11 @@ impl Calibration {
     }
 }
 
-/// `calibrateFrom`: the prompt the API counted against the characters sent.
-pub fn calibrate_from(cal: &mut Calibration, sent_chars: usize, prompt_tokens: u64) {
-    if prompt_tokens > 0 && sent_chars > 0 {
-        cal.chars_per_token = chars_per_token_from(sent_chars as f64, prompt_tokens as f64);
+/// `calibrateFrom`: the prompt the API counted against the characters sent, its images left out as they are from the characters.
+pub fn calibrate_from(cal: &mut Calibration, sent_chars: usize, prompt_tokens: u64, history: &[Value]) {
+    let text_tokens = prompt_tokens.saturating_sub(image_tokens(history) as u64);
+    if text_tokens > 0 && sent_chars > 0 {
+        cal.chars_per_token = chars_per_token_from(sent_chars as f64, text_tokens as f64);
         cal.calibrated = true;
     }
 }

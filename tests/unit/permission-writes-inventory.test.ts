@@ -15,49 +15,92 @@ import { Glob } from "bun";
 
 const SERVER = join(import.meta.dir, "..", "..", "server");
 
-const WRITES: readonly RegExp[] = [
-  // In-memory topic, later persisted by saveSingleTopic.
-  /\b(?:topic|\w+Topic|t|to)(?: as \w+\))?\)?\.(?:projectPath|permissionPolicy|autonomyLevel)\s*=(?!=)/g,
+/** label -> shape of a write. Each label is counted on its own: swapping one store method for another fails. */
+const WRITES: Record<string, RegExp> = {
+  // Any object, whatever it is called: `topic.x =`, `chat.x =`, `(t as any).x ??=`.
+  assign: /\.(?:projectPath|permissionPolicy|autonomyLevel)\s*(?:\?\?|\|\|)?=(?!=)/g,
+  // A policy key in an object literal, long or shorthand: `{ ...topic, permissionPolicy }`, `permissionPolicy: x`.
+  policyKey: /(?:[{,]|^)[ \t]*(?:permissionPolicy|autonomyLevel)\b[ \t]*(?=[:,}\n])/gm,
+  // A spread copy that moves the chat: `saveTopic({ ...fresh, projectPath })`.
+  spreadPath: /\.\.\.[\w.!?]+,[^{}]*?\bprojectPath\b\s*(?=[:,}])/g,
   // Direct SQL.
-  /UPDATE\s+topics\s+SET[^`"';]*?\b(?:project_path|permission_policy|autonomy_level)\s*=/g,
-  /INSERT\s+(?:OR\s+\w+\s+)?INTO\s+topics\s*\([^)]*\b(?:project_path|permission_policy|autonomy_level)\b/g,
-  /UPDATE\s+projects\s+SET[^`"';]*?\b(?:path|permission_policy|archived)\s*=/g,
+  topicUpdate: /UPDATE\s+topics\s+SET[^`"';]*?\b(?:project_path|permission_policy|autonomy_level)\s*=/g,
+  topicInsert: /INSERT\s+(?:OR\s+\w+\s+)?INTO\s+topics\s*\([^)]*\b(?:project_path|permission_policy|autonomy_level)\b/g,
+  projectUpdate: /UPDATE\s+projects\s+SET[^`"';]*?\b(?:path|permission_policy|archived)\s*=/g,
   // The project store: a new, archived or patched project changes what chats fall back on.
-  /\bprojectStore\??\.(?:create|createKeepingPolicies|update|archive|restore|delete)\(/g,
-];
-
-/** file -> how many such writes it holds, and why none of them can loosen a chat unsigned. */
-const ALLOWED: Record<string, [count: number, why: string]> = {
-  "routes/topics-update.ts": [6, "the chat PATCH: effective policy compared before and after, loosening signed"],
-  "routes/topics-projects.ts": [3, "bindTopicToProject, the unsigned gateway: keeps the policy the chat had"],
-  "routes/chat-move.ts": [2, "the requested target, judged with wideningRefusal before applying"],
-  "lib/permission-policy.ts": [1, "writeKeepingPolicies itself: only pins the earlier policy"],
-  "lib/native-subagents.ts": [2, "new child chat, pinned by childPolicyPin"],
-  "lib/session-control-core.ts": [5, "new chats: new-topic is pinned by childPolicyPin; a detached chat has no pin and follows its default"],
-  "lib/session-free-mode.ts": [2, "free mode: reached only after the person approves it (routes/permission.ts)"],
-  "routes/topics.ts": [3, "brand new chats (create, imported session): no earlier policy, they follow their project"],
-  "utils.ts": [3, "reads the row into memory, writes nothing"],
-  "app-context/app-statements.ts": [1, "saveSingleTopic's upsert: persists what the sites above decided"],
-  "services/tasks.ts": [1, "card moved to another board, inside writeKeepingPolicies"],
-  "services/project-store.ts": [2, "the store's own SQL: its callers are listed here"],
-  "services/project-path-resolver.ts": [1, "automatic registration: createKeepingPolicies"],
-  "boot/dispatcher.ts": [1, "automatic registration: createKeepingPolicies"],
-  "routes/projects.ts": [5, "the person's project routes: wideningRefusal / worldRefusal run before each"],
+  create: /\bprojectStore[?!]?\.create\(/g,
+  createKeepingPolicies: /\bprojectStore[?!]?\.createKeepingPolicies\(/g,
+  update: /\bprojectStore[?!]?\.update\(/g,
+  archive: /\bprojectStore[?!]?\.archive\(/g,
+  restore: /\bprojectStore[?!]?\.restore\(/g,
+  delete: /\bprojectStore[?!]?\.delete\(/g,
 };
 
-function found(): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const file of new Glob("**/*.ts").scanSync(SERVER)) {
-    if (/\.test\.ts$|test-support|\.harness\.ts$|^db\/|-helpers\.ts$/.test(file)) continue;
-    const source = readFileSync(join(SERVER, file), "utf8");
-    const n = WRITES.reduce((sum, re) => sum + (source.match(re)?.length ?? 0), 0);
-    if (n > 0) counts[file] = n;
+type Counts = Record<string, number>;
+
+function writesIn(source: string): Counts {
+  const counts: Counts = {};
+  for (const [label, re] of Object.entries(WRITES)) {
+    const n = source.match(re)?.length ?? 0;
+    if (n > 0) counts[label] = n;
   }
   return counts;
 }
 
+/** file -> the writes it holds, and why none of them can loosen a chat unsigned. */
+const ALLOWED: Record<string, [writes: Counts, why: string]> = {
+  "routes/topics-update.ts": [{ assign: 6 }, "the chat PATCH: effective policy compared before and after, loosening signed"],
+  "routes/topics-projects.ts": [{ assign: 3 }, "bindTopicToProject, the unsigned gateway: keeps the policy the chat had"],
+  "routes/chat-move.ts": [{ assign: 2 }, "builds the requested target, judged in lib/chat-move.ts before applying"],
+  "lib/chat-move.ts": [{ assign: 1, spreadPath: 1 }, "the move: refuses a loosening project without a verified person, then saves; the assign only fills the undo"],
+  "lib/permission-policy.ts": [{ topicUpdate: 1 }, "writeKeepingPolicies itself: only pins the earlier policy"],
+  "lib/native-subagents.ts": [{ assign: 2 }, "new child chat, pinned by childPolicyPin"],
+  "lib/session-control-core.ts": [{ assign: 5 }, "new chats: new-topic is pinned by childPolicyPin; a detached chat has no pin and follows its default"],
+  "lib/session-free-mode.ts": [{ assign: 2 }, "free mode: reached only after the person approves it (routes/permission.ts)"],
+  "routes/permission.ts": [{ policyKey: 1 }, "response body after free mode, writes nothing"],
+  "routes/fork.ts": [{ policyKey: 2 }, "new chat copying its parent's level and policy, same project"],
+  "routes/topics.ts": [{ assign: 3 }, "brand new chats (create, imported session): no earlier policy, they follow their project"],
+  "utils.ts": [{ assign: 3 }, "reads the row into memory, writes nothing"],
+  "app-context/app-statements.ts": [{ topicInsert: 1 }, "saveSingleTopic's upsert: persists what the sites above decided"],
+  "services/tasks.ts": [{ topicUpdate: 1 }, "card moved to another board, inside writeKeepingPolicies"],
+  "services/project-store.ts": [{ policyKey: 1, projectUpdate: 2 }, "the store's own SQL (its callers are listed here) and the row reader"],
+  "services/project-path-resolver.ts": [{ createKeepingPolicies: 1 }, "automatic registration"],
+  "boot/dispatcher.ts": [{ createKeepingPolicies: 1, policyKey: 1 }, "automatic registration; the level of a brand new card chat"],
+  "routes/projects.ts": [{ assign: 1, create: 1, update: 1, archive: 1, restore: 1, delete: 1 }, "the person's project routes: wideningRefusal / worldRefusal run before each"],
+  "mcp/topic-tools.ts": [{ assign: 1 }, "builds a request payload for the gated routes"],
+  "lib/session-project-map.ts": [{ assign: 1 }, "read model, writes nothing"],
+  "lib/tab-resolver.ts": [{ assign: 7 }, "tab pointers, writes no chat"],
+  "routes/terminal-queries.ts": [{ assign: 2 }, "terminal listing, writes no chat"],
+  "services/turn-checkpoints.ts": [{ spreadPath: 1 }, "checkpoint record, writes no chat"],
+  "usage/project-quota.ts": [{ assign: 1 }, "usage rows, writes no chat"],
+  "usage/project-usage.ts": [{ assign: 2 }, "usage rows, writes no chat"],
+};
+
+function found(): Record<string, Counts> {
+  const all: Record<string, Counts> = {};
+  for (const file of new Glob("**/*.ts").scanSync(SERVER)) {
+    if (/\.test\.ts$|test-support|\.harness\.ts$|^db\/|-helpers\.ts$/.test(file)) continue;
+    const counts = writesIn(readFileSync(join(SERVER, file), "utf8"));
+    if (Object.keys(counts).length > 0) all[file] = counts;
+  }
+  return all;
+}
+
 describe("writes that can move an effective permission policy", () => {
   test("every one is listed with its reason", () => {
-    expect(found()).toEqual(Object.fromEntries(Object.entries(ALLOWED).map(([file, [n]]) => [file, n])));
+    expect(found()).toEqual(Object.fromEntries(Object.entries(ALLOWED).map(([file, [writes]]) => [file, writes])));
+  });
+
+  test.each([
+    ["{ ...topic, permissionPolicy }", { policyKey: 1 }],
+    ["save({ ...topic, permissionPolicy: next })", { policyKey: 1 }],
+    ["save({\n  ...topic,\n  autonomyLevel,\n})", { policyKey: 1 }],
+    ["chat.permissionPolicy = next;", { assign: 1 }],
+    ["row.autonomyLevel ??= next;", { assign: 1 }],
+    ["save({ ...fresh, projectPath: dir })", { spreadPath: 1 }],
+    ["ctx.projectStore.create({ name })", { create: 1 }],
+    ["projectStore!.createKeepingPolicies({ name })", { createKeepingPolicies: 1 }],
+  ] as [string, Counts][])("sees %s", (source, expected) => {
+    expect(writesIn(source)).toEqual(expected);
   });
 });
