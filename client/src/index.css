@@ -2343,6 +2343,8 @@ input[type="range"]::-webkit-slider-thumb {
 [data-project-island] { --row-base: -16px; --row-base-end: 0px; }
 [data-project-island] .row-card { margin-top: 0; margin-bottom: 0; margin-right: 0; }
 [data-project-island] > :first-child + * { margin-top: 3px; }
+/* Stacked rows keep a hair between their grounds (two open tabs read as two), with the whole row still the target. */
+[data-project-island] > :not(:first-child) .row-card { border-block: 1px solid transparent; background-clip: padding-box; }
 
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column
  * whether a row shows a command or not. */
