@@ -13,6 +13,7 @@ import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { resolveClaudeBin } from "../lib/claude-bin";
 import { runGit } from "../lib/run-git";
 import type { SenseOptions, SenseVerdict } from "./scheduled-review";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
 
 /** Author kinds the delivery's own words never come from: a claim is the agent's, not a reviewer's or a person's. */
 const NOT_A_WRITER = new Set(["user", "guest", "system", "dispatcher", "verifier"]);
@@ -32,7 +33,7 @@ export function threadLinesOf(comments: readonly { author?: string | null; conte
 
 /** Defaults of the two reviewer models; a board overrides them in its workflow rules (`reviewerModels`). */
 export const SENSE_MODEL = "claude-haiku-5-5";
-export const SENSE_FALLBACK_MODEL = "claude-sonnet-5-5";
+export const SENSE_FALLBACK_MODEL: string = CLAUDE_NEWEST.sonnet;
 const SENSE_TIMEOUT_MS = 10 * 60_000;
 const MAX_DIFF_CHARS = 60_000;
 const MAX_THREAD_CHARS = 12_000;
