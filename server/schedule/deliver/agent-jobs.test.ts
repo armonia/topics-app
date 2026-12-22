@@ -1,8 +1,10 @@
 /**
- * A job an agent creates is born in pause (rule R26): always with a delivery,
- * and with `ask` (the default) always. Not a security fence, a speed bump.
+ * A job made without the person (rule R26): with `ask` (the default) it is born
+ * in pause, waits for them and they are told; with `auto` it starts as asked.
+ * Not a security fence, a speed bump.
  *
  * @covers SCHED-08
+ * @covers PERSON-SIG-16
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -25,6 +27,8 @@ beforeEach(() => {
 
 const base = { name: "Report", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" } };
 
+const waiting = (id: string) => (db.query("SELECT awaiting_owner FROM scheduled_jobs WHERE id = ?").get(id) as { awaiting_owner: number }).awaiting_owner;
+
 describe("agent-made jobs", () => {
   test("with ask, every job an agent creates is born paused and the person is told", () => {
     const job = jobs.create({ ...base, createdBy: "agent:s1" });
@@ -33,11 +37,32 @@ describe("agent-made jobs", () => {
     expect(told).toEqual([job.id]);
   });
 
-  test("with auto, a job without delivery runs, and one with delivery is still born paused", () => {
+  test("with auto, an agent's job starts by itself, with a delivery too", () => {
     mode = "auto";
-    expect(jobs.create({ ...base, createdBy: "agent:s1" }).enabled).toBe(true);
-    expect(jobs.create({ ...base, createdBy: "agent:s1", deliver: { to: "owner" } }).enabled).toBe(false);
-    expect(told).toHaveLength(1);
+    for (const deliver of [undefined, { to: "owner" }]) {
+      const job = jobs.create({ ...base, createdBy: "agent:s1", deliver }, { signed: false });
+      expect(job.enabled).toBe(true);
+      expect(job.nextRunAt).toBe("2026-01-01T09:00:00.000Z");
+      expect(waiting(job.id)).toBe(0);
+    }
+    expect(told).toHaveLength(0);
+  });
+
+  test("with ask, an unsigned job waits and the person is told, whatever name it declares", () => {
+    const job = jobs.create({ ...base, createdBy: "jarvis-channels" }, { signed: false });
+    expect(job.enabled).toBe(false);
+    expect(waiting(job.id)).toBe(1);
+    expect(told).toEqual([job.id]);
+  });
+
+  test("a job asked off is off in both modes and waits for nobody", () => {
+    for (const next of ["ask", "auto"] as const) {
+      mode = next;
+      const job = jobs.create({ ...base, createdBy: "jarvis-channels", enabled: false }, { signed: false });
+      expect(job.enabled).toBe(false);
+      expect(waiting(job.id)).toBe(0);
+    }
+    expect(told).toHaveLength(0);
   });
 
   test("a job a person creates is not touched", () => {

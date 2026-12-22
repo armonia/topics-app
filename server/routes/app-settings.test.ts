@@ -766,3 +766,41 @@ describe("the folders agents may delete are the person's (card 047a51be)", () =>
     expect(getAppSettings().agentDeletableFolders).toBeNull();
   });
 });
+
+/** @covers PERSON-SIG-16 */
+describe("letting agents start their own jobs is the person's", () => {
+  let key: import("node:crypto").KeyObject;
+  beforeEach(async () => { key = (await enrollTestKey()).privateKey; updateAppSettings({ scheduledDelivery: null }); });
+  afterEach(() => { clearTestKey(); updateAppSettings({ scheduledDelivery: null }); });
+
+  async function gated(scheduledDelivery: string | null, signed = false): Promise<number> {
+    const req = await personRequest("PUT", "/api/app-settings", { body: { scheduledDelivery }, headers: INTERFACE_MARK, ...(signed ? { key } : {}) });
+    return (await router(req, new URL(req.url), "/api/app-settings", "PUT"))!.status;
+  }
+  const stored = () => getAppSettings().scheduledDelivery;
+  const OWNER = { owner: { channel: "c", chat: "room", thread: "" } };
+  const AUTO = JSON.stringify({ ...OWNER, agentJobs: "auto" });
+
+  test("ask to auto unsigned is 403 and keeps the setting, from nothing, from ask and hidden among other changes; signed passes", async () => {
+    for (const before of [null, JSON.stringify(OWNER), JSON.stringify({ ...OWNER, agentJobs: "ask" }), "not json"]) {
+      updateAppSettings({ scheduledDelivery: before });
+      // The last one repeats the key: the parser takes the second, and so does the guard.
+      for (const after of [AUTO, '{"agentJobs":"auto"}', '{"agentJobs":"ask","agentJobs":"auto"}']) expect(await gated(after)).toBe(403);
+      expect(stored()).toBe(before);
+    }
+    expect(await gated(AUTO, true)).toBe(200);
+    expect(stored()).toBe(AUTO);
+  });
+
+  test("auto to ask, clearing, and every other change of the JSON stay open", async () => {
+    expect(await gated(JSON.stringify(OWNER))).toBe(200);
+    expect(await gated(JSON.stringify({ ...OWNER, agentJobs: "ask", digest: { hours: [9] } }))).toBe(200);
+    for (const after of [JSON.stringify({ ...OWNER, agentJobs: "ask" }), JSON.stringify(OWNER), null]) {
+      updateAppSettings({ scheduledDelivery: AUTO });
+      expect(await gated(JSON.stringify({ agentJobs: "auto", digest: { hours: [9] } }))).toBe(200);
+      expect(await gated(after)).toBe(200);
+      expect(stored()).toBe(after);
+    }
+  });
+});
+
