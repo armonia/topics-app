@@ -168,6 +168,26 @@ test.describe.serial("Permission policy", () => {
     await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
   });
 
+  test("Topic settings: after Save with «follow the project» and with every policy, Save turns off and closing asks nothing", async ({ page, chatPage }) => {
+    await resetPaneStore(page.request, [topicId]);
+    await goToApp(page);
+    await page.goto(`/topic/${topicId}`);
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    const tab = page.locator("[data-pane-id]").filter({ hasText: new RegExp(`^\\s*${topicName}`) }).first();
+    for (const choice of ["follow", "ask", "review", "auto-apply", "yolo", "follow"]) {
+      await tab.click({ button: "right" });
+      await page.getByTestId("tab-sheet-chat-settings").click();
+      const radios = page.getByRole("radiogroup", { name: IT["permissionPolicy.topic.title"] });
+      await expect(radios).toBeVisible({ timeout: 10_000 });
+      await radios.getByTestId(`permission-policy-${choice}`).click();
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      await save.click();
+      await expect(save).toBeDisabled({ timeout: 5_000 });
+      await page.getByRole("button", { name: "Close settings" }).click();
+      await expect(page.getByRole("dialog", { name: /Settings$/ })).toHaveCount(0);
+    }
+  });
+
   test("A flagged request shows the reviewer's note and «always allow in this project»; one click decides", async ({ page, chatPage, request }) => {
     const toolCall = {
       id: TOOL_CALL_ID,
