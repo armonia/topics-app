@@ -440,8 +440,10 @@ pub(crate) async fn run_command(
                 }
                 None => {
                     streams_open = false;
-                    // Every pipe is closed: nothing more can come.
-                    if exited || finish_at.is_some() {
+                    // Every pipe is closed: nothing more can come. A killed command still
+                    // has to be seen exiting: the pipes close before the process is gone.
+                    // `finish_at` caps the wait.
+                    if exited {
                         break;
                     }
                 }
