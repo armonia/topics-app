@@ -43,6 +43,7 @@ const GOLDEN_ORDER = [
   "liveTerminalsRouter",
   "checkpointsRouter",
   "goalsRouter",
+  "closeStateRouter",
   "openRouter",
   "contextPreviewRouter",
   "authRouter",

@@ -54,7 +54,6 @@ import { isMachineRow, lastConversationMessage } from './machineRow';
 import { ForkOriginDivider } from './ForkOriginDivider';
 import { BackgroundWorkLine } from './BackgroundWorkLine';
 import { CloseChatButton } from './CloseChatButton';
-import { isCloseReady } from '../../../../shared/close-ready';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
@@ -505,16 +504,6 @@ export function MessageList({
   );
   /** The chat's last word, past a background notice after it: where Retry and a plan's buttons go. */
   const lastWord = useMemo(() => lastConversationMessage(filteredMessages), [filteredMessages]);
-  // The closing report may be followed by a retrospective turn: the verdict
-  // reads the last assistant message with words, so the button sits on the final one.
-  const closeReady = useMemo(() => {
-    for (let i = filteredMessages.length - 1; i >= 0; i--) {
-      const m = filteredMessages[i];
-      if (m.role !== 'assistant' || isMachineRow(m.blocks) || m.partial || !m.content?.trim()) continue;
-      return isCloseReady(m.content);
-    }
-    return false;
-  }, [filteredMessages]);
 
   /**
    * PREPENDING WITHOUT MOVING. The rest of the history lands ABOVE the rows on
@@ -2206,9 +2195,9 @@ export function MessageList({
   const footerHeadWithClose = useMemo(() => (
     <>
       {footerHead}
-      <CloseChatButton topicId={topic.id} ready={closeReady} isMobile={isMobile} />
+      <CloseChatButton topicId={topic.id} isMobile={isMobile} />
     </>
-  ), [footerHead, topic.id, closeReady, isMobile]);
+  ), [footerHead, topic.id, isMobile]);
   const footer = useMemo(() => ({ head: footerHeadWithClose, strips: footerStrips }), [footerHeadWithClose, footerStrips]);
 
   // data-testid on the outer wrapper ensures the selector is always queryable

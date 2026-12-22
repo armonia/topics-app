@@ -30,7 +30,6 @@ import { configureHubProjectBudget } from "../usage/hub-project-budget";
 import { isThisServerPrimary } from "../lib/primary-role";
 import { createWaitingStore } from "../attention/waiting-items";
 import { collectNeedsYou, type NeedsYouCard } from "../attention/needs-you";
-import { createTaskService } from "../services/tasks";
 import { badgeCount } from "../attention/dock-badge";
 import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeSource, setClosed } from "../attention/store";
 import { createNeedsYouRouter } from "../routes/needs-you";
@@ -44,6 +43,13 @@ import { createMcpRouter } from "../routes/mcp";
 import { createSessionEnvironmentRouter } from "../routes/session-environment";
 import { createCheckpointsRouter } from "../routes/checkpoints";
 import { createGoalsRouter } from "../routes/goals";
+import { createCloseStateRouter } from "../routes/close-state";
+import { startCloseStates } from "../close-state/service";
+import { noteExternalWaitChanged } from "../attention/external-waits";
+import { getAttention } from "../attention/store";
+import { isExternalWaitKind } from "../../shared/attention";
+import { createTaskService } from "../services/tasks";
+import { DEFAULT_CLOSE_PHRASES } from "../../shared/close-phrase";
 import { createPlanRouter } from "../routes/plan";
 import { createContextPreviewRouter } from "../routes/context-preview";
 import { listOwnedScripts, commandWakeState, createProcessesRouter, stopCommandWakesOf, stopQuietCommandsOf } from "../routes/processes";
@@ -62,7 +68,7 @@ import { createLicenseRouter } from "../routes/license";
 import { createBillingRouter } from "../routes/billing";
 import { createAccountRouter } from "../routes/account";
 import { createPeopleRouter } from "../routes/people";
-import { tryGetProvider } from "../providers";
+import { getDefaultProviderName, tryGetProvider } from "../providers";
 import { sessionBackgroundState, sessionHasBackgroundWork } from "../providers/background-probes";
 import { runningScripts } from "../routes/processes-state";
 import { subagentWakeState } from "../lib/subagent-runtime";
@@ -170,6 +176,29 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const checkpointsRouter = createCheckpointsRouter(ctx);
 
   const goalsRouter = createGoalsRouter(ctx);
+
+  // Can each chat be closed, and what does it wait for (CHAT-CLOSE-02): the button, the row and the sweep below read this one verdict.
+  const closeStates = startCloseStates({
+    db: ctx.db,
+    // `off` stops the automatic archive, not the reading of what a chat says.
+    phrases: () => { const own = resolveFinishedSessionPhrases(); return own.length ? own : DEFAULT_CLOSE_PHRASES; },
+    working: (topic) => activeStreams.has(topic.sessionKey)
+      || getAttention(topicSubject(topic.id)).background.some((t) => !t.recurring && !isExternalWaitKind(t.kind)),
+    asking: (topicId) => { const a = getAttention(topicSubject(topicId)); return a.state === "needs-you" ? a.detail ?? "" : null; },
+    // The route runs `turn-end` hooks on the native runtime alone and never continues a sub-agent's chat.
+    closingHook: () => {
+      const declared = defaultLifecycleHooks().declares?.("turn-end") ?? false;
+      return (topic) => declared && topic.madeBy !== "subagent" && (topic.provider ?? getDefaultProviderName()) === "topics";
+    },
+    broadcast: (message) => ctx.broadcastToAll(message),
+    cardChanged: (taskId) => {
+      const task = createTaskService(ctx.db).get(taskId)?.task;
+      if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+    },
+    waitsChanged: noteExternalWaitChanged,
+  });
+  const closeStateRouter = createCloseStateRouter(ctx, closeStates);
+  late.closeStates = closeStates;
 
   // The same list the board index uses, so the Plan names projects the way the Kanban does.
   const planRouter = createPlanRouter(ctx, { listProjectDirs: () => listSelectableProjectDirs() });
@@ -504,12 +533,13 @@ export function bootRoutersFirst(scope: AfterTracker) {
   }
   registerResumeNudge(nudgeResumeSweep);
 
-  // A chat that ended with one of the install's "done" phrases is archived after 30 quiet minutes (empty setting = off).
+  // A chat that said it is done, with nothing pending, is archived after 30 quiet minutes (empty setting = off).
   setInterval(() => {
     try {
       sweepFinishedSessions({
         db: ctx.db,
         phrases: () => resolveFinishedSessionPhrases(),
+        verdicts: () => closeStates.verdicts(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
         isLive: (sk) => sessionIsLive({
           turnRunning: (k) => activeStreams.has(k),
@@ -523,5 +553,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
   }, 5 * 60_000).unref();
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, closeStateRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }
