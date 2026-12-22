@@ -227,10 +227,10 @@ for (const device of [
 
         await page.goto(`/topic/${chatTopic.id}`);
         await expect(page.getByTestId('chat-message-input')).toBeVisible();
-        const chatPicker = page.getByTestId('provider-model-picker').last();
+        const chatPicker = page.getByTestId('session-profile-pill').last();
         await expect(chatPicker).toBeVisible();
         await chatPicker.click();
-        const chatPopover = page.getByTestId('provider-model-popover');
+        const chatPopover = page.getByTestId('session-profile-panel');
         const codexRow = chatPopover.locator('[data-testid="model-row"][data-model="gpt-5.5"]');
         await codexRow.click();
         await expect(chatPicker).toHaveAttribute('data-model', 'gpt-5.5');

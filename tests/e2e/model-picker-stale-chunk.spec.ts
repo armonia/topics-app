@@ -88,7 +88,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
-    const chip = page.getByTestId("provider-model-picker");
+    const chip = page.getByTestId("session-profile-pill");
     await chip.waitFor({ state: "visible", timeout: 10_000 });
     return chip;
   }
@@ -111,7 +111,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     // The chip says the click failed instead of looking dead. Soft, so a red
     // run still reports what the next click does.
     await expect.soft(chip).toHaveAttribute("data-load-state", "failed");
-    await expect(page.getByTestId("provider-model-popover")).toBeHidden();
+    await expect(page.getByTestId("session-profile-panel")).toBeHidden();
 
     // Nothing else breaks: the composer still takes text.
     const composer = page.locator('[role="main"] textarea').first();
@@ -121,7 +121,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     // The chunk is reachable again: the NEXT click opens the menu with its rows.
     await page.unroute(MENU_CHUNK);
     await chip.click();
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible();
     await expect(popover.getByTestId("model-row-automatic")).toBeVisible();
     await expect(popover.locator('[data-testid="model-row"][data-provider="claude-code"]').first()).toBeVisible();
@@ -153,7 +153,7 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     // worked, and stayed up saying a part of the app did not load.
     await page.unroute(MENU_CHUNK);
     await chip.click();
-    await expect(page.getByTestId("provider-model-popover")).toBeVisible();
+    await expect(page.getByTestId("session-profile-panel")).toBeVisible();
     await expect(prompt).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __staleSignals: number }).__staleSignals)).toBe(0);
   });
@@ -243,6 +243,6 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     // records it: by now it would be there.
     await expect(page.getByTestId("bundle-stale-toast")).toHaveCount(0);
     await expect.poll(() => logged.some((line) => line.includes("failed to evaluate"))).toBe(true);
-    await expect(page.getByTestId("provider-model-popover")).toBeHidden();
+    await expect(page.getByTestId("session-profile-panel")).toBeHidden();
   });
 });

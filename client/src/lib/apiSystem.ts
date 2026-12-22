@@ -5,12 +5,12 @@ import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/di
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
 import type { MachineWorktreeLine } from '../../../shared/worktree-summary';
-import type { McpFleetStatus } from '../../../shared/session-environment';
-import type { SessionEnvironment } from '../../../shared/session-environment';
+import type { McpFleetStatus, SessionEnvironment } from '../../../shared/session-environment';
 import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
+import type { SessionDefaultSettings } from './apiSessionDefaults';
 import type { MailRuleView, MailRuleActionRow, MailRuleMailbox } from './mailRules';
 
 export interface DashboardKPIs {
@@ -211,7 +211,7 @@ export interface CliAgentPresence {
 // NON-secret defaults; `null` on any field means "not set → env/default wins".
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface AppBehaviorSettings {
+export interface AppBehaviorSettings extends SessionDefaultSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;

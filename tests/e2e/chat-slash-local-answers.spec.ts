@@ -110,14 +110,15 @@ test.describe("slash commands answered in the composer", () => {
     expect(received()).toEqual([]);
   });
 
-  test("bare /model opens the model picker, bare /effort the effort panel, /context the inspector", async ({ page, chatPage }) => {
+  test("bare /model opens the model picker, bare /effort the same profile panel, /context the inspector", async ({ page, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "CMD-06" });
     await type(chatPage, page, "/model");
-    await expect(page.getByTestId("provider-model-picker")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+    await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
     await page.keyboard.press("Escape");
 
     await type(chatPage, page, "/effort");
-    await expect(page.getByTestId("chat-session-config")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    await expect(page.getByTestId("session-profile-section-effort")).toBeVisible();
     await page.keyboard.press("Escape");
 
     await type(chatPage, page, "/context");
@@ -163,10 +164,10 @@ test.describe("slash commands answered in the composer", () => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" });
     // Forwarded, the CLI answered with its own table, in English, as if it
     // were the agent's reply.
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     for (const typed of ["/usage", "/cost"]) {
       await type(chatPage, page, typed);
-      const selector = page.getByTestId("provider-model-popover");
+      const selector = page.getByTestId("session-profile-panel");
       // Revision 2026-10-04 §5.1: a level of THIS composer's selector (on
       // Claude Code's detail where this server registers it), not a sheet.
       await expect(selector.getByTestId("ai-providers-settings"), typed).toBeVisible({ timeout: 10_000 });

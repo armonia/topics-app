@@ -59,8 +59,8 @@ test.describe("commands that open a control", () => {
     await chatPage.messageInput.click();
     await chatPage.messageInput.fill("/mod");
     await page.getByTestId("slash-menu").locator('[data-cmd="/model"]').click();
-    await expect(page.getByTestId("provider-model-picker")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
-    await expect.poll(() => page.getByTestId("provider-model-popover").evaluate((el) => el.contains(document.activeElement)), { timeout: 10_000 }).toBe(true);
+    await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+    await expect.poll(() => page.getByTestId("session-profile-panel").evaluate((el) => el.contains(document.activeElement)), { timeout: 10_000 }).toBe(true);
     expect(received()).toEqual([]);
   });
 
@@ -73,16 +73,23 @@ test.describe("commands that open a control", () => {
     await expect(panel).toHaveCount(0);
 
     await send(chatPage, page, "/fast");
-    await expect(page.getByTestId("chat-input-fast-mode")).toBeFocused({ timeout: 10_000 });
+    // Fast is a switch in the session profile panel now (card 2e4d42e3).
+    await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    await expect(page.getByTestId("session-profile-fast")).toBeFocused({ timeout: 10_000 });
     expect(received()).toEqual([]);
   });
 
-  test("/effort opens the slider with the focus on it; /context opens the inspector with the focus inside", async ({ page, chatPage }) => {
+  test("/effort opens the profile panel with the focus on the pressed tier; /context opens the inspector with the focus inside", async ({ page, chatPage }) => {
     await send(chatPage, page, "/effort");
-    await expect(page.getByTestId("chat-session-config")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("session-effort-slider")).toBeFocused({ timeout: 10_000 });
+    await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "true", { timeout: 10_000 });
+    await expect
+      .poll(() => page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return !!el?.closest('[data-testid="session-profile-section-effort"]') && el.dataset.testid?.startsWith("session-profile-effort-") === true;
+      }), { timeout: 10_000 })
+      .toBe(true);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("chat-session-config-panel")).toHaveCount(0);
+    await expect(page.getByTestId("session-profile-panel")).toHaveCount(0);
 
     await send(chatPage, page, "/context");
     const inspector = page.locator('[data-popover="context-inspector"]');
@@ -94,7 +101,7 @@ test.describe("commands that open a control", () => {
   test("/model opus sets the model without opening anything", async ({ page, request, chatPage }) => {
     await send(chatPage, page, "/model opus");
     await expect.poll(async () => ((await fetchTopic(request, topicId)) as unknown as { model?: string | null } | null)?.model ?? null, { timeout: 15_000 }).toBe("opus");
-    await expect(page.getByTestId("provider-model-picker")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("session-profile-pill")).toHaveAttribute("aria-expanded", "false");
     expect(received()).toEqual([]);
   });
 
