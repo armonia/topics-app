@@ -21,6 +21,7 @@ import type { Task } from "../services/task-shapes";
 import type { InspectionReport, SenseVerdict } from "../services/scheduled-review";
 import type { ChecksGate } from "../services/checks-gate";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const MERGED = {
   status: "merged", commit: "a5f83e0e", branch: "topics/auto", repoPath: "/repo",
@@ -484,7 +485,7 @@ describe("the scheduled review with reviewerCovers, end to end", () => {
 
 describe("the scheduled review: the real sense door, with the PR read and the model replaced", () => {
   const repo = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-sense-"));
-  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo }).stdout.toString().trim();
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, env: gitEnv() }).stdout.toString().trim();
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
