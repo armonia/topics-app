@@ -113,7 +113,9 @@ export const ACTIVITY_EVERY_MS = 500;
 
 /**
  * A `StreamHandler` that writes each event as a journal line.
- * `write` gets one complete line, newline included.
+ * `write` gets one complete line, newline included. Only tests use it now
+ * that the Rust host writes the journal.
+ * @knipignore
  */
 export function journalingHandler(
   write: (line: string) => void,
