@@ -127,10 +127,6 @@ test.describe("Project channel view", () => {
     await expect(list).toContainText("Can someone check the staging deploy?");
     await page.screenshot({ path: join(SHOTS, "channel-1440.png") });
 
-    await page.setViewportSize({ width: 375, height: 800 });
-    await expect(list).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "channel-375.png") });
-
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload();
     await openBoard(page);
@@ -138,5 +134,31 @@ test.describe("Project channel view", () => {
     await openThisBoardFold(page);
     await expect(page.getByTestId("project-channel-select")).toContainText("#team-alpha");
     await expect(page.getByTestId("project-channel-messages")).toContainText("Bob");
+  });
+
+  test("on a phone the Channel section opens inside the window and shows the messages", async ({ page }) => {
+    // Opened at 375 from the start: resizing an already open panel proves nothing.
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openChannel(page);
+    const select = page.getByTestId("project-channel-select");
+    await select.scrollIntoViewIfNeeded();
+    await expect(select).toBeVisible({ timeout: 15000 });
+    if ((await select.textContent())?.includes("Nessun canale")) {
+      await select.click();
+      await page.getByRole("option", { name: "#team-alpha" }).click();
+    }
+    const list = page.getByTestId("project-channel-messages");
+    await expect(list).toContainText("Release notes are ready for review");
+    await list.scrollIntoViewIfNeeded();
+    // toBeVisible also passes off screen: the box itself must sit in the window.
+    for (const el of [select, list]) {
+      const box = await el.boundingBox();
+      expect(box, "the element has a box").not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+    }
+    await page.screenshot({ path: join(SHOTS, "channel-375.png") });
   });
 });
