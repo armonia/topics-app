@@ -15,8 +15,16 @@ The prompt of the scheduled review SHALL ask for one line per explicit request o
 - **GIVEN** a delivery that does every request and carries a detail to tidy that no request names
 - **THEN** the prompt SHALL ask for it as a minor line and no send-back on that ground alone
 
+A send-back written by this reviewer SHALL stand on the same commit only while the pull request body is unchanged and the agent has written nothing since; otherwise the reviewer SHALL be asked again. The cap of three send-backs is unchanged.
+
+#### Scenario: the reason written in the PR, no new commit
+- **GIVEN** a commit sent back by the reviewer and delivered again
+- **WHEN** the pull request body changed
+- **THEN** the reviewer SHALL be asked again
+- **AND** with the same body and no new word of the agent the delivery SHALL be sent back without asking
+
 #### Scenario: a long list
 - **GIVEN** a verdict whose `why` lists many requests over several lines
 - **THEN** the whole list SHALL be read and recorded
 
-> Tests: `server/services/scheduled-review.test.ts`.
+> Tests: `server/services/scheduled-review.test.ts`, `server/routes/tasks.scheduled-review.test.ts`.
