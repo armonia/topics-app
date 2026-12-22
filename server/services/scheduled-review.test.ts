@@ -676,6 +676,14 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
     expect(prompt).not.toContain("non è stata letta");
   });
 
+  test("the prompt sends back only for what blocks, and lists the rest as minor", () => {
+    const prompt = buildSensePrompt(base);
+    expect(prompt).toContain("Fai reject SOLO per");
+    expect(prompt).toContain("di una persona nel thread");
+    expect(prompt).toContain('"minore: ..." e da solo non fa reject');
+    expect(prompt).toContain('manca solo una prova secondaria è "fatta"');
+  });
+
   test("an unread PR body and a piece of a diff are not held against the delivery; an answer-only call lists nothing", () => {
     expect(buildSensePrompt(base)).toContain("non è stata letta");
     expect(buildSensePrompt(base)).not.toContain("<<<PR-BODY");
