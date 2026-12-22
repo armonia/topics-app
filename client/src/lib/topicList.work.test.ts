@@ -8,6 +8,8 @@
  *
  * The map is wrapped in a Proxy that counts the times its keys are listed. The
  * per-map indexes list it once each; what must not happen is a listing per call.
+ *
+ * @covers ATTN-COST-01
  */
 import { describe, expect, test } from "bun:test";
 import { projectWorkFrom } from "../state/signals";
