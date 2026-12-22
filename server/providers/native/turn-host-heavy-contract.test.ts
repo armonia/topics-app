@@ -9,7 +9,7 @@
  * @covers KANBAN-114
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { events, RUST_HOST_CMD, startHost } from "./turn-host-harness";
+import { events, startHost } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { createHeavySlotRouter } from "../../routes/heavy-slot";
 import { createHeavySlotBroker } from "../../services/heavy-slot";
@@ -52,7 +52,7 @@ describe("turn host, the line of heavy commands", () => {
     return { broker, asked, server, url: server.url.origin };
   };
   const start = (scen: string, baseUrl: string, env: Record<string, string> = {}) => {
-    const h = startHost({ cmd: RUST_HOST_CMD, fakeApi: fake, env });
+    const h = startHost({ fakeApi: fake, env });
     h.send(`t1\t${JSON.stringify({
       v: 1, sessionKey: `topic:${scen}`, model: "claude-sonnet-5-5",
       history: [{ role: "user", content: `SCEN:${scen}` }], tools: BASH, mcpTools: [],

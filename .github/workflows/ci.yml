@@ -484,13 +484,6 @@ jobs:
       - name: Prepare the Rust turn host
         uses: ./.github/actions/prepare-turn-host
 
-      # The pool contract defaults to the Bun host: this runs it against the Rust executable too.
-      - name: Turn host contract on the Rust executable
-        if: ${{ matrix.shard == 0 }}
-        run: bun test server/providers/native/turn-host-contract.test.ts
-        env:
-          TOPICS_TURN_HOST_CMD: '["native/turn-host/target/release/turn-host","--pool"]'
-
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
         # --budget: fails past 10 minutes and names the slowest files
@@ -1542,13 +1535,6 @@ jobs:
         id: turn-host
         if: ${{ github.event_name == 'pull_request' && steps.setup.outcome == 'success' }}
         uses: ./.github/actions/prepare-turn-host
-
-      # The pool contract defaults to the Bun host: this runs it against the Rust executable too.
-      - name: Turn host contract on the Rust executable
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.turn-host.outcome == 'success' }}
-        run: bun test server/providers/native/turn-host-contract.test.ts
-        env:
-          TOPICS_TURN_HOST_CMD: '["native/turn-host/target/release/turn-host","--pool"]'
 
       - name: Unit + integration tests of the files this pull request touches
         id: pr-unit
@@ -3570,7 +3556,7 @@ jobs:
           ext=""
           case "$triple" in *windows*) ext=".exe" ;; esac
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge; do
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple$ext"
           done
 

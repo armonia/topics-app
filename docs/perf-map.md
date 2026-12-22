@@ -1065,6 +1065,34 @@ bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
 window. The 5-minute bar after the cure needs the cured release in service and
 is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
 
+## Turn host: Rust only (card 58db05d8): status 2026-12-22
+
+Every native turn runs in `native/turn-host`; the Bun host, its choice and its
+switch are gone. The sections below are the record of how it got there: where they
+name `hostChoice`, `TOPICS_NATIVE_HOST` or a turn that stays on Bun, that code no
+longer exists.
+
+**Where the binary comes from** (`server/providers/native/turn-host-binary.ts`):
+
+| server | who puts it there |
+|---|---|
+| installed app | shipped beside `topics-server` (`scripts/build-turn-host.sh`, `externalBin`) |
+| release folder | built at `bun install`; a build that fails fails the release |
+| checkout, production | `start-prod.sh` before each launch, and the server again at boot |
+| checkout, development | the server at boot |
+| cloud node | as production; installs cargo when the image has none |
+
+The server builds it at boot too because a supervisor started from an older
+`start-prod.sh` keeps its old loop in memory. A turn that arrives meanwhile waits
+for that build. With no binary, or one that does not run, the server says so in its
+error log at boot and every turn fails in its chat with the path and the cure.
+
+**Cost.** One launch of the binary at boot, closed at once. A first build on this
+Mac under load (3 to 5 per core, `-j 4`, low priority): 322 s.
+
+**Still in the server, on Bun:** the one-shot answers of `complete()`, and every
+native turn where the broker is off: Windows, or `TOPICS_AI_BRIDGE=0`.
+
 ## Turn host to Rust (card 735db2e7): status 2026-12-21
 
 Decided. First real slice done: the Rust host runs **text-only turns** for real

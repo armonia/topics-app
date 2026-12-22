@@ -122,7 +122,7 @@ pub fn client() -> Option<reqwest::Client> {
 }
 
 fn max_wait() -> Duration {
-    // The Bun host's name first, then the one this host had alone.
+    // Two names for one setting: the first is the older.
     let set = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0);
     let ms = set("TOPICS_NATIVE_HOST_MCP_WAIT_MS").or_else(|| set("TOPICS_TURN_HOST_MCP_WAIT_MS")).unwrap_or(DEFAULT_WAIT_MS);
     Duration::from_millis(ms)
@@ -164,7 +164,7 @@ pub async fn call(spec: &Value, name: &str, input: &Value, abort: watch::Receive
     post(spec, "/api/mcp/call", "MCP call", name, body, abort).await
 }
 
-/// One Topics tool through the server, with the context `spec.topics` gives `executeTopicsTool` on Bun.
+/// One Topics tool through the server, with the context `spec.topics` gives `executeTopicsTool`.
 pub async fn call_topics(spec: &Value, name: &str, input: &Value, abort: watch::Receiver<Option<String>>) -> McpOut {
     let topics = &spec["topics"];
     let mut body = json!({"name": name, "input": input, "sessionKey": topics["sessionKey"], "callId": call_id()});
