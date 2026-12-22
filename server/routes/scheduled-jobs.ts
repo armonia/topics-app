@@ -52,10 +52,10 @@ export function createScheduledJobsRouter(
         if (method === "GET") return json({ jobs: jobs.list({ projectId: url.searchParams.get("projectId") ?? undefined }), ...state() });
         if (method === "POST") {
           const input = await body(req);
-          // What runs by itself runs unseen: a job nobody verified is born off, and the person switches it on.
-          if (!(await isVerifiedPerson(req, ctx.db))) input.enabled = false;
+          // The service decides, with the owner's `agentJobs` setting, whether an unsigned job starts or waits for them.
+          const signed = await isVerifiedPerson(req, ctx.db);
           await checkModel(input);
-          return json(jobs.create(input), 201);
+          return json(jobs.create(input, { signed }), 201);
         }
         return null;
       }
@@ -70,8 +70,10 @@ export function createScheduledJobsRouter(
         if (method === "GET") return json(jobs.get(id));
         if (method === "PATCH") {
           const input = await body(req);
-          // Switching a job ON is a control on the agents: what runs by itself runs unseen.
-          if (input.enabled === true && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled job on"), 403);
+          // Switching a job ON is the person's, unless they let agents do it (`agentJobs: "auto"`). A scheduled card is
+          // in the same table but that setting does not cover it: here too it needs the signature, as on its board.
+          const reserved = () => jobs.agentJobMode() === "ask" || jobs.get(id).action.kind === "card";
+          if (input.enabled === true && reserved() && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled job on"), 403);
           await checkModel(input); return json(jobs.update(id, input));
         }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }

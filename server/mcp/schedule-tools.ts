@@ -2,11 +2,11 @@
  * SCHEDULED JOBS FOR AGENTS (rule R26 of change lavori-programmati-in-topics).
  *
  * Five tools over `/api/scheduled-jobs`: create, list, run now, pause, delete.
- * The tools never turn a job ON: a job an agent creates is born paused when it
- * has a delivery, and always with the app setting `ask` (the default); the
+ * Whether a new job starts is the owner's setting `agentJobs`: `auto` starts it
+ * at once, a delivery included; `ask` (the default) leaves it paused until the
  * person turns it on. That rule lives in the server (`jobs-service.ts`), keyed
- * on the creator name written here (`agent:<session>`), so it holds for any
- * caller that signs this way.
+ * on the person's signature and on the creator name written here
+ * (`agent:<session>`). No tool here turns an existing job on.
  *
  * In a module of its own, like the command tools: the bridge file is the
  * dispatcher and `check:bloat` counts its lines.
@@ -20,7 +20,7 @@ export const SCHEDULE_TOOLS = [
   {
     name: "create_scheduled_job",
     description:
-      "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+      "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with a `deliver` block too; when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
     inputSchema: {
       type: "object",
       properties: {
@@ -54,7 +54,7 @@ export const SCHEDULE_TOOLS = [
   },
   {
     name: "pause_scheduled_job",
-    description: "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+    description: "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
     inputSchema: { type: "object", properties: { job_id: { type: "string", description: "Job id from list_scheduled_jobs." } }, required: ["job_id"] },
     annotations: { ...WRITES, idempotentHint: true, title: "Metti in pausa un lavoro programmato" },
   },

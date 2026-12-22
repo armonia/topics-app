@@ -1201,7 +1201,7 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 ### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
 Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
-- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer.
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled card on (create, `PATCH enabled:true`, on its board or through `/api/scheduled-jobs`), and a scheduled job too while `scheduledDelivery.agentJobs` is `ask`, the default (PERSON-SIG-16); moving that setting from `ask` to `auto`; `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer.
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
 
@@ -1272,12 +1272,12 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a scheduled card created without the signature is born off, a job too with `agentJobs` at `ask`, and a PATCH that omits `enabled` never switches one on. A job asked on and born off for the missing signature SHALL wait for the owner (`awaiting_owner`) and tell them on the bell, whatever name `createdBy` declares; a job asked off waits for nobody. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
-- **GIVEN** a registered key
-- **WHEN** a job is created asking to be on, with no signature
-- **THEN** it is created off
+- **GIVEN** a registered key and `agentJobs` at `ask`
+- **WHEN** a job is created asking to be on, with no signature, by `jarvis-channels`
+- **THEN** it is created off, it waits for the owner and the bell says so
 
 #### Scenario: Unsigned scheduled card
 - **GIVEN** a registered key
@@ -1295,7 +1295,7 @@ Revoking a move grant, switching off a job or card or the delegated ok, Annulla 
 
 ### Requirement: PERSON-SIG-08 — Loosening an agent guard in the settings is the person's
 
-A `PUT /api/app-settings` that moves `claudeCodePermissionMode` or `codexApprovalMode` toward less control than what is in force (clearing an override counts through the value it falls back to) SHALL answer 403 without the person's signature and leave the value as it was. Tightening and every other setting SHALL pass without it.
+A `PUT /api/app-settings` that moves `claudeCodePermissionMode` or `codexApprovalMode` toward less control than what is in force (clearing an override counts through the value it falls back to) SHALL answer 403 without the person's signature and leave the value as it was. Tightening and every other setting SHALL pass without it, except the two with a rule of their own (PERSON-SIG-10, PERSON-SIG-16).
 
 #### Scenario: An agent loosens its own permission mode
 - **GIVEN** a registered key and `claudeCodePermissionMode` set to `plan`
