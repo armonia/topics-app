@@ -48,6 +48,9 @@ import { judgeNoCode, type ThreadLine } from "./scheduled-review-nocode";
 /** A reviewer's note or reason lists every request of the card: this is how much of it is kept. */
 export const MAX_SENSE_TEXT = 4_000;
 
+/** Last line of a send-back the sense reviewer wrote: which PR body it had read (see `earlierSendBack`). */
+export const PR_MARK = /\[pr:([0-9a-f]{12}|unread)\]/;
+
 export interface ScheduledReviewCard {
   id: string;
   projectId: string;
@@ -117,7 +120,7 @@ export type InspectionReport =
  */
 export type SenseVerdict =
   | { kind: "ok"; note: string }
-  | { kind: "reject"; why: string }
+  | { kind: "reject"; why: string; mark?: string }
   /** A technical question the agent put to a person, answered by the reviewer. */
   | { kind: "answer"; text: string }
   /** What only a person can judge (spend, public, irreversible, real people, a UI to look at); `class` is the one the reviewer names. */
@@ -136,7 +139,7 @@ export interface ScheduledReviewDeps {
   /** Is the delivered commit already contained in origin/main? `null` = could not check. */
   onMain(card: ScheduledReviewCard): Promise<boolean | null>;
   /** Why this very commit was already sent back by a pass (an agent redelivering it unchanged), or `null`. */
-  bouncedBefore(card: ScheduledReviewCard): string | null;
+  bouncedBefore(card: ScheduledReviewCard): string | null | Promise<string | null>;
   /** The sense review: one model session for this one card. */
   sense(card: ScheduledReviewCard, files: readonly string[], options?: SenseOptions): Promise<SenseVerdict>;
   /** The classes this board's reviewer covers (`reviewerCovers`); absent or empty = the pass is the plain one. */
@@ -204,7 +207,9 @@ export function scheduledReviewMessage(commit: string, report: Extract<Inspectio
 
 /** The same commit delivered again after a red: the red goes first, and the message says nothing changed. */
 export function redeliveryMessage(commit: string, earlier: string): string {
-  return `Ripasso a orario su \`${short(commit)}\`: è lo stesso commit già rimandato, senza modifiche. Il rosso resta: ${earlier} Cambia il codice, non rimettere in review lo stesso commit.`;
+  const mark = PR_MARK.exec(earlier)?.[0];
+  const todo = mark ? "Cambia il codice, o scrivi nella PR ciò che manca, prima di rimettere in review." : "Cambia il codice, non rimettere in review lo stesso commit.";
+  return `Ripasso a orario su \`${short(commit)}\`: è lo stesso commit già rimandato, senza modifiche. Il rosso resta: ${earlier.replace(PR_MARK, "").trim()} ${todo}${mark ? `\n\n${mark}` : ""}`;
 }
 
 /** What a diff too large to be cut small enough tells the agent. */
@@ -316,7 +321,7 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   const place = files.map((f) => personPlace(f, extra)).find((p) => p !== null);
   if (place) return pass("person", `the delivery touches ${place}`);
 
-  const earlier = deps.bouncedBefore(card);
+  const earlier = await deps.bouncedBefore(card);
   if (earlier) return deps.bounce(card, redeliveryMessage(commit, earlier)) ? pass("bounced", "the same commit delivered again after a red") : pass("skipped");
 
   const claims = await deps.falseMainClaims(card).catch(() => null);
@@ -351,7 +356,7 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   if (sense.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} senso non misurato: ${sense.why}`); return pass("unmeasured", sense.why); }
   if (sense.kind === "split") return deps.bounce(card, splitMessage(commit, sense.chunks)) ? pass("bounced", "the delivery is too large: sent back to be split") : pass("held", "the delivery is too large and the send-back was refused");
   if (sense.kind === "person") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} a una persona: ${sense.why}`); return pass("person", sense.class ? `${sense.class}: ${sense.why}` : sense.why); }
-  if (sense.kind === "reject") return deps.bounce(card, `Ripasso a orario su \`${short(commit)}\`: ${sense.why}`) ? pass("bounced", sense.why) : pass("skipped");
+  if (sense.kind === "reject") return deps.bounce(card, `Ripasso a orario su \`${short(commit)}\`: ${sense.why}${sense.mark ? `\n\n${sense.mark}` : ""}`) ? pass("bounced", sense.why) : pass("skipped");
   if (sense.kind === "answer") return deps.answer(card, sense.text) ? pass("answered", "a technical question answered") : pass("skipped");
   // A question the reviewer did not answer stays with the person who was asked.
   const ask = (card.humanAsk ?? "").trim();
