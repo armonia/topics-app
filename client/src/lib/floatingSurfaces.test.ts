@@ -32,7 +32,7 @@ const SRC = join(import.meta.dir, '..');
 
 /** The styles that carry the shared entrance. */
 const ENTERING =
-  /\b(?:POPOVER_SURFACE|POPOVER_PANEL|POPOVER_SHEET|MODAL_OVERLAY|MODAL_BACKDROP|MODAL_PAGE_CONTAINER)\b|(?<![\w-])(?:popover-enter|modal-backdrop-enter|bottom-sheet|drawer-enter)(?![\w-])/;
+  /\b(?:POPOVER_SURFACE|POPOVER_PANEL|POPOVER_SHEET|MODAL_OVERLAY|MODAL_BACKDROP|MODAL_VEIL|MODAL_PAGE_CONTAINER)\b|(?<![\w-])(?:popover-enter|modal-backdrop-enter|bottom-sheet|drawer-enter)(?![\w-])/;
 /** The shared primitives that own both the entrance and the exit. */
 const SHARED_PRIMITIVE =
   /<(?:Menu|DropdownPortal|ContextMenuPortal|SubmenuItem|Select|SuggestionMenu|ConfirmDialog|PresencePopover)\b/;
