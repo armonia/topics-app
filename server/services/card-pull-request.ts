@@ -22,7 +22,7 @@
  * than the field (2.89 lists no `mergeQueueEntry`) refuses the `--json` form outright.
  */
 import { githubPort, spawnCapped, type Got } from "./ci-evidence";
-import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader } from "./merge-queue-ejection";
+import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader, type EjectionRetry } from "./merge-queue-ejection";
 
 /** One queue event of the timeline, GraphQL names (`RemovedFromMergeQueueEvent` carries `reason`). */
 export interface QueueTimelineJson { __typename?: string; reason?: string | null; createdAt?: string | null }
@@ -47,6 +47,8 @@ export interface QueueEjection {
   at: string | null;
   /** GitHub's reason is failed checks: the merge group's jobs can say whose red it was. */
   failedChecks: boolean;
+  /** Removals for failed checks before this one, on the same head (since the last push). */
+  earlierFailedChecks: number;
 }
 
 export interface CardPullRequest {
@@ -70,7 +72,12 @@ const FAILED_CHECKS = /failed[\s_-]*checks?/i;
 function ejectionOf(nodes: readonly QueueTimelineJson[] | undefined): QueueEjection | null {
   const last = nodes?.at(-1);
   if (last?.__typename !== "RemovedFromMergeQueueEvent") return null;
-  return { reason: last.reason ?? "", at: last.createdAt ?? null, failedChecks: FAILED_CHECKS.test(last.reason ?? "") };
+  let earlier = 0;
+  for (const node of nodes!.slice(0, -1)) {
+    if (node.__typename === "PullRequestCommit" || node.__typename === "HeadRefForcePushedEvent") earlier = 0;
+    else if (node.__typename === "RemovedFromMergeQueueEvent" && FAILED_CHECKS.test(node.reason ?? "")) earlier++;
+  }
+  return { reason: last.reason ?? "", at: last.createdAt ?? null, failedChecks: FAILED_CHECKS.test(last.reason ?? ""), earlierFailedChecks: earlier };
 }
 
 /** Normalizes one answer. `null` = not a pull request (no `state`). */
@@ -106,7 +113,7 @@ export type CardPullRequestReader = (cwd: string, branch: string) => Promise<Got
 export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd: string) => Promise<Got<string>> }
 
 /** The way back into the queue for a removal that predates the approval: `approvedAt` is when the card was last approved. */
-export interface Rearm { approvedAt: string | null; enqueue: (pr: number, head: string) => Promise<Got<string>> }
+export interface Rearm { approvedAt: string | null; enqueue: EjectionRetry["enqueue"] }
 
 /**
  * Why the land stops before any realign, push or local gate; `null` = it goes on as before (no pull
@@ -114,7 +121,8 @@ export interface Rearm { approvedAt: string | null; enqueue: (pr: number, head: 
  * decides: a realign's push would take the PR out of the queue (card 7a60e80e), and a local gate could
  * send the card back to its agent (card 5f72fa4e, merged anyway). Ejected for failed checks with the
  * branch's tip as its head, whatever the reason, the board never realigns, pushes or re-arms (card
- * 468346c5, PR #4143); for failed checks the merge group's jobs say if the card goes back to its agent.
+ * 468346c5, PR #4143); for failed checks the merge group's jobs say if the card goes back to its agent,
+ * or, once per head, back in the queue when they name only tests the pull request never touched.
  */
 export async function mergeQueueHold(
   ask: CardPullRequestReader, repoPath: string, branch: string, localTip: string | null = null, ports: EjectionPorts = {},
@@ -147,7 +155,8 @@ export async function mergeQueueHold(
     ? await (ports.evidence ?? ghEjectionEvidence(spawnCapped))(repoPath, slug.value, pr.value.number, pr.value.ejected.at)
       .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     : slug;
-  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>");
+  const retry = rearm ? { earlierRed: pr.value.ejected.earlierFailedChecks > 0, enqueue: rearm.enqueue } : undefined;
+  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>", retry);
 }
 
 const QUERY = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName headRefOid mergeQueueEntry{state position} mergeCommit{oid} timelineItems(last:20,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}}}}}}";
