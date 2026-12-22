@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Board/CardMenu.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Same markup, moved out of Card.tsx unchanged; raw controls move with it (25 before, 15+8+2 after). Diagram in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/CardSteps.tsx",
+    "widths": {
+      "375": "proof.svg",
+      "768": "proof.svg",
+      "1440": "proof.svg",
+      "3440": "proof.svg"
+    },
+    "reference": "Same markup, moved out of Card.tsx unchanged; raw controls move with it (25 before, 15+8+2 after). Diagram in proof.svg."
+  }
+]
