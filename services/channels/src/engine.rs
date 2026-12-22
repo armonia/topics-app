@@ -1806,6 +1806,9 @@ pub struct Live {
     // una riga per strumento chiamato, nell'ordine
     pub tools: Vec<String>,
     pub waiting: Option<Waiting>,
+    // calls that got an answer (succeeded, or refused by the person asked) and calls that ended without one
+    pub answered: Vec<String>,
+    pub unanswered: Vec<String>,
     // il testo che la risposta ha scritto finora, per farlo crescere nella chat
     pub text: String,
 }
@@ -1822,6 +1825,15 @@ pub fn live_from(session_key: &str, m: &Value) -> Live {
         let detail = args["command"].as_str().or_else(|| args["description"].as_str()).or_else(|| args.as_object().and_then(|o| o.values().find_map(Value::as_str))).unwrap_or("");
         let line: String = format!("{name}: {}", detail.split_whitespace().collect::<Vec<_>>().join(" ")).chars().take(120).collect();
         out.tools.push(line);
+        if let Some(id) = tc["id"].as_str() {
+            match tc["status"].as_str() {
+                Some("success") => out.answered.push(id.into()),
+                // `outbound-gate.ts`: «the person answered "Annulla"»
+                Some("error") if tc.to_string().contains("the person answered") => out.answered.push(id.into()),
+                Some("error") => out.unanswered.push(id.into()),
+                _ => {}
+            }
+        }
         if tc["status"] == "waiting_for_input" {
             let q = &tc["userInputSchema"]["questions"][0];
             if let (Some(id), Some(question)) = (tc["id"].as_str(), q["question"].as_str()) {
