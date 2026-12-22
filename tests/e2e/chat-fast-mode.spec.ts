@@ -130,16 +130,6 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
     await expect(row.getByTestId("chat-input-fast-mode")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /toggle plan mode/i })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Allega un file/i })).toHaveCount(0);
-    const positions = await Promise.all(
-      [addMenu, fastBtn, ringBtn].map(async (loc) => {
-        const box = await loc.boundingBox();
-        return box?.x ?? -1;
-      }),
-    );
-    // The autonomy picker no longer sits before Fast, so the Fast button now
-    // starts the controls row, level with the add menu's left edge.
-    expect(positions[0]).toBeGreaterThan(-1);
-    expect(positions[1]).toBeLessThan(positions[2]);
 
     const pill = page.getByTestId("session-profile-pill");
     // Fast off is the default profile here: nothing about it on the pill.

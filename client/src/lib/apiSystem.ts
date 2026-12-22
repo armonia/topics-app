@@ -1,6 +1,6 @@
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
-import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy, ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
+import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
@@ -296,8 +296,7 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
   /** Days of silence before an unmerged branch's worktree counts as stale. `null` = 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */
-  claudeWorktreeHooks: 'off' | 'topics' | null;
-  defaultPermissionPolicy?: PermissionPolicy | null;
+  claudeWorktreeHooks: 'off' | 'topics' | null; defaultPermissionPolicy?: PermissionPolicy | null;
   worktreeQuarantineDays: number | null;
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
