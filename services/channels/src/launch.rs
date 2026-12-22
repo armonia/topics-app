@@ -35,6 +35,11 @@ pub trait Probe: Send + Sync {
     fn script_log(&self, process_id: &str) -> Result<(String, Option<String>), String> {
         self.script_output(process_id).map(|o| (o, None))
     }
+    /// `GET /api/scripts/<id>/end`: how a command ended, also once `GET /api/scripts` no longer lists it (it keeps only
+    /// the latest finished ones). An error is «not known»: an unknown id, or a Topics without the route.
+    fn script_end(&self, _process_id: &str) -> Result<Value, String> {
+        Err("fine del comando non leggibile".into())
+    }
     /// `POST /api/digest/reply`: the owner's text as a possible reply to the decision digest. Without a reading the message goes on as a normal one.
     fn digest_reply(&self, _text: &str) -> Result<Value, String> {
         Err("riepilogo non raggiungibile".into())
@@ -155,6 +160,9 @@ impl Probe for HttpProbe {
     fn script_log(&self, process_id: &str) -> Result<(String, Option<String>), String> {
         let v = self.get(&format!("/api/scripts/{process_id}/output"), false)?;
         Ok((v["output"].as_str().unwrap_or_default().to_string(), v["follows"].as_str().map(str::to_string)))
+    }
+    fn script_end(&self, process_id: &str) -> Result<Value, String> {
+        self.get(&format!("/api/scripts/{process_id}/end"), false)
     }
     fn transcript(&self, key: &str) -> Result<String, String> {
         let sessions: std::collections::HashMap<String, String> =
@@ -439,6 +447,11 @@ pub fn script_row(scripts: &Value, process_id: &str) -> Option<ScriptRow> {
     let started = instant(&s["startedAt"]).unwrap_or(0);
     Some(ScriptRow { end: script_end(s, started).flatten(), // 0 e 1 non sono mai il figlio di nessuno: un pid così non dice niente sul processo
     pid: s["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1) })
+}
+
+/// The end of a command from `GET /api/scripts/<id>/end` (the field names of a list row). `None` = not ended.
+pub fn end_of(body: &Value) -> Option<End> {
+    script_end(body, instant(&body["startedAt"]).unwrap_or(0)).flatten()
 }
 
 /// Il nome con cui un lavoro si presenta in chat quando non ne ha uno leggibile.
