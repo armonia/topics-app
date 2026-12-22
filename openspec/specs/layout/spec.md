@@ -4731,12 +4731,12 @@ navigazione ci sono SOLO glifo e nome, centrati in verticale, in non più di
 SHALL essere larghe uguali, e un solo contatore o badge non SHALL spostare il glifo
 dal centro della sua voce. Ogni numero o segno SHALL stare sulla riga del glifo,
 accanto, con la stessa altezza e forma in ogni voce; le parole stanno nel tooltip.
-Sul telefono ciò che aspetta te sta a destra e ciò che gira a sinistra. Da 768 px in
-su i numeri SHALL stare tutti a destra del glifo, vicini, prima ciò che aspetta te e
+A ogni larghezza
+i numeri SHALL stare tutti a destra del glifo, vicini, prima ciò che aspetta te e
 poi ciò che gira, e con due numeri è il gruppo a stare al centro della voce; dove due
-non ci stanno resta solo ciò che aspetta te, l'altro è nel tooltip. Col mouse il
-cerchio di chiusura SHALL stare accanto al glifo, sulla sua linea di mezzo, al posto
-dei numeri. Nessun indicatore SHALL coprire il glifo, né il cerchio di chiusura un
+non ci stanno resta solo ciò che aspetta te, l'altro è nel tooltip. Il
+cerchio di chiusura SHALL stare accanto al glifo, sulla sua linea di mezzo: col mouse
+al posto dei numeri, al tocco (sempre disegnato) dopo il numero. Nessun indicatore SHALL coprire il glifo, né il cerchio di chiusura un
 numero.
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
@@ -4750,10 +4750,11 @@ numero.
   card in alto, a sinistra e a destra, con lo stesso padding e la stessa altezza
   dell'intestazione «File» della sidebar di progetto
 - **AND** glifo e nome di Automazioni, Agenti e Board stanno alla stessa altezza
-  e i due numeri di Board stanno a destra del glifo a 768 e 1440 px, ai suoi lati a 402
+  e i due numeri di Board stanno a destra del glifo a 402, 768 e 1440 px, e il
+  cerchio di chiusura di Agenti sta accanto al suo glifo
 - **AND** a 768 e 1440 px la distanza fra intestazione, righe e fondo della card è
   sempre 4 px, le chat aperte stanno 4 px dentro la card e hanno un fondo più chiaro
-  dell'intestazione, e il cerchio di chiusura di Agenti sta accanto al suo glifo
+  dell'intestazione
 
 #### Scenario: una chat che ha aperto due card aperte e una chiusa
 
