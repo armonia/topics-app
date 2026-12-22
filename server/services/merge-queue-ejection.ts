@@ -11,7 +11,12 @@
  *   - a job that failed at a step of its own (not the runner's set-up) is the card's red: no realign,
  *     no push, no re-arm, and the card goes back to its agent with the job and its log;
  *   - a red that only the set-up steps carry (or nothing names) is the environment's: nothing points at the
- *     card: the board does not touch the branch and does not re-arm either (`requeueDequeued` does).
+ *     point at the card: the board does not touch the branch and does not re-arm either (`requeueDequeued` does).
+ *
+ * One exception to "a red of its own is never re-armed": on 22/12 one group landed in three hours, the
+ * others going red on timing tests their pull requests never touched. A red that names only such tests,
+ * on a pull request whose own CI is green, goes back in the queue ONCE; the second red is the card's.
+ * The queue drops a red group and deletes its ref, so "re-running the failed jobs" means a new group.
  */
 import type { GithubJob, Got } from "./ci-evidence";
 
@@ -29,16 +34,40 @@ function stuckStep(job: GithubJob): { name: string; how: string } | null {
 export type EjectionVerdict =
   /** A job failed at a step of the code being merged: the agent has something to fix. */
   | { kind: "own"; job: GithubJob; step: string }
+  /** Red on tests the pull request never touched, its own CI green, first time: back in the queue once. */
+  | { kind: "retry"; job: GithubJob; step: string; tests: string[] }
   /** Only the runner's set-up broke (or no job says where): nothing points at the card. */
   | { kind: "environmental"; why: string };
 
+/** What it takes to suspect a flaky test; without it every red of the code is the card's. */
+export interface FlakeFacts {
+  /** Test files the failed logs name. */
+  failedTests: readonly string[];
+  /** Files the pull request changes. */
+  touched: readonly string[];
+  greenOnPr: boolean;
+  /** This head already left the queue for failed checks before. */
+  earlierRed: boolean;
+}
+
+/** A failed test in the summary of a sharded runner or of Playwright: the mark, then the file. */
+const FAILED_TEST = /[✗✘]\s.*?((?:[\w.@-]+\/)+[\w.@-]+\.(?:test|spec)\.[cm]?[tj]sx?)/g;
+
+export const failedTestFiles = (log: string): string[] => [...new Set([...log.matchAll(FAILED_TEST)].map((m) => m[1]!))];
+
 /** The rule, pure: the merge group's jobs in, whose red it is out. */
-export function classifyEjection(jobs: readonly GithubJob[]): EjectionVerdict {
+export function classifyEjection(jobs: readonly GithubJob[], flake?: FlakeFacts): EjectionVerdict {
   const env: string[] = [];
   for (const job of jobs) {
     if (job.conclusion === "success" || job.conclusion === "skipped") continue;
     const step = stuckStep(job);
-    if (job.conclusion === "failure" && step && !isSetupStep(step.name)) return { kind: "own", job, step: step.name };
+    if (job.conclusion === "failure" && step && !isSetupStep(step.name)) {
+      const unrelated = flake && !flake.earlierRed && flake.greenOnPr && flake.failedTests.length > 0
+        && flake.failedTests.every((f) => !flake.touched.includes(f));
+      return unrelated
+        ? { kind: "retry", job, step: step.name, tests: [...flake.failedTests] }
+        : { kind: "own", job, step: step.name };
+    }
     if (step && isSetupStep(step.name)) env.push(`job ${job.name} at the step "${step.name}" (${step.how})`);
   }
   return { kind: "environmental", why: env.length ? env.join(", ") : "no job of the merge group names a step of the code" };
@@ -49,6 +78,8 @@ export interface EjectionEvidence {
   run: { id: number; html_url: string } | null;
   jobs: GithubJob[];
   log: (jobId: number) => Promise<string | null>;
+  /** The pull request's changed files and whether its own CI is green on `head`. */
+  pullRequest?: (head: string) => Promise<Got<{ touched: string[]; green: boolean }>>;
 }
 
 export type EjectionEvidenceReader = (cwd: string, repo: string, pr: number, ejectedAt: string | null) => Promise<Got<EjectionEvidence>>;
@@ -90,28 +121,73 @@ export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise
       const r = await run(["gh", "run", "view", "--job", String(jobId), "--log-failed", "-R", repo], cwd);
       return r.code === 0 ? r.out.trimEnd().split("\n").slice(-LOG_LINES).join("\n") : null;
     };
+    const pullRequest = async (head: string): Promise<Got<{ touched: string[]; green: boolean }>> => {
+      // `--jq` prints one name per line across all pages; a renamed file counts under both names.
+      const files = await run(["gh", "api", `repos/${repo}/pulls/${pr}/files?per_page=100`, "--paginate", "--jq", ".[] | .filename, (.previous_filename // empty)"], cwd);
+      if (files.code !== 0) return { ok: false, error: `the files of PR #${pr} cannot be read: ${(files.err || files.out).trim().slice(0, 200)}` };
+      type Check = { status: string; conclusion: string | null };
+      const checks = await json<{ total_count?: number; check_runs?: Check[] }>(["gh", "api", `repos/${repo}/commits/${head}/check-runs?per_page=100`], cwd);
+      if (!checks.ok) return checks;
+      const all = checks.value.check_runs ?? [];
+      // A list cut at 100 is not proof of green.
+      const green = all.length >= (checks.value.total_count ?? 0) && all.some((c) => c.conclusion === "success")
+        && all.every((c) => c.status === "completed" && c.conclusion !== "failure" && c.conclusion !== "timed_out");
+      return { ok: true, value: { touched: files.out.split("\n").filter(Boolean), green } };
+    };
     if (!mine) return { ok: true, value: { run: null, jobs: [], log } };
     const jobs = await json<{ jobs?: GithubJob[] }>(["gh", "api", `repos/${repo}/actions/runs/${mine.id}/jobs?per_page=100`], cwd);
     if (!jobs.ok) return jobs;
-    return { ok: true, value: { run: { id: mine.id, html_url: mine.html_url }, jobs: jobs.value.jobs ?? [], log } };
+    return { ok: true, value: { run: { id: mine.id, html_url: mine.html_url }, jobs: jobs.value.jobs ?? [], log, pullRequest } };
   };
 }
 
-/** What the board does with an ejected pull request whose head is still the branch's tip: never a re-arm. */
+/** How to put a suspected flake back in the queue, and whether this head already had its turn. */
+export interface EjectionRetry {
+  earlierRed: boolean;
+  /** `later`: GitHub has no answer yet, ask again on the next round. */
+  enqueue: (pr: number, head: string) => Promise<Got<string> & { later?: boolean }>;
+}
+
+/** The facts for a flake, read only when a retry is still possible; `undefined` = judge as before. */
+async function flakeFacts(evidence: EjectionEvidence, head: string): Promise<FlakeFacts | undefined> {
+  if (!evidence.pullRequest) return undefined;
+  const logs = await Promise.all(evidence.jobs.filter((j) => j.conclusion === "failure").map((j) => evidence.log(j.id).catch(() => null)));
+  const failedTests = failedTestFiles(logs.join("\n"));
+  if (!failedTests.length) return undefined;
+  const pull = await evidence.pullRequest(head).catch(() => null);
+  if (!pull?.ok) return undefined;
+  return { failedTests, touched: pull.value.touched, greenOnPr: pull.value.green, earlierRed: false };
+}
+
+/** What the board does with an ejected pull request whose head is still the branch's tip: a re-arm only for a first flake. */
 export type EjectionDecision =
   | { code: "merge-queue-ejected-red"; reason: string }
   | { code: "pull-request-waiting-ci"; reason: string; /** A sentence for the card thread when the board put the pull request back in the queue. */ note?: string };
 
-/** From a failed_checks ejection to a decision. Re-queueing is `requeueDequeued`'s, never this board's. */
+/** From a failed_checks ejection to a decision. A runner-only red is re-queued by `requeueDequeued`, not here. */
 export async function decideEjection(
-  evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string,
+  evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string, retry?: EjectionRetry,
 ): Promise<EjectionDecision> {
   const commit = head.slice(0, 10);
   if (!evidence.ok) {
     return { code: "pull-request-waiting-ci", reason: `PR #${pr} uscita dalla merge queue, ma i job del gruppo di merge non si leggono (${evidence.error.slice(0, 160)}): niente riallineamento, push né riarmo, si riprova al giro successivo` };
   }
-  const verdict = classifyEjection(evidence.value.jobs);
+  const facts = retry && !retry.earlierRed ? await flakeFacts(evidence.value, head) : undefined;
+  let verdict = classifyEjection(evidence.value.jobs, facts);
   const runUrl = evidence.value.run ? `\nrun: ${evidence.value.run.html_url}` : "";
+  if (verdict.kind === "retry") {
+    const tests = verdict.tests.join(", ");
+    const put = await retry!.enqueue(pr, head).catch((e: unknown) => ({ ok: false as const, error: String(e), later: false }));
+    if (put.ok) {
+      return {
+        code: "pull-request-waiting-ci",
+        reason: `PR #${pr} rimessa nella merge queue: il rosso è su test che la PR non tocca (${tests}), decide il nuovo gruppo di merge`,
+        note: `La PR #${pr} era uscita dalla merge queue per un rosso su test che non tocca (${tests}), con la CI della PR verde: rimessa in coda una sola volta. Al secondo rosso la card torna indietro.${runUrl}`,
+      };
+    }
+    if (put.later) return { code: "pull-request-waiting-ci", reason: `PR #${pr} da rimettere nella merge queue (${put.error.slice(0, 160)}): si riprova al giro successivo` };
+    verdict = { kind: "own", job: verdict.job, step: verdict.step };
+  }
   if (verdict.kind === "own") {
     const { job, step } = verdict;
     const log = await evidence.value.log(job.id).catch(() => null);
