@@ -3565,7 +3565,7 @@ jobs:
           ext=""
           case "$triple" in *windows*) ext=".exe" ;; esac
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge; do
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple$ext"
           done
 
