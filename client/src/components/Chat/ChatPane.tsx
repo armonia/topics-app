@@ -58,6 +58,7 @@ import { PreviewButton } from './PreviewButton';
 import { UnsentStrip } from './UnsentStrip';
 import { selectLatestTodo } from './selectLatestTodo';
 import { useVoiceRecording } from './useVoiceRecording';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { usePaneStore } from '../../state/pane/store';
 import { createPaneId } from '../../state/pane/adapters';
 import { useToast } from '../Shared/Toast';
@@ -644,11 +645,18 @@ function ChatPaneComponent({
   // callback memoized on fewer deps than those options.
   const sendMessageRef = useRef<((text: string) => Promise<unknown>) | null>(null);
 
+  // What the callbacks below read at the moment of the gesture. Closures created
+  // in one render share its context, so callbacks that change identity at
+  // different times keep each other's old renders alive, and with them old
+  // `topics` maps (~1 MB each). Reading from here keeps them stable instead.
+  const gestureRef = useRefMirror({ topic, currentMessages, sendMessage, loadHistory, tr, providerOverride, isGlobalOrchestrator });
+
   // «Fork into a new chat» and `/fork [text]`: one call for both doors
   // (CHAT-FORK-04). The branch opens as a permanent tab with the focus, through
   // the funnel every other surface uses, and the text is its first message on
   // the ordinary send path. A refusal says why and opens nothing.
   const forkHere = useCallback(async (prompt?: string) => {
+    const { topic, sendMessage, loadHistory, tr } = gestureRef.current;
     try {
       const branch = await topicsApi.fork(topic.id, { name: tr('chat.fork.name', { name: topic.name }) });
       const text = prompt?.trim();
@@ -664,7 +672,7 @@ function ChatPaneComponent({
       const key = ({ turn_in_progress: 'chat.fork.busy', fork_unsupported: 'chat.fork.unsupported', nothing_to_fork: 'chat.fork.nothing' } as Record<string, string>)[apiErrorCode(e) ?? ''];
       setCommandResult({ type: 'error', message: key ? tr(key) : errMessage(e) });
     }
-  }, [topic.id, topic.name, sendMessage, loadHistory, tr, setCommandResult]);
+  }, [gestureRef, setCommandResult]);
   const handleFork = useCallback(() => { void forkHere(); }, [forkHere]);
   // The ACP agents keep their conversation outside Topics; no pinned provider = the server decides.
   const canFork = !isGlobalOrchestrator && (!topic.provider || forkModeFor(topic.provider) !== null);
@@ -675,6 +683,7 @@ function ChatPaneComponent({
   // Export the ACTIVE thread as a Markdown download. Client-side on purpose:
   // currentMessages already IS the active branch view the user is looking at.
   const handleExportConversation = useCallback(() => {
+    const { topic, currentMessages } = gestureRef.current;
     const lines: string[] = [`# ${topic.name}`, ''];
     for (const m of currentMessages) {
       const who = m.role === 'user' ? 'You' : 'Assistant';
@@ -691,7 +700,7 @@ function ChatPaneComponent({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-  }, [currentMessages, topic.name]);
+  }, [gestureRef]);
 
   /** `toggleFastMode` is declared further down: `/fast on|off` reaches it through here. */
   const toggleFastModeRef = useRef<(() => void) | null>(null);
@@ -711,7 +720,11 @@ function ChatPaneComponent({
 
 
 
+  // Stable on purpose: React keeps the previous props of a bubble that stopped
+  // being the last one, so a new identity per message left one old render
+  // retained for every past turn.
   const handleRetry = useCallback(() => {
+    const { topic, currentMessages, sendMessage, providerOverride, isGlobalOrchestrator } = gestureRef.current;
     // A row steered into a turn was already read by it: Retry resends what opened the turn.
     const lastUserMsg = [...currentMessages].reverse().find(m => m.role === 'user' && !m.blocks?.some(b => b.kind === 'steered'));
     if (!lastUserMsg) return;
@@ -721,7 +734,7 @@ function ChatPaneComponent({
       opts.model = providerOverride.model;
     }
     sendMessage(topic.sessionKey, lastUserMsg.content, Object.keys(opts).length ? opts : undefined);
-  }, [currentMessages, sendMessage, topic.sessionKey, providerOverride, isGlobalOrchestrator]);
+  }, [gestureRef]);
 
   // The brain button has no spinner and no "saved" state, so a swallowed 500
   // drew exactly the same screen as a success: the person believed the snippet
