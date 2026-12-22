@@ -134,10 +134,6 @@ export function modelsFromBody(body: unknown): LiveModel[] | null {
   return models;
 }
 
-/** Active ids from a `/v1/models` body, or null when the shape is not the expected one. */
-export function idsFromModelsBody(body: unknown): string[] | null {
-  return modelsFromBody(body)?.map((m) => m.id) ?? null;
-}
 
 /**
  * The hand list plus every live release newer than the newest hand id of its

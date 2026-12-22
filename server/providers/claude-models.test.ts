@@ -14,12 +14,15 @@ import {
   familyOf,
   longVariantOf,
   newestOfFamily,
-  scanCliForModelIds,
+  scanCli,
   selectCurrentModels,
 } from "./claude-models";
 import { chmodSync, mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+
+/** The ids one scan parsed. */
+const scanCliForModelIds = async (file: string): Promise<string[]> => [...(await scanCli(file)).ids];
 
 /** Ids as they really occur in CLI 2.1.220, noise included. */
 const REAL_SCAN = [
