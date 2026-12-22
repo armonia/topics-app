@@ -25,6 +25,11 @@ test('app running: the link goes to the app and the app shell never loads here',
   await expect(page.getByTestId('desktop-handoff')).toBeVisible();
   expect(asked).toEqual([{ path: TAB_LINK }]);
   expect(await page.evaluate(() => (window as unknown as { closed_?: boolean }).closed_)).toBe(true);
+  // The design-system gate (D20) asks for the screen at the four widths.
+  for (const width of [375, 768, 1440, 3440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({ path: `test-results/visual-proof/desktop-handoff-${width}.jpg`, type: 'jpeg', quality: 70 });
+  }
 });
 
 test('app closed: the same page opens in the browser', async ({ page }) => {
