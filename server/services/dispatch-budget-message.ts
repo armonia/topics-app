@@ -31,7 +31,7 @@ export function machineBudgetMessage(
   share: number,
   /** Our footprint and its ceiling, as the gate compared them. Absent = only
    *  the quota clause can be told. */
-  mem?: { ourMemGB: number; usableMemGB: number },
+  mem?: { ourMemGB: number; usableMemGB: number; reservedMemGB?: number; reservedCards?: number },
 ): string {
   if (verdict.blockedBy === "memory") {
     // TWO CLAUSES, TWO SENTENCES. The axis also holds when our footprint is
@@ -51,7 +51,8 @@ export function machineBudgetMessage(
     // "Topics is at its memory ceiling" was true of a footprint nobody could
     // see and said nothing about the machine being in swap.
     const quota = verdict.freeQuotaMemGB;
-    const room = quota == null ? "" : ` (ne servono ${itNumber(verdict.costMemGB)} GB, liberi per Topics ${itNumber(quota)} GB)`;
+    const reserve = mem?.reservedCards ? `, riservati ${itNumber(mem.reservedMemGB ?? 0)} GB per ${mem.reservedCards} card al lavoro` : "";
+    const room = quota == null ? "" : ` (ne servono ${itNumber(verdict.costMemGB)} GB, liberi per Topics ${itNumber(quota)} GB${reserve})`;
     return (
       `Non c'è memoria per un altro agent: il ${asPercent(share)} di quella libera non basta${room}. ` +
       `Non ne parte un altro finché non si libera: riparte da sé, niente è andato perso.`
