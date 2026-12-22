@@ -22,6 +22,10 @@
  * long one costs materially more per chunk, that is the defect, and this
  * command says so.
  *
+ * WHAT THE RATIO IS MADE OF. The page delivers the burst to the app's own socket,
+ * so the number is the client's and not the driver's, and it does not change with
+ * the order of the two transcripts (`tests/e2e/helpers/bench-streaming-feed.ts`).
+ *
  * WHERE EACH PIECE LIVES.
  *   the probe + the drive   tests/e2e/bench-streaming.spec.ts
  *   the measurement         test-results/bench-streaming.json
@@ -164,6 +168,19 @@ export const LIMITS: Record<string, Limit> = {
 };
 
 /**
+ * Below this gap, in microseconds a chunk, a busy ratio is not a finding.
+ *
+ * On a fast machine the client is so light that the ratio divides leftovers: the
+ * same build read 25 µs against 4, a "6.31x", with nothing wrong in it. Measured
+ * in CI (run 51091580215): in the six clean runs it recorded, the long side was at
+ * most 76 µs busier than the short one, while the smallest defect the bench is asked to see
+ * (`--on2 0.25`) adds 526 µs at full speed and 2.5 ms under the quota. 100 sits
+ * between the two, near the noise. The ratio is printed either way, and the
+ * wall-clock ratio has no floor.
+ */
+export const BUSY_GAP_FLOOR_US = 100;
+
+/**
  * A client that never fell behind cannot report a ceiling.
  *
  * When the driver stops and the page is caught up within a few frames, the
@@ -294,11 +311,20 @@ export function judge(m: StreamMeasurement, notBefore?: Date): Verdict {
           `limit ${LIMITS.cost_ratio.max}x)`,
       );
     }
-    if (busyRatio !== null && busyRatio > LIMITS.busy_ratio.max) {
+    const busyLong = long.median.busy_us_per_chunk;
+    const busyShort = short.median.busy_us_per_chunk;
+    const busyOver = busyRatio !== null && busyRatio > LIMITS.busy_ratio.max;
+    const busyExcused = busyOver && busyLong - busyShort <= BUSY_GAP_FLOOR_US;
+    notes.push(
+      `${label}: main thread busy ${fmt(busyShort)} µs a chunk short, ${fmt(busyLong)} µs long, ` +
+        `${busyRatio === null ? "ratio n/a" : `${fmt(busyRatio)}x`} (limit ${LIMITS.busy_ratio.max}x)` +
+        (busyExcused ? `: over the limit, excused because the gap is within ${BUSY_GAP_FLOOR_US} µs` : ""),
+    );
+    if (busyOver && !busyExcused) {
       exceeded.push(
         `${label}: the main thread spends ${fmt(busyRatio)}x longer per chunk in the long ` +
-          `thread (${fmt(long.median.busy_us_per_chunk)} µs vs ` +
-          `${fmt(short.median.busy_us_per_chunk)} µs, limit ${LIMITS.busy_ratio.max}x)`,
+          `thread (${fmt(busyLong)} µs vs ` +
+          `${fmt(busyShort)} µs, limit ${LIMITS.busy_ratio.max}x)`,
       );
     }
 
