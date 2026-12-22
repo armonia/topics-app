@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import {
+  BUSY_GAP_FLOOR_US,
   HARNESS_BOUND_DRAIN_MS,
   LIMITS,
   judge,
@@ -148,6 +149,48 @@ describe("judge", () => {
     );
     expect(v.code).toBe(1);
     expect(v.exceeded.join(" ")).toContain("main thread");
+  });
+
+  describe("the busy ratio needs a gap worth reporting (medians of CI run 51091580215)", () => {
+    const busy = (short: number, long: number) =>
+      judge(
+        withPatch({
+          scenarios: {
+            tool_short: scenario("tool", "short", { busy_us_per_chunk: short }),
+            tool_long: scenario("tool", "long", { busy_us_per_chunk: long }),
+          },
+        }),
+      );
+
+    it("25 µs against 4 is not a regression, and its ratio is still printed", () => {
+      const v = busy(4, 25);
+      expect(v.exceeded).toEqual([]);
+      expect(v.code).toBe(0);
+      expect(v.notes.join("\n")).toContain("6.25x (limit 1.6x): over the limit, excused");
+    });
+
+    it("the injected defect stays red", () => {
+      const v = busy(117, 715);
+      expect(v.code).toBe(1);
+      expect(v.exceeded.join(" ")).toContain("main thread spends 6.11x");
+    });
+
+    it("the floor excuses a gap up to 100 µs and not one past it", () => {
+      expect(busy(10, 10 + BUSY_GAP_FLOOR_US).code).toBe(0);
+      expect(busy(10, 11 + BUSY_GAP_FLOOR_US).code).toBe(1);
+    });
+
+    it("the wall-clock ratio has no floor", () => {
+      const v = judge(
+        withPatch({
+          scenarios: {
+            tool_short: scenario("tool", "short", { cost_us_per_chunk: 4 }),
+            tool_long: scenario("tool", "long", { cost_us_per_chunk: 25 }),
+          },
+        }),
+      );
+      expect(v.code).toBe(1);
+    });
   });
 
   it("keeps a ratio just inside the limit green", () => {
