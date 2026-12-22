@@ -180,12 +180,13 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
       </div>
       {/* Open: the same rows as always, indented under the line that summed
           them up. Mounted only when open (or closing), so a closed transcript
-          does not pay for the tool bodies it is not showing. */}
-      <DisclosureBody open={open} id={bodyId} testId="task-work-body" className="ml-2.25 mt-0.5 border-l border-app-border/50 pl-3">
+          does not pay for the tool bodies it is not showing. Under a finger the
+          rows are 1px apart, or the 44px tap areas of two of them touch. */}
+      <DisclosureBody open={open} id={bodyId} testId="task-work-body" className="ml-2.25 mt-0.5 border-l border-app-border/50 pl-3 coarse:space-y-px">
         {label
           // «Session details» of a board task opens onto the steps as ONE strip
           // (a single soft band, rows flat inside), not a stack of boxed tool cards.
-          ? <div data-testid="session-steps-strip" className={`${CHAT_STRIP_NEUTRAL} mx-0 px-1 py-0.5 [&_[data-testid^=tool-call-row-]]:rounded-none [&_[data-testid^=tool-call-row-]]:border-0 [&_[data-testid^=tool-call-row-]]:bg-transparent [&_[data-testid^=tool-call-row-]]:shadow-none`}>{children}</div>
+          ? <div data-testid="session-steps-strip" className={`${CHAT_STRIP_NEUTRAL} mx-0 px-1 py-0.5 coarse:space-y-px [&_[data-testid^=tool-call-row-]]:rounded-none [&_[data-testid^=tool-call-row-]]:border-0 [&_[data-testid^=tool-call-row-]]:bg-transparent [&_[data-testid^=tool-call-row-]]:shadow-none`}>{children}</div>
           : children}
       </DisclosureBody>
     </div>
