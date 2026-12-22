@@ -46,6 +46,10 @@ const { NativeProvider } = await import("../providers/native/provider");
 const { brokerIdFor } = await import("../providers/native/detached-turn");
 const { createChatRouter } = await import("./chat");
 const { createHistoryRouter } = await import("./history");
+const { createTopicsRouter } = await import("./topics");
+const { createEditRouter } = await import("./edit");
+const { registerProvider, removeProvider } = await import("../providers");
+const { listNativeCommands } = await import("../lib/native-command-registry");
 
 const ANSWER_ONE = "The marker file says MARKER.";
 const ANSWER_TWO = "Both files checked: all good.";
@@ -66,6 +70,12 @@ beforeAll(async () => {
     "stray-two": [{ text: "Let me look.", tools: [readMarker] }, { tools: [readMarker], holdMs: 300 }, { text: ANSWER_TWO }],
     "stray-stopped": [{ text: "Let me look.", tools: [readMarker] }, { text: "Not for you.", holdMs: 300 }],
     next: [{ text: "Next answer." }],
+    // Two rounds, the second stopped while its command runs.
+    "stop-in-command": [
+      { text: "First. ", tools: [readMarker] },
+      { text: "Second. ", tools: [{ name: "bash", input: { command: "sleep 30" } }] },
+    ],
+    edited: [{ text: "Edited answer." }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
 });
@@ -128,16 +138,18 @@ async function leaveTurnClosedFromOutside(sk: string, scen: string, endReason: s
   return rowId;
 }
 
+const chatRouter = (provider: AIProvider) => createChatRouter(ctx, {
+  resolveProvider: () => provider, resolveProviderByName: () => provider,
+  detectLocalhostAutoNav: () => {}, bindTopicToProject: () => {}, resolveProjectRef: () => null, getProjectIdForTopic: () => null,
+  getWorkspaceProjects: () => [], autoBindProject: () => {}, watchSessionForSubagents: () => {}, updateUnreadCount: () => {},
+  browserNavigatedTopics: new Set<string>(), WORKSPACE_DIR: ws,
+} as never);
+
 /** The next message, through the real route, on a server that never followed the turn. */
 async function nextMessage(sk: string): Promise<void> {
   const after = new NativeProvider(cfg());
   try {
-    const chat = createChatRouter(ctx, {
-      resolveProvider: () => after as unknown as AIProvider, resolveProviderByName: () => after as unknown as AIProvider,
-      detectLocalhostAutoNav: () => {}, bindTopicToProject: () => {}, resolveProjectRef: () => null, getProjectIdForTopic: () => null,
-      getWorkspaceProjects: () => [], autoBindProject: () => {}, watchSessionForSubagents: () => {}, updateUnreadCount: () => {},
-      browserNavigatedTopics: new Set<string>(), WORKSPACE_DIR: ws,
-    } as never);
+    const chat = chatRouter(after as unknown as AIProvider);
     const url = new URL("http://topics.test/api/chat");
     const resp = (await chat(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey: sk, messages: [{ role: "user", content: "SCEN:next" }] }) }), url, url.pathname, "POST"))!;
     expect(resp.status).toBe(200);
@@ -197,5 +209,88 @@ describe("a native turn closed from outside, then tools and its final text, adop
     const rowId = await leaveTurnClosedFromOutside(sk, "stray-stopped", "stopped");
     await nextMessage(sk);
     expect(ctx.getMessageById(rowId)?.content ?? "").toBe("");
+  }, 60_000);
+});
+
+const post = (path: string, body: unknown): [Request, URL, string, string] => {
+  const url = new URL(`http://topics.test${path}`);
+  return [new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), url, url.pathname, "POST"];
+};
+
+describe("the routes of a chat, on the real turn host", () => {
+  test("a Stop while the second round's command runs: what was said is on the row once", async () => {
+    const sk = topic("stop-in-command");
+    // The Stop route finds the provider in the registry.
+    const provider = registerProvider(cfg());
+    try {
+      ctx.db.run("UPDATE topics SET provider = ? WHERE session_key = ?", [provider.name, sk]);
+      const chat = chatRouter(provider);
+      const resp = (await chat(...post("/api/chat", { sessionKey: sk, messages: [{ role: "user", content: "SCEN:stop-in-command" }] })))!;
+      expect(resp.status).toBe(200);
+      const drained = new Response(resp.body).text().catch(() => "");
+      const running = () => ctx.activeStreams.get(sk)?.content === "First. Second. " && fake.requests.filter((r) => r.scen === "stop-in-command").length === 2;
+      await until(running);
+      await until(() => listNativeCommands().some((c) => c.sessionKey === sk && c.command.includes("sleep 30")));
+      const rowId = ctx.activeStreams.get(sk)!.messageId!;
+      const stop = (await createTopicsRouter(ctx)(...post("/api/chat/abort", { sessionKey: sk })))!;
+      expect(await stop.json()).toMatchObject({ ok: true });
+      await drained;
+      // The host's own end (the command's result, then `aborted`) comes after the Stop closed the row.
+      await until(async () => !(await brokerSession(sk))?.alive);
+      await new Promise((r) => setTimeout(r, 300));
+      const row = ctx.getMessageById(rowId)!;
+      expect(row.content).toBe("First. Second. ");
+      expect(textsOf(row.blocks)).toEqual(["First. ", "Second. "]);
+    } finally {
+      removeProvider(provider.name);
+      __resetAiBridgeClientForTests();
+    }
+  }, 60_000);
+
+  test("an edited message is answered by the turn host, with no tools and no cache written for a next turn", async () => {
+    const sk = topic("edited");
+    ctx.appendLocalMessage(sk, "user", "before the edit");
+    ctx.appendLocalMessage(sk, "assistant", "old answer");
+    const provider = new NativeProvider(cfg());
+    const said: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => { said.push(a.map(String).join(" ")); };
+    try {
+      const first = ctx.loadLocalMessages(sk).find((m) => m.role === "user")!;
+      const edit = createEditRouter(ctx, { resolveProvider: () => provider as unknown as AIProvider, updateUnreadCount: () => {} });
+      const resp = (await edit(...post(`/api/messages/${first.id}/edit`, { content: "SCEN:edited" })))!;
+      expect(resp.status).toBe(200);
+      expect(await resp.text()).toContain("Edited answer.");
+    } finally {
+      console.log = log;
+      provider.stop();
+      __resetAiBridgeClientForTests();
+    }
+    expect((await history(sk)).at(-1)?.content).toBe("Edited answer.");
+    // Where it ran: the broker started a turn host for it.
+    expect(said.some((l) => l.includes("native:chat-reply:") && l.includes("turn host"))).toBe(true);
+    const { body } = fake.requests.find((r) => r.scen === "edited")!;
+    expect(body.tools).toBeUndefined();
+    expect((body.system as Array<{ cache_control?: unknown }>).at(-1)?.cache_control).toEqual({ type: "ephemeral", ttl: "5m" });
+    expect(JSON.stringify(body.messages)).not.toContain("cache_control");
+  }, 60_000);
+
+  test("an edited message whose turn host does not start fails with the reason, not with an empty answer", async () => {
+    const sk = topic("edited-no-host");
+    ctx.appendLocalMessage(sk, "user", "before the edit");
+    const provider = new NativeProvider(cfg());
+    const bin = process.env.TOPICS_NATIVE_HOST_BIN;
+    process.env.TOPICS_NATIVE_HOST_BIN = join(ws, "no-such-turn-host");
+    try {
+      const first = ctx.loadLocalMessages(sk).find((m) => m.role === "user")!;
+      const edit = createEditRouter(ctx, { resolveProvider: () => provider as unknown as AIProvider, updateUnreadCount: () => {} });
+      const resp = (await edit(...post(`/api/messages/${first.id}/edit`, { content: "SCEN:edited" })))!;
+      expect(resp.status).toBe(502);
+      expect(await resp.text()).toContain("no-such-turn-host");
+    } finally {
+      if (bin === undefined) delete process.env.TOPICS_NATIVE_HOST_BIN; else process.env.TOPICS_NATIVE_HOST_BIN = bin;
+      provider.stop();
+      __resetAiBridgeClientForTests();
+    }
   }, 60_000);
 });

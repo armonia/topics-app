@@ -26,6 +26,8 @@ export interface TurnSpec {
   compactAtTokens?: number | null;
   /** The session's delegation counter; absent = this chat gets no nudge (`lib/delegation-policy.ts`). */
   delegation?: DelegationState;
+  /** `oneShot`: sent once, never continued, so no cache is written on its last message. Absent = a conversation. */
+  cacheMode?: "oneShot";
   /** Every tool but the MCP fleet's, as the server composed them. */
   tools: ToolSpec[];
   /** The MCP fleet's tools at spawn; refreshed by every MCP call's answer. */
