@@ -51,13 +51,18 @@ function asRecord(input: unknown): Record<string, unknown> {
   return input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
 }
 
+/** The exact text the model reads: the length cap is measured on this string, not on another rendering. */
+function requestPayload(req: ReviewRequest): string {
+  return JSON.stringify({ tool: req.toolName, input: req.input }, null, 1);
+}
+
 /** The fixed layer: a verdict, or null when the model gets to look. */
 export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
   const tool = req.toolName;
   if (READ_ONLY_CLI_TOOLS.has(tool)) return { verdict: "allow", reason: "read-only tool", source: "fixed" };
   if (tool.startsWith("mcp__topics__")) return { verdict: "allow", reason: "Topics' own tool", source: "fixed" };
   // A request too long to read whole cannot be judged on a truncated copy: the person sees it.
-  if (JSON.stringify({ tool, input: req.input }).length > MAX_REVIEWED_CHARS) {
+  if (requestPayload(req).length > MAX_REVIEWED_CHARS) {
     return { verdict: "flag", reason: "request too long to review", source: "fixed" };
   }
   const input = asRecord(req.input);
@@ -71,7 +76,7 @@ export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
 
 export function buildReviewPrompt(req: ReviewRequest): string {
   const rules = (req.projectRules ?? "").trim();
-  const payload = JSON.stringify({ tool: req.toolName, input: req.input }, null, 1).slice(0, MAX_REVIEWED_CHARS);
+  const payload = requestPayload(req).slice(0, MAX_REVIEWED_CHARS);
   return [
     "You review one permission request from a coding agent that works inside a project folder, on behalf of the person who owns the project.",
     "Answer with ONE word on the first line: ALLOW, DENY or FLAG, then a short reason (max 140 characters) on the second line.",
@@ -97,6 +102,12 @@ export function parseVerdict(answer: string): { verdict: ReviewVerdict; reason: 
   return { verdict: m[1]!.toLowerCase() as ReviewVerdict, reason: reason || "reviewed" };
 }
 
+/** The CLI reports a failed run as a normal answer (`error` set, or an "Error:" notice as content): that is no verdict. */
+function answerOrThrow(out: { content?: string | null; error?: string }): string {
+  if (out.error || /^\s*Error:/.test(out.content ?? "")) throw new Error(out.error ?? "model failed");
+  return out.content ?? "";
+}
+
 export function makeReviewerAsk(getProvider: typeof tryGetProvider = tryGetProvider): (prompt: string) => Promise<string> {
   return async (prompt) => {
     const provider = getProvider();
@@ -106,12 +117,10 @@ export function makeReviewerAsk(getProvider: typeof tryGetProvider = tryGetProvi
     const messages = [{ role: "user" as const, content: prompt }];
     if (cheap) {
       try {
-        const first = await provider.complete(messages, { ...options, model: cheap });
-        return first.content ?? "";
+        return answerOrThrow(await provider.complete(messages, { ...options, model: cheap }));
       } catch { /* cheap model down: the provider's default model gets one try before the request is flagged */ }
     }
-    const out = await provider.complete(messages, options);
-    return out.content ?? "";
+    return answerOrThrow(await provider.complete(messages, options));
   };
 }
 
