@@ -5,3 +5,4 @@
 visual-desktop/chat.png
 visual-desktop/home.png
 visual-phone/chat.png
+visual-phone/settings-tools.png

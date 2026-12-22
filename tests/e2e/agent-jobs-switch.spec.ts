@@ -3,7 +3,7 @@
  * their own» switch in the tools settings page, and what it changes for a job
  * created by an agent.
  *
- * Proved, with a before and an after shot at a phone and a desktop width:
+ * Proved, with a before and an after shot at the four widths of the visual proof:
  *   1. off by default: a job an agent creates is paused;
  *   2. turned on, it writes only its own key and stays on after a reload, and
  *      the next job of an agent is born on;
@@ -20,7 +20,7 @@ import { E2E_BASE } from "./helpers/test-server";
 const test = base;
 hermetic(test);
 
-const WIDTHS = [{ name: "390", width: 390, height: 844 }, { name: "1440", width: 1440, height: 900 }];
+const WIDTHS = [{ name: "375", width: 375, height: 812 }, { name: "768", width: 768, height: 1024 }, { name: "1440", width: 1440, height: 900 }, { name: "3440", width: 3440, height: 1440 }];
 const REST = { owner: { channel: "", chat: "e2e-room", thread: "" }, quietHours: { from: "22:00", to: "08:00", tz: "UTC" } };
 
 const setDelivery = (request: APIRequestContext, scheduledDelivery: string | null) => request.put(`${E2E_BASE}/api/app-settings`, { data: { scheduledDelivery } });
