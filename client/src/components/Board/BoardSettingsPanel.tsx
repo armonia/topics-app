@@ -22,6 +22,7 @@ import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type Boar
 import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
+import { ProjectChannelView } from './ProjectChannelView';
 import { useProjectFamily } from '../../hooks/useProjectFamily';
 import { CiPhaseControl } from './CiPhaseControl';
 import { EFFORTS, FANOUT_CHOICES } from './constants';
@@ -283,6 +284,13 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
       {family.loaded && (family.parent || family.hasChildren || family.choices.suggested.length + family.choices.others.length > 0) && (
         <SettingsSection label={tr('family.section')}>
           <ProjectFamilySettings family={family} />
+        </SettingsSection>
+      )}
+
+      {/* The chat channel of the project: picker + read-only latest messages. */}
+      {family.own && (
+        <SettingsSection label={tr('projectChannel.section')}>
+          <ProjectChannelView project={family.own} onChanged={family.replaceRow} />
         </SettingsSection>
       )}
 
