@@ -56,6 +56,7 @@ import {
 } from "./services/global-orchestrator-session";
 import { createAppStatements, type DbRow } from "./app-context/app-statements";
 import { createMessageThreadReads } from "./app-context/message-thread-reads";
+import { listOpenQuestions } from "./services/open-questions";
 import { createMessageThreadWrites } from "./app-context/message-thread-writes";
 import { createMessageBranches } from "./app-context/message-branches";
 import { createStreamRegistry } from "./app-context/stream-registry";
@@ -1084,7 +1085,10 @@ export function createAppContext(baseDir: string): AppContext {
 
   const {
     saveLocalMessages, appendLocalMessage, appendImportedMessages, createPartialMessage, reuseOrCreatePartialForReattach, reuseHeadstoneOrCreate, updateLastMessage, appendToLastMessage, finalizeLastMessage, addToolCallToLastMessage, updateToolCallResult, updateToolCallFields,
-  } = createMessageThreadWrites({ db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread });
+  } = createMessageThreadWrites({
+    db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread,
+    onQuestionsAnswered: (topicId) => broadcastToAll({ type: "open-questions:updated", topicId, questions: listOpenQuestions(db, topicId) }),
+  });
 
 
 
