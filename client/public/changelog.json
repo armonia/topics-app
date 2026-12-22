@@ -1,5 +1,157 @@
 [
   {
+    "version": "2.5.155",
+    "date": "2026-12-22",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/prompt-buffalo (card 162b9a37) (#5045)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Override parse5 to 8.1.1 in client and landing (GHSA-wp8c-jm64-5g84) (#5059)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/royal-stitch (card 89609fdb) (#5042)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/vigilant-primrose (card 3ac85938) (#5030)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/fiery-millet (card fa009e72) (#5023)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/seething-cipher (card ba455dbe) (#5053)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Palette filter back in the ink budget's excluded list, judged on its own ceiling (#5069)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Chat nativa: un messaggio di soli caratteri di controllo non blocca più la chat (#5068)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "click-to-ink on a self-hosted node annotates instead of failing the merge group (#5075)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una cartella ignorata identica a quella del checkout principale non tiene il worktree (#5076)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mammoth-horn (card 8f43b445) (#5046)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Release mirror drops stale chunks the release no longer has and copies the generations ledger (#5078)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Topics follows new Claude releases: Opus/Sonnet 5.6, live model catalog, same-tier fallbacks (#5067)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Composer stops queueing a React update per socket frame (renderer memory) (#5081)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/global-cascade (card 8aec66f2) (#5031)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/earthy-hummingbird (card 6570019c) (#5074)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/primrose-earring (card f69a0e01) (#5022)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ashen-tremor (card 1c7fd76b) (#5070)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Stop memoized callbacks from retaining old topics maps (renderer memory) (#5088)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Unblock the gates: bloat exceptions expiring on 22/12 and the eager bundle ceiling (#5090)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the project row cases hold their data and their place (#5074, #5083 groups) (#5093)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Count the comment rows per loop turn in the sweep-lag test, not milliseconds (#5094)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/valiant-muse (card 2e4d42e3) (#4990)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/orange-flicker (card 81afdcea) (#5051)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "walk the topic map once per map, not on every rebuild (#5098)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.153",
     "date": "2026-12-21",
     "sections": {
@@ -735,6 +887,23 @@
         },
         {
           "it": "il cancello review_needs_commit accetta un ramo già in main (card 24128ecd) (#4941)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/malt-hailstone (card 553cbd7d) (#5054)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Quarantena del test della firma di public/ che cade su Windows (#5064)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/helpful-lyre (card 6d5d2aed) (#5034)",
           "en": "",
           "scope": null,
           "breaking": false
