@@ -3,9 +3,10 @@
  *
  * @covers PROCESS-15
  */
-import { describe, expect, test, afterEach, beforeAll } from "bun:test";
+import { describe, expect, spyOn, test, afterEach, beforeAll } from "bun:test";
 import { join } from "path";
-import { setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
+import { cleanupTestDataDir, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
+import * as atomicWrite from "../lib/atomic-write";
 import { existsSync, readFileSync, rmSync } from "fs";
 import { flushState, persistPath, saveState, SAVE_STATE_COALESCE_MS } from "./processes-persist";
 
@@ -32,5 +33,24 @@ describe("saveState coalescing", () => {
     saveState();
     await new Promise((r) => setTimeout(r, SAVE_STATE_COALESCE_MS + 150));
     expect(existsSync(persistPath())).toBe(true);
+  });
+});
+
+describe("a save still pending when a test file hands DATA_DIR back", () => {
+  test("is written by the cleanup, into the folder of the file that asked for it", async () => {
+    const dir = testTmpDir("processes-persist-cleanup");
+    setupTestDataDir(dir);
+    flushState();
+    const writes = spyOn(atomicWrite, "writeFileAtomic");
+    try {
+      saveState();
+      await cleanupTestDataDir(dir);
+      expect(writes.mock.calls.map(([path]) => String(path))).toEqual([join(dir, ".state", "scripts.json")]);
+      // Past the window: no timer is left to write after DATA_DIR moved.
+      await Bun.sleep(SAVE_STATE_COALESCE_MS * 2);
+      expect(writes).toHaveBeenCalledTimes(1);
+    } finally {
+      writes.mockRestore();
+    }
   });
 });
