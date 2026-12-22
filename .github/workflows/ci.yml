@@ -2044,8 +2044,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           TOPICS_BUDGET_PROFILE: ci
-          # Streaming ratios measured on this runner (run 50702959147): cost 2.79x and 2.58x, busy 1.73x; limit = measure x1.4.
-          TOPICS_STREAM_COST_RATIO_MAX: "4"
+          # Busy ratio measured on this runner (run 50702959147): 1.73x; limit = measure x1.4. The cost ratio keeps its 1.5.
           TOPICS_STREAM_BUSY_RATIO_MAX: "2.5"
         run: |
           rc=0
@@ -2067,9 +2066,11 @@ jobs:
           TOPICS_BUDGET_PROFILE: limited
           # One pinned core runs server, browser and test together: waits get 4x.
           TOPICS_TEST_TIME_SLACK: "4"
-          # Under the quota (run 50702959147): cost 2.53x and 1.73x, busy 2.13x; limit = measure x1.4.
-          TOPICS_STREAM_COST_RATIO_MAX: "3.6"
+          # Under the quota (run 50702959147): busy 2.13x; limit = measure x1.4.
           TOPICS_STREAM_BUSY_RATIO_MAX: "3"
+          # Cost ratio under the quota only: a clean build read 1.49x (run 51091580215), 1.20x (51100330982)
+          # and 1.41x (51106183877), too close to 1.5; the injected defect read 3.56x and 4.91x.
+          TOPICS_STREAM_COST_RATIO_MAX: "2"
         run: |
           rc=0
           scripts/in-quota.sh bun run check:scroll-fluidity || rc=1

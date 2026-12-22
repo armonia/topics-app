@@ -170,6 +170,11 @@ export function installProbe(): void {
      * loop comes back N times a millisecond when the thread is free, and fewer
      * when it is not. Without this measurement there is no N, and "occupancy"
      * would be a number divided by a guess.
+     *
+     * The rate is the BEST 50 ms of the window, not its average. Anything else
+     * the page does meanwhile (it has just opened a chat) lowers the average,
+     * and a rate read too low turns real work into zero busy time: a burst of
+     * 160 ms read 0 ms busy, and the busy ratio had nothing under it.
      */
     calibrate(windowMs: number): Promise<Calibration> {
       return new Promise<Calibration>((resolve) => {
@@ -178,10 +183,19 @@ export function installProbe(): void {
         const t0 = performance.now();
         const deadline = t0 + windowMs;
         let last = t0;
+        let sliceStart = t0;
+        let slicePings = 0;
+        let bestRate = 0;
         ch.port1.onmessage = () => {
           const now = performance.now();
           delays.push(now - last);
           last = now;
+          slicePings++;
+          if (now - sliceStart >= 50) {
+            bestRate = Math.max(bestRate, slicePings / (now - sliceStart));
+            sliceStart = now;
+            slicePings = 0;
+          }
           if (now >= deadline) {
             ch.port1.close();
             ch.port2.close();
@@ -189,7 +203,7 @@ export function installProbe(): void {
             const elapsed = now - t0;
             resolve({
               pings: sorted.length,
-              idleRatePerMs: elapsed > 0 ? sorted.length / elapsed : 0,
+              idleRatePerMs: bestRate || (elapsed > 0 ? sorted.length / elapsed : 0),
               medianDelayMs: sorted[Math.floor(sorted.length / 2)] ?? 0,
               p95DelayMs: sorted[Math.floor(sorted.length * 0.95)] ?? 0,
             });
