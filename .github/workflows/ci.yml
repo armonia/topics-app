@@ -481,6 +481,16 @@ jobs:
       # ON A PULL REQUEST ONLY THE TESTS THE DIFF REACHES (scripts/test-touched.ts: the
       # changed tests and every test importing what changed; config, lockfile and test
       # setup select the whole suite). The push to main and the nightly run all of it.
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
+
+      # The pool contract defaults to the Bun host: this runs it against the Rust executable too.
+      - name: Turn host contract on the Rust executable
+        if: ${{ matrix.shard == 0 }}
+        run: bun test server/providers/native/turn-host-contract.test.ts
+        env:
+          TOPICS_TURN_HOST_CMD: '["native/turn-host/target/release/turn-host","--pool"]'
+
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
         # --budget: fails past 10 minutes and names the slowest files
@@ -687,7 +697,11 @@ jobs:
         os: ${{ fromJSON(github.event_name != 'push' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+    # The macOS leg runs on GitHub's Intel pool, free on a public repository: on 22/12 the arm64 pool
+    # (macos-latest, macos-15) left legs without a runner until GitHub cancelled them at 15 min, with
+    # none of our Macs running; probed at the same minute, Intel started in 4-7 s. Same macOS version.
+    # The matrix value stays `macos-latest`, so the check keeps its name.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || (matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os) }}
     steps:
       - uses: actions/checkout@v5
         timeout-minutes: 5
@@ -1524,9 +1538,21 @@ jobs:
           done
           exit 1
 
+      - name: Prepare the Rust turn host
+        id: turn-host
+        if: ${{ github.event_name == 'pull_request' && steps.setup.outcome == 'success' }}
+        uses: ./.github/actions/prepare-turn-host
+
+      # The pool contract defaults to the Bun host: this runs it against the Rust executable too.
+      - name: Turn host contract on the Rust executable
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.turn-host.outcome == 'success' }}
+        run: bun test server/providers/native/turn-host-contract.test.ts
+        env:
+          TOPICS_TURN_HOST_CMD: '["native/turn-host/target/release/turn-host","--pool"]'
+
       - name: Unit + integration tests of the files this pull request touches
         id: pr-unit
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && steps.turn-host.outcome == 'success' }}
         run: |
           git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main 2>/dev/null \
             || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
@@ -2031,8 +2057,8 @@ jobs:
 
       # THE SAME BENCHES IN A FIXED QUOTA: one core and 2 GB shared by the browser and the test server, which is
       # what a small user machine gives the app. A stall that stays under the budget at full speed (the work fits
-      # in the idle cores) goes over it here. The budgets of this profile live in `scripts/budgets/limited/` (provisional
-      # until a run under the quota records them) and the CPU-at-rest ceiling loosens with TOPICS_BUDGET_PROFILE.
+      # in the idle cores) goes over it here. The budgets of this profile live in `scripts/budgets/limited/`, measured
+      # on the runner under the quota; the CPU-at-rest ceiling loosens with TOPICS_BUDGET_PROFILE.
       # The log of each command says which branch of in-quota.sh ran (systemd, sudo, taskset).
       # With taskset only the CPU is squeezed; the 2 GB ceiling is NOT enforced.
       - name: Frame and idle budgets (limited resources, 1 CPU and 2 GB)
@@ -2748,6 +2774,10 @@ jobs:
           fi
           cat "$build_log"
 
+      - name: Prepare the Rust turn host
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
+        uses: ./.github/actions/prepare-turn-host
+
       # global-setup.ts and server/browser-service.ts auto-discover a cached
       # Chromium only under macOS's `~/Library/Caches/ms-playwright` layout,
       # so that lookup finds nothing on a Linux runner. Resolve the binary
@@ -3138,6 +3168,9 @@ jobs:
           test -x "$bin"
           echo "path=$bin" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
+
       # The pull request's diff against its base, as the PR `e2e (0)` did until 18/12/2026.
       # Exit 2 (no merge base) or 1 (a red spec) is a warning here, never the verdict.
       - name: E2E dei file toccati (pull request, per gli scatti)
@@ -3405,7 +3438,8 @@ jobs:
         os: ${{ fromJSON(needs.changes.outputs.tauri_systems || '["macos-latest","windows-latest","ubuntu-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macOS and
     # Windows stay on GitHub (card e2e2c6c9: out of scope).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+    # macOS on the Intel pool, for the reason written at process-groups.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || (matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os) }}
     steps:
       - uses: actions/checkout@v5
 
