@@ -94,7 +94,8 @@ export function splitDiff(diff: string, max: number = MAX_DIFF_CHARS): string[] 
 function requestLines(input: SenseInput): string[] {
   if (input.options?.mustAnswer) return [];
   const out = [
-    'Niente giudizio d\'insieme: elenca ogni richiesta esplicita della card. In "note" (ok) o in "why" (reject, person) metti UNA riga per richiesta, separate da \\n: "fatta|non fatta|scartata: <richiesta> (prova: file, test o frase del thread)". Un\'alternativa ammessa dalla card ("oppure") conta come "fatta". Con una richiesta "non fatta" il verdetto è reject. Nel reject la prima riga di "why" dice cosa correggere, poi segue l\'elenco.',
+    'Niente giudizio d\'insieme: elenca ogni richiesta esplicita della card. In "note" (ok) o in "why" (reject, person) metti UNA riga per richiesta, separate da \\n: "fatta|non fatta|scartata: <richiesta> (prova: file, test o frase del thread)". Un\'alternativa ammessa dalla card ("oppure") conta come "fatta". Una richiesta fatta a cui manca solo una prova secondaria è "fatta", con una nota minore.',
+    'Fai reject SOLO per: una richiesta esplicita della card, o di una persona nel thread, "non fatta"; un motivo chiesto e assente; un\'attesa senza prova dell\'uscita; codice difettoso secondo le regole sopra, o che contraddice una decisione scritta nel thread. Tutto il resto (rifiniture, pulizia del ramo, file o prove in più) va in fondo all\'elenco come "minore: ..." e da solo non fa reject. Nel reject la prima riga di "why" dice cosa correggere, poi segue l\'elenco.',
     'Se la card chiede di motivare una scelta ("decidere e scriverlo") e il motivo non è né nella consegna, né nella PR (PR-BODY), né nel thread, fai reject.',
     'Se il diff introduce uno stato di attesa o di blocco visibile alla persona, chiediti quale test prova l\'USCITA da quello stato (l\'attesa finisce, il blocco si scioglie) e nominalo nell\'elenco; se manca, fai reject.',
   ];
