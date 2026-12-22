@@ -46,15 +46,15 @@ The system SHALL send the answer to an open question as a message that cites the
 - **WHEN** the person sends two messages from the composer
 - **THEN** the question is still open; answering it from the strip closes it and the message cites it
 
-### Requirement: OPENQ-04 — Many open questions fold into one row
+### Requirement: OPENQ-04 — Many open questions are one deck of cards
 
-The system SHALL show one or two open questions as strips and, from three, a single closed row «N open questions» no taller than one row, which opens a scrolling list of the questions, each answerable.
+The system SHALL show open questions as a deck above the composer: only the front card is drawn whole, the others show their edge behind it, and a counter «N of M» with previous and next controls moves through them. The deck SHALL never take more than one card of height, on a phone included.
 
-#### Scenario: Ten questions stay one row
+#### Scenario: Ten questions stay one card
 
 - **GIVEN** ten open questions
 - **WHEN** the chat is shown at 390 and at 1440 pixels
-- **THEN** the closed strip is at most 48 pixels tall and a tap opens the list
+- **THEN** one card is whole, the counter reads «1 of 10» and the deck is under half the screen tall
 
 ### Requirement: OPENQ-05 — Open questions wait for the person in the bell
 

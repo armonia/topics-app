@@ -39,7 +39,7 @@ export function freshDb(): Database {
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_mcp TEXT,
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER, review_checks TEXT,
-    dispatch_fanout INTEGER,
+    dispatch_fanout INTEGER, kickoff_rules TEXT,
     -- migration 053: mancava qui, e senza di lei ogni lettura del tetto VERO
     -- (riga '*', readGlobalCap) esplode invece di misurare.
     max_agents_auto INTEGER

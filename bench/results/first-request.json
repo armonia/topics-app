@@ -1,0 +1,72 @@
+{
+  "schema": "topics.bench.first-request/1",
+  "measured_at": "2026-12-21T18:52:06.688Z",
+  "machine": "Apple M2 Max, 12 cores, 32 GB, darwin arm64",
+  "method": "measured",
+  "method_note": "every number counted by POST /v1/messages/count_tokens (totals by difference, each context block on its own)",
+  "project": "topics-app",
+  "native": {
+    "total": 42700,
+    "tools": 15904,
+    "system": 481,
+    "context": 26315,
+    "tools_loaded": 31,
+    "tools_deferred": 47,
+    "perBlock": [
+      {
+        "id": "user:CLAUDE.md",
+        "tokens": 9776
+      },
+      {
+        "id": "user:MEMORY.md",
+        "tokens": 9188
+      },
+      {
+        "id": "template:CLAUDE.md",
+        "tokens": 3272
+      },
+      {
+        "id": "synthetic:skills",
+        "tokens": 2547
+      },
+      {
+        "id": "synthetic:project-markers",
+        "tokens": 440
+      },
+      {
+        "id": "synthetic:topic-switch-directory",
+        "tokens": 355
+      },
+      {
+        "id": "synthetic:browser-instruction",
+        "tokens": 250
+      },
+      {
+        "id": "template:project-awareness",
+        "tokens": 224
+      },
+      {
+        "id": "synthetic:output-language",
+        "tokens": 66
+      },
+      {
+        "id": "synthetic:goal-hint",
+        "tokens": 65
+      }
+    ]
+  },
+  "native_clean": {
+    "total": 20768,
+    "tools": 15622,
+    "system": 481,
+    "context": 4665
+  },
+  "references": {
+    "claude_code_empty_folder": 44800,
+    "jcode_user_config": 34600,
+    "jcode_clean": 12800,
+    "codex_median_38_sessions": 34100,
+    "topics_native_before": 60600,
+    "source": "median first request, recorded 2026-12-21 from session logs with the internal report's method"
+  }
+}

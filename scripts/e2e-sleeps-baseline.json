@@ -9,7 +9,7 @@
     "E' l'esperimento (si asserisce che per N ms non e' successo niente, o la cadenza e' lo strumento).",
     "Il debito e' total_undeclared, ed e' quello che deve arrivare a zero."
   ],
-  "updated": "2026-11-12",
+  "updated": "2026-12-21",
   "files": {
     "tests/e2e/ask-user-question.spec.ts": 3,
     "tests/e2e/board-archive-restore.spec.ts": 1,
@@ -60,7 +60,7 @@
     "tests/e2e/layout-edge-cases.spec.ts": 1,
     "tests/e2e/message-banner-single-delivery.spec.ts": 4,
     "tests/e2e/message-queue.spec.ts": 3,
-    "tests/e2e/mobile-chrome-bar.spec.ts": 2,
+    "tests/e2e/mobile-chrome-bar.spec.ts": 1,
     "tests/e2e/mobile-edge-swipe-no-history.spec.ts": 4,
     "tests/e2e/pane-over-pane-group.spec.ts": 1,
     "tests/e2e/pane-residency-cap.spec.ts": 2,
@@ -68,12 +68,12 @@
     "tests/e2e/permission-panel.spec.ts": 2,
     "tests/e2e/pinned-tile-action-slot.spec.ts": 3,
     "tests/e2e/project-sidebar-sections-resize.spec.ts": 1,
+    "tests/e2e/project-tab-closed-stays-closed.spec.ts": 1,
     "tests/e2e/project-tab-seen.spec.ts": 3,
     "tests/e2e/push-one-voice.spec.ts": 3,
     "tests/e2e/refresh-cls.spec.ts": 2,
     "tests/e2e/reopen-closed-tab.spec.ts": 1,
     "tests/e2e/screenshot-evidence.spec.ts": 1,
-    "tests/e2e/settings-mobile.spec.ts": 1,
     "tests/e2e/sidebar-pinned-tiles.spec.ts": 2,
     "tests/e2e/tab-coherence-mobile.spec.ts": 1,
     "tests/e2e/tab-permalink.spec.ts": 1,
@@ -82,8 +82,8 @@
     "tests/e2e/turn-cost-multiplier.spec.ts": 1,
     "tests/e2e/unread-clearing.spec.ts": 1
   },
-  "total_calls": 121,
-  "total_ms": 124146,
-  "total_declared": 38,
-  "total_undeclared": 83
+  "total_calls": 120,
+  "total_ms": 127996,
+  "total_declared": 40,
+  "total_undeclared": 80
 }

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTaskService } from "./tasks";
 import { freshDb, PID } from "./tasks-test-db";
-import { REAL_DATA_RULE } from "../../shared/board";
+import { REAL_DATA_RULE, TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
 import { buildSensePrompt } from "./scheduled-review-sense";
 import { createResume } from "./task-dispatcher-resume";
 import { createKickoff } from "./task-dispatcher-kickoff";
@@ -23,6 +23,7 @@ function kickoff() {
     [PID],
   );
   const svc = createTaskService(db);
+  svc.updateBoardSettings(PID, { kickoffRules: TOPICS_APP_KICKOFF_RULES });
   const k = createKickoff({ core: { deps: { svc } } } as unknown as DispatcherCtx);
   return k.buildKickoff(svc.get("t1")!.task);
 }

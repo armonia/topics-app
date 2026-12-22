@@ -1953,6 +1953,12 @@ input[type="range"]::-webkit-slider-thumb {
   border-color: var(--border-input);
 }
 
+/* A new card of the questions deck rises into place. */
+@keyframes deckIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* Toast animation */
 @keyframes slideInRight {
   from {

@@ -215,13 +215,13 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // definizione della card e del grafico. Da 1.000.000 letti di cui 900.000
     // riletti e 40.000 scritti, più 12.000 di output:
     // (1.000.000 − 900.000) + 12.000 + 0,1 × 900.000 = 202.000 → `202k`.
-    await expect(footer).toContainText("202k tokens");
+    await expect(footer).toContainText("202k token");
     // Le due quote in chiaro, coi loro numeri: sommano al letto (900k + 100k) e
     // sono la ragione per cui il totale sopra non è un milione.
     const split = page.getByTestId("message-token-split").last();
-    await expect(split).toContainText("900k da cache");
+    await expect(split).toContainText("900k letti dalla cache");
     await expect(split).toContainText("100k nuovi");
-    await expect(footer).toContainText("$0.42");
+    await expect(footer).toContainText("0,42 $");
     // E i numeri NON sono più anche in riga: detti due volte sarebbero rumore.
     await expect(inlineUsage).toHaveCount(0);
 
@@ -248,7 +248,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // E a turno FINITO la striscia di chiusura c'è, coi numeri.
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_footer_e2e" });
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    await expect(footer).toContainText("$0.42");
+    await expect(footer).toContainText("0,42 $");
   });
 
   test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {

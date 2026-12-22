@@ -89,7 +89,7 @@ test.describe.serial("Approvazione del piano", () => {
     // Il piano NON è una scrittura anonima: è un piano, col suo testo.
     const row = page.locator(`[data-testid="tool-call-row-${toolCallId}"]`);
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(row.locator('[data-testid="tool-call-name"]')).toHaveText("Plan");
+    await expect(row.locator('[data-testid="tool-call-name"]')).toHaveText("Piano");
     await expect(row).toContainText("Primo passo");
     // …e non nomina il file, che è un dettaglio di trasporto.
     await expect(row).not.toContainText("cozy-wilkes");

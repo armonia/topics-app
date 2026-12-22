@@ -5,11 +5,11 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, VERSION_BUMP_RULE, WORK_REF_RULE } from "../../shared/board";
+import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
-import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
+import { longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { lessonsBlock } from "./kickoff-lessons";
 
@@ -145,7 +145,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   const E2E_CI_KICKOFF_LINE =
     "- E2E RUNS ON GITHUB CI, NEVER HERE: once the gates above are green the board (not you) pushes the commit it measured to your branch, " +
     "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min; `update_task` stays open, do not call it again). " +
-    "The repo is public: your commits become public at that moment. The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
+    "The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
     "no verdict for that commit (cancelled, superseded, timed out, GitHub unreachable) is NOT MEASURED: not your red, and the card still stays out of review.";
 
   // The unit rule of a board that declares UNIT_CI_CHECK: the full suite is read
@@ -153,7 +153,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   const UNIT_CI_KICKOFF_LINE =
     "- UNIT TESTS RUN ON GITHUB CI, NEVER HERE: the full unit suite of your delivery is read from the step `Unit + integration tests` of the `check` job, " +
     "in the pull request CI run of the exact commit the board measured, after the same push and draft pull request (one push and one wait serve the e2e row too). " +
-    "Do not run `bun run test:unit` on this machine; `bun run test:touched` picks the tests of your diff by itself (the changed tests plus every test that imports what you changed, the whole suite on config) and is how you check your change before delivering; do not choose the files by hand. " +
+    "Do not run the full unit suite on this machine: run only the tests of your diff. " +
     "A red step comes back with `gh run view --job <id> --log-failed`; a step skipped, cancelled or never reached is NOT MEASURED, never green.";
 
   // The same question on a board WITHOUT that row: nobody pushes, nobody reads a
@@ -166,7 +166,8 @@ export function createKickoff(ctx: DispatcherCtx) {
     // costa tre righe e gli risparmia un giro completo: senza, scopre il gate solo
     // quando lo sbatte, e il rosso arriva a lavoro già "finito".
     let checks: { name: string; cmd: string }[] = [];
-    try { checks = deps.svc.getBoardSettings(task.projectId).reviewChecks; } catch { /* board senza gate */ }
+    let kickoffRules = "";
+    try { const bs = deps.svc.getBoardSettings(task.projectId); checks = bs.reviewChecks; kickoffRules = bs.kickoffRules ?? ""; } catch { /* board senza gate */ }
     const ciE2e = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd);
     const ciUnit = checks.some((c) => c.cmd.trim() === UNIT_CI_CHECK.cmd);
     checks = checks.filter((c) => !isCiEvidenceCheck(c));
@@ -195,7 +196,6 @@ export function createKickoff(ctx: DispatcherCtx) {
             ]
           : []),
         "- Comments SHORT and useful: 1-2 sentences at the milestones (what is done / what is blocking). Never logs, diffs or code dumps in the thread (the server rejects long comments).",
-        GENERIC_PRODUCT_RULE,
         "- On macOS use `sed -i ''`, never `sed -i -e`: BSD sed reads `-e` as the backup suffix and leaves a `<file>-e` copy that lands in the delivery.",
         "- Lean context (keep the turns light): Grep to find, then Read in slices (offset/limit) on files over ~400 lines — never read whole files 'to be safe'.",
         `- ${longCommandsRule()}`,
@@ -222,7 +222,6 @@ export function createKickoff(ctx: DispatcherCtx) {
         // ogni volta e' curare il sintomo: l'origine e' che nessuno gliel'ha
         // detto PRIMA, e l'unica cosa che un agente legge davvero e' questo
         // envelope (CLAUDE.md non esiste nelle worktree).
-        "- THE REPO IS PUBLIC: NEVER write into a tracked file the first name, surname, email or username of a real person — not in comments either, not even to say who asked for something. You name the ROLE ('whoever uses the app', 'the reviewer') and you cite the card id, which is private. There is a gate that checks it (`tests/unit/no-personal-data-tracked.test.ts`) and it stops the delivery. Paths too: no `/Users/<name>/...` in a tracked file.",
         // Regola 2 e 5 di docs/board-protocol.md. Il documento si presenta come
         // copia canonica e afferma che l'envelope "porta gia' queste regole":
         // non le portava, e sono le due che riguardano l'agente (le altre sei
@@ -260,12 +259,12 @@ export function createKickoff(ctx: DispatcherCtx) {
         // solo dentro il ramo `checks.length` qui sotto, cioè: nessuna board
         // dichiarava comandi → nessun kickoff nominava un cancello → tre card
         // in un pomeriggio hanno lasciato main con `check:deadcode` rosso.
-        `- ${CODE_GATES_RULE}`,
+        ...(kickoffRules.trim() ? [] : [`- ${GENERIC_GATES_RULE}`]),
         // Stessa forma, stessa cura: il bump di versione è un gesto solo. Due
         // card in una notte l'hanno fatto a mano dimenticando il lockfile, e
         // il cancello che le ha prese non nominava il rimedio.
-        `- ${VERSION_BUMP_RULE}`,
         `- ${WORK_REF_RULE}`,
+        ...formatKickoffRules(kickoffRules),
         // Mail and Google: same shape as the other two shared rules. An agent
         // that does not see them named here does not know it may use them, and
         // hands back a mail it could have sent itself.
@@ -326,7 +325,8 @@ export function createKickoff(ctx: DispatcherCtx) {
   // allow-emdash-block: prompt di fan-out, stessa ragione del kickoff qui sopra.
   function buildFanoutKickoff(task: Task, idx: number, total: number): string {
     let checks: { name: string; cmd: string }[] = [];
-    try { checks = deps.svc.getBoardSettings(task.projectId).reviewChecks; } catch { /* board senza gate */ }
+    let kickoffRules = "";
+    try { const bs = deps.svc.getBoardSettings(task.projectId); checks = bs.reviewChecks; kickoffRules = bs.kickoffRules ?? ""; } catch { /* board senza gate */ }
     const ciE2e = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd);
     const ciUnit = checks.some((c) => c.cmd.trim() === UNIT_CI_CHECK.cmd);
     checks = checks.filter((c) => !isCiEvidenceCheck(c));
@@ -348,9 +348,9 @@ export function createKickoff(ctx: DispatcherCtx) {
         // Stessa costante del kickoff normale: un tentativo che lascia il ramo
         // con un cancello rosso parte svantaggiato al confronto, e il tentativo
         // SCELTO è quello che poi finisce su main.
-        `- ${CODE_GATES_RULE}`,
-        `- ${VERSION_BUMP_RULE}`,
+        ...(kickoffRules.trim() ? [] : [`- ${GENERIC_GATES_RULE}`]),
         `- ${WORK_REF_RULE}`,
+        ...formatKickoffRules(kickoffRules),
         ...(checks.length
           ? [
               `- Before you finish, run ${checks.length === 1 ? "this command" : "these commands"} — ${checks.map((c) => `\`${c.cmd}\``).join(", ")}: the server re-runs them on the chosen attempt, and a red attempt starts at a disadvantage.`,

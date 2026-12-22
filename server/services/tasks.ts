@@ -856,6 +856,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         requireApprovalForDone: r ? !!r.require_approval_for_done : false,
         requireReviewBeforeDone: r ? !!r.require_review_before_done : false,
         reviewChecks: parseReviewChecks(r?.review_checks),
+        kickoffRules: r?.kickoff_rules ?? "",
         // Assente o illeggibile = NON in pausa: e' il verso giusto in cui
         // sbagliare, perche' l'errore opposto fermerebbe in silenzio una coda
         // che nessuno ha chiesto di fermare.
@@ -951,6 +952,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // NULL, non `[]`: "gate spento" è UNO stato solo, e due modi di scriverlo
       // sono due modi di leggerlo sbagliato.
       if (patch.reviewChecks !== undefined) { sets.push("review_checks = ?"); params.push(serializeReviewChecks(patch.reviewChecks)); }
+      if (patch.kickoffRules !== undefined) { sets.push("kickoff_rules = ?"); params.push(String(patch.kickoffRules ?? "").trim().slice(0, 8000) || null); }
       if (sets.length) db.prepare(`UPDATE board_settings SET ${sets.join(", ")} WHERE project_id = ?`).run(...params, projectId);
       return this.getBoardSettings(projectId);
     },

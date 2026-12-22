@@ -21,15 +21,28 @@ export function openQuestionRef(q: OpenQuestion): string {
   return q.id.slice(0, 8);
 }
 
+/** The text the agent reads: fixed English, so the thread can recognise it later (see `parseOpenQuestionAnswer`). */
+export function openQuestionAnswerText(q: OpenQuestion, answer: string): string {
+  return `Answer to open question ${openQuestionRef(q)} «${q.question}»: ${answer}`;
+}
+
+// The agent's text in both wordings (the Italian one was sent before the fixed English text).
+const ANSWER_TEXT = /^(?:Answer to open question|Risposta alla domanda aperta) [0-9a-f]{8} «([\s\S]*?)»: ([\s\S]*)$/;
+
+/** The question and the answer inside a message sent by `answerOpenQuestion`, or null: the person sees «question → choice», never the id. */
+export function parseOpenQuestionAnswer(content: string): { question: string; answer: string } | null {
+  const m = ANSWER_TEXT.exec(content.trim());
+  return m ? { question: m[1], answer: m[2] } : null;
+}
+
 export async function answerOpenQuestion(
   q: OpenQuestion,
   sessionKey: string,
   answer: string,
-  format: (vars: { question: string; answer: string; id: string }) => string,
   send: Send | null = sender,
 ): Promise<boolean> {
   if (!send) return false;
-  const sent = await send(sessionKey, format({ question: q.question, answer, id: openQuestionRef(q) }));
+  const sent = await send(sessionKey, openQuestionAnswerText(q, answer));
   if (!sent) return false;
   await openQuestionApi.resolve(q.topicId, q.id);
   return true;

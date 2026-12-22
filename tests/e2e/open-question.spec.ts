@@ -87,9 +87,9 @@ test.describe("Open question pinned in chat", () => {
     await openChat(page, chatPage);
     const questions = page.getByTestId("open-question");
     await expect(page.getByTestId("virtuoso-item-list").getByText("filler 19:")).toBeInViewport({ timeout: 15_000 });
-    await expect(questions).toHaveCount(2, { timeout: 10_000 });
+    await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+2/, { timeout: 10_000 });
+    await expect(questions).toHaveCount(1);
     await expect(questions.first()).toBeInViewport();
-    await expect(questions.last()).toBeInViewport();
 
     await page.reload();
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
@@ -100,12 +100,12 @@ test.describe("Open question pinned in chat", () => {
 
     const before = sent.length;
     await questions.first().getByTestId("open-question-option").filter({ hasText: "Postgres" }).click();
-    await expect(questions).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.getByTestId("questions-deck-counter")).toHaveCount(0, { timeout: 10_000 });
     expect(sent.length).toBeGreaterThan(before);
     expect(sent.at(-1)).toContain("Postgres");
   });
 
-  test("on a phone a question is one closed row, a tap opens it and the buttons are in view", async ({ page, request, chatPage }) => {
+  test("on a phone the question card is whole and its buttons are in view", async ({ page, request, chatPage }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const posed = await request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, {
       data: {
@@ -119,11 +119,7 @@ test.describe("Open question pinned in chat", () => {
     const question = page.getByTestId("open-question").first();
     await expect(question).toBeInViewport({ timeout: 10_000 });
     const options = question.getByTestId("open-question-option");
-    await expect(options.first()).toBeHidden();
-    expect((await question.boundingBox())!.height).toBeLessThan(60);
-    await page.screenshot({ path: "test-results/open-question-390-closed.png" });
-
-    await question.getByTestId("open-question-toggle").click();
+    expect((await question.boundingBox())!.height).toBeLessThan(844 / 2);
     await expect(options.first()).toBeVisible();
     await expect(options.first()).toBeInViewport();
     await expect(options.last()).toBeInViewport();
@@ -209,21 +205,16 @@ test.describe("Open question pinned in chat", () => {
 
   /** @covers OPENQ-04 */
   for (const width of [390, 1440]) {
-    test(`ten questions fold into one row at ${width}`, async ({ page, request, chatPage }) => {
+    test(`ten questions are one card with a counter at ${width}`, async ({ page, request, chatPage }) => {
       test.info().annotations.push({ type: "spec", description: "OPENQ-04" });
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       for (let i = 0; i < 10; i++) expect((await pose(request, `Question number ${i}?`)).status()).toBe(201);
       await openChat(page, chatPage);
-      const summary = page.getByTestId("open-questions-summary");
-      await expect(summary).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByTestId("open-question")).toHaveCount(0);
-      const folded = page.getByTestId("open-questions-folded");
-      expect((await folded.boundingBox())!.height).toBeLessThanOrEqual(48);
-      await page.screenshot({ path: `test-results/open-question-${width}-ten-closed.png` });
-      await summary.click();
-      await expect(page.getByTestId("open-question")).toHaveCount(10);
+      await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+10/, { timeout: 10_000 });
+      await expect(page.getByTestId("open-question")).toHaveCount(1);
+      expect((await page.getByTestId("questions-deck").boundingBox())!.height).toBeLessThan((width === 390 ? 844 : 900) / 2);
       await expect.poll(() => notCovered(page.getByTestId("open-question").first())).toBe(true);
-      await page.screenshot({ path: `test-results/open-question-${width}-ten-open.png` });
+      await page.screenshot({ path: `test-results/open-question-${width}-ten.png` });
     });
   }
 
@@ -244,4 +235,49 @@ test.describe("Open question pinned in chat", () => {
     await expect(page.getByTestId("open-question")).toHaveCount(0);
     expect(sent.at(-1)).toContain("EU");
   });
+
+  /** @covers OPENQ-08 */
+  test("a withdrawal that beats the chat's first read leaves the strip empty without a reload", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-08" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
+    const posed = await request.post(base, { data: { question: "Which road should I take?", options: [{ label: "A" }, { label: "B" }] } });
+    expect(posed.status()).toBe(201);
+    const { id } = (await posed.json()).question as { id: string };
+
+    // The chat's first read is held on the wire with the list as it was before
+    // the withdrawal (card 553cbd7d): it answers only after the empty frame.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let readStarted!: () => void;
+    const started = new Promise<void>((r) => { readStarted = r; });
+    await page.route(new RegExp(`/api/topics/${topicId}/open-questions$`), async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const stale = await route.fetch();
+      const body = await stale.text();
+      readStarted();
+      await gate;
+      await route.fulfill({ status: stale.status(), headers: stale.headers(), body });
+    });
+
+    await openChat(page, chatPage);
+    await started;
+    const withdrawn = await request.delete(`${base}/${id}`);
+    expect(withdrawn.ok()).toBe(true);
+    // Let the empty frame reach the page, then the stale read.
+    await expect.poll(async () => (await (await request.get(`/api/topics/${topicId}/open-questions`)).json()).questions?.length ?? 0).toBe(0);
+    await nextFrames(page);
+    const lateRead = page.waitForResponse((r) => r.url().endsWith(`/api/topics/${topicId}/open-questions`) && r.request().method() === "GET");
+    release();
+    await lateRead;
+
+    await expect(page.getByTestId("open-question")).toHaveCount(0, { timeout: 10_000 });
+    // And it stays empty: the late read must not pin it again.
+    await nextFrames(page);
+    await expect(page.getByTestId("open-question")).toHaveCount(0);
+    await expect(page.getByTestId("questions-deck-counter")).toHaveCount(0);
+  });
 });
+
+/** Two paint frames: whatever the page was handed has been rendered. */
+const nextFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));

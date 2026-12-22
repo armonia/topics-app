@@ -66,6 +66,7 @@ describe("classify: what each kind of change reaches", () => {
 
   it("a server change reaches the shards and the Ubuntu leg of tauri, not the other systems", () => {
     expect(shape(["server/routes/tasks.ts"])).toEqual({ e2e: true, tauri: true, processGroups: true, systems: 1 });
+    expect(classify(["server/services/task-dispatcher-kickoff.ts"], OS_CLOSURE).tauriSystems).toEqual(["ubuntu-latest"]);
     expect(classify(["shared/board.ts"], OS_CLOSURE).tauriSystems).toEqual(["ubuntu-latest"]);
   });
 

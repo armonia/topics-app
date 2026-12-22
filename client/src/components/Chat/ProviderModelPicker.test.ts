@@ -26,7 +26,10 @@ function chip(topicsRouting: boolean) {
     const markup = renderToStaticMarkup(React.createElement(ProviderModelPicker, {
       override: { provider: 'claude-code', model: 'claude-opus-5-5' }, onChange: () => {}, topicsRouting: ${topicsRouting},
     }));
-    const label = />([^<]*)<\\/span><svg/.exec(markup.slice(markup.indexOf('provider-model-picker-label')))?.[1] ?? null;
+    // The label's whole text, its « · who» part (a span of its own) included.
+    const from = markup.slice(markup.indexOf('provider-model-picker-label'));
+    const inner = /^[^>]*>(.*?)<\\/span><svg/.exec(from)?.[1];
+    const label = inner === undefined ? null : inner.replace(/<[^>]+>/g, '');
     process.stdout.write(JSON.stringify({ label, pill: markup.includes('data-testid="model-route-mark"') }));
   `;
   const child = Bun.spawnSync([process.execPath, '-e', script], { stdout: 'pipe', stderr: 'pipe', cwd: resolve(import.meta.dir, '../../..') });

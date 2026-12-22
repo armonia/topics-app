@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { deadManSwitch, emptyState, type Action, type Finding, processFindings } from "../../scripts/maintainer-core";
+import { cureCommand, deadManSwitch, orphanRunnerFinding, emptyState, type Action, type Finding, processFindings } from "../../scripts/maintainer-core";
 import { stripExecuted } from "../../scripts/offload-strip";
 
 /** @covers MACHINE-31 */
@@ -57,5 +57,25 @@ describe("offload strip", () => {
     expect(stripExecuted('echo "$(pytest)"')).toContain("pytest");
     expect(stripExecuted("bash <<EOF\npytest\nEOF\n")).toContain("pytest");
     expect(stripExecuted("echo `tsc`")).toContain("tsc");
+  });
+});
+
+/** @covers MACHINE-31 */
+describe("orphan runner cure", () => {
+  test("two rounds with no open job on GitHub restart only that runner; a busy runner is left alone", () => {
+    const st = emptyState();
+    const acts: Action[] = [];
+    const f = orphanRunnerFinding("3", 0) as Finding;
+    processFindings([f], st, 0, (a) => acts.push(a));
+    expect(acts).toHaveLength(0);
+    processFindings([f], st, 60, (a) => acts.push(a));
+    expect(acts).toEqual([{ kind: "cure", cure: "restart-runner", target: "3" }]);
+    expect(cureCommand("restart-runner", "3")).toEqual({
+      command: ["systemctl", "restart", "ci-runner@3"],
+      log: "restarted ci-runner@3: orphan worker on a job closed on GitHub",
+    });
+    expect(orphanRunnerFinding("3", 1)).toBeNull();
+    expect(orphanRunnerFinding("3", null)).toBeNull();
+    expect(cureCommand("restart-runner", "3; reboot")).toBeNull();
   });
 });

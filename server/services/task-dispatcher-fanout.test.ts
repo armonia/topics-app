@@ -10,6 +10,7 @@
  *
  * @covers KANBAN-13
  */
+import { TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
@@ -34,7 +35,7 @@ function freshDb(): Database {
     dispatch_use_worktree INTEGER NOT NULL DEFAULT 1, dispatch_timeout_min INTEGER NOT NULL DEFAULT 20,
     dispatch_mcp TEXT,
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER,
-    max_agents_auto INTEGER, dispatch_fanout INTEGER
+    max_agents_auto INTEGER, dispatch_fanout INTEGER, kickoff_rules TEXT
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
@@ -155,6 +156,7 @@ function boardWithFanOut(h: ReturnType<typeof harness>, fanOut: number, o: { cap
     autoDispatch: true,
     dispatchUseWorktree: o.useWorktree ?? true,
     dispatchFanOut: fanOut,
+    kickoffRules: TOPICS_APP_KICKOFF_RULES,
   });
   h.svc.setGlobalCap({ auto: false, max: o.cap ?? 5 });
 }

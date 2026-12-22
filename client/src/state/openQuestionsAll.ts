@@ -9,6 +9,11 @@ import { openQuestionApi } from '../lib/api';
 
 let all: readonly OpenQuestion[] = [];
 const listeners = new Set<() => void>();
+// The frame count at which each chat last received its list. A read already in
+// flight when a frame lands answers with that chat as it was before: its rows
+// for that chat are older than the frame and must not replace it.
+let frames = 0;
+const lastFrameOf = new Map<string, number>();
 
 function publish(next: readonly OpenQuestion[]): void {
   // Same list again: no listener wakes, so the app does not re-render for nothing.
@@ -19,16 +24,28 @@ function publish(next: readonly OpenQuestion[]): void {
 
 /** The frame of one chat replaces that chat's questions and leaves the others. */
 export function setChatOpenQuestions(topicId: string, questions: readonly OpenQuestion[]): void {
+  frames += 1;
+  lastFrameOf.set(topicId, frames);
   publish([...all.filter((q) => q.topicId !== topicId), ...questions]);
 }
 
 export function loadAllOpenQuestions(): void {
-  openQuestionApi.listAll().then((data) => publish(data?.questions ?? [])).catch(() => { /* the socket keeps it current */ });
+  const framesAtRead = frames;
+  const framedSince = (topicId: string) => (lastFrameOf.get(topicId) ?? 0) > framesAtRead;
+  openQuestionApi.listAll().then((data) => {
+    const read = (data?.questions ?? []).filter((q) => !framedSince(q.topicId));
+    publish([...read, ...all.filter((q) => framedSince(q.topicId))]);
+  }).catch(() => { /* the socket keeps it current */ });
+}
+
+/** The current list, the snapshot the hook below renders. */
+export function readAllOpenQuestions(): readonly OpenQuestion[] {
+  return all;
 }
 
 export function useAllOpenQuestions(): readonly OpenQuestion[] {
   return useSyncExternalStore(
     (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
-    () => all,
+    readAllOpenQuestions,
   );
 }

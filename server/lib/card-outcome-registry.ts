@@ -63,5 +63,42 @@ export function textNamesNotedCard(sessionKey: string, text: string, w: CoverWin
   return false;
 }
 
+/**
+ * CARDS STILL OPEN THAT WILL REPORT BACK. A chat that opened a card and now only
+ * waits for its outcome is not idle: the card-outcome wake will start its next
+ * turn. Without this the goal loop nudged it every few minutes (14 wasted turns
+ * on one chat, ~30% of its cost). Memory only; an entry older than `OPEN_TTL_MS`
+ * stops counting, so a card that never reports cannot hold the goal for ever
+ * (the goal's own check-in still runs, as for any background work).
+ */
+const OPEN_TTL_MS = 24 * 60 * 60 * 1000;
+const open = new Map<string, Map<string, number>>();
+
+/** The chat opened this card and its outcome is still to come. */
+export function noteCardOpen(sessionKey: string, cardId: string, at = Date.now()): void {
+  let cards = open.get(sessionKey);
+  if (!cards) open.set(sessionKey, (cards = new Map()));
+  cards.set(cardId, at);
+  while (cards.size > CAP_PER_CHAT) cards.delete(cards.keys().next().value as string);
+}
+
+/** The card reached an outcome (the queued note takes over) or left the board. */
+export function noteCardClosed(sessionKey: string, cardId: string): void {
+  open.get(sessionKey)?.delete(cardId);
+}
+
+/** A card of this chat is still open, or its outcome waits for its wake: the chat will be woken. */
+export function sessionAwaitsCardOutcome(sessionKey: string, now = Date.now()): boolean {
+  const cards = open.get(sessionKey);
+  if (cards) {
+    for (const [id, at] of cards) {
+      if (now - at > OPEN_TTL_MS) cards.delete(id);
+      else return true;
+    }
+  }
+  for (const note of seen.get(sessionKey)?.values() ?? []) if (note.deliveredAt === null) return true;
+  return false;
+}
+
 /** @internal Test seam. */
-export function _resetCardOutcomeRegistry(): void { seen.clear(); }
+export function _resetCardOutcomeRegistry(): void { seen.clear(); open.clear(); }
