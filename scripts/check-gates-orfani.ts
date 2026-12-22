@@ -79,20 +79,6 @@ export const REASONS: Record<string, string> = {
     "`scripts/footprint-growth.test.ts`; questo script e' la sua meta' impura. In CI la " +
     "domanda la fa `tests/e2e/renderer-heap-growth.spec.ts`, che pesa in byte un giro di " +
     "churn contro il successivo.",
-  "check:scroll-fluidity":
-    "dipende dalla CADENZA dello schermo e in CI non puo' decidere: misura i frame persi " +
-    "scorrendo una chat, la baseline `scripts/scroll-fluidity-baseline.json` e' registrata a 120 Hz (8,3 ms) " +
-    "e il runner CI dipinge a 60 Hz (16,7 ms), quindi esce 2 («non misurato», 2,0x) su ogni run: " +
-    "8 su 8, circa 69 giorni senza un verdetto. Un cancello che si astiene restando verde e' " +
-    "peggio di nessun cancello, perche' sembra una copertura. Si lancia a mano su uno schermo " +
-    "da almeno 120 Hz; torna in CI solo con un runner a 120 Hz o una baseline a 60.",
-  "check:drag":
-    "dipende dalla CADENZA dello schermo e in CI non puo' decidere: misura il frame time di " +
-    "un drag sulla board, come `check:scroll-fluidity`; la baseline `scripts/drag-frames-baseline.json` e' a 120 Hz, il " +
-    "runner CI a 60 Hz, quindi la calibrazione (16,7 ms) e' gia' tutto il budget del p95 (16,7 " +
-    "ms) e il cancello esce 2 («non misurato») su ogni run, 8 su 8. Tolto dal workflow perche' " +
-    "un'astensione sempre verde non protegge niente. Si lancia a mano su uno schermo da almeno " +
-    "120 Hz; torna in CI solo con un runner a 120 Hz o una baseline a 60.",
 };
 
 /** The package.json scripts, by name. */

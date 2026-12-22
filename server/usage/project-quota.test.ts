@@ -440,9 +440,9 @@ describe("sharedProjectQuota", () => {
     expect(first?.at).toBe(t0);
     expect(calls.n).toBe(1);
 
-    const started = performance.now();
+    // No stopwatch: the call is synchronous and the runner is a 1 s timer, so what a reader that computed on its own
+    // thread would change is WHAT it returns (a fresh reading, not the old one) and whether the recompute ran behind it.
     const served = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS); // expired
-    expect(performance.now() - started).toBeLessThan(50);
     expect(served).toBe(first); // the old reading, not a wait
     expect(calls.n).toBe(2); // the recompute started
     sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 1); // joins the one in flight

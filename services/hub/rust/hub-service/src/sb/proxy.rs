@@ -14,7 +14,8 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const PROXY_TIMEOUT: Duration = Duration::from_secs(300);
+// Total ceiling per forwarded request; a long streamed answer must not be cut at 5 minutes.
+const PROXY_TIMEOUT: Duration = Duration::from_secs(1800);
 const REQUEST_DEADLINE_MS: f64 = 45_000.0;
 const MAX_BODY_SIZE: usize = 50 * 1024 * 1024;
 const SESSION_BODY_MAX: usize = 2 * 1024 * 1024;

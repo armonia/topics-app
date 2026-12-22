@@ -2,7 +2,7 @@
  * @covers EXTSESS-01, EXTSESS-02, EXTSESS-03, EXTSESS-09
  */
 import { describe, test, expect } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -228,9 +228,11 @@ describe("scanExternalClaudeSessions", () => {
 
 describe("the census at 600 transcripts in the window", () => {
 
-  test("bench: after the first pass no pass goes over 100 ms, a few transcripts changing each time", () => {
+  test("after the first pass a pass re-reads only the transcripts that changed", () => {
     // Real files, the tail the scanner reads (64 KB) and more. 711 were in the
     // window on this machine on 25/09; the cache used to empty itself at 500.
+    // NO CLOCK: a 100 ms stopwatch failed a merge group on a loaded runner (251 ms, the pass
+    // itself takes 3 ms). What is counted is the work: the transcripts read from disk per pass.
     const root = mkdtempSync(join(tmpdir(), "claude-census-"));
     const filler = Array.from({ length: 300 }, (_, i) => line({ type: "assistant", message: { content: "y".repeat(220) }, i })).join("\n");
     const paths: string[] = [];
@@ -243,20 +245,39 @@ describe("the census at 600 transcripts in the window", () => {
         paths.push(path);
       }
     }
+    // Same reads as the scanner's own disk hooks, with a count of the tails it asks for.
+    const reads = { files: 0, bytes: 0 };
+    const countingFs = {
+      readdir: (dir: string) => readdirSync(dir),
+      stat: (path: string) => { const st = statSync(path); return { mtimeMs: st.mtimeMs, size: st.size }; },
+      readTail: (path: string, bytes: number) => {
+        const length = Math.min(bytes, statSync(path).size);
+        const tail = Buffer.alloc(length);
+        const fd = openSync(path, "r");
+        try { readSync(fd, tail, 0, length, statSync(path).size - length); } finally { closeSync(fd); }
+        reads.files++; reads.bytes += length;
+        return tail.toString("utf-8");
+      },
+    };
     const scan = () => scanExternalClaudeSessions({
       projectsDir: root, knownSessionIds: new Set(), candidatePaths: [], projectIdFor: (p) => p,
-      worktreeRoot: "/nowhere", windowMs: 24 * 3600_000,
+      worktreeRoot: "/nowhere", windowMs: 24 * 3600_000, fs: countingFs,
     });
     expect(scan()).toHaveLength(600);
+    // The first pass reads every transcript: zero here would mean the counter went blind, not that the census got light.
+    expect(reads.files).toBe(600);
 
-    const passes: number[] = [];
+    const CHANGED_PER_PASS = 3;
+    const perPass: number[] = [];
     for (let pass = 0; pass < 10; pass++) {
-      for (let k = 0; k < 3; k++) appendFileSync(paths[(pass * 3 + k) % paths.length]!, `${line({ type: "user", cwd: "/Users/me/Projects/p0" })}\n`);
-      const t = performance.now();
+      for (let k = 0; k < CHANGED_PER_PASS; k++) appendFileSync(paths[(pass * CHANGED_PER_PASS + k) % paths.length]!, `${line({ type: "user", cwd: "/Users/me/Projects/p0" })}\n`);
+      reads.files = 0; reads.bytes = 0;
       expect(scan()).toHaveLength(600);
-      passes.push(performance.now() - t);
+      perPass.push(reads.files);
+      // Only what changed is read again, and one read is at most the 64 KB tail.
+      expect(reads.files).toBeLessThanOrEqual(CHANGED_PER_PASS);
+      expect(reads.bytes).toBeLessThanOrEqual(CHANGED_PER_PASS * 64 * 1024);
     }
-    console.log(`[bench] claude census, 600 transcripts, 3 changed per pass: ${passes.map((ms) => ms.toFixed(0)).join(" ")} ms`);
-    expect(Math.max(...passes)).toBeLessThan(100);
+    console.log(`[bench] claude census, 600 transcripts, ${CHANGED_PER_PASS} changed per pass, tails read per pass: ${perPass.join(" ")}`);
   });
 });

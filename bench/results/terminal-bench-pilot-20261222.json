@@ -1,0 +1,484 @@
+{
+  "schema": "bench-terminal-bench-pilot-v1",
+  "measured_at": "2026-12-22T08:57:52.718685+00:00",
+  "dataset": "terminal-bench@2.0",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_output_tokens_per_call": null,
+  "tasks_planned": [
+    "adaptive-rejection-sampler",
+    "bn-fit-modify",
+    "break-filter-js-from-html",
+    "build-cython-ext",
+    "build-pmars",
+    "build-pov-ray",
+    "caffe-cifar-10",
+    "cancel-async-tasks",
+    "chess-best-move",
+    "circuit-fibsqrt",
+    "cobol-modernization",
+    "code-from-image",
+    "compile-compcert",
+    "configure-git-webserver",
+    "constraints-scheduling",
+    "count-dataset-tokens",
+    "crack-7z-hash",
+    "custom-memory-heap-crash",
+    "db-wal-recovery",
+    "distribution-search"
+  ],
+  "tasks": [
+    "adaptive-rejection-sampler",
+    "bn-fit-modify",
+    "break-filter-js-from-html",
+    "build-cython-ext",
+    "build-pmars",
+    "build-pov-ray",
+    "caffe-cifar-10",
+    "cancel-async-tasks",
+    "chess-best-move",
+    "circuit-fibsqrt",
+    "cobol-modernization",
+    "code-from-image",
+    "compile-compcert",
+    "configure-git-webserver",
+    "constraints-scheduling",
+    "count-dataset-tokens",
+    "crack-7z-hash",
+    "custom-memory-heap-crash",
+    "db-wal-recovery",
+    "distribution-search"
+  ],
+  "n_tasks": 20,
+  "tasks_missing": [],
+  "token_definition": "input_tokens = input + cache read + cache write (Harbor n_input_tokens), cache_read_tokens = Harbor n_cache_tokens, output_tokens = Harbor n_output_tokens; a stream cut before its usage frame counts zero",
+  "quota_max_observed_pct": {
+    "fiveHour": 0,
+    "weekly": 65.0
+  },
+  "topics": {
+    "passed": 13,
+    "pass_rate": 0.65,
+    "input_tokens": 2724549,
+    "cache_read_tokens": 2585737,
+    "output_tokens": 48015,
+    "tasks_with_infra_flags": [],
+    "per_task": {
+      "adaptive-rejection-sampler": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 108902,
+        "cache_read_tokens": 81656,
+        "output_tokens": 8763,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "bn-fit-modify": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 93705,
+        "cache_read_tokens": 89548,
+        "output_tokens": 1587,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "break-filter-js-from-html": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 17516,
+        "cache_read_tokens": 16044,
+        "output_tokens": 0,
+        "exception": null,
+        "infra": [],
+        "turn_end": "refusal"
+      },
+      "build-cython-ext": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 388966,
+        "cache_read_tokens": 372639,
+        "output_tokens": 4672,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "build-pmars": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 150094,
+        "cache_read_tokens": 145939,
+        "output_tokens": 1361,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "build-pov-ray": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 300115,
+        "cache_read_tokens": 290052,
+        "output_tokens": 2243,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "caffe-cifar-10": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 133829,
+        "cache_read_tokens": 129091,
+        "output_tokens": 2229,
+        "exception": "AgentTimeoutError",
+        "infra": [],
+        "turn_end": null
+      },
+      "cancel-async-tasks": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 55535,
+        "cache_read_tokens": 52459,
+        "output_tokens": 1818,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "chess-best-move": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 54628,
+        "cache_read_tokens": 51521,
+        "output_tokens": 1357,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "circuit-fibsqrt": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 66057,
+        "cache_read_tokens": 55288,
+        "output_tokens": 5865,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "cobol-modernization": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 62326,
+        "cache_read_tokens": 55512,
+        "output_tokens": 1786,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "code-from-image": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 75361,
+        "cache_read_tokens": 71736,
+        "output_tokens": 723,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "compile-compcert": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 475217,
+        "cache_read_tokens": 467301,
+        "output_tokens": 3563,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "configure-git-webserver": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 220265,
+        "cache_read_tokens": 213792,
+        "output_tokens": 3449,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "constraints-scheduling": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 57954,
+        "cache_read_tokens": 53756,
+        "output_tokens": 1419,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "count-dataset-tokens": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 126360,
+        "cache_read_tokens": 119005,
+        "output_tokens": 1396,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "crack-7z-hash": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 17368,
+        "cache_read_tokens": 16044,
+        "output_tokens": 0,
+        "exception": null,
+        "infra": [],
+        "turn_end": "refusal"
+      },
+      "custom-memory-heap-crash": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 147664,
+        "cache_read_tokens": 139997,
+        "output_tokens": 2206,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "db-wal-recovery": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 95747,
+        "cache_read_tokens": 91540,
+        "output_tokens": 1326,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "distribution-search": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 76940,
+        "cache_read_tokens": 72817,
+        "output_tokens": 2252,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      }
+    }
+  },
+  "claude_code": {
+    "passed": 15,
+    "pass_rate": 0.75,
+    "input_tokens": 2742581,
+    "cache_read_tokens": 2436429,
+    "output_tokens": 52395,
+    "tasks_with_infra_flags": [],
+    "per_task": {
+      "adaptive-rejection-sampler": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 150983,
+        "cache_read_tokens": 118367,
+        "output_tokens": 13270,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "bn-fit-modify": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 92939,
+        "cache_read_tokens": 86977,
+        "output_tokens": 1538,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "break-filter-js-from-html": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 0,
+        "exception": "UnknownApiError",
+        "infra": [],
+        "turn_end": null
+      },
+      "build-cython-ext": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 485281,
+        "cache_read_tokens": 463249,
+        "output_tokens": 5528,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "build-pmars": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 131056,
+        "cache_read_tokens": 124704,
+        "output_tokens": 1190,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "build-pov-ray": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 184374,
+        "cache_read_tokens": 174371,
+        "output_tokens": 1467,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "caffe-cifar-10": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 173317,
+        "cache_read_tokens": 148034,
+        "output_tokens": 1981,
+        "exception": "AgentTimeoutError",
+        "infra": [],
+        "turn_end": null
+      },
+      "cancel-async-tasks": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 36905,
+        "cache_read_tokens": 31370,
+        "output_tokens": 2071,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "chess-best-move": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 133167,
+        "cache_read_tokens": 127001,
+        "output_tokens": 1758,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "circuit-fibsqrt": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 181618,
+        "cache_read_tokens": 165490,
+        "output_tokens": 7907,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "cobol-modernization": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 132847,
+        "cache_read_tokens": 122158,
+        "output_tokens": 2767,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "code-from-image": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 75382,
+        "cache_read_tokens": 69568,
+        "output_tokens": 675,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "compile-compcert": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 409430,
+        "cache_read_tokens": 295312,
+        "output_tokens": 3598,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "configure-git-webserver": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 120485,
+        "cache_read_tokens": 112789,
+        "output_tokens": 1913,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "constraints-scheduling": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 57927,
+        "cache_read_tokens": 51587,
+        "output_tokens": 1206,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "count-dataset-tokens": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 119165,
+        "cache_read_tokens": 112060,
+        "output_tokens": 1194,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "crack-7z-hash": {
+        "passed": false,
+        "reward": 0.0,
+        "input_tokens": 17454,
+        "cache_read_tokens": 13780,
+        "output_tokens": 110,
+        "exception": "UnknownApiError",
+        "infra": [],
+        "turn_end": null
+      },
+      "custom-memory-heap-crash": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 147290,
+        "cache_read_tokens": 137771,
+        "output_tokens": 2109,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "db-wal-recovery": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 55931,
+        "cache_read_tokens": 50228,
+        "output_tokens": 739,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      },
+      "distribution-search": {
+        "passed": true,
+        "reward": 1.0,
+        "input_tokens": 37030,
+        "cache_read_tokens": 31613,
+        "output_tokens": 1374,
+        "exception": null,
+        "infra": [],
+        "turn_end": null
+      }
+    }
+  },
+  "regenerate": "bash bench/terminal-bench/run-pilot.sh  (env in bench/terminal-bench/README.md)",
+  "harbor_commands": {
+    "topics": "harbor run -d terminal-bench@2.0 -i <task> -n 1 -y -q -o <jobs>/topics/<task> -m anthropic/claude-sonnet-5-5 --effort medium -a topics_agent:TopicsNativeAgent",
+    "claude-code": "harbor run -d terminal-bench@2.0 -i <task> -n 1 -y -q -o <jobs>/claude-code/<task> -m anthropic/claude-sonnet-5-5 --effort medium -a claude-code"
+  }
+}

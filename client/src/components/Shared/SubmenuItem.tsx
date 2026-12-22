@@ -292,11 +292,15 @@ export function SubmenuItem({
   // opened its level by itself (a 390 px window, ⌘, : the «Amici» sheet stacked
   // on top of the menu nobody had read yet). A level in a sheet is a sheet over
   // the sheet: it opens on click, tap or keyboard.
-  const onPointerEnter = (e: React.PointerEvent) => {
+  //
+  // And only on a MOVE, never on enter alone: rows slide under a resting
+  // pointer (the browser pane publishes one late and pushes the others down)
+  // and the engine fires `pointerenter` with no gesture behind it. That swapped
+  // the level a click had opened for the one of the row that arrived there.
+  const onPointerMove = (e: React.PointerEvent) => {
     cancelClose();
     if (e.pointerType !== 'mouse' || isMobile) return;
-    if (open) return;
-    cancelHoverOpen();
+    if (open || openTimer.current !== null) return;
     openTimer.current = setTimeout(() => {
       openTimer.current = null;
       openLevel(false);
@@ -353,7 +357,7 @@ export function SubmenuItem({
         // ArrowLeft, Escape and the outside press.
         // `detail === 0` is a click made by Enter or Space.
         onClick={(e) => openLevel(true, e.detail === 0)}
-        onPointerEnter={onPointerEnter}
+        onPointerMove={onPointerMove}
         onPointerLeave={onPointerLeave}
         onKeyDown={onTriggerKeyDown}
         className={`${menuRowClass(isMobile)} ${rowClassName}`}
@@ -382,7 +386,7 @@ export function SubmenuItem({
           ariaLabel={ariaLabel ?? label}
           testId={testId ? `${testId}-menu` : undefined}
         >
-          <div onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onPointerDown={pin}>
+          <div onPointerEnter={cancelClose} onPointerLeave={onPointerLeave} onPointerDown={pin}>
             <SiblingContext.Provider value={nested}>
               <LevelCloseContext.Provider value={close}>
                 <HostWidthContext.Provider value={levelWidth}>{children}</HostWidthContext.Provider>

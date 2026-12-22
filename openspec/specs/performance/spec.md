@@ -91,6 +91,11 @@ The system SHALL load within acceptable time thresholds and SHALL NOT block the 
 - **WHEN** user interacts
 - **THEN** no long tasks (>50ms) block the main thread during normal interaction
 
+#### Scenario: The command palette veil dims without blurring
+- **GIVEN** a desktop window
+- **WHEN** the command palette is open
+- **THEN** its veil applies no backdrop filter, so a keystroke repaints the card without filtering the app behind it again
+
 Il codice di una pane APERTA non è un chunk pigro. Ogni corpo di pane è un
 `React.lazy`, giusto per una pane mai aperta; per quella che si sta guardando al
 ricarico il chunk SHALL essere chiesto al boot, dallo snapshot locale, prima che

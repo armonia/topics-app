@@ -13,6 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 
+// The declarations live in this file; a step added to a job that also runs on the queue is listed there.
 export const QUEUE_CHANGES_FILE = ".github/ci-queue-changes.txt";
 
 /** The lines of `mineText` that `mainText` does not have, trimmed. */
