@@ -13,7 +13,7 @@ import { boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
 import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
-import { rollupAttention, useAttentionRows } from '../../state/attention';
+import { rollupAttention, useLitAttentionRows } from '../../state/attention';
 import { boardLitCards } from '../../state/attentionRollups';
 import { trayLitGroups, type TrayGroup } from '../../../../shared/tray-board';
 import type { AttentionTier } from '../../types';
@@ -91,7 +91,7 @@ const NOTHING_LIT: BoardAttention = { tier: null, count: 0, groups: [] };
  * says nothing rather than every board's total.
  */
 export function useBoardAttention(projectPath?: string): BoardAttention {
-  const rows = useAttentionRows();
+  const rows = useLitAttentionRows();
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);

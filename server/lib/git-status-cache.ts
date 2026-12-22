@@ -113,6 +113,31 @@ export function writeGitStatusCache(projectPath: string, data: GitStatusResult, 
     if (oldestKey !== undefined) cache.delete(oldestKey);
   }
   cache.set(projectPath, { data, timestamp: now() });
+  // A window may read this state from the route without any broadcast. If the
+  // tree then goes back to the last broadcast state, that is news for it.
+  const told = lastBroadcast.get(projectPath);
+  if (told && told.status !== fingerprint(data)) lastBroadcast.delete(projectPath);
+}
+
+/** What the last `git:status` frame of each path said, as a hash: the file list can be long. */
+const lastBroadcast = new Map<string, { status: string; worktreeId?: string }>();
+
+function fingerprint(data: GitStatusResult): string {
+  return Bun.hash(JSON.stringify(data)).toString(36);
+}
+
+/** True when this status is not the one last broadcast for the path, and records it as broadcast. */
+export function claimGitStatusBroadcast(projectPath: string, data: GitStatusResult, worktreeId?: string): boolean {
+  const status = fingerprint(data);
+  const told = lastBroadcast.get(projectPath);
+  if (told && told.status === status && told.worktreeId === worktreeId) return false;
+  lastBroadcast.set(projectPath, { status, worktreeId });
+  return true;
+}
+
+/** The path is no longer watched: its next status is broadcast whatever it says. */
+export function forgetGitStatusBroadcast(projectPath: string): void {
+  lastBroadcast.delete(projectPath);
 }
 
 /** Butta la voce di questo progetto: la prossima lettura torna a chiedere a git. */

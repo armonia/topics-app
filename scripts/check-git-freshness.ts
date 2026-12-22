@@ -74,6 +74,11 @@ function runGit(args: string[], cwd: string): void {
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
 }
 
+/** Committed content of a measured file; writing it back makes the file clean again. */
+function trackedBaseline(index: number): string {
+  return `baseline measure ${index}\n`;
+}
+
 function makeFixture(path: string, samples: number): void {
   mkdirSync(path, { recursive: true });
   runGit(["init", "-q"], path);
@@ -86,7 +91,7 @@ function makeFixture(path: string, samples: number): void {
   }
   // Unique paths prevent an earlier broadcast from satisfying a later sample.
   for (let index = 0; index < samples; index++) {
-    writeFileSync(join(tracked, `measure-${String(index).padStart(3, "0")}.txt`), `baseline measure ${index}\n`);
+    writeFileSync(join(tracked, `measure-${String(index).padStart(3, "0")}.txt`), trackedBaseline(index));
   }
   runGit(["add", "."], path);
   runGit(["commit", "-qm", "fixture"], path);
@@ -176,11 +181,13 @@ async function measureMode(
     const sample = waitForStatus(socket, projectPath, relPath, serverLog);
     writeFileSync(absolutePath, `sample ${mode} ${index} ${process.hrtime.bigint()}\n`);
     values.push(await sample);
-    if (index % 2 === 1) {
-      const removal = waitUntilFileStatus(socket, projectPath, relPath, false);
-      rmSync(absolutePath);
-      await removal;
-    }
+    // Back to the committed tree after every sample. The server does not repeat a
+    // status it already broadcast, so rewriting a file that is still modified
+    // (the second mode reuses the same names) would announce nothing.
+    const removal = waitUntilFileStatus(socket, projectPath, relPath, false);
+    if (index % 2 === 1) rmSync(absolutePath);
+    else writeFileSync(absolutePath, trackedBaseline(index));
+    await removal;
     // Each sample is a save on its own: a write within the watcher's quiet window
     // of the previous one belongs to that burst and waits for its final refresh.
     await new Promise((resolveIdle) => setTimeout(resolveIdle, FILE_CHANGE_DEBOUNCE_MS + 100));

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import { appSettingsApi, fetchNeedsYou } from '../lib/apiSystem';
 import { dockCountMode } from '../lib/dockCount';
+import { sameJsonValue } from '../lib/sameJsonValue';
 import type { DockCountMode } from '../../../shared/needs-you';
 import { useAttentionStore } from './attention';
 
@@ -31,7 +32,8 @@ export function useNeedsYou(): NeedsYouState {
         const mode = dockCountMode(settings.dockCount);
         // The list is only worth reading when something shows it.
         const rows = mode === 'needs-you' ? await fetchNeedsYou() : null;
-        if (!cancelled) setState({ mode, rows });
+        // The same answer keeps its identity: the bell's ledger is recomputed from it.
+        if (!cancelled) setState((prev) => (sameJsonValue(prev, { mode, rows }) ? prev : { mode, rows }));
       } catch { /* the ledger total keeps standing */ }
     };
     void read();
