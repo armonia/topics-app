@@ -305,7 +305,8 @@ function pad(s: string, n: number): string {
 function inkLoadSlack(load = loadavg()[0], cores = cpus().length): number {
   // Same arithmetic as shared/test-time-slack.ts (twice the load per core), inlined because the
   // exit-code test runs a copy of this script alone in a temp folder.
-  const factor = (load / Math.max(1, cores)) * 2;
+  const forced = Number(process.env.TOPICS_TEST_TIME_SLACK);
+  const factor = forced > 0 ? forced : (load / Math.max(1, cores)) * 2;
   return Number.isFinite(factor) ? Math.round(Math.min(2, Math.max(1, factor)) * 10) / 10 : 1;
 }
 
