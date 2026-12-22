@@ -7,6 +7,7 @@
  *
  * @covers PERSON-SIG-06
  * @covers PERSON-SIG-07
+ * @covers PERSON-SIG-13
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -83,11 +84,15 @@ describe("PERSON-SIG-06: letting a session move chats concedes, taking it back d
 describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the person", () => {
   let db: Database;
   let router: RouteHandler;
+  let mode: "ask" | "auto";
+  let told: string[];
   beforeEach(() => {
     db = migratedDb();
+    mode = "ask";
+    told = [];
     const clock = { now: new Date("2026-01-01T08:50:00.000Z") };
     const built = buildEngine(db, fakeRunner().runner, clock);
-    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] } });
+    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] }, agentJobMode: () => mode, onPausedByAgent: (job) => told.push(job.id) });
     router = createScheduledJobsRouter({ db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
       pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
     }) as RouteHandler;
@@ -117,6 +122,49 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     // Open direction: anyone switches a job off, and a later edit keeps it on or off as it was.
     const off = await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { enabled: false }, headers: DAEMON_TOKEN });
     expect(((await off.json()) as { enabled: boolean }).enabled).toBe(false);
+  });
+
+  const waiting = (id: string) => (db.query("SELECT awaiting_owner FROM scheduled_jobs WHERE id = ?").get(id) as { awaiting_owner: number }).awaiting_owner;
+
+  test("with ask, an unsigned job asked on waits for the owner and they are told; one asked off does not", async () => {
+    const asked = await create(false, { createdBy: "jarvis-channels" });
+    expect(waiting(asked.id)).toBe(1);
+    expect(told).toEqual([asked.id]);
+    const off = await create(false, { createdBy: "jarvis-channels", enabled: false });
+    expect(waiting(off.id)).toBe(0);
+    expect(told).toEqual([asked.id]);
+    // The person's signature is the answer it waited for.
+    expect((await enter(router, "PATCH", `/api/scheduled-jobs/${asked.id}`, { body: { enabled: true }, signed: true })).status).toBe(200);
+    expect(waiting(asked.id)).toBe(0);
+  });
+
+  test("the body cannot declare itself signed", async () => {
+    expect((await create(false, { signed: true, caller: { signed: true } })).enabled).toBe(false);
+  });
+
+  test("PERSON-SIG-13: with auto, an unsigned job starts as asked, with a delivery too", async () => {
+    mode = "auto";
+    for (const extra of [{}, { enabled: true }, { deliver: { to: "owner" } }]) {
+      const job = await create(false, { createdBy: "jarvis-channels", ...extra });
+      expect(job.enabled).toBe(true);
+      expect(waiting(job.id)).toBe(0);
+    }
+    expect((await create(false, { enabled: false })).enabled).toBe(false);
+    expect(told).toEqual([]);
+  });
+
+  test("PERSON-SIG-13: with auto, an unsigned PATCH turns a job on, a waiting one included, and never a scheduled card", async () => {
+    const job = await create(false);
+    mode = "auto";
+    const patch = (id: string) => enter(router, "PATCH", `/api/scheduled-jobs/${id}`, { body: { enabled: true }, headers: DAEMON_TOKEN });
+    const on = await patch(job.id);
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as { enabled: boolean }).enabled).toBe(true);
+    expect(waiting(job.id)).toBe(0);
+
+    const card = createScheduledCardsService(db).create({ projectId: PID, text: "Weekly report", status: "todo", labels: [], cron: "0 9 * * 1", timeZone: "UTC", enabled: false });
+    expect((await patch(card.id)).status).toBe(403);
+    expect((db.query("SELECT enabled FROM scheduled_jobs WHERE id = ?").get(card.id) as { enabled: number }).enabled).toBe(0);
   });
 });
 

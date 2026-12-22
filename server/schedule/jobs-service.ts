@@ -37,9 +37,9 @@ export interface JobsServiceOptions {
   resolveLocal?: () => string;
   /** The directory of a project, or null when it does not exist. */
   projectPath: (projectId: string) => string | null;
-  /** `ask`: a job an agent creates is born paused. `auto`: only one with a delivery is (R26). Default `ask`. */
+  /** `ask`: a job made without the person is born paused. `auto`: it starts as asked, with a delivery too (R26). Default `ask`. */
   agentJobMode?: () => "ask" | "auto";
-  /** Called once for a job an agent created that was put in pause, so the person is told. */
+  /** Called once for a job made without the person that was put in pause, so they are told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
   /** Ids an agent job may name (registry agents, known models); absent = any value is accepted. Unknown id = 400 with the name. */
   knownChoices?: KnownAgentChoices;
@@ -56,6 +56,11 @@ export interface CreateInput {
   id?: unknown; name?: unknown; projectId?: unknown; schedule?: unknown; action?: unknown;
   deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown; handoverReason?: unknown; handoverBy?: unknown;
 }
+/**
+ * What the route knows about who is asking. Kept out of the body on purpose: a caller must not be able to write it.
+ * `signed: false` = the request did not carry the person's signature, whatever name `createdBy` declares.
+ */
+export interface CreateCaller { signed: boolean }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 
 export interface ScheduledJobView {
@@ -172,6 +177,9 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     return JSON.stringify(value);
   };
 
+  /** The owner's choice about the jobs agents make, read at every use: it holds from the next request. */
+  const agentJobMode = () => options.agentJobMode?.() ?? "ask";
+
   const service = {
     list(filter: { projectId?: string } = {}): ScheduledJobView[] {
       const rows = filter.projectId
@@ -183,15 +191,16 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     get(id: string): ScheduledJobView { return view(live(id)); },
 
     /** With an id and an initial state given, so an importer can bring jobs over as they were (R31). */
-    create(input: CreateInput): ScheduledJobView {
+    create(input: CreateInput, caller: CreateCaller = { signed: true }): ScheduledJobView {
       const name = parseName(input.name);
       const asked = input.enabled === undefined ? true : input.enabled;
       if (typeof asked !== "boolean") throw new JobsError("enabled must be true or false.");
       let enabled: boolean = asked;
       const createdBy = typeof input.createdBy === "string" && input.createdBy.trim() ? input.createdBy.trim().slice(0, 80) : "user";
-      // R26: a job an agent makes with a delivery is always born in pause; with `ask` every one is. Not a security fence: an agent already has a shell.
-      const byAgent = createdBy.startsWith(AGENT_CREATOR_PREFIX);
-      const pausedByAgent = byAgent && enabled && (input.deliver != null || (options.agentJobMode?.() ?? "ask") === "ask");
+      // R26: with `ask`, a job asked ON without the person is born in pause and waits for them; one asked off waits for nobody.
+      // The missing signature decides, not only the name: `jarvis-channels` is an agent too. Not a security fence: an agent already has a shell.
+      const byAgent = !caller.signed || createdBy.startsWith(AGENT_CREATOR_PREFIX);
+      const pausedByAgent = byAgent && enabled && agentJobMode() === "ask";
       if (pausedByAgent) enabled = false;
       // The state the caller ASKED for decides about the past: a job an agent pauses still has to be a job that can run once turned on.
       const schedule = parseSchedule(input.schedule, asked);
@@ -252,7 +261,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
-      // A person turning the job on is the answer R26 waits for.
+      // Turned on (by the person, or by an agent once the setting is `auto`): nothing is waited for any more (R26).
       const awaitingOwner = enabled ? 0 : row.awaiting_owner;
       const shadow = shadowOf(input.shadow, current.shadow);
       // Leaving shadow turns the job on at the next tick, so it is a declared handover: a named actor and a reason, both recorded.
@@ -283,7 +292,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     },
 
     runNow(id: string): RunView {
-      if (live(id).awaiting_owner) throw new JobsError("This job was created by an agent and waits for the owner to turn it on.", 409);
+      if (live(id).awaiting_owner) throw new JobsError("This job was created without the person's signature and waits for the owner to turn it on.", 409);
       if (live(id).shadow) throw new JobsError("This job is in shadow mode: it only records what it would run.", 409);
       const run = options.engine.runNow(id);
       if (!run) throw new JobsError("The run could not be created.", 409);
@@ -335,6 +344,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   };
   return {
     ...service,
+    agentJobMode,
     create: announced(service.create),
     update: announced(service.update),
     remove: announced(service.remove),

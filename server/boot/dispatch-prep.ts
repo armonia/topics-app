@@ -268,8 +268,8 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
-    // A job an agent made waits in pause: the person is told on the bell, under the job's own subject (R26).
-    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `An agent created the job "${job.name}"`, body: "It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
+    // A job made without the person's signature waits in pause: they are told on the bell, under the job's own subject (R26).
+    onPausedByAgent: (job) => recordSubjectNotice({ subject: jobSubject(job.id), title: `The job "${job.name}" waits for you`, body: "It was created without your signature. It is paused until you turn it on.", dedupeKey: `agent-job:${job.id}`, lights: false }),
     projectPath: (projectId) => projectPathOfAnyId(ctx.db, (storeId) => ctx.projectStore.get(storeId)?.path, projectId) ?? null,
     knownChoices: { agents: () => registryAgents().map((a) => a.id) },
   });

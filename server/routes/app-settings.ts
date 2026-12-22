@@ -5,6 +5,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
+import { parseDeliverySettings } from "../schedule/deliver/settings";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
@@ -73,6 +74,10 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
   if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  // `ask` to `auto` lets agents start jobs alone. Compared on the value in force, not on the text: the rest of that JSON stays free.
+  if ("scheduledDelivery" in patch
+    && parseDeliverySettings(before.scheduledDelivery).agentJobs === "ask"
+    && parseDeliverySettings(after.scheduledDelivery).agentJobs === "auto") return true;
   return false;
 }
 
@@ -504,7 +509,7 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
-        return json(personOnlyBody("loosening an agent permission, approval mode or deletable folders"), 403);
+        return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders or the jobs agents may start"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into
