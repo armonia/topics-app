@@ -1254,9 +1254,34 @@ redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
 MCP calls and hooks) is green on the Bun host and on the Rust binary through
 `TOPICS_TURN_HOST_CMD`.
 
-**Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
-or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
-repair, resuming a round cut by `max_tokens`, account switching on a spent plan.
+**Still on Bun, on 2026-12-21.** A turn carrying `grep`, `glob`, `web_fetch`, the
+Topics tools or a delegation counter; the next section closes that list.
+
+### Rust turn host, parity with Bun (PR #5065, card bd07b2bb): status 2026-12-22
+
+The Rust host now runs every turn a chat or an agent can carry: the tools above,
+the prompt-cache marks, the cut of a round by `max_tokens`, the switch of a spent
+account, images, MCP schemas behind `tool_search`, all under the same contract as
+Bun. Where each piece lives is the header of `native/turn-host/src/turn.rs`.
+
+What the last pass added, each with a contract case that failed before it:
+
+| behaviour | Rust host | how |
+|---|---|---|
+| `send_mail`, `google_call`, a delivery with `update_task`, server restarted meanwhile | the same call is made again, under the same `callId` | `mcp.rs` (`asked_again`); the mail register takes the id as its key |
+| heavy commands (suites, builds, type checks) | stand in the server's line, `GET /api/heavy-slot` shows them | `heavy.rs`, held for the command, fail-open |
+| a spent plan window, and its end | on the journal of every turn of the process, at once | `usage.rs` (`listen`) |
+| a broken entry of `hooks.json` | dropped with a line that names it, once | `hooks.rs` (`parse`) |
+
+Two places where the Rust host is right and Bun is not, kept by a contract case: a
+Stop in the middle of an answer hands over the prose of the finished rounds, and a
+spec that cannot be read closes its turn with an error.
+
+**Cost of the line of heavy commands.** A light command pays one regular
+expression set, compiled once per process, and no request. A heavy one pays one
+loopback request before it starts and one after it ends.
+
+Not measured again after this pass: the 200-agent footprint above.
 
 ### Renderer at rest (card feebaa55): status 2026-12-21
 
