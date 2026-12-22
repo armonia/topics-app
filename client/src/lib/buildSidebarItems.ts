@@ -253,20 +253,82 @@ interface BuildSidebarItemsOpts {
   worktreeRoots?: Readonly<Record<string, string>>;
 }
 
-export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
+/**
+ * What the sidebar derives from the topic map alone, computed once per map.
+ * The map keeps its identity across every frame that does not touch a topic
+ * (attention, streams, terminals, panes), and the sidebar is rebuilt on all of
+ * them: walking ~16,000 mostly archived topics four times per rebuild was the
+ * bulk of the garbage the renderer made per frame (card b554cdb1). A frame
+ * that does change a topic gets a new map and pays one walk, not four.
+ */
+interface SidebarTopicIndex {
+  /** Project paths named by a grouped topic, first occurrence first. */
+  projectPaths: string[];
+  topicBySessionKey: Map<string, Topic>;
+  /** Topics naming a parent other than themselves (`subagentOf` / `adoptedBy`). */
+  nestCandidates: Topic[];
+  topicsByProject: Map<string, Topic[]>;
+  standaloneChats: Topic[];
+}
+
+/** The project a topic is grouped under, or null for a top-level chat.
+ *  `standalone` = ungrouped despite having a projectPath (catch-all agent
+ *  session), and an agent's home folder is not a project. */
+function groupKeyOf(t: Topic): string | null {
+  return t.projectPath && !t.standalone && !isAgentPath(t.projectPath) ? t.projectPath : null;
+}
+
+interface SidebarTopicView {
+  /** The map the sidebar reads: agents' sessions out, worktree topics moved
+   *  under their registered project. The SAME object while the inputs are. */
+  topics: Record<string, Topic>;
+  index: SidebarTopicIndex;
+  worktreeRoots: Readonly<Record<string, string>>;
+}
+
+const NO_WORKTREE_ROOTS: Readonly<Record<string, string>> = {};
+const sidebarTopicViewCache = new WeakMap<Record<string, Topic>, SidebarTopicView>();
+
+function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Readonly<Record<string, string>>): SidebarTopicView {
+  const hit = sidebarTopicViewCache.get(allTopics);
+  if (hit && hit.worktreeRoots === worktreeRoots) return hit;
   // The agents' sessions (Jarvis, Visione…) live under the «Agenti» row only,
   // open tab or not: the normal list never shows them.
-  const agentIds = agentTopicIds(opts.topics);
-  const visibleTopics = agentIds.size === 0 ? opts.topics : Object.fromEntries(Object.entries(opts.topics).filter(([id]) => !agentIds.has(id)));
-  const worktreeRoots = opts.worktreeRoots ?? {};
+  const agentIds = agentTopicIds(allTopics);
+  const visibleTopics = agentIds.size === 0 ? allTopics : Object.fromEntries(Object.entries(allTopics).filter(([id]) => !agentIds.has(id)));
   // A topic living in a linked worktree is grouped under its registered project.
   const topics = Object.keys(worktreeRoots).length === 0 ? visibleTopics : Object.fromEntries(Object.entries(visibleTopics).map(([id, t]) => {
     const root = t.projectPath ? worktreeRoots[t.projectPath] : undefined;
     return [id, root ? { ...t, projectPath: root } : t];
   }));
+  const projectPaths = new Set<string>();
+  const topicBySessionKey = new Map<string, Topic>();
+  const nestCandidates: Topic[] = [];
+  const topicsByProject = new Map<string, Topic[]>();
+  const standaloneChats: Topic[] = [];
+  for (const t of Object.values(topics)) {
+    if (t.sessionKey) topicBySessionKey.set(t.sessionKey, t);
+    const parent = t.subagentOf ?? t.adoptedBy;
+    if (parent && parent !== t.sessionKey) nestCandidates.push(t);
+    const key = groupKeyOf(t);
+    if (key !== null) {
+      projectPaths.add(key);
+      const arr = topicsByProject.get(key);
+      if (arr) arr.push(t); else topicsByProject.set(key, [t]);
+    } else {
+      standaloneChats.push(t);
+    }
+  }
+  const view = { topics, worktreeRoots, index: { projectPaths: [...projectPaths], topicBySessionKey, nestCandidates, topicsByProject, standaloneChats } };
+  sidebarTopicViewCache.set(allTopics, view);
+  return view;
+}
+
+export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
+  const { topics, index: topicIndex } = sidebarTopicIndex(opts.topics, opts.worktreeRoots ?? NO_WORKTREE_ROOTS);
   const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
-  const agentTerms = agentIds.size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
+  const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
   const terminalSessions = agentTerms?.size ? allTerminals.filter((t) => !agentTerms.has(t.id)) : allTerminals;
   const openPanelSet = new Set(openPanels);
   const closedById = new Map((opts.closedRecords ?? []).map((r) => [r.pane.id, r]));
@@ -336,9 +398,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // An agent's home folder (Jarvis, Visione…) is not a project: its sessions
   // live under the «Agenti» row, and an open one is listed like a loose chat.
   const projectPaths = new Set<string>(workspaceProjects.filter((pp) => !isAgentPath(pp)));
-  for (const t of Object.values(topics)) {
-    if (t.projectPath && !t.standalone && !isAgentPath(t.projectPath)) projectPaths.add(t.projectPath);
-  }
+  for (const pp of topicIndex.projectPaths) projectPaths.add(pp);
   for (const id of openPanels) {
     if (isProjectPaneId(id)) {
       const pp = getProjectPathFromPaneId(id);
@@ -371,7 +431,6 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
 
   // Group topics by project path
   const topicsByProject = new Map<string, Topic[]>();
-  const standaloneChats: Topic[] = [];
 
   // Native sub-agents (`subagentOf`, projected by the server from `subagents`)
   // nest under the chat or terminal that spawned them, like a CLI child's
@@ -379,37 +438,39 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // vedere i sub-agent come tab, se proprio come sotto tab nella sidebar».
   // A child whose parent is not here (archived away, another machine) falls
   // back to the normal grouping, so it is still reachable.
-  const topicBySessionKey = new Map<string, Topic>();
-  for (const t of Object.values(topics)) {
-    if (t.sessionKey) topicBySessionKey.set(t.sessionKey, t);
-  }
+  const { topicBySessionKey } = topicIndex;
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
   // A chat nests under the chat that spawned it, or the one a person (or an
   // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
   const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
-  for (const t of Object.values(topics)) {
+  // Only the topics that name a parent can nest: the index keeps them apart, so
+  // this loop does not walk every topic (archived included) on each rebuild.
+  for (const t of topicIndex.nestCandidates) {
     const parent = nestParentOf(t);
-    if (!parent || parent === t.sessionKey) continue;
+    if (!parent) continue;
     if (!topicBySessionKey.has(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
   }
-  const isNestedChat = (t: Topic) => { const p = nestParentOf(t); return !!p && chatChildrenByParent.get(p)?.includes(t) === true; };
 
-  for (const t of Object.values(topics)) {
-    if (isNestedChat(t)) continue;
-    // `standalone` = ungrouped despite having a projectPath (catch-all agent
-    // session): render as a top-level chat, same as a project-less topic.
-    if (t.projectPath && !t.standalone && !isAgentPath(t.projectPath)) {
-      const arr = topicsByProject.get(t.projectPath) || [];
-      arr.push(t);
-      topicsByProject.set(t.projectPath, arr);
-    } else {
-      standaloneChats.push(t);
+  // The grouping by project is cached with the index; only a group that holds
+  // a nested chat is filtered here, so the common rebuild copies no topic list.
+  const nestedIds = new Set<string>();
+  const touchedGroups = new Set<string | null>();
+  for (const arr of chatChildrenByParent.values()) {
+    for (const t of arr) {
+      nestedIds.add(t.id);
+      touchedGroups.add(groupKeyOf(t));
     }
   }
+  const withoutNested = (key: string | null, arr: Topic[]) => (touchedGroups.has(key) ? arr.filter((t) => !nestedIds.has(t.id)) : arr);
+  for (const [pp, arr] of topicIndex.topicsByProject) {
+    const kept = withoutNested(pp, arr);
+    if (kept.length > 0) topicsByProject.set(pp, kept);
+  }
+  const standaloneChats = withoutNested(null, topicIndex.standaloneChats);
 
   // Group terminals by project (cwd match)
   // Sort paths longest-first so /foo/bar matches before /foo
