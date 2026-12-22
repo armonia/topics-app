@@ -8,18 +8,24 @@ the Harbor adapter for the Topics arm, `run-pilot.sh` the driver,
 
 ## Status
 
-Dry run only (2026-12-21, `bench/results/terminal-bench-dryrun-20261221.json`):
-one task, `adaptive-rejection-sampler`, both arms through `run-pilot.sh`, read
-back by `aggregate.py`. Claude Code passed (452k input incl. 406k cache read,
-36k output). Topics failed: its first call spent the whole 16000-token cap
-thinking and the native engine ends the turn on `max_tokens`, where Claude Code
-continues. The 20-task pilot has NOT run: with the cap the comparison measures
-that difference, without it the ~300 s stream cut below kills long calls on
-both arms. It needs the cut removed first.
+20-task pilot run on 2026-12-22
+(`bench/results/terminal-bench-pilot-20261222.json`): the first 20 task names of
+the dataset, sorted.
 
-Since then: the native loop resumes after `max_tokens` (f61606ed), the hub
-proxy ceiling is 1800 s, the output cap is optional and the model is
-`claude-sonnet-5-5`. The 20-task pilot was launched on 2026-12-22.
+| arm | passed | input tokens (cache read) | output tokens |
+| --- | --- | --- | --- |
+| Topics native | 13 / 20 (65%) | 2.72M (2.59M) | 48k |
+| Claude Code | 15 / 20 (75%) | 2.74M (2.44M) | 52k |
+
+Both arms stopped on a refusal in `break-filter-js-from-html` and
+`crack-7z-hash`, and both hit the task time limit in `caffe-cifar-10`. Only
+Claude Code passed `build-pmars`, `chess-best-move` and `db-wal-recovery`;
+only Topics passed `configure-git-webserver`. Topics did not beat or tie Claude
+Code, so the full run (5 samples) is not planned.
+
+The one-task dry run of 2026-12-21
+(`bench/results/terminal-bench-dryrun-20261221.json`) predates the resume after
+`max_tokens` (f61606ed) and the 1800 s hub proxy ceiling.
 
 ## Unattended run
 

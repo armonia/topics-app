@@ -102,4 +102,10 @@ json.dump({
     "topics": {**summary(arms["topics"]), "per_task": arms["topics"]},
     "claude_code": {**summary(arms["claude-code"]), "per_task": arms["claude-code"]},
     "regenerate": "bash bench/terminal-bench/run-pilot.sh  (env in bench/terminal-bench/README.md)",
+    # What run-pilot.sh runs for every task of tasks_planned, one line per arm.
+    "harbor_commands": {
+        arm: f"harbor run -d {dataset} -i <task> -n 1 -y -q -o <jobs>/{arm}/<task> "
+             f"-m anthropic/{model} --effort {effort} -a {agent_arg}"
+        for arm, agent_arg in (("topics", "topics_agent:TopicsNativeAgent"), ("claude-code", "claude-code"))
+    },
 }, open(out, "w"), indent=2)
