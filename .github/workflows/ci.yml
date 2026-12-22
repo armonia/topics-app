@@ -2031,8 +2031,8 @@ jobs:
 
       # THE SAME BENCHES IN A FIXED QUOTA: one core and 2 GB shared by the browser and the test server, which is
       # what a small user machine gives the app. A stall that stays under the budget at full speed (the work fits
-      # in the idle cores) goes over it here. The budgets of this profile live in `scripts/budgets/limited/` (provisional
-      # until a run under the quota records them) and the CPU-at-rest ceiling loosens with TOPICS_BUDGET_PROFILE.
+      # in the idle cores) goes over it here. The budgets of this profile live in `scripts/budgets/limited/`, measured
+      # on the runner under the quota; the CPU-at-rest ceiling loosens with TOPICS_BUDGET_PROFILE.
       # The log of each command says which branch of in-quota.sh ran (systemd, sudo, taskset).
       # With taskset only the CPU is squeezed; the 2 GB ceiling is NOT enforced.
       - name: Frame and idle budgets (limited resources, 1 CPU and 2 GB)
