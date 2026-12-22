@@ -1,5 +1,5 @@
 import { ChevronsDown } from 'lucide-react';
-import { ROW_H, ROW_PX } from '@/lib/selectionStyles';
+import { ROW_BOX, ROW_H, ROW_PX } from '@/lib/selectionStyles';
 import { useObjectMenu } from '@/components/Shared/ObjectMenu';
 import { useT } from '@/hooks/useT';
 
@@ -22,7 +22,7 @@ export function ArchivedSidebarMore({ label, onClick }: { label: string; onClick
       role="treeitem"
       data-testid="sidebar-show-more-archived"
       // A row's inset and step (`sidebarRowCard`); inside a project's card index.css sets both.
-      className={`archived-more-row mx-1.5 my-[3px] w-[calc(100%-12px)] flex-shrink-0 flex items-center ${ROW_PX} ${ROW_H} select-none text-mini text-app-text-muted hover:text-app-text-primary`}
+      className={`archived-more-row ${ROW_BOX} flex-shrink-0 flex items-center ${ROW_PX} ${ROW_H} select-none text-mini text-app-text-muted hover:text-app-text-primary`}
       {...moreMenu.target}
       onClick={onClick}
     >

@@ -714,6 +714,11 @@ export function sectionCard(open: boolean): string {
     : `${SECTION_CARD} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
 
+/** A row's own share of the column's gap, half above and half below. */
+export const ROW_STEP = 'my-[3px]';
+/** A whole-width row that is not a card: the same inset and step, as wide as the column less both insets. */
+export const ROW_BOX = `mx-1.5 ${ROW_STEP} w-[calc(100%-12px)]`;
+
 /**
  * A section of a project's column as an ISLAND (25/11: single islands, each
  * like a card of its own, not all in one sidebar). The SHAPE: off the column by
