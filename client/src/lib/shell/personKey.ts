@@ -184,8 +184,7 @@ let notNowUntil = 0;
  */
 export function dismissEnrollNeed(): void {
   notNowUntil = Date.now() + NOT_NOW_MS;
-  waitRun += 1;
-  phoneWait = null;
+  enrollRun += 1;
   setEnrollNeed(null);
 }
 
@@ -287,37 +286,37 @@ export async function offerFirstKey(send: Send): Promise<boolean> {
   return true;
 }
 
-let phoneWait: Promise<boolean> | null = null;
-/** Which wait is the live one: closing the registration moves it on, and the old loop stops at its next turn. */
-let waitRun = 0;
+/**
+ * The attempt that is alive. Each registration takes the next number when it STARTS, and a close takes one too:
+ * an attempt that finds another number after an await is over. It sends nothing more and tells the page nothing.
+ */
+let enrollRun = 0;
 
-/** Posts the key again every few seconds until the server takes it or the wait runs out. One wait at a time. */
-function waitForPhone(send: Send, body: string, fingerprint: string): Promise<boolean> {
-  if (phoneWait) return phoneWait;
+/** Posts the key again every few seconds until the server takes it, the wait runs out or the attempt is over. */
+async function waitForPhone(send: Send, body: string, fingerprint: string, run: number): Promise<boolean> {
   setEnrollNeed({ kind: 'phone', fingerprint });
-  const run = ++waitRun;
-  phoneWait = (async () => {
-    const deadline = Date.now() + PHONE_WAIT.forMs;
-    try {
-      while (Date.now() < deadline) {
-        await pause(PHONE_WAIT.everyMs);
-        if (run !== waitRun) return false;
-        const res = await send('/api/person-key', { method: 'POST', headers: JSON_MARKED, body }).catch(() => null);
-        if (run !== waitRun) return res?.ok === true;
-        if (res?.ok) {
-          setEnrollNeed(null);
-          return true;
-        }
-        // Anything but "not approved yet" ends the wait: the server will not change its mind by being asked.
-        if (res && res.status !== 403) break;
-      }
-      setEnrollNeed({ kind: 'phone_expired', fingerprint });
-      return false;
-    } finally {
-      if (run === waitRun) phoneWait = null;
+  const deadline = Date.now() + PHONE_WAIT.forMs;
+  while (Date.now() < deadline) {
+    await pause(PHONE_WAIT.everyMs);
+    if (run !== enrollRun) return false;
+    const res = await send('/api/person-key', { method: 'POST', headers: JSON_MARKED, body }).catch(() => null);
+    if (run !== enrollRun) return res?.ok === true;
+    if (res?.ok) {
+      setEnrollNeed(null);
+      return true;
     }
-  })();
-  return phoneWait;
+    // Anything but "not approved yet" ends the wait: the server will not change its mind by being asked.
+    if (res && res.status !== 403) break;
+  }
+  setEnrollNeed({ kind: 'phone_expired', fingerprint });
+  return false;
+}
+
+/** The offer has no reason left once a key is registered, from another window or another device. */
+export async function dropOfferIfRegistered(send: Send): Promise<void> {
+  if (enrollNeed?.kind !== 'first_key') return;
+  const server = await askServerKey(send, 1);
+  if (server?.enrolled && enrollNeed?.kind === 'first_key') setEnrollNeed(null);
 }
 
 /**
@@ -327,36 +326,40 @@ function waitForPhone(send: Send, body: string, fingerprint: string): Promise<bo
  * on macOS from the paired phone, which sees the fingerprint while the app asks again every few seconds for
  * up to two minutes; elsewhere with the code from the owner's verified channel (`requestPersonKeyCode`, then
  * `code` here). The refusal is published to `subscribeEnrollNeed`. Returns whether the server holds this
- * app's key afterwards.
+ * app's key afterwards, also when the person closed while the accepted request was in flight.
  */
 export async function enrollPersonKey(send: Send, code?: string): Promise<boolean> {
+  const run = ++enrollRun;
   if (!code) setEnrollNeed(null); // a new attempt starts clean of how the last one ended
   const publicKey = await readPublicKey();
-  if (!publicKey) return false;
+  if (!publicKey || run !== enrollRun) return false;
   try {
     const fingerprint = await keyFingerprint(publicKey);
     const status = await send('/api/person-key')
       .then((r) => r.json() as Promise<{ enrolled?: boolean; fingerprint?: string | null; codeChannel?: boolean }>)
       .catch(() => null);
     if (status?.enrolled && status.fingerprint === fingerprint) {
-      setEnrollNeed(null);
+      if (run === enrollRun) setEnrollNeed(null);
       return true;
     }
+    if (run !== enrollRun) return false;
     // Only a different registered key can be replaced by a signature: a first key has nothing to sign with.
     // The Secure Enclave holds one key per Mac, the new one, so there the old key cannot sign and a Touch ID
     // prompt would be asked for nothing: the phone approves instead.
     const secureEnclave = isSecureEnclaveKey(publicKey);
     const proof = status?.enrolled && !code && !secureEnclave ? await replaceSignature(publicKey, fingerprint) : null;
+    if (run !== enrollRun) return false;
     const payload: Record<string, string> = { publicKey };
     if (proof) payload.replaceSignature = proof;
     if (code) payload.code = code;
     const res = await send('/api/person-key', { method: 'POST', headers: JSON_MARKED, body: JSON.stringify(payload) });
+    if (run !== enrollRun) return res.ok;
     if (res.ok) {
       setEnrollNeed(null);
       return true;
     }
     if (res.status !== 403) return false;
-    if (secureEnclave) return waitForPhone(send, JSON.stringify({ publicKey }), fingerprint);
+    if (secureEnclave) return await waitForPhone(send, JSON.stringify({ publicKey }), fingerprint, run);
     setEnrollNeed({ kind: status?.codeChannel ? 'code' : 'no_channel', fingerprint });
     return false;
   } catch {

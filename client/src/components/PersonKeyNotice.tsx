@@ -19,6 +19,7 @@ import {
   approvePersonKey,
   checkKeyAtStart,
   dismissEnrollNeed,
+  dropOfferIfRegistered,
   enrollPersonKey,
   requestPersonKeyCode,
   subscribeEnrollNeed,
@@ -123,7 +124,10 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
         const { tr: t, info: notify } = say.current;
         // A removed key leaves none registered, which is no alarm; a new one may not be ours.
         if (f.to == null) setAlarm(null);
-        else check();
+        else {
+          check();
+          void dropOfferIfRegistered(apiFetch);
+        }
         notify(t(f.to == null ? 'personKey.changed.removed' : f.from == null ? 'personKey.changed.registered' : 'personKey.changed.replaced'), CHANGED_MS);
       },
       { types: ['person-key:changed'] },
@@ -138,15 +142,21 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
           },
           { types: ['person-key:enroll-requested'] },
         );
-    return () => { offNeed(); offChanged(); offRequest(); };
+    // A window that missed the frame reads it again when it comes back to the front.
+    const onFront = () => void dropOfferIfRegistered(apiFetch);
+    window.addEventListener('focus', onFront);
+    return () => { offNeed(); offChanged(); offRequest(); window.removeEventListener('focus', onFront); };
   }, [check]);
 
+  // Closed and opened again, the outcome of the attempt before says nothing about this one.
+  const attempt = useRef(0);
   const enroll = (code?: string) => {
+    const mine = ++attempt.current;
     setEnrolling('working');
     void enrollPersonKey(apiFetch, code).then((ok) => {
       if (ok) setAlarm(null);
       // A dialog closed meanwhile stays closed.
-      setEnrolling((now) => (now === null || ok ? null : 'failed'));
+      if (mine === attempt.current) setEnrolling((now) => (now === null || ok ? null : 'failed'));
     });
   };
   const close = () => { setEnrolling(null); dismissEnrollNeed(); };

@@ -14,7 +14,7 @@
  * @covers PERSON-SIG-01
  * @covers PERSON-SIG-11
  */
-import { describe, test, expect, beforeAll, beforeEach, afterAll, mock } from 'bun:test';
+import { describe, test, expect, beforeAll, beforeEach, afterAll, afterEach, mock } from 'bun:test';
 import { createHash } from 'node:crypto';
 
 let realIndex: {
@@ -417,6 +417,27 @@ describe('enrollPersonKey', () => {
     }
   });
 
+  test('an offer goes away once a key is registered elsewhere, and only then', async () => {
+    answersInTime();
+    const realNow = Date.now;
+    Date.now = () => realNow() + 2 * key.NOT_NOW_MS;
+    const seen: Array<string | null> = [];
+    const off = key.subscribeEnrollNeed((n) => { seen.push(n?.kind ?? null); });
+    try {
+      await key.offerFirstKey(server({ enrolled: false }));
+      await key.dropOfferIfRegistered(server({ enrolled: false }));
+      expect(seen.at(-1)).toBe('first_key');
+      await key.dropOfferIfRegistered(server({ enrolled: true }));
+      expect(seen.at(-1)).toBeNull();
+      const sent: string[] = [];
+      await key.dropOfferIfRegistered(server({ enrolled: true }, sent));
+      expect(sent).toEqual([]);
+    } finally {
+      off();
+      Date.now = realNow;
+    }
+  });
+
   test('closing the registration stops asking the phone, and nothing comes back', async () => {
     publicKey = SE_KEY;
     const sent: string[] = [];
@@ -427,6 +448,99 @@ describe('enrollPersonKey', () => {
     const seen: Array<string | null> = [];
     key.subscribeEnrollNeed((n) => { seen.push(n?.kind ?? null); })();
     expect(seen).toEqual([null]);
+  });
+
+  describe('closing the registration at any point', () => {
+    const realNow = Date.now;
+    let clock = 0;
+    /** What the page was told since the last close. */
+    let told: Array<string | null> = [];
+    let off = () => {};
+    const close = () => { key.dismissEnrollNeed(); told = []; };
+    beforeEach(() => {
+      publicKey = SE_KEY;
+      clock = realNow();
+      Date.now = () => clock;
+      // A turn of the wait costs no real time, and still brings its deadline nearer.
+      key.__setEnrollPauseForTests(async (ms) => { clock += ms; });
+      off = key.subscribeEnrollNeed((n) => { told.push(n?.kind ?? null); });
+      close();
+    });
+    afterEach(() => {
+      key.dismissEnrollNeed();
+      off();
+      Date.now = realNow;
+    });
+
+    /** A server with no key. `onGet` and `onPost(n)` run while that request is in flight. */
+    const phoneServer = (on: { get?: () => void | Promise<void>; post?: (n: number) => number | void }) => {
+      const seen = { posts: 0 };
+      const send = async (_path: string, init?: RequestInit) => {
+        if (init?.method !== 'POST') {
+          await on.get?.();
+          return new Response('{"enrolled":false}');
+        }
+        seen.posts += 1;
+        return new Response('{}', { status: on.post?.(seen.posts) ?? 403 });
+      };
+      return { seen, send };
+    };
+    /** Closed means closed: nothing told since, and the next refusal offers the key again once "Not now" is over. */
+    const offersAgain = async () => {
+      expect(told.filter(Boolean)).toEqual([]);
+      clock += key.NOT_NOW_MS;
+      answersInTime();
+      await key.offerFirstKey(async () => new Response('{"enrolled":false}'));
+      expect(told.at(-1)).toBe('first_key');
+    };
+
+    test('while it reads the state: no POST leaves', async () => {
+      const { seen, send } = phoneServer({ get: close });
+      expect(await key.enrollPersonKey(send)).toBe(false);
+      expect(seen.posts).toBe(0);
+      await offersAgain();
+    });
+
+    test('while the first POST is in flight: no other POST follows', async () => {
+      const { seen, send } = phoneServer({ post: () => close() });
+      expect(await key.enrollPersonKey(send)).toBe(false);
+      expect(seen.posts - 1).toBe(0);
+      await offersAgain();
+    });
+
+    test('while the POST that is accepted is in flight: the outcome is the true one', async () => {
+      for (const accepted of [1, 2]) {
+        const { seen, send } = phoneServer({ post: (n) => { if (n !== accepted) return 403; close(); return 200; } });
+        expect(await key.enrollPersonKey(send)).toBe(true);
+        expect(seen.posts - accepted).toBe(0);
+        expect(told.filter(Boolean)).toEqual([]);
+      }
+    });
+
+    test('the phone approves after the close: the key is not installed behind it', async () => {
+      const { seen, send } = phoneServer({ post: (n) => { if (n === 1) { close(); return 403; } return 200; } });
+      expect(await key.enrollPersonKey(send)).toBe(false);
+      expect(seen.posts - 1).toBe(0);
+      await offersAgain();
+    });
+
+    test('closed and opened again, or pressed twice: only the last attempt is alive', async () => {
+      const whole = 1 + key.PHONE_WAIT.forMs / key.PHONE_WAIT.everyMs;
+      for (const closes of [true, false]) {
+        let release = () => {};
+        const held = new Promise<void>((r) => { release = r; });
+        const first = phoneServer({ get: () => held });
+        const second = phoneServer({ get: () => release() });
+        const old = key.enrollPersonKey(first.send);
+        await new Promise((r) => setTimeout(r, 0));
+        if (closes) close();
+        const live = key.enrollPersonKey(second.send);
+        expect(await Promise.all([old, live])).toEqual([false, false]);
+        expect({ closes, first: first.seen.posts, second: second.seen.posts }).toEqual({ closes, first: 0, second: whole });
+        expect(told.at(-1)).toBe('phone_expired');
+        close();
+      }
+    });
   });
 
   test('without the command it sends nothing and says false', async () => {
