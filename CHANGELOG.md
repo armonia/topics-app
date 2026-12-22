@@ -30,6 +30,10 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/valiant-muse (card 2e4d42e3) (#4990)
 - topics/orange-flicker (card 81afdcea) (#5051)
 - walk the topic map once per map, not on every rebuild (#5098)
+- Show chat images in the desktop shell and stop the false signing-key alarm
+- Visual proof of the image renderer at four widths
+- Signing-key alarm: a mute server no longer silences it, "Not now" holds
+- The signing key asks for the person only after a gesture
 
 ## 2.5.153 — 2026-12-21
 

@@ -147,6 +147,26 @@
           "en": "",
           "scope": null,
           "breaking": false
+        },
+        {
+          "it": "Show chat images in the desktop shell and stop the false signing-key alarm",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Visual proof of the image renderer at four widths",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Signing-key alarm: a mute server no longer silences it, \"Not now\" holds",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The signing key asks for the person only after a gesture",
+          "en": "",
+          "scope": null
         }
       ]
     }
