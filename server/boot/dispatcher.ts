@@ -389,7 +389,11 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       // The fullest volume among the node's worktree roots, not a bare statfs of the current root
       // (null while that folder does not exist yet): the same figure the heartbeat reports.
       readFreeGB: () => nodeWorktreeFreeGb(ctx),
-      inputs: dispatchMemoryInputs,
+      // The e2e server pins its resources: the real RAM of a loaded CI runner must not decide
+      // which waiting chip a card shows. Memory pressure specs stage it through `macMemoryPressure`.
+      inputs: process.env.TOPICS_E2E === "1"
+        ? { ...dispatchMemoryInputs, heldMemory: () => ({ measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }) }
+        : dispatchMemoryInputs,
       memoryOwners: () => memoryOwners.latest(),
       memoryPressure: macMemoryPressure,
     }),

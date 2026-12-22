@@ -52,7 +52,9 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { TIME_SLACK_ENV, timeSlack } from "../shared/test-time-slack";
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const SPEC = "tests/e2e/ink-latency.spec.ts";
@@ -179,6 +181,8 @@ function main(): number {
   const excluded = budgetFile.excluded ?? {};
   const result = JSON.parse(readFileSync(RESULT_PATH, "utf8")) as Result;
 
+  const loadSlack = inkLoadSlack();
+  if (loadSlack > 1) console.log(`check:ink: machine under load, limits x${loadSlack}`);
   const rows: string[] = [];
   const failures: string[] = [];
   const missing: string[] = [];
@@ -190,7 +194,10 @@ function main(): number {
     // An excluded gesture without a ceiling is not judged; with one, it is judged
     // against it so it cannot get worse unnoticed while the cure is pending.
     if (gesture.key in excluded && !ceiling) continue;
-    const limit = ceiling ?? budget;
+    const base = ceiling ?? budget;
+    // A loaded runner stretches wall-clock time: the limit widens by the measured load, capped
+    // so that a real regression of twice the budget still fails. Quiet machine: factor 1.
+    const limit = { ...base, medianMs: base.medianMs * loadSlack, maxMs: base.maxMs * loadSlack };
     const measured = result.gestures[gesture.key];
     if (!measured) {
       missing.push(gesture.label);
@@ -293,6 +300,11 @@ function main(): number {
 
 function pad(s: string, n: number): string {
   return s.length >= n ? s + " " : s + " ".repeat(n - s.length);
+}
+
+/** Widening of the latency limits for the load of this machine: 1 when quiet, never above 2 (a 2x regression stays red). */
+function inkLoadSlack(load = loadavg()[0], cores = cpus().length, forced = process.env[TIME_SLACK_ENV]): number {
+  return Math.min(2, timeSlack({ load, cores, forced }));
 }
 
 /**
