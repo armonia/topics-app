@@ -15,7 +15,7 @@ import { parse, type Command, type Node, type Script, type Word, type WordPart }
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
-import { arithmeticWord, assignsArray, hiddenCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, testWords, wordSkeleton } from "./rm-guard-opaque";
+import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, sshRemoteWords, testArithmeticWords, testWords, plainEscapes, wordSkeleton } from "./rm-guard-opaque";
 
 const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
@@ -413,6 +413,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const file = args[0] ? literalWord(args[0], state) : "";
     return file === null && mentionsRm(state) ? REASON_UNRESOLVED : null;
   }
+  if (evaluatedArgumentCode(name, args)) return REASON_UNPARSED;
   if (!LAUNCHERS.has(name)) return null;
   if (name === "env") {
     const split = judgeEnvSplit(args, state);
@@ -422,7 +423,7 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     const value = literalWord(w, state);
     if (value === null) return false;
     const inner = basename(value);
-    return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner);
+    return inner === "rm" || inner === "ssh" || inner === "eval" || SHELLS.has(inner) || LAUNCHERS.has(inner) || evaluatesArguments(inner);
   });
   if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
     const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
@@ -465,11 +466,13 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
 
 function judgeCommand(command: Command, state: ShellState): string | null {
   // `a[$(…)]=1`: bash expands the index of an assignment too.
-  const indexes = command.prefix.map((a): Word | undefined => (a.indexParts ? { text: a.index ?? "", value: a.index ?? "", pos: a.pos, end: a.end, parts: a.indexParts } : undefined));
+  const indexes = command.prefix.map((a): Word | undefined => (a.index !== undefined ? { text: a.index, value: plainEscapes(a.index), pos: a.pos, end: a.end, parts: a.indexParts ?? undefined } : undefined));
   // `x=($(…))`: the elements of an array are expanded when it is assigned.
   const elements = command.prefix.flatMap((a) => a.array ?? []);
   const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...elements, ...command.redirects.map((r) => r.target)];
-  const nested = judgeNested(words, state) ?? judgeArrayArguments(command.suffix, state);
+  // An index, or an element `[i]=v` of an array list, is arithmetic: text with code in it is not read.
+  const evaluated = [...indexes, ...elements.filter((w) => w.text.startsWith("["))].some(literalCode);
+  const nested = judgeNested(words, state) ?? judgeArrayArguments(command.suffix, state) ?? (evaluated ? REASON_UNPARSED : null);
   if (nested) return nested;
   if (!command.name) return null;
   const nameValue = literalWord(command.name, state);
@@ -551,7 +554,7 @@ function judgeNode(node: Node, state: ShellState): string | null {
       return judgeNested(header, state) ?? judgeBranches([node.body], state);
     }
     case "TestCommand":
-      return judgeNested(testWords(node.expression), state) ?? mentionsRmIn(node, state);
+      return judgeNested(testWords(node.expression), state) ?? (testArithmeticWords(node.expression).some(literalCode) ? REASON_UNPARSED : null) ?? mentionsRmIn(node, state);
     case "ArithmeticCommand":
       return judgeNested([arithmeticWord(node.expression, node.body)], state) ?? mentionsRmIn(node, state);
     case "Function":

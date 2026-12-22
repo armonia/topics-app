@@ -29,11 +29,48 @@ pub fn hidden_code(parts: &[Part], quoted: bool) -> bool {
         Part::Brace { parts, .. } | Part::ExtGlob { parts, .. } => hidden_code(parts, quoted),
         Part::Param(x) => {
             x.operand.as_ref().and_then(|o| o.parts.as_ref()).is_some_and(|o| hidden_code(o, quoted))
-                || x.inner.iter().any(|w| w.parts.as_ref().is_some_and(|o| hidden_code(o, true)))
+                || x.inner.iter().any(|w| literal_code(w) || w.parts.as_ref().is_some_and(|o| hidden_code(o, true)))
         }
-        Part::Arith { parts, .. } => hidden_code(parts, true),
+        Part::Arith { parts, .. } => literal_code_in(parts) || hidden_code(parts, true),
         _ => false,
     })
+}
+
+/// `CODE_TEXT`: text that is code once bash reads it again.
+fn code_text(value: &str) -> bool {
+    value.contains("$(") || value.contains("<(") || value.contains('`')
+}
+
+/// `literalCodeIn`: the literal text of these parts (quotes removed, expansions left out) holds code.
+fn literal_code_in(parts: &[Part]) -> bool {
+    parts.iter().any(|p| match p {
+        Part::Literal { value, .. } | Part::Single { value, .. } | Part::AnsiC { value, .. } => code_text(value),
+        Part::Double { parts, .. } | Part::Locale { parts, .. } => literal_code_in(parts),
+        _ => false,
+    })
+}
+
+/// `literalCode`: bash, reading this word's text again as an arithmetic index or an
+/// array list, would find code in it. The guard does not evaluate it: it is refused.
+pub fn literal_code(w: &Word) -> bool {
+    literal_code_in(&parts_of(w))
+}
+
+/// Builtins that read their arguments again as names with an index, arithmetic or array lists.
+const SECOND_READ_COMMANDS: &[&str] = &["let", "declare", "typeset", "local", "readonly", "unset", "read"];
+
+/// `evaluatesArguments`: a command that reads text of its arguments again as code (`printf` only for `-v`).
+pub fn evaluates_arguments(name: &str) -> bool {
+    SECOND_READ_COMMANDS.contains(&name) || name == "printf"
+}
+
+/// `evaluatedArgumentCode`: any argument of `let`, `declare` and the like (an array
+/// assignment written plainly is judged as one instead), the variable of `printf -v`.
+pub fn evaluated_argument_code(name: &str, args: &[Word], assigns_array: impl Fn(&str) -> bool) -> bool {
+    if SECOND_READ_COMMANDS.contains(&name) {
+        return args.iter().any(|w| !assigns_array(&w.text) && (literal_code(w) || parts_of(w).iter().any(|p| matches!(p, Part::Process { .. }))));
+    }
+    name == "printf" && args.iter().enumerate().any(|(i, w)| (w.text == "-v" && args.get(i + 1).is_some_and(literal_code)) || (w.text.len() > 2 && w.text.starts_with("-v") && literal_code(w)))
 }
 
 fn skeleton_of(parts: &[Part]) -> String {

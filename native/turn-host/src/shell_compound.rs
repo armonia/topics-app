@@ -235,12 +235,15 @@ impl<'a> Parser<'a> {
         self.test_or(0);
         let end = self.expect(Tk::DblRBracket, Ctx::TestMode).unwrap_or(pos);
         self.trailing_redirects();
-        Node::Opaque { pos, end, words: std::mem::take(&mut self.test_words) }
+        Node::Opaque { pos, end, words: std::mem::take(&mut self.test_words), evaluated: std::mem::take(&mut self.test_evaluated) }
     }
 
     /// A word of the test, kept: bash expands it before it tests anything.
-    fn test_word(&mut self) {
+    fn test_word(&mut self, evaluated: bool) {
         if let Some(w) = self.lx.next(Ctx::TestMode).word {
+            if evaluated {
+                self.test_evaluated.push(w.clone());
+            }
             self.test_words.push(w);
         }
     }
@@ -287,16 +290,22 @@ impl<'a> Parser<'a> {
             self.expect(Tk::RParen, Ctx::TestMode);
             return;
         }
+        const ARITHMETIC: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
         let first = self.lx.next(Ctx::TestMode);
         if first.keyword && UNARY.contains(&first.value.as_str()) && self.peek(Ctx::TestMode) == Tk::Word {
-            self.test_word();
+            // `-v` names a variable, whose index bash evaluates.
+            self.test_word(first.value == "-v");
             return;
         }
-        if let Some(w) = first.word {
+        if let Some(w) = first.word.clone() {
             self.test_words.push(w);
         }
         if self.test_word_is(|v| BINARY.contains(&v)) {
             let op = self.lx.next(Ctx::TestMode);
+            let arithmetic = ARITHMETIC.contains(&op.value.as_str());
+            if arithmetic {
+                self.test_evaluated.extend(first.word);
+            }
             if op.value == "=~" {
                 let start = self.lx.sc.pos;
                 let end = self.regex_word();
@@ -304,7 +313,7 @@ impl<'a> Parser<'a> {
                 let word = self.lx.sc.sub_field_word(start, end);
                 self.test_words.push(word);
             } else {
-                self.test_word();
+                self.test_word(arithmetic);
             }
         }
     }

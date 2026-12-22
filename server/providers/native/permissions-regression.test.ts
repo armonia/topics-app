@@ -489,3 +489,90 @@ describe("code inside an array assignment is judged as code", () => {
     });
   }
 });
+
+/**
+ * Text bash reads again as an arithmetic index or an array list runs the
+ * substitution in it, quoted or not: `let 'a[$(cmd)]=1'`, `declare -a 'x=($(cmd))'`.
+ * The guard does not evaluate it: such text there is refused as unreadable. And an
+ * array written inside `$(( ))` or `(( ))` is a subshell to bash: its code is judged.
+ */
+describe("text bash evaluates again is refused, code in it is judged", () => {
+  const SCOPE = { tempDir: "/tmp/topics-turn-evaluated", cwd: "/home/x/project" }; // allow-shared-tmp: judged as text, never created
+  const verdict = (command: string) => {
+    const d = decide("bash", { command }, "auto-apply", SCOPE);
+    return d.allow ? null : d.reason;
+  };
+  const HIDE = "R=r; M=m; $R$M -rf /opt/x";
+  const OUTSIDE = verdict(HIDE);
+
+  const SUBSHELLS = [
+    `echo $((x=( $(${HIDE}) )))`,
+    `echo $((x+=( $(${HIDE}) )))`,
+    `(( x=( $(${HIDE}) ) ))`,
+    `echo $((declare -a x=( $(${HIDE}) )))`,
+    `echo $((x=( \`${HIDE}\` )))`,
+    `cd /tmp && echo $((x=( $(${HIDE}) )))`,
+    `echo $((x=($(${HIDE}))))`,
+  ];
+  for (const cmd of SUBSHELLS) {
+    test(`an array in arithmetic is judged as code: ${cmd}`, () => {
+      expect(verdict(cmd)).toBe(OUTSIDE);
+    });
+  }
+
+  const EVALUATED = [
+    `let 'a[$(${HIDE})]=1'`,
+    `let "a[\\$(${HIDE})]=1"`,
+    `let $'a[\\x24(${HIDE})]=1'`,
+    `[[ 'a[$(${HIDE})]' -eq 0 ]]`,
+    `[[ 0 -lt "a[\\$(${HIDE})]" ]]`,
+    `[[ -v 'a[$(${HIDE})]' ]]`,
+    `declare -a 'x=($(${HIDE}))'`,
+    `declare -a x='($(${HIDE}))'`,
+    `typeset -a 'x=($(${HIDE}))'`,
+    `f() { local -a 'x=($(${HIDE}))'; }`,
+    `readonly -a 'x=($(${HIDE}))'`,
+    `declare 'a[$(${HIDE})]=1'`,
+    `declare -i x='a[$(${HIDE})]'`,
+    `unset 'a[$(${HIDE})]'`,
+    `read 'a[$(${HIDE})]' <<< x`,
+    `printf -v 'a[$(${HIDE})]' x`,
+    `builtin let 'a[$(${HIDE})]=1'`,
+    `x=( ['$(${HIDE})']=1 )`,
+    `declare -a x=( ['$(${HIDE})']=1 )`,
+    `a['$(${HIDE})']=1`,
+    `a[$'\\x24(${HIDE})']=1`,
+    `(( 'a[$(${HIDE})]' ))`,
+    `echo $(( "a[\\$(${HIDE})]" ))`,
+    `echo \${a['$(${HIDE})']}`,
+    `echo $(let 'a[$(${HIDE})]=1')`,
+    `echo $(( $(unset 'a[$(${HIDE})]') ))`,
+    `[[ -n $(read 'a[$(${HIDE})]' <<< x) ]]`,
+  ];
+  for (const cmd of EVALUATED) {
+    test(`refused as unreadable: ${cmd}`, () => {
+      expect(verdict(cmd)).toContain("non si riesce ad analizzare");
+    });
+  }
+
+  const HARMLESS = [
+    "let i++",
+    "let 'i=i+1'",
+    "[[ $a -eq 0 ]]",
+    "[[ 'a[$(x)]' == y ]]",
+    "declare -a x=(a b)",
+    "unset 'a[0]'",
+    "read -r line",
+    "printf -v x '%s' \"$(date)\"",
+    "printf '%s\\n' '$(not run)'",
+    "declare -i n=5",
+    "export PS1='$(git branch)'",
+    "x=( '$(not run)' )",
+    "local -a files=($(git ls-files '*.ts'))",
+  ];
+  for (const cmd of HARMLESS) {
+    test(`admitted: ${cmd}`, () => {
+      expect(verdict(cmd)).toBeNull();
+    });
+  }
+});

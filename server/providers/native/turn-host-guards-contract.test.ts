@@ -325,6 +325,7 @@ const PARITY_FORMS = [
  * Code in a substitution inside arithmetic, `[[ ]]`, `let`, an index, a slice, a
  * replacement or the elements of an array assignment: bash runs it, so both hosts
  * judge it as code, and a chain of `$((` and `$(` counts toward the parser's depth on both.
+ * Quoted text bash evaluates again (`let 'a[$(…)]=1'`) is refused as unreadable by both.
  */
 const HIDE = `R=r; M=m; $R$M -rf ${nowhere}`;
 const ARITHMETIC_FORMS = [
@@ -356,6 +357,10 @@ const ARITHMETIC_FORMS = [
   "let i=i+1",
   "for ((i=0; i<3; i++)); do echo $i; done",
   `x=($(${HIDE}))`, `declare -a x=(a \`${HIDE}\`)`, `export x+=(<(${HIDE}))`, "x=($(ls)) files=(*.ts) arr=(a b c)",
+  `echo $((x=( $(${HIDE}) )))`, `cd /tmp && (( x+=( \`${HIDE}\` ) ))`,
+  `let 'a[$(${HIDE})]=1'`, `declare -a 'x=($(${HIDE}))'`, `[[ 'a[$(${HIDE})]' -eq 0 ]]`, `x=( ['$(${HIDE})']=1 )`,
+  `unset 'a[$(${HIDE})]'`, `printf -v 'a[$(${HIDE})]' x`, `a[$'\\x24(${HIDE})']=1`, `echo $(read 'a[$(${HIDE})]' <<< x)`,
+  "let i++; let 'i=i+1'", "[[ $a -eq 0 ]] && unset 'a[0]'", "read -r line", "printf -v x '%s' \"$(date)\"; declare -i n=5",
   nest("$(( $(echo ", ") ))", 128, "1"),
   nest("$(( $(echo ", ") ))", 129, "1"),
   nest("$(( $(echo ", ") ))", 129, HIDE),
@@ -413,8 +418,8 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     const { results, home } = await runTurn(fake, "parity-arithmetic", ws, { autonomy: "auto-apply" });
     const expected = serverVerdicts(ARITHMETIC_FORMS.map(ghost), "auto-apply", ws, {}, home);
     // Both sides stay honest: the hidden forms refused, the common ones allowed.
-    expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(20);
-    expect(expected.filter((v) => !v).length).toBeGreaterThanOrEqual(9);
+    expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(30);
+    expect(expected.filter((v) => !v).length).toBeGreaterThanOrEqual(13);
     expectSameVerdicts(results, expected);
   }, 90_000);
 

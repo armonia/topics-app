@@ -69,7 +69,7 @@ impl<'a> Scanner<'a> {
                 let text = self.src[dollar..self.pos].to_string();
                 Dollar { text: text.clone(), raw: true, has_expansion: false, part: Some(Part::Simple { text }) }
             }
-            b'[' => match self.closing_delimiter(self.pos + 1, self.end, b']', false) {
+            b'[' => match self.closing_delimiter_in(self.pos + 1, self.end, b']', false, false) {
                 Some(close) => {
                     self.pos = close + 1;
                     let text = self.src[dollar..self.pos].to_string();
@@ -461,7 +461,9 @@ impl<'a> Scanner<'a> {
                 lit_start = self.pos;
                 continue;
             }
-            if ch >= 128 || !is_special(ch) || (embedded && is_meta(ch) && !(ch == b'(' && is_extglob_prefix(last))) {
+            // `readInnerWordText` knows no extended glob and no array: there `=(` and `@(` are text,
+            // and a `$(` after them is still a substitution (`$((x=( $(cmd) )))`).
+            if ch >= 128 || !is_special(ch) || (embedded && is_meta(ch)) {
                 let l = self.char_len(self.pos);
                 let piece = &self.src[self.pos..self.pos + l];
                 s.text.push_str(piece);

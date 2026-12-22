@@ -46,8 +46,9 @@ pub enum Node {
     /// An arithmetic for, a function or a coproc: only its body runs code.
     Body(Box<Node>),
     /// `[[ ... ]]` and `(( ... ))`: the words bash expands in them (the body of
-    /// `(( ))` as one `$(( ))` word), then their text.
-    Opaque { pos: usize, end: usize, words: Vec<Word> },
+    /// `(( ))` as one `$(( ))` word), the words of `[[ ]]` it evaluates as
+    /// arithmetic (`-eq` and the like, `-v`), then their text.
+    Opaque { pos: usize, end: usize, words: Vec<Word>, evaluated: Vec<Word> },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -65,6 +66,8 @@ pub(crate) struct Parser<'a> {
     pub syntax: usize,
     /// The words of the `[[ ]]` being read.
     pub test_words: Vec<Word>,
+    /// Its words bash evaluates as arithmetic.
+    pub test_evaluated: Vec<Word>,
 }
 
 /// Parses `[start, end)` of `src`: positions in the tree index `src` itself.
@@ -74,7 +77,7 @@ pub fn parse_region(src: &str, start: usize, end: usize, depth: usize) -> Script
         sc.pos = src.find('\n').map_or(end, |n| n + 1);
     }
     let lx = Lexer { sc, pending: Vec::new(), bodies: HashMap::new(), next_heredoc: 0, peeked: None, current: Tk::Eof };
-    let mut p = Parser { lx, errors: false, pending_redirects: Vec::new(), syntax: 0, test_words: Vec::new() };
+    let mut p = Parser { lx, errors: false, pending_redirects: Vec::new(), syntax: 0, test_words: Vec::new(), test_evaluated: Vec::new() };
     let mut commands = p.list();
     let t = p.lx.peek(Ctx::CommandStart).kind;
     if t != Tk::Eof {
@@ -302,7 +305,7 @@ impl<'a> Parser<'a> {
                 let t = self.lx.next(Ctx::CommandStart);
                 let word = self.arith_word(t.pos + 2, crate::shell_word::arith_body_end(self.lx.sc.src, t.pos + 2, t.end));
                 self.trailing_redirects();
-                Some(Node::Opaque { pos: t.pos, end: t.end, words: vec![word] })
+                Some(Node::Opaque { pos: t.pos, end: t.end, words: vec![word], evaluated: Vec::new() })
             }
             Tk::Coproc => Some(self.coproc()),
             Tk::Word | Tk::Assignment | Tk::Redirect => Some(self.simple_or_function()),
@@ -438,8 +441,7 @@ impl<'a> Parser<'a> {
             return None;
         }
         let open = pos + b[pos..close].iter().position(|&c| c == b'[')?;
-        let word = self.lx.sc.sub_field_word(open + 1, close);
-        word.parts.is_some().then_some(word)
+        Some(self.lx.sc.sub_field_word(open + 1, close))
     }
 
     pub(crate) fn push_redirect(&mut self, out: &mut Vec<Redirect>, t: Token) {
