@@ -27,7 +27,7 @@
 // costante (`shared/context-thresholds`, `server/usage/context-window`, qui) e
 // nessuno passava da questa.
 import { DEFAULT_CONTEXT_WINDOW } from "./context-thresholds";
-import { newerThanTableKey, warnGuessedRow } from "./claude-model-id";
+import { newerThanTableKey, newestKeyOfFamily, warnGuessedRow } from "./claude-model-id";
 
 /**
  * Chiave → finestra in token.
@@ -215,6 +215,12 @@ export function contextWindowFor(
   // significa "l'ultimo di quella famiglia" — e senza il suffisso `[1m]`, che
   // qui sopra è già stato escluso, l'ultimo di ogni famiglia Claude sta a 200k.
   // Fable no: quello è a un milione di suo, e non ha un alias corto ambiguo.
+  // A bare alias (`opus`, `claude-code:sonnet`) runs the newest of its family
+  // on both engines (`servedModelId`, the CLI's own aliases), so it reads that
+  // row: from 4.6 up `/v1/models` declares a million for the bare id.
+  const alias = /^(?:[a-z][a-z0-9-]*:)?(opus|sonnet|haiku)$/.exec(lower);
+  const aliasRow = alias ? newestKeyOfFamily(alias[1] as "opus" | "sonnet" | "haiku", Object.keys(CONTEXT_WINDOWS)) : null;
+  if (aliasRow) return { tokens: CONTEXT_WINDOWS[aliasRow]!, known: true };
   if (lower.includes("fable") || lower.includes("mythos")) return { tokens: LONG_WINDOW_TOKENS, known: true };
   if (lower.includes("haiku") || lower.includes("opus") || lower.includes("sonnet")) {
     return { tokens: 200_000, known: true };
