@@ -308,9 +308,15 @@ red is that gate's business.
 
 ## What this suite does not measure, and why
 
-- **Agent quality.** Topics drives Claude Code and Codex. A task-completion
-  benchmark run through this app would measure THEM, and would move when a model
-  ships, not when this repo changes. There is no honest way to put it in a table
+- **Agent quality, only as a small pilot.** For the native engine the success
+  rate depends on this repo too. On the first 20 tasks of `terminal-bench@2.0`
+  (Sonnet 5.5, effort medium, one sample each, 2026-12-22) Topics native passed
+  13 (65%) and Claude Code 15 (75%), with about the same input tokens (2.72M
+  and 2.74M) and output tokens (48k and 52k). Two tasks out of 20 is noise, but
+  Topics did not tie, so no full run follows
+  (`bench/results/terminal-bench-pilot-20261222.json`, `bench/terminal-bench/`).
+  Through the Claude Code and Codex CLIs a task benchmark would
+  measure THEM, and would move when a model ships, not when this repo changes. There is no honest way to put it in a table
   whose other rows are milliseconds of our own paint path.
 - **Anything needing another vendor's binary.** The only control arm is `claude`,
   because that is the CLI this machine has. Rows for CLIs this repo cannot launch
