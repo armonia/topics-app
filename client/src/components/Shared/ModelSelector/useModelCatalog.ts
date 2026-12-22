@@ -160,8 +160,12 @@ export function rowSelected(row: CatalogRow, value: AiExecutionSelection): boole
   if (row.automatic) return value.model === null && !!value.provider && value.provider === row.engine?.name;
   if (!value.model) return false;
   if (row.stale) return value.model === row.model;
-  const ids = value.provider ? [row.ids[value.provider]].filter(Boolean) : Object.values(row.ids);
-  return ids.some((id) => id!.model === value.model || id!.longModel === value.model);
+  // `topics` is the switch above the list, never an engine of a row: a chat
+  // that runs there stores it, and any row of that model is its choice.
+  const ids = value.provider && value.provider !== 'topics' ? [row.ids[value.provider]].filter(Boolean) : Object.values(row.ids);
+  // A stored `[1m]` still names the row when the engine lists the bare id only (from 5.5 the bare id has the million).
+  const bare = value.model.replace(LONG, '');
+  return ids.some((id) => id!.model === value.model || (id!.longModel ? id!.longModel === value.model : id!.model === bare));
 }
 
 /**
