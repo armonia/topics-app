@@ -769,6 +769,13 @@ rosso quando il costo scala con la trascrizione — sia a orologio da parete sia
 thread principale, che sono due misure diverse e vanno guardate entrambe. Un
 rapporto appena DENTRO il limite SHALL restare verde.
 
+Il rapporto sul thread principale SHALL essere rosso solo se supera il suo limite E
+il divario fra lungo e corto supera 100 µs per pezzo: su una macchina veloce si
+dividono pochi microsecondi (25 contro 4, sullo stesso codice sano), mentre il
+difetto più piccolo che il banco deve vedere ne aggiunge circa 500. Il rapporto
+SHALL restare stampato anche quando il pavimento lo scusa. Il rapporto a orologio
+da parete NON SHALL avere un pavimento.
+
 Lo spostamento di disegno fuori dalla lista SHALL essere addebitato al flusso solo
 SOPRA la linea di partenza tranquilla, e SHALL essere NOMINATO chi si è mosso.
 
@@ -795,6 +802,14 @@ rifiutare un documento valido che non è una misura.
 
 #### Scenario: il costo scala con la trascrizione
 - **GIVEN** un pezzo che costa di più nel thread lungo
+- **THEN** il giudice SHALL essere rosso
+
+#### Scenario: il thread principale lavora pochi microsecondi
+- **GIVEN** 25 µs per pezzo nel lungo e 4 nel corto
+- **THEN** il giudice SHALL essere verde, con il rapporto stampato
+
+#### Scenario: il thread principale paga il difetto iniettato
+- **GIVEN** 715 µs per pezzo nel lungo e 117 nel corto
 - **THEN** il giudice SHALL essere rosso
 
 #### Scenario: una misura senza testimone della lunghezza
