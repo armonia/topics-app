@@ -7,6 +7,7 @@
  */
 import type { ReactNode } from 'react';
 import type { ToolCall } from '../../types';
+import { FlatToolRowsContext } from './turnHeaderContext';
 import { TaskWorkAccordion } from './TaskWorkAccordion';
 import type { FoldableGroup } from './turnFold';
 
@@ -21,7 +22,7 @@ export function TurnWorkRow({ tools, work, children, messageId }: {
   const foldedTexts = work.flatMap((g) => (g.kind === 'text' || g.kind === 'thinking' ? [g.text] : []));
   return (
     <TaskWorkAccordion tools={tools} testId="turn-work-fold" messageId={messageId} foldedTexts={foldedTexts}>
-      {children}
+      <FlatToolRowsContext.Provider value={true}>{children}</FlatToolRowsContext.Provider>
     </TaskWorkAccordion>
   );
 }
