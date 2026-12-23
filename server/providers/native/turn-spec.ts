@@ -28,6 +28,8 @@ export interface TurnSpec {
   delegation?: DelegationState;
   /** `oneShot`: sent once, never continued, so no cache is written on its last message. Absent = a conversation. */
   cacheMode?: "oneShot";
+  /** One request that renews the prompt cache of `history` and nothing else (`hosted-calls.ts`). */
+  keepAlive?: true;
   /** Every tool but the MCP fleet's, as the server composed them. */
   tools: ToolSpec[];
   /** The MCP fleet's tools at spawn; refreshed by every MCP call's answer. */
