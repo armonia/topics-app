@@ -108,6 +108,10 @@ const DIALOG_WIDTH = {
 
 export type DialogWidth = keyof typeof DIALOG_WIDTH;
 
+/** How tall a dialog's card may grow, and the fixed height of one that lays its own columns out. */
+export const DIALOG_MAX_H = '86vh';
+export const DIALOG_COLUMNS_H = `min(640px, ${DIALOG_MAX_H})`;
+
 /** Never wider than the window minus the layer's 16 px on each side. */
 export function dialogWidthCss(width: DialogWidth): string {
   return `min(${DIALOG_WIDTH[width]}px, calc(100vw - 32px))`;

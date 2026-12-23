@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { MODAL_BACKDROP, MODAL_LAYER, MODAL_PANEL, MODAL_SHEET } from '../../lib/modalStyles';
-import { MOBILE_SHEET_MAX_H, dialogWidthCss, type DialogWidth } from '../../lib/popoverStyles';
+import { DIALOG_COLUMNS_H, DIALOG_MAX_H, MOBILE_SHEET_MAX_H, dialogWidthCss, type DialogWidth } from '../../lib/popoverStyles';
 import { DialogLayerContext } from '../../lib/dialogLayer';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -93,8 +93,8 @@ export function Dialog({
         data-testid={testId}
         className={`relative flex min-h-0 flex-col outline-none ${isMobile ? `w-full ${MODAL_SHEET}` : `max-h-full ${MODAL_PANEL}`}`}
         style={isMobile
-          ? { maxHeight: MOBILE_SHEET_MAX_H, height: ownLayout ? MOBILE_SHEET_MAX_H : undefined, paddingBottom: 'var(--sab, 0px)' }
-          : { width: dialogWidthCss(width), height: ownLayout ? 'min(640px, 86vh)' : undefined, maxHeight: '86vh' }}
+          ? { maxHeight: MOBILE_SHEET_MAX_H, height: ownLayout ? MOBILE_SHEET_MAX_H : undefined, paddingBottom: 'var(--sab)' }
+          : { width: dialogWidthCss(width), height: ownLayout ? DIALOG_COLUMNS_H : undefined, maxHeight: DIALOG_MAX_H }}
       >
         {isMobile && <div className="shrink-0 pt-2"><SheetGrabber /></div>}
         <DialogLayerContext.Provider value={layer}>
