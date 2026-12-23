@@ -15,7 +15,7 @@ const BUDGET_MS = 30 * 60_000;
 /** A machine with room and no swap, whose load the test moves; time passes only in `run`. */
 function machine() {
   let t = 1_760_000_000_000;
-  let sleepers: Array<() => void> = [];
+  const sleepers: Array<() => void> = [];
   const drain = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   const state = { loadPerCore: LOAD_CEILING_PER_CORE + 1 };
   const floor: MemoryFloor = {
