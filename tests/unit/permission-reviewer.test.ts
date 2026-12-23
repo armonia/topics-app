@@ -6,7 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildReviewPrompt, checkedOutBranch, fixedVerdict, makeReviewerAsk, parseVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
+import { checkedOutBranch } from "../../server/lib/checked-out-branch";
+import { buildReviewPrompt, fixedVerdict, makeReviewerAsk, parseVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
 
 /** A reviewer model that says `answer` and records how many times it was asked. */
 function model(answer: string | Error) {
@@ -64,6 +65,18 @@ describe("PERMPOL-03 fixed rules come before the model and cannot be overruled",
     const res = await reviewPermission({ toolName: "Write", input: { content: "x".repeat(4100) } }, { ask: m.ask });
     expect(res).toMatchObject({ verdict: "flag", source: "fixed" });
     expect(m.calls).toHaveLength(0);
+  });
+
+  test("on a card the model reads up to 16000 characters, whole; past that the answer says how to go on", async () => {
+    const m = model("ALLOW\nfine");
+    const ask = (n: number, onCard: boolean) => reviewPermission({ toolName: "Write", input: { content: `${"x".repeat(n)}END` }, onCard }, { ask: m.ask });
+    expect(await ask(15_900, true)).toMatchObject({ verdict: "allow", source: "model" });
+    expect(m.calls[0]).toContain(`${"x".repeat(15_900)}END`);
+    const over = await ask(16_000, true);
+    expect(over).toMatchObject({ verdict: "flag", source: "fixed" });
+    expect(over.reason).toContain("Write the text to a file");
+    expect(await ask(4100, false)).toMatchObject({ verdict: "flag", source: "fixed" });
+    expect(m.calls).toHaveLength(1);
   });
 
   test("a lookalike MCP prefix is not Topics' own tool", () => {

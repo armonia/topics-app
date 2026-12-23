@@ -429,13 +429,13 @@ describe("POST /api/sessions/:sessionKey/permission", () => {
     const h = makeHarness({ tool_calls: callRow("tu_np") });
     const sk = "p:unpainted";
     try {
-      await h.call("POST", `/api/sessions/${sk}/permission`, { toolName: "Bash", toolUseId: "tu_np", input: { command: "ls" }, legMs: 100 });
+      await h.call("POST", `/api/sessions/${sk}/permission`, { toolName: "Bash", toolUseId: "tu_np", input: { command: "bun test" }, legMs: 100 });
       expect(h.toolCallWrites).toHaveLength(1);
       expect(h.toolCallWrites[0]).toMatchObject({ sessionKey: sk, toolCallId: "tu_np" });
       expect(h.toolCallWrites[0].fields.status).toBe("awaiting_permission");
       const frame = h.broadcasts.find((b) => b.type === "stream:tool_permission_required")!;
       expect(frame).toMatchObject({ sessionKey: sk, toolCallId: "tu_np", topicId: `topic-of-${sk}` });
-      expect((frame.request as { input: unknown }).input).toEqual({ command: "ls" });
+      expect((frame.request as { input: unknown }).input).toEqual({ command: "bun test" });
     } finally { cancelPermission(sk, "tu_np"); }
   });
 });

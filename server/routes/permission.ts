@@ -435,10 +435,12 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         if (topicRow && reviewing) {
           const reviewKey = `${sk}\u0000${toolUseId}`;
           let reviewed = reviewedRequests.get(reviewKey);
+          const onCard = readDispatchBinding(ctx.db as never, sk).dispatched;
           if (!reviewed) {
             reviewed = await reviewPermission({
               toolName,
               input: body?.input,
+              onCard,
               // Where the CLI actually runs: a card's worktree sits outside the project folder.
               cwd: ctx.resolveTopicCwd(liveTopic) ?? topicRow.project_path,
               projectRules: permissionRulesForPath(ctx.db as never, topicRow.project_path),
@@ -452,7 +454,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
           }
           // An automatic wake falls through to the unattended refusal below.
           const automaticWake = ctx.isStreaming?.(sk)?.unattended === true;
-          if (!automaticWake && readDispatchBinding(ctx.db as never, sk).dispatched) {
+          if (!automaticWake && onCard) {
             return json({
               cancelled: true,
               reason: `permission for ${toolName} was flagged by the reviewer and nobody can approve it here: ${reviewed.reason}. Do it another way, or say in your reply what you need and why`,
