@@ -22,8 +22,8 @@
 import { existsSync } from "node:fs";
 import type { GitRunner } from "./own-commits";
 import { commitIsIn } from "./own-commits";
-import { branchStatusFromRepo, publishedMainRef } from "./branch-status";
-import { alreadyArchived } from "./worktree-archive";
+import { branchExistsInRepo, branchStatusFromRepo, publishedMainRef } from "./branch-status";
+import { alreadyArchived, archiveBranchRef } from "./worktree-archive";
 
 export interface HeadStatusRow {
   absPath: string;
@@ -74,4 +74,26 @@ export async function headHoldsCommitsOffBranch(
 async function headIsOnBranch(absPath: string, branchName: string, git: GitRunner): Promise<boolean> {
   const ref = await git(absPath, ["symbolic-ref", "-q", "HEAD"]).catch(() => null);
   return !!ref && ref.code === 0 && ref.stdout.trim() === `refs/heads/${branchName}`;
+}
+
+/**
+ * Pins the branch tip under `refs/topics/archive/<name>` before a checkout is
+ * freed or abandoned (`name` = the task, or `wt-<id>` for a row with no task).
+ * False when the branch should resolve and the ref could not be written: the
+ * checkout then stays.
+ */
+export async function pinBranchTip(
+  wt: { absPath: string; branchName: string | null; mode: string },
+  repoPath: string | undefined,
+  git: GitRunner,
+  name: () => string,
+): Promise<boolean> {
+  if (wt.mode !== "branch" || !wt.branchName || !repoPath) return true;
+  // Freeing keeps the BRANCH: commits made on a HEAD that left it would go with the folder.
+  if (await headHoldsCommitsOffBranch(wt, repoPath, git)) return false;
+  if (!(await branchExistsInRepo(repoPath, wt.branchName))) return true;
+  // Already kept by an archive ref, ours or the hook's tag: nothing more to pin.
+  const tip = await git(repoPath, ["rev-parse", "--verify", `refs/heads/${wt.branchName}^{commit}`]).catch(() => null);
+  if (tip?.code === 0 && await alreadyArchived(repoPath, tip.stdout.trim(), git).catch(() => false)) return true;
+  return archiveBranchRef(repoPath, wt.branchName, name());
 }
