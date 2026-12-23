@@ -1,15 +1,14 @@
 //! Rust turn host (card 735db2e7). With `--pool` it speaks the broker's pool
 //! protocol (`server/ai-bridge-pool.mjs`, `detached-turn.ts`): tagged
 //! stdin/stdout lines, `\x01kill`, `\x01exit <code>`, the journal. Without it,
-//! one turn per process (a broker with no pool). It runs next to the Bun host
-//! (`turn-host.ts`), under the same contract (`turn-host-contract.test.ts`):
-//! `hostChoice` in `detached-turn.ts` sends it the turns whose tools it runs, and
-//! the Bun host the others. What the loop does not port is listed in `turn.rs`.
+//! one turn per process (a broker with no pool). Every native turn of the server
+//! runs here (`turn-host-binary.ts`); its contract is `turn-host-contract.test.ts`.
 
 mod auth;
 mod bash;
 mod cache;
 mod guards;
+mod heavy;
 #[cfg(test)]
 mod guard_parity;
 mod hooks;
@@ -105,7 +104,7 @@ fn control_of(msg: &Value) -> Option<Control> {
 /// One turn in a process of its own, as a broker with no pool starts it: the
 /// spec is the first stdin line, controls follow, the journal goes out
 /// untagged, and the process exits when the turn is over. Stdin closing after
-/// the spec leaves the turn running, as in the Bun host.
+/// the spec leaves the turn running.
 async fn run_single() -> ! {
     let print = |payload: &str| {
         let mut out = std::io::stdout().lock();
@@ -131,8 +130,8 @@ async fn run_single() -> ! {
     };
     let client = reqwest::Client::builder().build().expect("http client");
     let (tx, rx) = mpsc::unbounded_channel();
-    let mut emit = |ev: Value| print(&ev.to_string());
-    let turn = guarded(turn::run(&client, spec, rx, &mut emit));
+    let journal: usage::Journal = Arc::new(move |ev| print(&ev.to_string()));
+    let turn = guarded(turn::run(&client, spec, rx, journal));
     tokio::pin!(turn);
     let mut open = true;
     loop {
@@ -214,17 +213,19 @@ async fn main() {
         lock(&turns).insert(id.to_string(), tx);
         let (id, client, turns, killed) = (id.to_string(), client.clone(), turns.clone(), killed.clone());
         running.spawn(async move {
-            let dropped = |id: &str| lock(&killed).contains(id);
-            let mut emit = |ev: Value| {
-                if !dropped(&id) {
-                    write_line(&id, &ev.to_string());
-                }
+            let journal: usage::Journal = {
+                let (id, killed) = (id.clone(), killed.clone());
+                Arc::new(move |ev| {
+                    if !lock(&killed).contains(&id) {
+                        write_line(&id, &ev.to_string());
+                    }
+                })
             };
-            if let Err(closing) = guarded(turn::run(&client, msg, rx, &mut emit)).await {
-                closing.into_iter().for_each(&mut emit);
+            if let Err(closing) = guarded(turn::run(&client, msg, rx, journal.clone())).await {
+                closing.iter().for_each(|ev| journal(ev));
             }
             lock(&turns).remove(&id);
-            if !dropped(&id) {
+            if !lock(&killed).contains(&id) {
                 write_line(&id, &format!("{FRAME}exit 0"));
             }
             lock(&killed).remove(&id);

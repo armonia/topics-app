@@ -26,6 +26,8 @@ import { getSession } from './lib/auth/session';
 import { ErrorBoundary } from './components/Shared/ErrorBoundary';
 import { standaloneViewId } from './components/Views/viewRoute';
 import { loadScreenMachine } from './lib/loadScreen';
+import { askDesktopApp, desktopHandoffPath } from './lib/desktopHandoff';
+import { isTauri } from './lib/shell';
 
 // Shim di rete: sotto Tauri riscrive le fetch relative verso l'origine del data
 // server. Deve girare prima di ogni fetch di bootstrap. Su web non si installa —
@@ -132,7 +134,18 @@ if (standaloneView) {
     mountLoadScreen(container, loadScreen);
   })();
 } else {
-  bootApp(container);
+  // A link opened from another program on a Mac: the running desktop app takes
+  // it and this tab closes; anything else boots here (OSLINK-02).
+  const handoff = desktopHandoffPath(window, isTauri);
+  if (handoff) {
+    void askDesktopApp(handoff).then(async (opened) => {
+      if (!opened) return bootApp(container);
+      const { mountHandoff } = await import('./components/Handoff/mountHandoff');
+      mountHandoff(container, () => bootApp(container));
+    });
+  } else {
+    bootApp(container);
+  }
 }
 
 function bootApp(container: HTMLElement): void {

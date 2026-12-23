@@ -1,45 +1,47 @@
 /**
- * The macOS package carries the Rust turn host, and the app's server can find it.
+ * The app package carries the Rust turn host, and the app's server can find it.
  *
  * @covers CCLI-04
  */
 import { describe, test, expect } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { hostChoice } from "../../server/providers/native/detached-turn";
+import { turnHostBinary } from "../../server/providers/native/turn-host-binary";
 
 const root = resolve(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 const externalBin = (p: string): string[] => JSON.parse(read(p)).bundle.externalBin;
 
-describe("turn host in the macOS package", () => {
-  test("the macOS config adds it and drops none of the base sidecars", () => {
-    expect(externalBin("desktop-tauri/src-tauri/tauri.macos.conf.json")).toEqual([
-      ...externalBin("desktop-tauri/src-tauri/tauri.conf.json"),
-      "binaries/turn-host",
-    ]);
+describe("turn host in the app package", () => {
+  test("the bundle names it, and no system's own config drops it", () => {
+    expect(externalBin("desktop-tauri/src-tauri/tauri.conf.json")).toContain("binaries/turn-host");
+    for (const f of readdirSync(join(root, "desktop-tauri/src-tauri")).filter((n) => /^tauri\..+\.conf\.json$/.test(n))) {
+      const own = JSON.parse(read(`desktop-tauri/src-tauri/${f}`)).bundle?.externalBin as string[] | undefined;
+      if (own) expect(own).toContain("binaries/turn-host");
+    }
   });
 
-  test("the release builds it before bundling", () => {
+  test("the release builds it once per system, before bundling", () => {
     const workflow = read(".github/workflows/tauri-release.yml");
-    const at = workflow.indexOf("run: ./scripts/build-turn-host-sidecar.sh macos");
-    expect(at).toBeGreaterThan(-1);
-    expect(at).toBeLessThan(workflow.indexOf("uses: tauri-apps/tauri-action"));
+    const packaged = workflow.indexOf("uses: tauri-apps/tauri-action");
+    for (const os of ["macos", "windows", "linux"]) {
+      const step = `run: ./scripts/build-turn-host-sidecar.sh ${os}`;
+      expect(workflow.split(step)).toHaveLength(2);
+      expect(workflow.indexOf(step)).toBeLessThan(packaged);
+    }
   });
 
-  test("the shell hands the server the path and keeps turns on Bun", () => {
+  test("the shell hands the server the path, and names no other engine", () => {
     const shell = read("desktop-tauri/src-tauri/src/sidecar_boot.rs");
-    expect(shell).toContain('c.env("TOPICS_NATIVE_HOST_BIN"');
-    expect(shell).toContain('c.env("TOPICS_NATIVE_HOST", "bun")');
+    expect(shell).toContain('c.env("TOPICS_TURN_HOST_BIN"');
   });
 
-  test("the server finds the binary at that path, and picks Bun while the shell says so", () => {
-    const spec = { tools: [], mcpTools: [] };
-    const path = "/Applications/Topics.app/Contents/MacOS/turn-host";
-    const env = { TOPICS_NATIVE_HOST_BIN: path };
-    expect(hostChoice(spec, env, (p) => p === path).cliPath).toBe(path);
-    expect(hostChoice(spec, { ...env, TOPICS_NATIVE_HOST: "bun" }, () => true).poolKey).toBe("native-turn");
+  test("the server finds the binary at that path, and beside its own executable without it", () => {
+    const mac = "/Applications/Topics.app/Contents/MacOS";
+    const lookup = { platform: "darwin" as const, execPath: `${mac}/topics-server`, exists: (p: string) => p === `${mac}/turn-host` };
+    expect(turnHostBinary({ TOPICS_TURN_HOST_BIN: `${mac}/turn-host` }, lookup)).toBe(`${mac}/turn-host`);
+    expect(turnHostBinary({}, lookup)).toBe(`${mac}/turn-host`);
   });
 
   test.skipIf(process.platform === "win32")("the build script fails when cargo leaves no binary", () => {
