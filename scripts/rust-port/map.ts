@@ -11,7 +11,7 @@
  * regenerated, never edited by hand.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { API_ROUTER_ORDER } from "../../server/route-table";
 import { claimMatches, type Claim } from "../check-route-shadowing";
@@ -160,9 +160,10 @@ function sliceOfRequest(key: string): string {
 }
 
 // A route is under contract when a recorded case of `tests/contract` answers from it.
-const goldenFile = join(ROOT, "tests/contract/golden.json");
+const goldenDir = join(ROOT, "tests/contract/golden");
+const goldenFiles = [join(ROOT, "tests/contract/golden.json"), ...(existsSync(goldenDir) ? readdirSync(goldenDir).sort().map((f) => join(goldenDir, f)) : [])];
 const underContract = new Set<Claim>();
-if (existsSync(goldenFile)) {
+for (const goldenFile of goldenFiles.filter((f) => existsSync(f))) {
   for (const { request } of Object.values<{ request: string }>(JSON.parse(readFileSync(goldenFile, "utf8")))) {
     const [method, path] = request.split(" ") as [string, string];
     for (const router of API_ROUTER_ORDER) {
