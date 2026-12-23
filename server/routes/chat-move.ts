@@ -29,6 +29,7 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
   const deps: ChatMoveDeps = {
     db,
     getTopicById: ctx.getTopicById,
+    topicIdsInProject: ctx.topicIdsInProject,
     getTopicBySessionKey: ctx.getTopicBySessionKey,
     saveTopic: (topic: Topic) => ctx.saveSingleTopic(topic),
     reopen: (topicId: string) => { reopenTopicFully(reopenDepsFor(ctx, ctx.broadcastToAll), topicId); },
