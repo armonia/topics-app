@@ -1,7 +1,7 @@
 /**
  * A question is understandable by itself and always drawn.
  *
- * @covers ASK-13
+ * @covers ASK-14
  */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { toolNameLabel } from './toolGrouping';
 const ROOT = join(import.meta.dir, '../../../..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
-describe('ASK-13 a readable question', () => {
+describe('ASK-14 a readable question', () => {
   test('the tool description asks for a self-contained question', () => {
     expect(read('server/mcp/tool-catalog.ts')).toMatch(/self-contained/i);
   });
