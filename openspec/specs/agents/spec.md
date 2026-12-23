@@ -668,7 +668,7 @@ index as offset.
 
 `stop_agent` SHALL cancel the running turn through the chat's own Stop; the
 result SHALL be `stopped` by the parent, which wakes nobody, and the child's
-chat SHALL be archived. A person's Stop on the parent chat SHALL also stop
+chat SHALL be archived, unless it holds a project's row (TOPIC-LISTED-01). A person's Stop on the parent chat SHALL also stop
 its live children, without archiving their chats. Both stops SHALL reach the
 whole live tree, whatever the runtime of each node: children waiting on their
 own children, and those children, under a native child or under a CLI one.
@@ -751,6 +751,11 @@ path did (the status written with its name), not the row's `endReason`:
 - **WHEN** the parent calls `stop_agent`
 - **THEN** the result SHALL be `stopped`, `stoppedByParent`, with the half answer as partial text
 - **AND** the row SHALL be `stopped` and the child chat archived
+
+#### Scenario: stopped by the parent while holding a project
+- **GIVEN** a native child whose chat is listed in a project it created
+- **WHEN** the parent calls `stop_agent`
+- **THEN** the row SHALL be `stopped`, and the child chat SHALL stay unarchived
 
 #### Scenario: a person's Stop reaches the children
 - **GIVEN** a native child in the middle of its turn
@@ -901,7 +906,7 @@ Attilio, 05/10: «pulisci anche quelli che non servono più, dovrebbero chiuders
 il cui turno finisce da solo (esito `completed`, già consegnato al padre) SHALL archiviare la sua
 chat, e con lei i suoi segnali di attenzione, come i figli del tool Agent di Claude Code. NON SHALL
 archiviarsi un figlio fermato (si legge cosa ha fatto) né uno che la persona ha aperto o messo
-davanti (SUBAGENT-21). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
+davanti (SUBAGENT-21), né una chat che tiene la riga di un progetto nella barra (TOPIC-LISTED-01). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
 (`archiveTopicFully`). Un figlio con nipoti ancora al lavoro o lavoro in background che lo
 risveglierà NON è finito: SHALL restare `running` e in vista, e il turno del suo risveglio SHALL
 arrivare al padre come turno successivo (SUBAGENT-19). `send_to_agent` lo riporta in vista, e
@@ -968,12 +973,17 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
 - **WHEN** a seat is picked for a new child
 - **THEN** none is picked and the child stays on this Mac
+
+#### Scenario: A burst takes no more seats than there are
+- **GIVEN** a node with 2 free seats
+- **WHEN** 6 `spawn_agent` calls for a node arrive at once
+- **THEN** 2 runs SHALL start and the other 4 SHALL be refused
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer
@@ -1038,7 +1048,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
@@ -1262,12 +1272,17 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key
 - **WHEN** a job is created asking to be on, with no signature
 - **THEN** it is created off
+
+#### Scenario: Unsigned scheduled card
+- **GIVEN** a registered key
+- **WHEN** a scheduled card is created with no signature
+- **THEN** it is off, it reads as waiting and a bell row says so, and an unsigned edit leaves it waiting
 
 ### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
 

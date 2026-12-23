@@ -6,6 +6,7 @@
  */
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, type JobSchedule } from '../../../shared/schedule';
 import { apiFetch } from './shell/net';
+import type { GestureInit } from './shell/personGesture';
 
 export type { JobSchedule } from '../../../shared/schedule';
 
@@ -42,6 +43,16 @@ export interface ScheduledJob {
   nextRunAt: string | null;
   createdBy: string;
   lastRun: JobRun | null;
+  /** Made without the person and never switched on: it waits for them. */
+  waitsForSwitchOn: boolean;
+}
+
+/** The jobs to list: those whose name holds the query, the ones waiting to be switched on first. */
+export function listedJobs<T extends Pick<ScheduledJob, 'name' | 'waitsForSwitchOn'>>(jobs: T[], query: string): T[] {
+  const q = query.trim().toLocaleLowerCase('it');
+  return jobs
+    .filter((job) => job.name.toLocaleLowerCase('it').includes(q))
+    .sort((a, b) => Number(b.waitsForSwitchOn) - Number(a.waitsForSwitchOn));
 }
 
 /** What the form writes; the server validates it again and says no in words. */
@@ -56,7 +67,7 @@ export interface JobInput {
 
 const BASE = '/api/scheduled-jobs';
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+async function call<T>(path: string, init?: GestureInit): Promise<T> {
   const response = await apiFetch(path, {
     ...init,
     // The mark says the person did it: a job made without it is born off (the server's rule).
@@ -73,10 +84,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const scheduledJobsApi = {
   list: () => call<{ jobs: ScheduledJob[]; startsPaused: boolean }>(BASE),
   create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', body: JSON.stringify(input) }),
-  update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(input) }),
   remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   runNow: (id: string) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST' }),
-  convertToCard: (id: string, projectId: string) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', body: JSON.stringify({ projectId }) }),
+  convertToCard: (id: string, projectId: string) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),
 };
 

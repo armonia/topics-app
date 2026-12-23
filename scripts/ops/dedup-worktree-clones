@@ -63,6 +63,9 @@ for repo in args:
                     if (cur.st_mtime_ns, cur.st_size, cur.st_ino) != (mtime, size, inode) or \
                        (src_now.st_mtime_ns, src_now.st_size, src_now.st_ino) != (src_mtime, src_size, src_inode):
                         os.remove(tmp); continue
+                    # A clone is born with the mode and mtime of its source, which may be read-only (a sealed
+                    # release folder is a worktree too): the file keeps its own.
+                    os.chmod(tmp, cur.st_mode & 0o7777); os.utime(tmp, ns=(cur.st_atime_ns, cur.st_mtime_ns))
                     os.replace(tmp, p)
                     keep.add((p, os.lstat(p).st_ino))
                     done += size

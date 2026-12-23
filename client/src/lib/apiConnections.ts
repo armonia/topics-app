@@ -19,10 +19,10 @@ export const connectionsApi = {
     return (await request<{ requests: ConnectionRequest[] }>('/connection-requests')).requests;
   },
   /**
-   * The person's answer. Reserved route: the app signs every write on its own
+   * The person's answer. Reserved route: the app signs it when the server asks
    * (net shim), a paired phone passes with its cookie, an agent gets 403.
    */
   async answer(id: string, answer: ConnectionAnswer): Promise<{ request: ConnectionRequest; connection: ConnectionRow | null }> {
-    return request(`/connection-requests/${encodeURIComponent(id)}/${answer}`, { method: 'POST', body: '{}', headers: { 'X-Topics-Action-Origin': 'interface' } });
+    return request(`/connection-requests/${encodeURIComponent(id)}/${answer}`, { method: 'POST', personGesture: true, body: '{}', headers: { 'X-Topics-Action-Origin': 'interface' } });
   },
 };

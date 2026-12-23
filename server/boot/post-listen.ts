@@ -35,7 +35,7 @@ import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
-  const { PORT, browserService, ctx, dispatcherSvc, memSignal, taskDispatcher, server, tlsCert, useTls } = scope;
+  const { PORT, browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, server, tlsCert, useTls } = scope;
   const proto = useTls ? "https" : "http";
 
   const wsProto = useTls ? "wss" : "ws";
@@ -244,6 +244,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (process.env.TOPICS_E2E !== "1") {
     startMediaCleanup(ctx.db, { mediaDir: join(ctx.APP_DATA_DIR, "media"), uploadsDir: ctx.UPLOADS_DIR, dataDir: ctx.APP_DATA_DIR });
     startTempHygiene(ctx.APP_DATA_DIR);
+    diskSpace.start();
   }
 
   // Terminal sessions stopped on the plan limit: resumed after the reset (opt-in, paid turns).

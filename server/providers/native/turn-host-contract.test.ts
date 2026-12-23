@@ -1450,7 +1450,7 @@ describe("turn host pool protocol, bash", () => {
       ],
       "bash-term": [
         { tools: [bash("trap 'echo cleaned up; exit 0' TERM; echo ready; sleep 30 & wait", { timeout: 600 })] },
-        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while :; do sleep 0.2; done", { timeout: 600 })] },
+        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while [ -e pid.txt ] && kill -0 $PPID 2>/dev/null; do sleep 0.2; done", { timeout: 600 })] },
         { text: "ran" },
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
@@ -1790,7 +1790,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     servers.push(server);
     return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
   };
-  const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
+  const waitEnv = { TOPICS_TURN_HOST_MCP_WAIT_MS: "15000" };
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
     const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
@@ -1889,7 +1889,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("the wait for a server that is down ends where the environment says", async () => {
-    const h = startHost({ fakeApi: fake, env: { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "400" } });
+    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "400" } });
     h.send(`t1\t${mcpSpec("mcp-gone", "http://127.0.0.1:1")}`);
     const ev = await finishTurn(h);
     expect(String(resultsOf(ev)[0]!.r)).toStartWith("server unreachable for MCP call: ");

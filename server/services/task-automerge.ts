@@ -575,6 +575,8 @@ export interface AutoMergeDeps {
   ejection?: EjectionPorts;
   /** When the card was last approved (review entry), ISO. An ejection older than it is re-armed once. */
   approvedAt?: (taskId: string) => string | null;
+  /** When the card was last approved over a merge group's red. */
+  forcedAt?: (taskId: string) => string | null;
 }
 
 /** What `buildClient` answers: the exit code, plus what is ON DISK afterwards. */
@@ -671,6 +673,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const tip = (await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).catch(() => null))?.stdout.trim() || null;
     const rearm: Rearm = {
       approvedAt: taskId ? deps.approvedAt?.(taskId) ?? null : null,
+      forcedAt: taskId ? deps.forcedAt?.(taskId) ?? null : null,
       enqueue: async (pr, head) => {
         const port = gh();
         if (!port.requeueState || !port.enqueuePullRequest) return { ok: false, error: "the port cannot re-enqueue" };

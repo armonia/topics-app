@@ -3,6 +3,7 @@
  * sight-oks and settings. Moved out of `createBoardRoutes`
  * (server/routes/tasks-board.ts) as one block, behaviour unchanged.
  */
+import { isFallbackEngine } from "../../shared/fallback-engines";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
@@ -238,7 +239,7 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
             dispatchOverflow: typeof body?.dispatchOverflow === "boolean" ? body.dispatchOverflow : undefined,
             dispatchStayLocal: typeof body?.dispatchStayLocal === "boolean" ? body.dispatchStayLocal : undefined,
             dispatchPlacement: body?.dispatchPlacement === "mac_first" || body?.dispatchPlacement === "cloud_first" ? body.dispatchPlacement : undefined,
-            dispatchFallbackOrder: Array.isArray(body?.dispatchFallbackOrder) ? body.dispatchFallbackOrder.filter((e: unknown) => e === "claude" || e === "codex" || e === "jcode") : undefined,
+            dispatchFallbackOrder: Array.isArray(body?.dispatchFallbackOrder) ? body.dispatchFallbackOrder.filter(isFallbackEngine) : undefined,
             dispatchClientBoard: typeof body?.dispatchClientBoard === "boolean" ? body.dispatchClientBoard : undefined,
             backlogTriage: typeof body?.backlogTriage === "boolean" ? body.backlogTriage : undefined,
             dispatchFanOut: typeof body?.dispatchFanOut === "number" ? body.dispatchFanOut : undefined,
