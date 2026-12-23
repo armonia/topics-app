@@ -20,6 +20,9 @@ TOPICS_CONTRACT_SERVER_CMD='["bun","tests/contract/naive-front.ts"]' bun run tes
 - `boundary.test.ts` also pairs a device from the LAN: the server must see its
   real address, whatever is in front.
 - `ws.test.ts`: the app socket and the terminal socket, binary frames included.
+- `roles.test.ts`: one case per role of a paired token (owner, guest, node,
+  screen) and the revocation while a socket is open. The full matrix of the gate
+  is not here but in `tests/gate-table`.
 - `chat.test.ts`: `/api/chat` over SSE, each piece delivered before the model
   sends the next. The model is an endpoint served by the test.
 
@@ -30,7 +33,7 @@ engine, is masked). It needs
 `git`, `node` (PTY bridge) and `ps` on the PATH.
 
 Not covered yet: POST/PATCH/DELETE of most routes, routes with a parameter in the
-path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener, guests. The coverage
+path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener. The coverage
 per slice is the "under contract" column of
 `openspec/changes/server-on-rust/map.md`.
 
