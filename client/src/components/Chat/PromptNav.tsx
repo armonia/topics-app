@@ -116,18 +116,29 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
   const before = adjacent(n, -1);
   const after = adjacent(n, 1);
 
-  // The rail and the line lie outside the scroller: a wheel over them is still
-  // the reader's wheel on the transcript, gesture included.
-  const onWheel = (e: React.WheelEvent) => {
-    if (!scrollerEl || (e.target as Element).closest('[data-testid="my-prompt-text"], [data-popover]')) return;
-    // Only its direction: WebKit scrolls for a synthetic wheel too, and the whole
-    // delta here moved the chat twice.
-    scrollerEl.dispatchEvent(new WheelEvent('wheel', { deltaY: Math.sign(e.deltaY) * 0.01, ctrlKey: e.ctrlKey }));
-    if (!e.ctrlKey) scrollerEl.scrollBy(0, e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY);
-  };
+  // This overlay lies outside the scroller: a wheel over it is still the reader's
+  // wheel on the transcript, gesture included. Not React's `onWheel`, which cannot
+  // refuse the browser's own scroll.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || !scrollerEl) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || (e.target as Element).closest('[data-testid="my-prompt-text"], [data-popover]')) return;
+      // The gesture alone: WebKit scrolls for a synthetic wheel too.
+      scrollerEl.dispatchEvent(new WheelEvent('wheel', { deltaY: Math.sign(e.deltaY) * 0.01 }));
+      // A wheel already turning when the line came up under it goes on scrolling
+      // the chat by itself, and says so: it cannot be cancelled any more. Adding
+      // ours moved the chat twice.
+      if (!e.cancelable) return;
+      e.preventDefault();
+      scrollerEl.scrollBy(0, e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY);
+    };
+    nav.addEventListener('wheel', onWheel, { passive: false });
+    return () => nav.removeEventListener('wheel', onWheel);
+  }, [scrollerEl]);
 
   return (
-    <nav ref={navRef} onWheel={onWheel} aria-label={tr('chat.prompts.nav')} className="absolute z-10 pointer-events-none">
+    <nav ref={navRef} aria-label={tr('chat.prompts.nav')} className="absolute z-10 pointer-events-none">
       {/* Mounted only while it shows: hidden, it would say every message twice to whoever reads the page. */}
       {shown && (
         <div className="transition-opacity duration-instant starting:opacity-0 motion-reduce:transition-none">
