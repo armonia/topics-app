@@ -478,9 +478,9 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   if (nested) return nested;
   if (!command.name) return null;
   if (!state.scope?.leasedPushIsReviewed && rewritesRemote([command.name, ...command.suffix].map((w) => w.value))) return REASON_PUSH;
-  const nameValue = literalWord(command.name, state);
-  // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: asked when it mentions rm or its arguments look destructive.
-  if (nameValue === null) return /\brm\b/.test(state.source.slice(command.pos, command.end)) ? REASON_UNRESOLVED : judgeOpaqueRun(command.suffix, state, state.cwd);
+  const nameValue = command.name.text === "[" ? "[" : literalWord(command.name, state);
+  // `[` alone is `test`, not a glob. A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: asked when it mentions rm or its arguments look destructive; a lone `[` is `test`.
+  if (nameValue === null) return /\brm\b/.test(state.source.slice(command.pos, command.end)) ? REASON_UNRESOLVED : command.name.text === "[" ? null : judgeOpaqueRun(command.suffix, state, state.cwd);
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }
