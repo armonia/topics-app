@@ -27,10 +27,26 @@ Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritt
 
 I passi `work`, `review`, `approval`, `conflict` SHALL avere un responsabile tra `ai`, `person`, `ai_ask`. La board SHALL avere un default per passo e la card SHALL poterlo cambiare in qualunque momento; la scelta della card vince. Un cambio SHALL valere dal giro successivo senza perdere ramo, commit, file non committati o thread.
 
+Solo una persona SHALL poter cambiare chi fa un passo, sulla board o sulla card, e usare «La prendo io» o «Ridalla all'AI»: la richiesta di un agente o di una chat (anche via API o MCP) SHALL essere rifiutata, in qualunque direzione, così nessun agente può togliere `person`.
+
+I default di una board SHALL essere `work = ai`, `review = ai`, `conflict = ai`; `approval` SHALL seguire l'interruttore di unione automatica della board (`ai` acceso, `person` spento). La scelta di `approval` sulla card e `auto_merge_intent` (KANBAN-127) SHALL essere un solo dato: `no` = `person`, `yes` = `ai`, `board` = default della board; `ai_ask` è il quarto valore. Con `no` la card resta in review qualunque sia il verdetto, anche con l'interruttore acceso.
+
+Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo ci sono insieme il verdetto positivo di un revisore diverso dall'autore (o, con `review = person`, l'ok della persona) e tutti i controlli dichiarati verdi. Se la testa cambia dopo il verdetto, verdetto e controlli SHALL NOT valere più e la nuova testa SHALL essere rivista e rimisurata.
+
 #### Scenario: la persona approva, il resto è AI
 - **GIVEN** una board con `approval = person`
 - **WHEN** la revisione AI passa
 - **THEN** la card aspetta la persona e non viene unita
+
+#### Scenario: la testa cambia dopo il verdetto
+- **GIVEN** `approval = ai`, un verdetto ok e controlli verdi su un commit
+- **WHEN** sul ramo arriva un commit nuovo
+- **THEN** il server non unisce finché il nuovo commit non ha verdetto e controlli suoi
+
+#### Scenario: un agente prova a togliere la persona
+- **GIVEN** una card con `approval = person`
+- **WHEN** un agente manda `auto_merge_intent = yes` sulla propria card
+- **THEN** la richiesta è rifiutata e `approval` resta `person`
 
 #### Scenario: cambio a metà
 - **GIVEN** una card con `review = person` in attesa di revisione
@@ -74,6 +90,8 @@ Con `review` su `ai` o `ai_ask`, ogni consegna SHALL avere una revisione sul com
 
 Un rimando SHALL dare all'agente il motivo concreto (check e log, test, file in conflitto o rilievo). Dopo 3 rimandi con la stessa causa e lo stesso oggetto il giro successivo SHALL usare un agente o un modello diverso. Se anche così la causa non cambia, o dopo 6 rimandi in tutto, SHALL essere posta una sola domanda alla persona e nessun altro rimando. Il conteggio SHALL sopravvivere a un riavvio.
 
+Il conteggio SHALL essere uno solo per card e SHALL comprendere i rimandi di revisore, coordinatore, agenti e server, compresi i rifiuti prima della review (stesso commit, stesso rosso, consegna del nodo). I rimandi di una persona SHALL NOT contare, e una sua risposta SHALL azzerarlo. Questo tetto sostituisce i tetti a 3 di KANBAN-REVIEW-BOUNCE-01 e LAND-15, modificati in questa change.
+
 #### Scenario: tre rossi uguali
 - **GIVEN** lo stesso test rosso per 3 consegne
 - **WHEN** si decide il quarto giro
@@ -88,6 +106,8 @@ Un rimando SHALL dare all'agente il motivo concreto (check e log, test, file in 
 
 Con `conflict = ai`, un ramo che non si unisce SHALL tornare all'agente che l'ha scritto. Un rosso che non dipende dal codice (CI senza job, runner perso, memoria, tempo scaduto, rosso ereditato dal ramo principale) SHALL essere rilanciato dal server con un tetto e SHALL NOT contare come rimando. Un'unione fallita per cause esterne SHALL essere rilanciata dal server.
 
+Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi per commit, a non meno di 10 minuti l'uno dall'altro, contati nel database; un tetto più stretto già scritto altrove (per esempio il solo rientro in coda di un test instabile) SHALL valere. Esaurito il tetto il server SHALL NOT riprovare su quel commit, SHALL scrivere causa e numero di tentativi e SHALL dire che tocca alla persona, con una sola domanda e l'ora del prossimo promemoria. Un commit nuovo o la risposta della persona SHALL azzerare il conteggio.
+
 #### Scenario: runner perso
 - **GIVEN** un check fallito perché la macchina è caduta
 - **WHEN** il riconciliatore lo legge
@@ -98,9 +118,14 @@ Con `conflict = ai`, un ramo che non si unisce SHALL tornare all'agente che l'ha
 - **WHEN** il ramo si riunisce senza conflitti
 - **THEN** il server rilancia l'unione senza persona
 
+#### Scenario: l'unione continua a fallire
+- **GIVEN** un'unione fallita 6 volte sullo stesso commit per una causa esterna
+- **WHEN** passano altri giri
+- **THEN** non parte un altro tentativo e la card mostra la causa, che tocca alla persona e il prossimo promemoria
+
 ### Requirement: KANBAN-RECON-08 — Nessuna card ferma senza motivo e ora di ripresa
 
-Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e un'ora di ripresa, scritti entro 30 minuti. All'ora di ripresa il riconciliatore SHALL rivalutarla. Una causa sconosciuta SHALL essere scritta come tale, con ripresa.
+Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e un'ora di ripresa, scritti entro 30 minuti. All'ora di ripresa il riconciliatore SHALL rivalutarla. Una causa sconosciuta SHALL essere scritta come tale, con ripresa. La soglia di 30 minuti vale anche per la nota di BOARD-UNSTICK-01, modificata in questa change (era di 60).
 
 #### Scenario: coda piena
 - **GIVEN** una card in todo senza posto libero da 30 minuti
@@ -115,3 +140,73 @@ Topics SHALL mostrare per ogni board, sugli ultimi 7 giorni, quante card tecnich
 - **GIVEN** una card su cui è stato premuto «La prendo io»
 - **WHEN** arriva a done
 - **THEN** non entra né al numeratore né al denominatore
+
+## MODIFIED Requirements
+
+### Requirement: KANBAN-REVIEW-BOUNCE-01 — Un tetto ai rimbalzi review → lavoro manda la card al proprietario
+
+Una card NON SHALL poter tornare da review a in lavoro all'infinito: ogni ritorno
+sveglia il coordinatore con un turno pieno. Il tetto SHALL essere quello di
+KANBAN-RECON-06: dopo 3 ritorni con la stessa causa e lo stesso oggetto il
+successivo parte con un altro agente o modello; se la causa non cambia, o dopo 6
+ritorni in tutto fatti da un attore NON umano (Regia, agente, dispatcher,
+server), il successivo SHALL essere rifiutato: la card resta in review, la
+descrizione riceve UNA riga `aspetta: <proprietario>` con la domanda, e nel filo
+SHALL comparire una nota di servizio. Un nuovo tentativo NON SHALL aggiungere
+un'altra riga: aggiorna il numero in quella esistente. Le sotto-card, che non
+hanno colonne di review, NON SHALL essere toccate.
+
+Un rimando rifiutato SHALL fermarsi lì: una card senza sessione, o consegnata da
+un nodo, NON SHALL tornare in `todo`, e nessun agente SHALL essere risvegliato.
+Il rifiuto SHALL azzerare la decisione di landare (`land_intent`), e finché la
+riga del tetto resta né l'auto-land né lo sweep SHALL unire o rimandare la card;
+una persona che chiede di landare passa sempre.
+
+La mossa di una PERSONA review → `in_progress` NON SHALL mai essere fermata dal
+tetto: è la risposta alla domanda. Quando passa, o quando la persona porta la
+card fuori dalla review verso un'altra colonna, la riga `aspetta` del tetto
+SHALL essere tolta e il conteggio SHALL ripartire da lì: contano solo i rimbalzi
+successivi all'ultimo sblocco. I rimandi in lavoro fatti da una persona NON
+SHALL mai essere contati: il conteggio guarda l'autore di ogni riga di stato.
+
+Il rosso della CI scritto dal codice della card conta nel tetto su ogni board,
+anche dove il reviewer copre classi (`reviewerCovers` non vuoto). I rilanci di
+KANBAN-RECON-07 (rossi che non dipendono dal codice) NON SHALL contare.
+
+#### Scenario: il settimo rimbalzo
+- **GIVEN** una card tornata in lavoro 6 volte dalla review per cause diverse
+- **WHEN** un agente la rimanda in lavoro una settima volta
+- **THEN** la card SHALL restare in review con la riga `aspetta: <proprietario>`
+
+#### Scenario: nessuna sessione da riprendere
+- **GIVEN** una card che ha raggiunto il tetto, senza sessione o consegnata da un nodo
+- **WHEN** la Regia la rifiuta
+- **THEN** la card SHALL restare in review e NON SHALL tornare in `todo`
+
+#### Scenario: la card ferma non atterra
+- **GIVEN** una card verde con una decisione di landare
+- **WHEN** il tetto rifiuta il rimando
+- **THEN** `land_intent` SHALL essere vuoto e lo sweep NON SHALL unirla
+
+#### Scenario: la persona risponde
+- **GIVEN** una card bloccata dal tetto
+- **WHEN** una persona la porta in `in_progress`
+- **THEN** la mossa SHALL passare, la riga SHALL sparire e il conteggio SHALL ripartire
+
+#### Scenario: i rimandi di una persona non consumano il tetto
+- **GIVEN** una card che una persona ha rimandato in lavoro 3 volte dalla review
+- **WHEN** un agente la rimanda in lavoro
+- **THEN** il rimando SHALL passare
+
+#### Scenario: board con reviewer che copre classi
+- **GIVEN** una board con `reviewerCovers` non vuoto
+- **WHEN** lo stesso check è rosso per il codice della card anche dopo il cambio di modello
+- **THEN** la card SHALL restare in review con `aspetta` e una sola domanda
+
+### Requirement: KANBAN-127 — Auto-merge can be set per card: follow the board, yes, no
+
+A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, changed only by a person (card creation, API, drawer), never by an agent or a chat. The intent is the card's choice for the `approval` step of KANBAN-RECON-03, one stored value and not a second switch: `no` is `person`, `yes` is `ai`, `board` follows the board default, and `ai_ask` is a fourth value. `yes` lands a technical card even when the board switch is off, only with the board's own green CI and an independent positive verdict on the current head; `no` keeps it in review even when the switch is on. Labels, the reserved classes and `classifyDelivery` rules always win over `yes`.
+
+#### Scenario: the drawer shows the choices
+- **GIVEN** an open task drawer
+- **THEN** the choices SHALL sit next to the "Mac only" switch at phone and desktop widths

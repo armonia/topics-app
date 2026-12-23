@@ -1,6 +1,6 @@
-# Sottocard
+# Lavoro
 
-Una per riga, da aprire sulla board in quest'ordine. Le prime tre sono le fondamenta; dalla 3 in poi una per causa, dalla più frequente. Lo stato lo dice git e il test, non la casella. Ogni sottocard: test rosso senza la cura, verde con la cura; `bun run gates:deliver` verde.
+Il codice lo fanno card separate, già aperte dalla Regia: da questa change non se ne aprono altre. I loro id non sono arrivati a chi ha scritto questo file, quindi sotto ci sono i pezzi di lavoro, in ordine, e non le card. Le prime tre sono le fondamenta; dalla 3 in poi una per causa, dalla più frequente. Lo stato lo dice git e il test, non la casella. Ogni pezzo: test rosso senza la cura, verde con la cura; `bun run gates:deliver` verde.
 
 ## Fondamenta
 
