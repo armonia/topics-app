@@ -246,7 +246,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       <div className="flex items-center justify-center h-full text-app-text-tertiary text-prose">
         <div className="text-center">
           <File size={32} className="mx-auto mb-2 opacity-30" />
-          <p>Select a file to view its content</p>
+          <p>{t('surface.editor.pickFile')}</p>
         </div>
       </div>
     );

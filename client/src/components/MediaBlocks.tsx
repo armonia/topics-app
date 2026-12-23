@@ -76,7 +76,7 @@ export function MediaImage({ path }: { path: string }) {
   if (error) {
     return (
       <div data-testid="media-image-error" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
-        <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />Image failed to load: {getFileName(path)}
+        <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />{tr('surface.media.imageFailed', { name: getFileName(path) })}
       </div>
     );
   }
@@ -136,7 +136,7 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
   if (error) {
     return (
       <div data-testid="voice-player-error" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
-        <MicOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />Voice message failed to load
+        <MicOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />{tr('surface.media.voiceFailed')}
       </div>
     );
   }

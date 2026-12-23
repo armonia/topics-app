@@ -373,7 +373,7 @@ test.describe("Sidebar motion contract", () => {
         const tick = () => {
           const main = document.getElementById("main-content");
           const text = main?.innerText ?? "";
-          for (const claim of ["Welcome to Topics", "No chats open"]) {
+          for (const claim of ["Benvenuto in Topics", "Nessuna chat aperta"]) {
             if (!text.includes(claim)) continue;
             const now = Math.round(performance.now());
             const i = seen.findIndex((x) => x.startsWith(claim));

@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, laz
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
-import { LazyPane } from './LazyPane';
+import { LazyPane, MissingChat } from './LazyPane';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadBoard, loadBrowser, loadChatPane, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
@@ -515,7 +515,7 @@ export function ProjectWindowPane({
     switch (pane.type) {
       case 'chat': {
         const topic = pane.topicId ? topics[pane.topicId] : null;
-        if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">Topic not found</div>;
+        if (!topic) return <MissingChat />;
         const wrappedSendMessage = pane.preview ? previewSenderFor(pane.id) : sendMessage;
         // Interacting with a provisional tab keeps it: a click or a key inside
         // the chat pins it, like typing in a VS Code preview editor.

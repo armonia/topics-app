@@ -188,7 +188,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     //    non è una riga, e il pannello del progetto dice la stessa identica
     //    cosa. Le due superfici sono d'accordo: è QUESTO che il vecchio test
     //    leggeva come un buco.
-    const emptyProject = page.getByText("No chats open", { exact: true });
+    const emptyProject = page.getByText("Nessuna chat aperta", { exact: true });
     await expect(emptyProject).toBeVisible({ timeout: 10000 });
     await expect(
       page.getByRole("treeitem", { name: "E2E-AccordionClosed" }),
@@ -201,7 +201,7 @@ test.describe("Sidebar — Unified Timeline", () => {
       (r) => r.url().endsWith("/api/topics") && r.request().method() === "POST",
     );
     await emptyProject
-      .locator("xpath=following-sibling::button[normalize-space()='New Chat']")
+      .locator("xpath=following-sibling::button[normalize-space()='Nuova chat']")
       .click();
     const openedId = ((await (await created1).json()) as { id: string }).id;
     created.topics.push(openedId);

@@ -33,24 +33,24 @@ import { startVisibleInterval } from '../../state/documentVisibility';
 
 /** Map a Claude Code tool name to a short human verb. Unknown tools fall back to
  *  the raw name (MCP tools like `mcp__foo__bar` are trimmed to their last leg). */
-function toolVerb(tool: string): string {
+function toolVerb(tool: string, tr: ReturnType<typeof useT>): string {
   switch (tool) {
-    case 'Bash': return 'Esegue un comando';
+    case 'Bash': return tr('surface.activity.runs');
     case 'Edit':
     case 'MultiEdit':
     case 'Write':
-    case 'NotebookEdit': return 'Scrive codice';
-    case 'Read': return 'Legge un file';
+    case 'NotebookEdit': return tr('surface.activity.writes');
+    case 'Read': return tr('surface.activity.reads');
     case 'Grep':
-    case 'Glob': return 'Cerca nel codice';
+    case 'Glob': return tr('surface.activity.searches');
     case 'WebFetch':
-    case 'WebSearch': return 'Naviga il web';
-    case 'Task': return 'Coordina un agente';
-    case 'TodoWrite': return 'Aggiorna il piano';
+    case 'WebSearch': return tr('surface.activity.web');
+    case 'Task': return tr('surface.activity.agent');
+    case 'TodoWrite': return tr('surface.activity.plan');
     default: {
       if (tool.startsWith('mcp__')) {
         const leg = tool.split('__').pop();
-        return leg ? `Usa ${leg}` : 'Usa uno strumento';
+        return leg ? tr('surface.activity.named', { name: leg }) : tr('surface.activity.tool');
       }
       return tool;
     }
@@ -128,18 +128,18 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   let lead: string;
   let trail = '';
   if (activity.working) {
-    const verb = activity.tool ? toolVerb(activity.tool) : 'Sta lavorando';
-    lead = elapsed ? `${verb} da ` : verb;
+    const verb = activity.tool ? toolVerb(activity.tool, tr) : tr('surface.activity.working');
+    lead = elapsed ? tr('surface.activity.since', { what: verb }) : verb;
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question
     // tool): it names nothing, and the row read «Attende: other».
     const waiting = tr('sidebar.state.needsYou');
     const base = activity.approvalKind && activity.approvalKind !== 'other' ? `${waiting}: ${activity.approvalKind}` : waiting;
-    lead = elapsed ? `${base} da ` : base;
+    lead = elapsed ? tr('surface.activity.since', { what: base }) : base;
   } else {
     // done-unseen — the turn finished and you haven't looked yet.
-    lead = elapsed ? 'Tocca a te · finito ' : 'Tocca a te';
-    trail = elapsed ? ' fa' : '';
+    lead = elapsed ? tr('surface.activity.yourTurnDone') : tr('surface.activity.yourTurn');
+    trail = elapsed ? tr('surface.activity.ago') : '';
   }
   const text = `${lead}${elapsed}${trail}`;
   const timeClass = timeToneClass(timeVoice(activity.working, activity.tier === 'input'), onFill);

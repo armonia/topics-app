@@ -1,3 +1,4 @@
+import { useT } from '../../hooks/useT';
 import { useState } from 'react';
 import { Download, ZoomIn, ZoomOut } from 'lucide-react';
 import { getPreviewUrl } from '../../lib/api';
@@ -30,6 +31,7 @@ export function isHtmlFile(filename: string): boolean {
 }
 
 export function MediaViewer({ filePath, mediaType, filename }: { filePath: string; mediaType: MediaType; filename: string }) {
+  const tr = useT();
   // Use /preview/ endpoint which serves any absolute path with correct MIME type
   const mediaUrl = getPreviewUrl(filePath);
   const [zoom, setZoom] = useState(1);
@@ -59,7 +61,7 @@ export function MediaViewer({ filePath, mediaType, filename }: { filePath: strin
         {/* Image */}
         <div className="flex-1 overflow-auto flex items-center justify-center bg-[repeating-conic-gradient(#80808015_0%_25%,transparent_0%_50%)] bg-[length:16px_16px]">
           {imageError ? (
-            <p className="text-prose text-app-text-muted">Unable to load image</p>
+            <p className="text-prose text-app-text-muted">{tr('surface.media.unreadable')}</p>
           ) : (
             <img
               src={mediaUrl}
@@ -84,7 +86,7 @@ export function MediaViewer({ filePath, mediaType, filename }: { filePath: strin
           className="max-w-full max-h-full"
           preload="metadata"
         >
-          Your browser does not support video playback.
+          {tr('surface.media.noVideo')}
         </video>
       </div>
     );

@@ -612,7 +612,7 @@ export const MessageBubble = memo(function MessageBubble({
           {/* Queued indicator for offline messages */}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
-              Queued
+              {tr('surface.queued')}
             </div>
           )}
           {/* Branch navigation arrows */}

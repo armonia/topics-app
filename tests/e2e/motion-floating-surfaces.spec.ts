@@ -132,7 +132,7 @@ test.describe("Floating surfaces enter and leave", () => {
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.click();
     // The surface is the menu's panel; its listbox is a child that does not move.
-    const slashMenu = `[data-pane-shell="${topic!.id}"] form [data-testid="slash-menu"]`;
+    const slashMenu = '[data-testid="slash-menu"]';
     await watch(page, slashMenu);
     await page.keyboard.type("/");
     await expect(page.locator(slashMenu)).toBeVisible();

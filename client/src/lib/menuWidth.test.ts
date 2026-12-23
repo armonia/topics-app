@@ -22,6 +22,7 @@ const EXCEPTIONS: Array<{ role: RegExp; owner: string }> = [
   { role: /\bwidth=["{']+sheet\b/, owner: 'components/Settings/HomePanel.tsx' },
   { role: /\bwidth=["{']+viewer\b/, owner: 'components/Board/TaskFiles.tsx' },
   { role: /\bwidth=\{\{\s*anchor\b/, owner: 'components/Shared/Select.tsx' },
+  { role: /\bwidth=\{[^}]*\{\s*field:/, owner: 'components/Shared/SuggestionMenu.tsx' },
 ];
 
 /** The end of the opening tag at `from`, skipping `>` inside braces. */

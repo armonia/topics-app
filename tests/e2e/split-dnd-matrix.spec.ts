@@ -1488,7 +1488,7 @@ test.describe("Drag-and-drop and split: the case table", () => {
                 const r = o.getBoundingClientRect();
                 return { zone: o.getAttribute("data-grid-split-overlay") ?? "", cx: r.x + r.width / 2, cy: r.y + r.height / 2 };
               }),
-              fileFrame: Array.from(document.querySelectorAll('[role="log"] p')).some((n) => n.textContent === "Drop files here"),
+              fileFrame: Array.from(document.querySelectorAll('[role="log"] p')).some((n) => n.textContent === "Lascia qui i file"),
             });
           }
           return samples;

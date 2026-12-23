@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo, Fragment, Suspense, lazy } from 'react';
+import { useT } from '../../hooks/useT';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, PanelGridRow, PanelGridCellStack, CompactionMarker } from '../../types';
 import { useTopics, useTerminalSessions, useTopicsPending } from '../../contexts/TopicsContext';
@@ -284,6 +285,7 @@ export function PanelGrid({
   promoteDraft,
   draftMeta,
 }: PanelGridProps) {
+  const tr = useT();
   // A working sub-agent's terminal is another session's work: closing it kills
   // the PTY, so it asks first (SUBAGENT-20). Every other tab closes as before.
   const confirmTerminalStop = useConfirmTerminalStop();
@@ -2617,7 +2619,7 @@ export function PanelGrid({
           {emptyDragOver ? (
             <>
               <div className="text-display-lg mb-3 float-icon">{'\uD83D\uDCCC'}</div>
-              <h2 className="text-title font-semibold text-primary">Drop here to open</h2>
+              <h2 className="text-title font-semibold text-primary">{tr('surface.empty.dropToOpen')}</h2>
             </>
           ) : (
             <>
@@ -2626,11 +2628,11 @@ export function PanelGrid({
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               </div>
-              <h2 className="text-title font-semibold text-app-text mb-2">Welcome to Topics</h2>
+              <h2 className="text-title font-semibold text-app-text mb-2">{tr('surface.empty.welcome')}</h2>
               <p className="text-prose text-app-text-muted leading-relaxed mb-6">
                 {window.innerWidth < 768
-                  ? 'Tap the menu button to browse topics or create a new one.'
-                  : 'Select a topic to start'}
+                  ? tr('surface.empty.phoneHint')
+                  : tr('surface.empty.hint')}
               </p>
               {window.innerWidth >= 768 && (
                 <div className="flex flex-wrap gap-3 justify-center text-compact text-app-text-muted">
@@ -2639,8 +2641,8 @@ export function PanelGrid({
                       screen anyone sees. The binding is unchanged — the handlers
                       accept `metaKey || ctrlKey` — only the caption follows the
                       system. */}
-                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('K')}</kbd> Search</span>
-                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('B')}</kbd> Sidebar</span>
+                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('K')}</kbd> {tr('surface.empty.search')}</span>
+                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('B')}</kbd> {tr('surface.empty.sidebar')}</span>
                 </div>
               )}
             </>

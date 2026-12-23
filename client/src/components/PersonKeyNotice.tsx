@@ -79,7 +79,7 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
         </>
       }
     >
-      <div data-testid="person-key-dialog" data-step={step} role="status">
+      <div data-testid="person-key-dialog" data-step={step} role="status" className="text-prose leading-6 text-app-text-secondary">
         <p className="m-0">{tr(`personKey.${step}.body`)}</p>
         {step === 'phone' && (
           <>

@@ -56,6 +56,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-chat-it.ts",
   "client/src/lib/i18n-chat-en.ts",
   "client/src/lib/i18n-chat-move-it.ts", "client/src/lib/i18n-chat-move-en.ts",
+  "client/src/lib/i18n-surfaces-it.ts", "client/src/lib/i18n-surfaces-en.ts",
   "client/src/lib/i18n-dialogs-it.ts", "client/src/lib/i18n-dialogs-en.ts",
   "client/src/lib/i18n-find-it.ts", "client/src/lib/i18n-task-model-it.ts", "client/src/lib/i18n-task-model-en.ts",
   "client/src/lib/i18n-session-defaults-it.ts", "client/src/lib/i18n-session-defaults-en.ts",

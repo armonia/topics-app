@@ -70,7 +70,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     const explorer = new FileExplorerPage(page);
     await ready(page, explorer);
     // A new chat of the project: the composer whose mentions list the project's files.
-    await page.getByRole("button", { name: "New Chat" }).first().click();
+    await page.getByRole("button", { name: "Nuova chat" }).first().click();
     const composer = page.locator('[data-testid="project-window"] [data-testid="composer-card"] textarea').first();
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.click();
