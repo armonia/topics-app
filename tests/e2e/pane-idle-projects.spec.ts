@@ -105,9 +105,9 @@ async function show(page: Page, p: Project): Promise<void> {
 }
 
 async function openChat(page: Page, id: string): Promise<void> {
-  // Not inside `project-window`: the tab row of a project can be portaled into the title bar.
-  await page.locator(`[data-testid="pane-tab-${id}"]:visible`).click();
-  await expect(projectWindow(page).locator(`[data-pane-shell="${id}"][data-pane-visible="1"]`)).toBeAttached();
+  // The pane id of a chat tab is `chat:<topicId>`. Not scoped to `project-window`: the tab row can be portaled.
+  await page.locator(`[data-testid="pane-tab-chat:${id}"]:visible`).click();
+  await expect(projectWindow(page).locator(`[data-pane-shell$="${id}"][data-pane-visible="1"]`)).toBeAttached();
   await expect(visibleComposer(page)).toBeVisible();
 }
 
@@ -177,7 +177,7 @@ test("an unmounted project comes back with its tab, its layout and its chat at t
   await expect(shell(page, p2)).toHaveCount(0);
 
   await show(page, p2);
-  await expect(projectWindow(page).locator(`[data-pane-shell="${p2.short}"][data-pane-visible="1"]`)).toBeAttached();
+  await expect(projectWindow(page).locator(`[data-pane-shell$="${p2.short}"][data-pane-visible="1"]`)).toBeAttached();
   await expect(scroller(page).getByText(LAST_LINE)).toBeVisible();
   expect(await projectWindow(page).boundingBox()).toEqual(windowBefore);
   await expect.poll(() => visibleComposer(page).boundingBox()).toEqual(composerBefore);
