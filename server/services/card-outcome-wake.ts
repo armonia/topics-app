@@ -123,6 +123,8 @@ export interface CardOutcomeWakeDeps {
   sessionKeyOfTopic(topicId: string): string | null;
   /** `wake`: send now. `wait`: not now. `row`: this chat cannot take a turn. */
   canWake(sessionKey: string, launch?: WakeLaunch): "wake" | "wait" | "row";
+  /** The chat the card belongs to NOW: an outcome queued before a hand-over follows it (`close-state/handoff.ts`). */
+  openerNow?(taskId: string): string | null;
   /** The project of the chat when its quota brake is on, null otherwise (set by the boot wiring). Absent: never held. */
   pausedProject?(sessionKey: string): string | null;
   log?: (msg: string) => void;
@@ -203,7 +205,16 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       }
       // A card whose chat cannot take a turn is dropped; the others go together.
       const batch = live.filter((_, i) => verdicts[i] === "wake");
-      live.forEach((x, i) => { if (verdicts[i] !== "wake") drop(sessionKey, x.frame.id); });
+      live.forEach((x, i) => {
+        if (verdicts[i] === "wake") return;
+        drop(sessionKey, x.frame.id);
+        const opener = deps.openerNow?.(x.frame.id);
+        const heir = opener ? deps.sessionKeyOfTopic(opener) : null;
+        if (!heir || heir === sessionKey || deps.canWake(heir, { taskId: x.frame.id }) === "row") return;
+        // Queued is as good as told: the next frame must not queue it a second time.
+        known.set(keyOf(heir, x.frame.id), new Set(mergeFacts([...knownFacts(heir, x.frame.id)], x.facts)));
+        enqueue(heir, x.frame, x.outcome, x.facts, x.at);
+      });
       pending.delete(sessionKey);
       if (!batch.length) return;
       const url = new URL("http://localhost/api/chat");

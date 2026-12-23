@@ -127,6 +127,7 @@ describe("MCP stdio server (subprocess)", () => {
       "run_script", "run_command", "list_processes",
       "read_process_output", "wait_for_process", "stop_process",
       "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "ask_open_question", "withdraw_open_question", "update_goal_steps",
+      "declare_close_state",
       "update_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait", "wait_for_pr", "read_mail", "search_mail", "label_task", "comment_task",
       // The two doors that leave the machine. Their schemas live in
       // `outbound-tools.ts` and are spread into the list here.
