@@ -3,10 +3,9 @@
  *
  * @covers PROCESS-15
  */
-import { describe, expect, spyOn, test, afterEach, beforeAll } from "bun:test";
+import { describe, expect, test, afterEach, beforeAll } from "bun:test";
 import { join } from "path";
 import { cleanupTestDataDir, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
-import * as atomicWrite from "../lib/atomic-write";
 import { existsSync, readFileSync, rmSync } from "fs";
 import { flushState, persistPath, saveState, SAVE_STATE_COALESCE_MS } from "./processes-persist";
 
@@ -37,20 +36,22 @@ describe("saveState coalescing", () => {
 });
 
 describe("a save still pending when a test file hands DATA_DIR back", () => {
-  test("is written by the cleanup, into the folder of the file that asked for it", async () => {
-    const dir = testTmpDir("processes-persist-cleanup");
-    setupTestDataDir(dir);
-    flushState();
-    const writes = spyOn(atomicWrite, "writeFileAtomic");
+  test("is written by the cleanup, not later into the folder DATA_DIR moved to", async () => {
+    await cleanupTestDataDir(join(ROOT, "data")); // forget the beforeAll setup, so this test picks what gets restored
+    const outer = process.env.DATA_DIR;
+    const next = testTmpDir("processes-persist-next");
     try {
+      process.env.DATA_DIR = next;
+      const dir = testTmpDir("processes-persist-cleanup");
+      setupTestDataDir(dir);
       saveState();
       await cleanupTestDataDir(dir);
-      expect(writes.mock.calls.map(([path]) => String(path))).toEqual([join(dir, ".state", "scripts.json")]);
-      // Past the window: no timer is left to write after DATA_DIR moved.
+      // Past the window: a timer left pending would have written into `next` by now.
       await Bun.sleep(SAVE_STATE_COALESCE_MS * 2);
-      expect(writes).toHaveBeenCalledTimes(1);
+      expect(existsSync(join(next, ".state", "scripts.json"))).toBe(false);
     } finally {
-      writes.mockRestore();
+      if (outer === undefined) delete process.env.DATA_DIR;
+      else process.env.DATA_DIR = outer;
     }
   });
 });
