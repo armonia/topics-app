@@ -1,7 +1,8 @@
 /** @covers WINDOW-06 */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { computeCascade } from '../../../server/services/pane-retirement-cascade';
-import { asStray, canLeaveStore, findProjectPane, isStrayProjectPane, registerProjectPanes } from './projectPanes';
+import { asStray, canLeaveStore, findProjectPane, registerProjectPanes } from './projectPanes';
+import { isStrayProjectPane } from './strayPanes';
 import type { Pane } from '../types';
 
 const terminal = { id: 'terminal:1', type: 'terminal', title: 'dev', preview: true } as Pane;

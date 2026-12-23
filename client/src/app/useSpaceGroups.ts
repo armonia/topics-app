@@ -8,7 +8,7 @@ import { useGoToSpace } from '../components/Sidebar/useSpaceCards';
 import { spaceWindowId } from '../lib/windowRole';
 import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { isWindowSpace } from '../lib/windowTabs';
-import { isStrayProjectPane } from '../lib/projectPanes';
+import { isStrayProjectPane } from '../lib/strayPanes';
 import { groupChromeActive, isDetachedWindow, firstOtherLiveSpace, tabsPerSpace } from '../components/Layout/spaceHelpers';
 
 /**

@@ -8,6 +8,8 @@
  */
 import type { Pane } from '../types';
 import { projectPanesLocalKey } from '../state/pane/adapters';
+import { usePaneStore } from '../state/pane/store';
+import { STRAY_KEY, isBranded } from './strayPanes';
 
 const mounted = new Map<string, () => readonly Pane[]>();
 
@@ -41,8 +43,6 @@ export function findProjectPane(paneId: string, knownProjects: Iterable<string>)
   return null;
 }
 
-const STRAY_KEY = 'project-tab:';
-
 /**
  * A tab of a project as a tab of a window: branded, and WITHOUT the terminal
  * session or the topic it holds (the id already says which).
@@ -58,16 +58,14 @@ export function asStray(pane: Pane, projectPath: string): Pane {
   return { ...rest, projectPath, preview: false, stableKey: STRAY_KEY + pane.id };
 }
 
-const isBranded = (pane: { stableKey?: string; projectPath?: string } | null | undefined) =>
-  !!pane?.projectPath && !!pane.stableKey?.startsWith(STRAY_KEY);
-
-/** A tab of a project that is, for now, a tab of a window. A chat finds its
- *  project through its topic, and is not one of these. */
-export function isStrayProjectPane<T extends { type: string; projectPath?: string; stableKey?: string }>(pane: T | null | undefined): pane is T & { projectPath: string } {
-  return isBranded(pane) && pane!.type !== 'chat' && pane!.type !== 'project';
-}
-
 /** May this pane leave the store for good without ending what it shows? */
 export function canLeaveStore(pane: { stableKey?: string; projectPath?: string; topicId?: string; terminalSessionId?: string } | undefined): boolean {
   return isBranded(pane) && !pane!.topicId && !pane!.terminalSessionId;
+}
+
+/** This tab is back in its project: it stops being a tab of any window, on
+ *  every client. Refused for a tab that would take its process along. */
+export function releaseStray(paneId: string): void {
+  const s = usePaneStore.getState();
+  if (canLeaveStore(s.panes[paneId])) s.dispatch({ type: 'RECLAIM_PANE', payload: { id: paneId } });
 }

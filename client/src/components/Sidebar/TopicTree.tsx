@@ -60,7 +60,7 @@ import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { RowMenuItem } from './RowMenuItem';
 import { ElsewhereGlyph } from './ElsewhereGlyph';
-import { isStrayProjectPane } from '@/lib/projectPanes';
+import { isStrayProjectPane } from '@/lib/strayPanes';
 import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
