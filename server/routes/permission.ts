@@ -439,7 +439,8 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
             reviewed = await reviewPermission({
               toolName,
               input: body?.input,
-              cwd: topicRow.project_path,
+              // Where the CLI actually runs: a card's worktree sits outside the project folder.
+              cwd: ctx.resolveTopicCwd(liveTopic) ?? topicRow.project_path,
               projectRules: permissionRulesForPath(ctx.db as never, topicRow.project_path),
             }, options.reviewAsk ? { ask: options.reviewAsk } : {});
             if (reviewedRequests.size >= MAX_REVIEWED_REQUESTS) reviewedRequests.delete(reviewedRequests.keys().next().value as string);

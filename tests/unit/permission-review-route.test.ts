@@ -12,6 +12,7 @@ import { insertCard, insertProject, insertTopic, openPolicyTestDb, type TestDb }
 let t: TestDb;
 let reviewerSays = "ALLOW";
 let modelCalls = 0;
+let lastPrompt = "";
 
 beforeAll(() => {
   t = openPolicyTestDb();
@@ -47,10 +48,12 @@ function router() {
     broadcastToAll: () => {},
     getTopicBySessionKey: (key: string) => ({ id: `t-${key}`, sessionKey: key, autonomyLevel: key.includes("yolo") ? "yolo" : "auto-apply" }),
     saveSingleTopic: () => {},
+    // The card's chat runs in its worktree; every other topic in its project folder.
+    resolveTopicCwd: (topic: { sessionKey: string } | null | undefined) => (topic?.sessionKey === "sk-card" ? "/worktrees/card-1" : null),
     updateToolCallFields: () => {},
   } as never;
   return createPermissionRouter(ctx, {
-    reviewAsk: async () => { modelCalls++; return reviewerSays; },
+    reviewAsk: async (prompt: string) => { modelCalls++; lastPrompt = prompt; return reviewerSays; },
     comment: () => "c-1",
   });
 }
@@ -70,6 +73,17 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
   test("an allow from the reviewer answers allow, without a panel", async () => {
     reviewerSays = "ALLOW\nnormal edit";
     expect(await ask("sk-chat", "Edit", { file_path: "/work/proj/a.ts" }, "tu-allow")).toEqual({ decision: "allow" });
+  });
+
+  test("a card in a worktree is judged against the worktree, not the project folder", async () => {
+    reviewerSays = "ALLOW\nnormal edit";
+    await ask("sk-card", "Write", { file_path: "/worktrees/card-1/a.ts" }, "tu-wt-write");
+    expect(lastPrompt).toContain("Working folder: /worktrees/card-1");
+
+    const before = modelCalls;
+    const out = await ask("sk-card", "Bash", { command: "rm -rf /work/proj/src" }, "tu-wt-rm");
+    expect(out.cancelled).toBe(true);
+    expect(modelCalls).toBe(before);
   });
 
   test("a deny from the reviewer reaches the agent as a cancellation with the reason", async () => {
