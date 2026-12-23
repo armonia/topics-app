@@ -5047,6 +5047,17 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   pointer-events: none;
 }
 
+/* A tab dragged out of the window leaves the outline of its place (WINDOW-01).
+   An outline and not a border: nothing around it moves. */
+[data-drag-away] {
+  background: transparent !important;
+  outline: 1px dashed var(--primary);
+  outline-offset: -1px;
+}
+[data-drag-away] > * {
+  opacity: 0;
+}
+
 /* IL BERSAGLIO SI DICHIARA.
  *
  * Metà della segnalazione sul drag and drop era l'anteprima («non si vede cosa

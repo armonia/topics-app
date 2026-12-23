@@ -2911,6 +2911,9 @@ const EN = {
   'topic.openElsewhere': 'Open in another window',
   'topic.elsewhereUnreachable': 'The window holding this chat cannot be reached from here',
   'topic.openHere': 'Open here',
+  'window.drag.releaseNew': 'Release to open a window here',
+  'window.drag.releaseThere': 'Release to move it to this window',
+  'window.drag.escHint': 'the tab goes back to its place',
   // ── Sharing.
   'share.button': 'Share',
   'share.sharedWith': 'Shared with {n}',

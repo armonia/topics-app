@@ -97,6 +97,7 @@ import { useProjectBrowserPanes } from './useProjectBrowserPanes';
 import { useProjectTerminalSync } from './useProjectTerminalSync';
 import { reconcileRowsWithGroups } from './rowLayoutReconcile';
 import { popOutTopic } from '../../../lib/popOutTopic';
+import { isWindowSpace, requestTearOff } from '../../../lib/windowTabs';
 import { createTerminalSession } from '../../../lib/terminalActions';
 import { dismissSubAgent } from '../../../state/endedSubAgents';
 import { useToast } from '../../Shared/Toast';
@@ -1484,11 +1485,23 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     [panes, onOpenPaneSettings],
   );
 
+  // A chat torn off into its own window leaves the project, whatever started it
+  // and whether or not this project was mounted then: drawn here as well, it
+  // would be two live copies of the same chat (WINDOW-01).
+  const tornOff = usePaneStore(useShallow((s) => Object.values(s.panes)
+    .filter((p) => p.topicId && isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted)
+    .map((p) => p.topicId!)));
+  useEffect(() => {
+    if (tornOff.length === 0) return;
+    setPanes(prev => (prev.some(p => p.topicId && tornOff.includes(p.topicId)) ? prev.filter(p => !p.topicId || !tornOff.includes(p.topicId)) : prev));
+  }, [tornOff, panes]);
+
   const handlePanePopOut = useCallback(
     (paneId: string) => {
       const pane = panes.find(p => p.id === paneId);
       if (!pane?.topicId) return;
       const topicId = pane.topicId;
+      if (requestTearOff([topicId])) return;
       // Remove the source pane only if a window actually opened — see popOutTopic.
       void popOutTopic(topicId).then((opened) => {
         if (opened) setPanes(prev => prev.filter(p => p.id !== paneId));

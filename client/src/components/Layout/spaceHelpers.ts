@@ -11,6 +11,7 @@ import { resolvePaneSpace, isLiveSpaceId } from '../../state/pane/reducers/space
 import { DEFAULT_SPACE_ID, type SpaceMeta, type Pane } from '../../state/pane/types';
 import { spaceWindowsNow } from '../../state/windowPresence';
 import { spaceWindowId } from '../../lib/windowRole';
+import { isWindowSpace } from '../../lib/windowTabs';
 import { clearPanelGridStorage } from './usePanelGridPersistence';
 import { generateUUID } from '../../utils/uuid';
 
@@ -18,10 +19,10 @@ import { generateUUID } from '../../utils/uuid';
 export const DEFAULT_SPACE_LABEL = 'Principale';
 
 /** Live (non-deleted) spaces, ordered — the switcher's chip list after the
- *  default chip. */
+ *  default chip. The group of a torn-off window is not one of the user's. */
 export function liveSpacesOrdered(spaces: Record<string, SpaceMeta>): SpaceMeta[] {
   return Object.values(spaces)
-    .filter((s) => !s.deleted)
+    .filter((s) => !s.deleted && !isWindowSpace(s.id))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 }
 
@@ -79,7 +80,7 @@ export function groupChromeActive(
   tabsBySpace: ReadonlyMap<string, number>,
   elsewhere?: ReadonlyMap<string, unknown> | ReadonlySet<string>,
 ): boolean {
-  if (pinnedSpaceId) return true;
+  if (pinnedSpaceId && !isWindowSpace(pinnedSpaceId)) return true;
   return liveSpacesOrdered(spaces).some(
     (s) => (tabsBySpace.get(s.id) ?? 0) > 0 || !!elsewhere?.has(s.id),
   );

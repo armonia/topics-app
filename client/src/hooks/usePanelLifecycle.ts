@@ -111,6 +111,8 @@ import { addBrowserTombstone } from '../state/pane/adapters/closedTabRecord';
 import { tauriInvoke, currentWindowLabel } from '../lib/shell/tauri';
 import { closeNativeView } from '../lib/shell/nativeBrowserViews';
 import { spaceWindowId } from '../lib/windowRole';
+import { isWindowSpace } from '../lib/windowTabs';
+import { useWindowTabs } from './useWindowTabs';
 import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } from '../lib/previewTabs';
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
@@ -465,6 +467,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     useShallow((s) => filterVisiblePaneIds(openPanels, s.panes, s.spaces, s.activeSpaceId)),
   );
   const visiblePanels = isDetached ? openPanels : visibleFromStore;
+  const storeHydrated = usePaneStore((s) => s.lastSeq > 0);
   // Mirrorata per i callback stabili (la «nuova chat» che riusa una bozza
   // vuota già davanti): leggere `visiblePanels` da dentro un useCallback
   // significherebbe leggerne la copia del primo render.
@@ -753,7 +756,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // TASK WORKSPACE sessions also route here (into their own per-task
         // splittable workspace). Only a `standalone` topic that is NOT a task
         // workspace stays a loose tab (never a phantom project).
-        if (opensAsProjectPane(topic)) {
+        // Torn off into a window of its own, it is a tab of that window until
+        // the window closes (WINDOW-01).
+        if (opensAsProjectPane(topic) && !isWindowSpace(usePaneStore.getState().panes[id]?.spaceId)) {
           const paneId = createPaneId('project', topic.projectPath!);
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           // A project tab the user closed (durable tombstone, pane not
@@ -2859,6 +2864,41 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     }
   }, [isDetached, openPanels.length]);
 
+  // ---- 20b. Tabs in other windows ----
+  const { goElsewhere } = useWindowTabs({
+    isDetached,
+    ready: !topicsLoading && storeHydrated,
+    topicsRef,
+    opensAsProjectPane,
+    showHere: (paneId) => {
+      if (!usePaneStore.getState().panes[paneId]) { handleTopicClick(paneId); return; }
+      releaseFocusIntents();
+      usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: paneId } });
+      setFocusedPanelId(paneId);
+    },
+    openTopic: (topicId) => openPanel(topicId, 'permanent'),
+  });
+  // A click on a tab that lives in another window brings that window forward
+  // (WINDOW-03). Only the clicks: what opens by itself never raises a window.
+  const clickTopic = useCallback((topicId: string, e?: React.MouseEvent) => {
+    if (goElsewhere(topicId, () => handleTopicClick(topicId))) return;
+    // A project's chat torn off into THIS window: its own tab, not its project.
+    if (isWindowSpace(spaceWindowId()) && visiblePanelsRef.current.includes(topicId)) { handleFocusPanel(topicId); return; }
+    handleTopicClick(topicId, e);
+  }, [goElsewhere, handleTopicClick, handleFocusPanel, visiblePanelsRef]);
+  const clickProject = useCallback((projectPath: string) => {
+    if (!goElsewhere(createPaneId('project', projectPath), () => handleProjectClick(projectPath))) handleProjectClick(projectPath);
+  }, [goElsewhere, handleProjectClick]);
+  const clickTerminal = useCallback((sessionId: string, name: string) => {
+    if (!goElsewhere(createPaneId('terminal', sessionId), () => handleTerminalClick(sessionId, name))) handleTerminalClick(sessionId, name);
+  }, [goElsewhere, handleTerminalClick]);
+  const clickPage = useCallback((type: UtilityPageType) => {
+    if (!goElsewhere(utilityPanelId(type), () => handleOpenAsPage(type))) handleOpenAsPage(type);
+  }, [goElsewhere, handleOpenAsPage]);
+  const clickBrowser = useCallback((contextId: string) => {
+    if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId))) openBrowserPane(contextId);
+  }, [goElsewhere, openBrowserPane]);
+
   // ---- 21. Cross-window presence announce ----
   // Every window advertises the chat topics it currently holds so peers can
   // render "open in another window" markers/glyphs and route a sidebar click to
@@ -2866,7 +2906,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // is openPanels minus the non-topic pane kinds (project/terminal/browser/
   // draft ids are not topics). Re-announced on every set/focus
   // change and on WS reconnect (the connection carries no presence until we do).
-  const presenceTopicIds = useMemo(
+  const openTopicIds = useMemo(
     () =>
       openPanels.filter(
         (id) =>
@@ -2876,6 +2916,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           !isDraftPaneId(id),
       ),
     [openPanels],
+  );
+  // What this window SHOWS, not every tab of the store: two windows on one
+  // store hold the same ids, and announcing them all marked each other's tabs
+  // as open elsewhere.
+  const presenceTopicIds = useMemo(
+    () => openTopicIds.filter((id) => visiblePanels.includes(id)),
+    [openTopicIds, visiblePanels],
   );
   const focusedTopicForPresence =
     focusedPanelId && presenceTopicIds.includes(focusedPanelId) ? focusedPanelId : undefined;
@@ -2893,7 +2940,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // changes when a tab is added, removed, renamed or retyped.
   const paneTabsEncoded = usePaneStore(
     useShallow((s) =>
-      openPanels.map((id) => {
+      visiblePanels.map((id) => {
         const p = s.panes[id];
         return [id, p?.type ?? 'chat', p?.title ?? ''].join(PRESENCE_TAB_SEP);
       }),
@@ -2914,8 +2961,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // (`server/lib/ws-topic-routing.ts`). See `state/topicSubscriptions.ts`.
   const extraTopicIds = useSyncExternalStore(subscribeExtraTopics, getExtraTopicIds, getExtraTopicIds);
   const subscribedTopicIds = useMemo(
-    () => withExtraTopics(presenceTopicIds, extraTopicIds),
-    [presenceTopicIds, extraTopicIds],
+    () => withExtraTopics(openTopicIds, extraTopicIds),
+    [openTopicIds, extraTopicIds],
   );
   // Sent on every change of the announced set AND on every socket open. The
   // trigger used to be the smoothed connection status, which stays on
@@ -2990,12 +3037,12 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     derived: { focusedProjectPath },
     handlers: {
       openPanel,
-      handleTopicClick,
+      handleTopicClick: clickTopic,
       handleTopicDoubleClick,
       handleClosePanel,
       pinnedCloseBlocked,
       openPinsInBackground,
-      handleProjectClick,
+      handleProjectClick: clickProject,
       handleCloseProject,
       handleFocusPanel,
       handleReorderPanels,
@@ -3009,14 +3056,14 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       promoteDraft,
       handleQuickCreateTerminal,
       handleCloseTerminal,
-      handleTerminalClick,
-      handleOpenAsPage,
+      handleTerminalClick: clickTerminal,
+      handleOpenAsPage: clickPage,
       handleReopenClosedTab,
       handleProjectActiveTopicChange,
       handleProjectOpenPanesChange,
       handlePendingBrowserPaneConsumed,
       handlePendingSoloConsumed,
-      openBrowserPane,
+      openBrowserPane: clickBrowser,
       setNextPanelMode,
       setExpandedProjects,
       setContextMenu,

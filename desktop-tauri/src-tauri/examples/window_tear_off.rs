@@ -90,14 +90,15 @@ fn main() {
                     rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
                 };
                 let sf = main.scale_factor().unwrap_or(1.0);
-                let origin = main.inner_position().unwrap().to_logical::<f64>(sf);
-                let from = (origin.x + 100.0, origin.y + 110.0);
+                let origin = main.outer_position().unwrap().to_logical::<f64>(sf);
+                // The page starts under a 32 point title bar.
+                let from = (origin.x + 100.0, origin.y + 32.0 + 110.0);
                 let mut ok = true;
                 let cases = [
-                    ("outside", (from.0 + 300.0, 560.0), false),
+                    ("outside", (from.0 + 100.0, 410.0), false),
                     ("window", (650.0, 240.0), false),
                     ("inside", (from.0 + 60.0, from.1 + 90.0), false),
-                    ("cancelled", (from.0 + 300.0, 560.0), true),
+                    ("cancelled", (from.0 + 100.0, 410.0), true),
                 ];
                 for (n, (expected, to, esc)) in cases.into_iter().enumerate() {
                     mouse(5, from.0, from.1);
