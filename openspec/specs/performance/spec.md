@@ -486,7 +486,9 @@ dal contare i confini invece degli intervalli: se il numero mente, ogni diagnosi
 che ci si appoggia parte storta.
 
 A RIPOSO la sonda SHALL DORMIRE fra una raffica e l'altra — è tutto il punto di non
-contare i fotogrammi a tempo pieno. In modalità attiva le finestre consecutive
+contare i fotogrammi a tempo pieno. Una raffica a riposo SHALL chiudersi dopo 24
+fotogrammi (o 400 ms, il primo che arriva): su uno schermo a 120 Hz la sonda
+SHALL NOT chiedere più fotogrammi che a 60. In modalità attiva le finestre consecutive
 SHALL concatenarsi senza perdere un fotogramma al cambio.
 
 Lo smontaggio SHALL fermare il ciclo.
@@ -1881,3 +1883,21 @@ alimentava le notifiche che chiedevano il rimbalzo successivo.
 - **GIVEN** una ricomposizione eseguita da meno di 60 s
 - **WHEN** la macchina si risveglia
 - **THEN** la ricomposizione del risveglio è programmata alla fine dei 60 s, non scartata
+
+### Requirement: REFRESH-01 — Su uno schermo oltre i 60 Hz l'app disegna alla frequenza dello schermo
+Il guscio macOS SHALL spegnere la preferenza di WebKit che tiene la pagina vicino
+a 60 fotogrammi al secondo, per la finestra principale e per quelle staccate,
+secondo l'impostazione «Fluidità»: Automatica (il massimo con l'alimentatore, 60 a
+batteria o in risparmio energia; è il default), 60, Massima. Un cambio di
+impostazione o di alimentazione SHALL valere senza riavviare l'app. Un WebKit senza
+i selettori privati SHALL restare a 60 con una riga di log, e l'impostazione
+SHALL NOT comparire dove il guscio non può cambiare la frequenza.
+
+#### Scenario: si stacca l'alimentatore
+- **GIVEN** Fluidità su Automatica e l'app a 120 fotogrammi al secondo
+- **WHEN** il Mac passa a batteria
+- **THEN** l'app disegna a 60 senza riavviarsi
+
+#### Scenario: WebKit senza i selettori privati
+- **GIVEN** un WebKit che non risponde ai selettori delle feature
+- **THEN** nessun selettore privato viene chiamato e l'app resta a 60

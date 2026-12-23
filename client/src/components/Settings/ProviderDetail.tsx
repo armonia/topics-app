@@ -41,6 +41,7 @@ import { AgentRuntimeChoice } from './AgentRuntimeChoice';
 import { TurnCheckpointsChoice } from './TurnCheckpointsChoice';
 import { KeepAwakeChoice } from './KeepAwakeChoice';
 import { UpdateRelaunchChoice } from './UpdateRelaunchChoice';
+import { RefreshRateChoice } from './RefreshRateChoice';
 import { ReadableViewChoice } from './ReadableViewChoice';
 import { MediaCleanupChoice } from './MediaCleanupChoice';
 import { ClaudePlanUsage } from './ClaudePlanUsage';
@@ -383,6 +384,7 @@ export function ProviderDetail(props: ProviderDetailProps) {
                 <TurnCheckpointsChoice settings={settings} saving={props.saving} onSave={props.onSave} />
                 <KeepAwakeChoice settings={settings} saving={props.saving} onSave={props.onSave} />
                 <UpdateRelaunchChoice />
+                <RefreshRateChoice />
                 <ReadableViewChoice />
                 <MediaCleanupChoice />
               </div>

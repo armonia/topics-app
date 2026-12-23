@@ -54,3 +54,19 @@ jobs:
       - name: Cargo test (person_key)
         run: cargo test --lib person_key
         working-directory: desktop-tauri/src-tauri
+
+      - name: Cargo test (refresh_rate)
+        run: cargo test --lib refresh_rate
+        working-directory: desktop-tauri/src-tauri
+
+      # The runner has no 120 Hz display: the check is built here and kept, so
+      # it can be run on a Mac that has one without compiling the shell there.
+      - name: Build the refresh rate check
+        run: cargo build --example refresh_rate
+        working-directory: desktop-tauri/src-tauri
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refresh-rate-check
+          path: desktop-tauri/src-tauri/target/debug/examples/refresh_rate
+          retention-days: 3
