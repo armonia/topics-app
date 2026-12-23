@@ -220,6 +220,45 @@ async fn a_question_gets_no_thread_without_long_work_and_one_with_it() {
     assert!(s[3..].iter().all(|x| x.1.as_deref() == Some("t2")), "{s:?}");
 }
 
+/// 22/12: now that a plain answer stays in the channel, the last answer in a thread is often not the last answer. A
+/// short message after a newer answer in the channel belongs to the channel, with the job over or still running; a
+/// topic word of the thread title still continues the thread. With the job running the long question comes after
+/// `FOLLOW_UP_MS`: before that, the person is still carrying the thread from the channel (09/12).
+/// @covers CHTHREAD-01
+#[tokio::test]
+async fn a_short_message_after_a_newer_answer_in_the_channel_stays_there() {
+    for running in [false, true] {
+        let (db, d, ob, now) = setup_at(1_000_000);
+        let ask = |id: &str, question: &str, answer: &str| {
+            now.fetch_add(60_000, Ordering::SeqCst);
+            let t = channel_turn(&db, id, question);
+            ob.enqueue(msg("100", None, answer, &format!("turno:{t}")));
+            t
+        };
+        let t = channel_turn(&db, "501", "Prepara la fattura di dicembre");
+        let job = job_of(&db, t, "921", "fattura");
+        ob.enqueue(msg("100", None, "Fattura di dicembre: la preparo", &format!("turno:{t}")));
+        ob.tick().await;
+        if !running {
+            db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'done' WHERE id = ?1", [job]).unwrap();
+        }
+        if running {
+            now.fetch_add(31 * MIN, Ordering::SeqCst);
+        }
+        ask("502", "Che ora parte domani il volo per Milano che ho prenotato ieri sera?", "Alle 18:40");
+        ask("503", "E il ritorno?", "Venerdì alle 9");
+        ob.tick().await;
+        let s = d.sent.lock().unwrap().clone();
+        assert_eq!(s.iter().map(|x| x.1.as_deref()).collect::<Vec<_>>(), [Some("t1"), None, None], "running={running}: {s:?}");
+
+        ask("504", "La fattura l'hai mandata?", "Sì, stamattina");
+        ob.tick().await;
+        let s = d.sent.lock().unwrap().clone();
+        assert!(s.iter().any(|(_, th, text)| th.as_deref() == Some("t1") && text.ends_with("Sì, stamattina")), "running={running}: {s:?}");
+        assert_eq!(d.opened.lock().unwrap().len(), 1, "running={running}");
+    }
+}
+
 /// The launches read from Topics are registered AFTER the final reply is queued: the reply stayed in the channel, the
 /// lines of the jobs open the thread of the work. One thread for all the jobs of the turn, and whatever the turn says
 /// later goes there too, never into a second one.
