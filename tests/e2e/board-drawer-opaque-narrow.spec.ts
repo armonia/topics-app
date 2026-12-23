@@ -20,11 +20,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "drawer-opaque-e2e001";
+const BOARD_PATH = boardProjectPath("drawer-opaque");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 const WIDTHS = [375, 525] as const;
 const HEIGHT = 446;
 
@@ -62,6 +65,7 @@ test.describe("Board drawer: opaque ground in a narrow window", () => {
   let taskId = "";
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
       data: { text: title, status: "todo", description: "Card sotto la scheda: non deve trasparire." },
     });

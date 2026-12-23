@@ -26,6 +26,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { realpathSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
+import { registerBoardProject } from "./helpers/board-project";
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -77,6 +78,7 @@ test.describe("sidebar utility names", () => {
       const snap = (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()) as Record<string, { data?: unknown }>;
       return snap.automations?.data !== undefined;
     }, { timeout: 30_000 }).toBe(true);
+    await registerBoardProject(request, BOARD_PATH);
     for (const status of ["backlog", "todo", "todo", "in_progress", "review", "review"]) {
       const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: `names ${status}`, status } });
       expect(res.ok()).toBe(true);

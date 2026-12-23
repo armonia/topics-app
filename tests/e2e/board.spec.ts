@@ -27,6 +27,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
 // the state left behind by the specs before it. See fixtures/hermetic.ts.
@@ -543,7 +544,9 @@ test.describe("Kanban board", () => {
    */
   test("BOARD-16: la tab della board di progetto conta solo i task di quel progetto", async ({ page }) => {
     const stamp = Date.now();
-    const OTHER_ID = boardIdForPath(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
+    const otherPath = `${canonicalTmpRoot()}/e2e-board-altro-${stamp}`;
+    await registerBoardProject(page.request, otherPath);
+    const OTHER_ID = boardIdForPath(otherPath);
     await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
     await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
 
@@ -779,7 +782,9 @@ test.describe("Kanban board", () => {
   test("BOARD-07: Board generale opens from the standalone + menu and crosses projects", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-06" });
     // Seed tasks on TWO boards: the project one + a second ad-hoc board.
-    const otherId = "otherproj-e2e001";
+    const otherPath = boardProjectPath("otherproj");
+    await registerBoardProject(page.request, otherPath);
+    const otherId = boardIdForPath(otherPath);
     const a = `Cross A ${Date.now()}`;
     const b = `Cross B ${Date.now()}`;
     await apiCreateTask(page.request, { text: a, status: "todo" });

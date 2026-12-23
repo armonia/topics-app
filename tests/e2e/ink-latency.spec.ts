@@ -47,11 +47,14 @@ import { seedMessage } from "./helpers/seed-messages";
 import { beginChunk, endChunk, installStreamWorkProbe } from "./helpers/stream-work-probe";
 import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board, on disk or not (BOARD-07). */
-const BOARD_ID = "inkbench-e2e001";
+const BOARD_PATH = boardProjectPath("inkbench");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 /** Samples per gesture. Odd, so the median is a measured value and not the average of two. */
 const SAMPLES = 5;
 /** Main-thread stall injected on every gesture — the falsification lever. */
@@ -89,6 +92,7 @@ test.describe("INK — click → ink on the three most frequent gestures", () =>
   test.describe.configure({ timeout: 180_000 });
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     topicA = await createTopic(request, `E2E-Ink-A-${stamp}`);
     topicB = await createTopic(request, `E2E-Ink-B-${stamp}`);
     // Both chats start with content, and that is a measurement decision, not

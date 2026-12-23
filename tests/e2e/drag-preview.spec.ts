@@ -56,6 +56,8 @@ import {
 } from "./helpers/api-fixtures";
 import { splitViaContextMenu } from "./helpers/layout";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
@@ -376,11 +378,13 @@ test.describe("Anteprima del trascinamento: le card della board", () => {
   // la colonna di arrivo finisce dietro uno scorrimento orizzontale.
   test.use({ viewport: { width: 1600, height: 900 } });
 
-  const BOARD_ID = "dprev-e2e001";
+  const BOARD_PATH = boardProjectPath("dprev");
+  const BOARD_ID = projectIdForPath(BOARD_PATH);
   let idTask = "";
   let textTask = "";
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     textTask = "DPREV Card " + Date.now();
     const res = await request.post(`${BASE}/api/boards/${BOARD_ID}/tasks`, {
       data: { text: textTask, status: "todo" },

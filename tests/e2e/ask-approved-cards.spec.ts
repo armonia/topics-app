@@ -3,6 +3,7 @@ import { expect, type APIRequestContext } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { registerBoardProject } from "./helpers/board-project";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
@@ -46,7 +47,7 @@ test.describe.serial("Le card che un'opzione approva si vedono prima del clic", 
 
   test.beforeAll(async ({ request }) => {
     mkdirSync(REPO, { recursive: true });
-    mkdirSync(OTHER_REPO, { recursive: true });
+    await registerBoardProject(request, OTHER_REPO);
     topicName = `ask-approves-${Date.now()}`;
     topicId = (await createTopic(request, topicName, { projectPath: REPO })).id;
     const res = await request.get(`${API}/topics`, { ignoreHTTPSErrors: true });

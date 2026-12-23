@@ -20,11 +20,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "livefields-e2e001";
+const BOARD_PATH = boardProjectPath("livefields");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 
 test.describe("Board: a frame's field reaches the card", () => {
   // Serial: every test seeds into the same board, so a parallel test moves the
@@ -68,6 +71,10 @@ test.describe("Board: a frame's field reaches the card", () => {
 
   // Each test removes its own cards: the column shows a bounded window of
   // cards, so leftovers of earlier tests would push the next seed out of view.
+  test.beforeEach(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
+  });
+
   test.afterEach(async ({ request }) => {
     const ids = created.splice(0);
     for (let i = 0; i < ids.length; i += 20) {

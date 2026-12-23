@@ -21,6 +21,8 @@ import { createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { videoAt } from "./video-evidence";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width: 1440, height: 900 } });
@@ -29,7 +31,8 @@ test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width
 const EVIDENCE_DIR = process.env.CHAT_TASK_CARD_EVIDENCE_DIR ?? join(homedir(), ".topics", "media", "card-in-chat-214ac2a7");
 
 /** Ad-hoc board id, so the card does not land in anybody else's column. */
-const BOARD_ID = "cardchat-e2e001";
+const BOARD_PATH = boardProjectPath("cardchat");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 
 async function sessionKeyOf(request: APIRequestContext, topicId: string): Promise<string> {
   const res = await request.get(`${E2E_BASE}/api/topics`);
@@ -38,6 +41,7 @@ async function sessionKeyOf(request: APIRequestContext, topicId: string): Promis
 }
 
 test("the card in the transcript and the waiting line follow the board without a reload", async ({ page, request }) => {
+  await registerBoardProject(request, BOARD_PATH);
   test.setTimeout(120_000);
   test.info().annotations.push({ type: "spec", description: "CHAT-TASK-CARD-01" });
   const stamp = Date.now();
@@ -134,6 +138,7 @@ async function shootAt(page: Page, topicId: string, probe: string, name: string)
 }
 
 test("the card and the sub-agent card, side by side at four widths", async ({ page, request }) => {
+  await registerBoardProject(request, BOARD_PATH);
   test.setTimeout(180_000);
   test.info().annotations.push({ type: "spec", description: "CHAT-TASK-CARD-01" });
   const stamp = Date.now();
@@ -172,6 +177,7 @@ test("the card and the sub-agent card, side by side at four widths", async ({ pa
 
 /** A card named by its 8-character id reads as its title, in the row and in the card. */
 test("the card tools say the card's title, not its id", async ({ page, request }) => {
+  await registerBoardProject(request, BOARD_PATH);
   test.setTimeout(180_000);
   test.info().annotations.push({ type: "spec", description: "CHAT-TASK-CARD-01" });
   const stamp = Date.now();
