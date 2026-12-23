@@ -456,7 +456,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return onMessage((msg) => {
       const m = msg as { type?: string; projectId?: string; settings?: BoardSettings; autoDispatch?: boolean; task?: BoardTask; dispatchModel?: string;
         taskId?: string; turnStartedAt?: number; baseMs?: number; liveTokens?: number; model?: string | null;
-        triage?: boolean; waiting?: boolean; ended?: boolean;
+        triage?: boolean; held?: boolean; waiting?: boolean; ended?: boolean;
         lastTool?: LiveUsage['lastTool']; retry?: LiveUsage['retry'] };
       if (m.type === 'task:created' || m.type === 'task:updated' || m.type === 'task:deleted') {
         // In 'all' mode the rows come from `boardTasksStore`, and a
@@ -493,7 +493,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           if (m.ended === true) { if (!n.has(m.taskId!)) return prev; n.delete(m.taskId!); return n; }
           n.set(m.taskId!, {
             turnStartedAt: m.turnStartedAt ?? Date.now(), baseMs: m.baseMs ?? 0, liveTokens: m.liveTokens ?? 0,
-            model: m.model ?? null, triage: m.triage === true,
+            model: m.model ?? null, held: m.held === true, triage: m.triage === true,
             lastTool: m.lastTool ?? null, retry: m.retry ?? null,
           });
           return n;

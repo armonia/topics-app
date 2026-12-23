@@ -238,7 +238,25 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   -- 20261215223600: the card's own chat, stable across runs (KANBAN-150), NULL = none yet.
   topic_id TEXT,
   -- 20261218183542: the registry agent a card runs as (NULL = an ordinary board card).
-  agent_id TEXT
+  agent_id TEXT,
+  -- 20261223174736: the work clock and the estimate the card left with.
+  work_since TEXT,
+  work_held_at TEXT,
+  work_hold_reason TEXT CHECK (work_hold_reason IN ('question', 'permission', 'load')),
+  estimate_first_ms INTEGER,
+  estimate_revise_at_ms INTEGER,
+  estimate_revised_ms INTEGER
+)`;
+
+/** `task_work_marks`, verbatim from its migration: every turn a harness runs writes here. */
+export const TASK_WORK_MARKS_DDL = `CREATE TABLE IF NOT EXISTS task_work_marks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('estimate', 'revision', 'hold', 'resume')),
+  worked_ms INTEGER NOT NULL,
+  estimate_ms INTEGER,
+  reason TEXT NOT NULL
 )`;
 
 /**

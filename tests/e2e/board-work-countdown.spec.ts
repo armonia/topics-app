@@ -39,6 +39,8 @@ test.use({ video: VIDEO_ON });
 const MIN = 60_000;
 /** Where the evidence lands: the CI uploads this folder as an artifact. */
 const SHOTS = "test-results/countdown-shots";
+/** What the server wrote when the card left: 24 minutes, raised once to 40 at three quarters. */
+const ESTIMATE = { firstMs: 24 * MIN, reviseAtMs: 18 * MIN, revisedMs: 40 * MIN };
 const WIDTHS = [375, 768, 1440, 3440] as const;
 
 type FeedTask = Record<string, unknown> & { id: string };
@@ -84,9 +86,9 @@ test.describe("Board: countdown and weight of work in progress", () => {
       let closed = 0;
       const tasks = body.tasks.map((t) => {
         if (t.id === runningId) {
-          return { ...t, status: "in_progress", assignedTopicId: topicId, agentMs: runningMs, agentTokens: 180_000, agentCostCents: 240, subtaskCount: 0, subtaskDoneCount: 0 };
+          return { ...t, status: "in_progress", assignedTopicId: topicId, agentMs: runningMs, estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240, subtaskCount: 0, subtaskDoneCount: 0 };
         }
-        if (created.includes(t.id) && t.id !== runningId) return { ...t, status: "done", agentMs: (10 + 5 * closed++) * MIN }; // 10..30 min: 24 min at departure (0.7 quantile)
+        if (created.includes(t.id) && t.id !== runningId) return { ...t, status: "done", agentMs: (10 + 5 * closed++) * MIN };
         return t;
       });
       await route.fulfill({ json: { ...body, tasks } });
@@ -95,7 +97,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await page.route(new RegExp(`/api/(all-boards|boards/[^/]+)/tasks/${runningId}(\\?.*)?$`), async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const body = (await (await route.fetch()).json()) as Record<string, unknown>;
-      const own = { status: "in_progress", assignedTopicId: topicId, agentMs: runningMs, agentTokens: 180_000, agentCostCents: 240 };
+      const own = { status: "in_progress", assignedTopicId: topicId, agentMs: runningMs, estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240 };
       const inner = body.task as Record<string, unknown> | null | undefined;
       await route.fulfill({ json: inner ? { ...body, task: { ...inner, ...own } } : { ...body, ...own } });
     });
@@ -108,7 +110,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
       json: {
         agents: [{
           kind: "agent", id: "child-1", name: "Reviewer", runtime: "cli", state: "working", preview: "Bash: bun test",
-          startedAt: new Date(Date.now() - 4 * MIN).toISOString(), parentTopicId: topicId, estimateMs: 12 * MIN,
+          startedAt: new Date(Date.now() - 4 * MIN).toISOString(), parentTopicId: topicId, estimate: { firstMs: 12 * MIN, reviseAtMs: null, revisedMs: null },
           weight: { usedTokens: 90_000, windowTokens: 1_000_000, estimated: false, billableTokens: 40_000, cacheReadTokens: 0, costCents: 30 },
         }],
       },
@@ -136,7 +138,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openBoard(page);
     const card = page.locator(`[data-task-card="${runningId}"]`);
-    // 24 min at departure from the five closed cards, five minutes of work are behind: about 19 to go.
+    // 24 min at departure, five minutes of work are behind: about 19 to go.
     await expect(card.getByTestId("card-countdown")).toHaveAttribute("data-state", "left");
     await expect(card.getByTestId("card-countdown")).toHaveAttribute("data-revised", "false");
     const first = await minutesLeft(page);
@@ -151,13 +153,19 @@ test.describe("Board: countdown and weight of work in progress", () => {
       await openBoard(page);
       await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBeLessThan(first);
     }
-    // Half way (12 min) the figure held: too few closed cards lasted past it to say otherwise.
     await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBe(9);
-    // Past three quarters the card will not make it: the figure is raised and the chip says so, never «over».
+    // Past three quarters the figure is raised, once, and the chip says so.
     runningMs = 30 * MIN;
     await openBoard(page);
     await expect(card.getByTestId("card-countdown")).toHaveAttribute("data-revised", "true", { timeout: 15_000 });
-    await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(card.getByTestId("card-countdown")).toHaveAttribute("data-state", "left");
+    await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBe(10);
+    // Past the raised figure too, the card is late and says by how much: the figure never moves again.
+    runningMs = 45 * MIN;
+    await openBoard(page);
+    await expect(card.getByTestId("card-countdown")).toHaveAttribute("data-state", "over", { timeout: 15_000 });
+    await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBe(5);
+    runningMs = 30 * MIN;
   });
 
   test("the drawer weighs the session exactly and counts the child in", async ({ page }) => {
@@ -225,7 +233,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
           json: {
             rows: [{
               kind: "agent", id: "child-1", name: "Reviewer", runtime: "cli", state: "working", preview: "Bash: bun test",
-              startedAt: new Date(Date.now() - 4 * MIN).toISOString(), estimateMs: 12 * MIN,
+              startedAt: new Date(Date.now() - 4 * MIN).toISOString(), estimate: { firstMs: 12 * MIN, reviseAtMs: null, revisedMs: null },
               weight: { usedTokens: 90_000, windowTokens: 1_000_000, estimated: false, billableTokens: 40_000, cacheReadTokens: 0, costCents: 30 },
             }],
           },
