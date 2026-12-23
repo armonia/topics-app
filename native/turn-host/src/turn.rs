@@ -115,6 +115,13 @@ impl Ctl {
         self.abort_cause.clone()
     }
 
+    /// The controls of a turn nobody stops or steers.
+    #[cfg(test)]
+    pub fn idle() -> Ctl {
+        let (abort_tx, _) = watch::channel::<Option<String>>(None);
+        Ctl { rx: mpsc::unbounded_channel().1, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None }
+    }
+
     /// Runs `fut` while still listening to the pipe.
     pub async fn pumped<T>(&mut self, fut: impl Future<Output = T>) -> T {
         tokio::pin!(fut);
