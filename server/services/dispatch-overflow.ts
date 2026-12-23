@@ -511,8 +511,20 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
 /** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
 const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
 
+/** Words that make a nearby before/after a pair of pictures: without one it may be two timings or two counts. */
+const IMAGE_WORD = String.raw`\b(?:screen ?shots?|screens?|photos?|pictures?|images?|visual(?:ly)?|foto|immagin[ei]|schermat[ae]|(?:375|390|1440)(?:px)?)\b`; // allow-italian: the words a card is written with
+const BEFORE_AFTER = String.raw`\b(?:prima\s*(?:\/|e)\s*(?:il\s+)?dopo|before\s*(?:\/|and)\s*after)\b`; // allow-italian: the words a card is written with
+/** How far on the same line an image word may sit from the before/after it explains. */
+const NEAR = String.raw`[^\n]{0,40}?`;
+
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
-const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot|\bprima\s*(?:\/|e)\s*(?:il\s+)?dopo\b|\bbefore\s*(?:\/|and)\s*after\b|\b(?:a|at)\s+1440\b.{0,20}\b375\b|\b(?:foto|immagini|screens?)\s+(?:prima|before)\b/i; // allow-italian: the words a card is written with
+const VISUAL_PROOF_TEXT = new RegExp([
+  String.raw`\bscreen ?shots?\b|visual[- ]proof|prova visiva`, // allow-italian: the words a card is written with
+  `${IMAGE_WORD}${NEAR}${BEFORE_AFTER}`,
+  `${BEFORE_AFTER}${NEAR}${IMAGE_WORD}`,
+  String.raw`\b(?:a|at)\s+1440\b.{0,20}\b375\b`,
+  String.raw`\b(?:foto|immagini|screens?)\s+(?:prima|before)\b`, // allow-italian: the words a card is written with
+].join("|"), "i");
 
 /**
  * What a card needs from a machine (MACHINE-20): its declared list, or, when it

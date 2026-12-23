@@ -39,6 +39,19 @@ describe("MACHINE-33 node before cloud", () => {
     expect(needsMacBridge({ text: "Refactor", description: "rename a helper" })).toBe(false);
   });
 
+  it("a before/after of numbers is not a visual proof", () => {
+    for (const bar of ["misura prima/dopo", "tempo prima e dopo la cura", "report the timing before/after"]) {
+      expect(effectiveRequires({ text: "Speed up boot", bar, requires: [] })).toEqual([]);
+      expect(needsMacBridge({ text: "Speed up boot", bar })).toBe(false);
+    }
+  });
+
+  it("a before/after next to an image word is a visual proof, on either side", () => {
+    for (const bar of ["schermate prima/dopo", "prima e dopo, con foto", "before/after screenshots", "visual before and after", "immagini del prima e dopo"]) {
+      expect(needsMacBridge({ text: "Header", bar })).toBe(true);
+    }
+  });
+
   it("a declared list without tool:browser does not hide a visual proof", () => {
     const description = "prima e dopo a 1440 e 375";
     expect(needsMacBridge({ text: "Chat", description, requires: [] })).toBe(true);
@@ -115,7 +128,7 @@ describe("MACHINE-33 cloud first with a weekly verdict ok", () => {
 describe("a visual proof asked in the bar needs a browser", () => {
   it("adds tool:browser to an empty declared list and to an undeclared card", () => {
     expect(effectiveRequires({ requires: [], bar: "Prima/dopo a 375 e 1440" })).toEqual(["tool:browser"]);
-    expect(effectiveRequires({ text: "x", bar: "prima e dopo" })).toEqual(["tool:browser"]);
+    expect(effectiveRequires({ text: "x", bar: "foto prima e dopo" })).toEqual(["tool:browser"]);
     expect(effectiveRequires({ requires: ["tool:browser"], bar: "prima/dopo" })).toEqual(["tool:browser"]);
     expect(effectiveRequires({ requires: [], text: "nothing" })).toEqual([]);
   });
