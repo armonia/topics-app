@@ -9,7 +9,7 @@ import { tryHostname } from './path-utils';
 import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
-import { topicList, topicsBySessionKey } from './topicList';
+import { topicBySessionKey, topicList } from './topicList';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -310,7 +310,7 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
   const liveTopics: Record<string, Topic> = {};
   const projectPaths = new Set<string>();
   const hasChat = (sessionKey: string): boolean => {
-    const t = topicsBySessionKey(allTopics).get(sessionKey);
+    const t = topicBySessionKey(allTopics, sessionKey);
     return !!t && !agentIds.has(t.id);
   };
   const nestCandidates: Topic[] = [];
