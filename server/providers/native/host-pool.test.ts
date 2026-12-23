@@ -10,11 +10,11 @@ import { hostPool } from "./detached-turn";
 import { turnHostBinary } from "./turn-host-binary";
 
 describe("which turn host runs a turn", () => {
-  test("TOPICS_NATIVE_HOST_BIN names the binary", () => {
-    expect(turnHostBinary({ TOPICS_NATIVE_HOST_BIN: "/x/turn-host" })).toBe("/x/turn-host");
+  test("TOPICS_TURN_HOST_BIN names the binary", () => {
+    expect(turnHostBinary({ TOPICS_TURN_HOST_BIN: "/x/turn-host" })).toBe("/x/turn-host");
   });
 
-  test("without TOPICS_NATIVE_HOST_BIN the release build next to the sources is the binary", () => {
+  test("without TOPICS_TURN_HOST_BIN the release build next to the sources is the binary", () => {
     expect(turnHostBinary({}, { execPath: "/opt/bun/bin/bun", platform: "darwin", exists: () => false }).endsWith("native/turn-host/target/release/turn-host")).toBe(true);
   });
 
@@ -33,16 +33,16 @@ describe("which turn host runs a turn", () => {
       .endsWith("native/turn-host/target/release/turn-host.exe")).toBe(true);
   });
 
-  test("TOPICS_NATIVE_HOST_BIN wins over a binary beside the executable", () => {
-    expect(turnHostBinary({ TOPICS_NATIVE_HOST_BIN: "/x/turn-host" }, { execPath: "/a/topics-server", exists: () => true })).toBe("/x/turn-host");
+  test("TOPICS_TURN_HOST_BIN wins over a binary beside the executable", () => {
+    expect(turnHostBinary({ TOPICS_TURN_HOST_BIN: "/x/turn-host" }, { execPath: "/a/topics-server", exists: () => true })).toBe("/x/turn-host");
   });
 
   test("the hosts share processes under one pool key, five turns each by default", () => {
     expect(hostPool({})).toEqual({ key: "native-turn-rust", max: 5, lifetime: 40 });
-    expect(hostPool({ TOPICS_NATIVE_HOST_POOL_MAX: "3", TOPICS_NATIVE_HOST_POOL_LIFETIME: "7" })).toEqual({ key: "native-turn-rust", max: 3, lifetime: 7 });
+    expect(hostPool({ TOPICS_TURN_HOST_POOL_MAX: "3", TOPICS_TURN_HOST_POOL_LIFETIME: "7" })).toEqual({ key: "native-turn-rust", max: 3, lifetime: 7 });
   });
 
-  test("TOPICS_NATIVE_HOST_POOL=0 is a process per turn", () => {
-    expect(hostPool({ TOPICS_NATIVE_HOST_POOL: "0" })).toBeUndefined();
+  test("TOPICS_TURN_HOST_POOL=0 is a process per turn", () => {
+    expect(hostPool({ TOPICS_TURN_HOST_POOL: "0" })).toBeUndefined();
   });
 });

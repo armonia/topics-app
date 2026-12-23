@@ -1329,6 +1329,23 @@ describe("board settings route", () => {
     // Bad body = 400, no broadcast storm.
     expect((await call(router, "PATCH", "/api/all-boards/settings", { autoDispatch: "yes" }))!.status).toBe(400);
   });
+
+  test("all-boards/settings writes the default engine and fallback order every board inherits", async () => {
+    const before = await (await call(router, "GET", "/api/all-boards/settings"))!.json();
+    expect(before).toMatchObject({ dispatchModel: "auto", dispatchFallbackOrder: null });
+
+    const patch = { dispatchModel: "claude-code:auto", dispatchFallbackOrder: ["claude", "nope"] };
+    const resp = (await call(router, "PATCH", "/api/all-boards/settings", patch))!;
+    expect(resp.status).toBe(200);
+    const saved = { dispatchModel: "claude-code:auto", dispatchFallbackOrder: ["claude"] };
+    expect(await resp.json()).toMatchObject(saved);
+    expect(broadcasts.find((b) => b.type === "board:global-cap")).toMatchObject(saved);
+    expect(await (await call(router, "GET", "/api/boards/pZ/settings"))!.json()).toMatchObject(saved);
+
+    await call(router, "PATCH", "/api/all-boards/settings", { dispatchModel: "auto", dispatchFallbackOrder: null });
+    expect(await (await call(router, "GET", "/api/boards/pZ/settings"))!.json())
+      .toMatchObject({ dispatchModel: "auto", dispatchFallbackOrder: null });
+  });
 });
 
 
