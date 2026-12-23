@@ -181,6 +181,10 @@ push: pr-screens step Prepare the Rust turn host runs differently
 
 merge_group: unit-shard step Turn host contract on the Rust executable runs differently
 push: unit-shard step Turn host contract on the Rust executable runs differently
+
+# The macOS bundle now names a fourth sidecar (turn-host): its placeholder joins the other three.
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed
 merge_group: ink-budget step Frame and idle budgets (full speed) changed
 merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
 push: ink-budget step Frame and idle budgets (full speed) changed
