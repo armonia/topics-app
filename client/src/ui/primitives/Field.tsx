@@ -167,9 +167,8 @@ export function TextField({
 }
 
 /** A text box of several lines; it grows by hand, never sideways.
- * @knipignore used by the ui kit and its gallery, outside the production graph
  */
-export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className }: {
+export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId }: {
   label?: string;
   value: string;
   onChange: (v: string) => void;
@@ -178,6 +177,10 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
   disabled?: boolean;
   hint?: ReactNode;
   className?: string;
+  /** Called when the field loses focus, which Cmd/Ctrl+Enter also does. */
+  onBlur?: () => void;
+  maxLength?: number;
+  testId?: string;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -190,6 +193,14 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
         placeholder={placeholder}
         rows={rows}
         disabled={disabled}
+        maxLength={maxLength}
+        data-testid={testId}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
         aria-describedby={hint ? hintId : undefined}
         aria-label={label ? undefined : placeholder}
         className={clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}

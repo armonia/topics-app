@@ -18,6 +18,7 @@ import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
+import { TextArea } from '../../ui/primitives/Field';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
@@ -357,20 +358,16 @@ function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: strin
     if (draft.trim() !== value.trim()) onSave(draft.trim());
   };
   return (
-    <div className="space-y-1">
-      <label className="block" title={tr('board.settings.kickoffRulesTitle')}>
-        <span>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></span>
-      </label>
-      <textarea
-        data-testid="board-kickoff-rules"
-        aria-label={tr('board.settings.kickoffRules')}
+    <div className="space-y-1" title={tr('board.settings.kickoffRulesTitle')}>
+      <TextArea
+        testId="board-kickoff-rules"
+        label={tr('board.settings.kickoffRules')}
+        hint={tr('board.settings.kickoffRulesHint')}
         value={text}
         maxLength={8000}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
         onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
         rows={Math.min(8, Math.max(2, text.split('\n').length))}
-        className="w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-mini text-app-text outline-none focus:bg-white/10"
       />
       {draft !== null && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </div>
