@@ -126,9 +126,17 @@ export function createLateAnswerLane(opts: LateAnswerLaneOptions): LateAnswerLan
   const broadcastChunk = (type: "stream:content_chunk" | "stream:thinking_chunk", content: string, lateStart = false) =>
     opts.broadcast({ type, sessionKey, topicId: opts.topicId, content, messageId: opts.rowId(), late: true, ...(lateStart ? { lateStart: true } : {}) });
   // The end carries the whole final text; what the deltas did not bring is its
-  // tail, and the tail is what was lost before.
+  // tail, and the tail is what was lost before. With no late text at all, only
+  // what the closed row lacks: a Stop during a command closes the row, the
+  // command's result opens this lane, and the end then brings the last round's
+  // prose, which the row already had and got a second time.
   const takeTail = (message?: ProviderDoneMessage) => {
     const finalText = message ? opts.finalText(message) : null;
+    if (finalText && !lateText) {
+      const extra = missingFinalText(opts.content.get(), opts.blocks, finalText);
+      if (extra) appendText(extra);
+      return;
+    }
     if (finalText && finalText.length > lateText.length && finalText.startsWith(lateText)) {
       appendText(finalText.slice(lateText.length));
     }

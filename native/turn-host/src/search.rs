@@ -595,6 +595,7 @@ pub async fn grep(input: &Value, workspace: &Path, home: &Path, abort: watch::Re
         timeout: GREP_TIMEOUT_MS,
         env: crate::bash::agent_env(None, home),
         announce: None,
+        line: None,
         live: None,
         kill_note: None,
     };
@@ -649,7 +650,9 @@ mod tests {
     fn grep_excludes_the_library_from_home_and_media_everywhere() {
         let ex = protected_dir_excludes(Path::new("/home/x"), "/home/x");
         assert_eq!(ex[0], "Library");
-        assert!(ex.iter().any(|e| e.ends_with("[yY]")));
+        // Any case where the disk folds it, the plain name where it does not (Linux).
+        let photos = if FOLD_CASE { caseless("*.photoslibrary") } else { "*.photoslibrary".to_string() };
+        assert!(ex.contains(&photos), "{ex:?}");
         let lib = protected_dir_excludes(Path::new("/home/x/Library"), "/home/x");
         assert_eq!(&lib[..6], PROTECTED_LIBRARY_DIRS.iter().map(|s| s.to_string()).collect::<Vec<_>>().as_slice());
     }
