@@ -6,7 +6,7 @@
 //! Shape: `{ "<workspace path>": ["~/Projects", "~/bin"] }`. A missing,
 //! unreadable or malformed file means no extra roots.
 
-use crate::js_path::{relative, resolve_abs};
+use crate::js_path::{is_absolute, relative, resolve_abs};
 use serde_json::Value;
 use std::path::Path;
 
@@ -41,7 +41,7 @@ pub fn load(file: Option<&str>, workspace: &str, home: &Path) -> Vec<String> {
     for (ws, list) in map {
         let Value::Array(list) = list else { continue };
         let key = expand_home(&ws, home);
-        if !key.starts_with('/') || !same(&key, workspace) {
+        if !is_absolute(&key) || !same(&key, workspace) {
             continue;
         }
         for r in list.iter().filter_map(Value::as_str) {
@@ -50,12 +50,12 @@ pub fn load(file: Option<&str>, workspace: &str, home: &Path) -> Vec<String> {
             }
             let expanded = expand_home(crate::js_text::trim(r), home);
             // The server resolves a relative root against its own cwd, which this host does not know: none is taken.
-            if !expanded.starts_with('/') {
+            if !is_absolute(&expanded) {
                 continue;
             }
             let abs = resolve_abs(&expanded);
             // A filesystem root is a generic widening, not a declaration.
-            if abs != "/" {
+            if Path::new(&abs).parent().is_some() {
                 roots.push(abs);
             }
         }
