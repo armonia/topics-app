@@ -1132,6 +1132,8 @@
    "autoDispatch": "boolean",
    "budgetShare": "number",
    "checksMemFloorGB": "number",
+   "dispatchFallbackOrder": "null",
+   "dispatchModel": "string",
    "maxAgents": "number",
    "maxAgentsAuto": "boolean",
    "maxAgentsMode": "string"

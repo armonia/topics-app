@@ -37,17 +37,17 @@ e le stime successive si correggono. Le righe di `core` sono stimate a parte.
 | --- | --- | --- | --- | --- |
 | S1 | Porta d'ingresso: ascolto, proxy HTTP e WebSocket, bundle | 3.810 | 0 (0) | 2 |
 | S2 | Cancello di accesso | 2.371 | 0 (0) | 2 |
-| S3 | File e git | 3.308 | 56 (20) | 2 |
-| S4 | Hub WebSocket dell'app | 3.439 | 0 (0) | 2 |
+| S3 | File e git | 3.414 | 56 (20) | 2 |
+| S4 | Hub WebSocket dell'app | 3.442 | 0 (0) | 2 |
 | S5 | Terminali | 4.278 | 34 (4) | 2 |
-| S6 | Persona e impostazioni | 10.376 | 121 (35) | 4 |
+| S6 | Persona e impostazioni | 10.380 | 121 (35) | 4 |
 | S7 | Macchina, consumi, cruscotti | 5.991 | 50 (23) | 3 |
 | S8 | Agenti, contesto, memoria, MCP, voce | 6.892 | 76 (32) | 3 |
 | S9 | Progetti, worktree, nodi | 6.266 | 69 (13) | 3 |
 | S10 | Pane browser | 13.574 | 34 (7) | 5 |
 | S11 | Chat, messaggi, provider | 69.080 | 94 (19) | 19 |
-| S12 | Board, dispatcher, lavori a tempo, migrazioni; Bun esce | 102.374 | 78 (15) | 27 |
-| core | Condiviso, assorbito dalle fette che lo usano | 126.197 | 0 | 32 |
+| S12 | Board, dispatcher, lavori a tempo, migrazioni; Bun esce | 102.669 | 78 (15) | 27 |
+| core | Condiviso, assorbito dalle fette che lo usano | 126.223 | 0 | 32 |
 
 Totale stimato: circa 106 card.
 
