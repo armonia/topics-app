@@ -112,6 +112,8 @@ import { tauriInvoke, currentWindowLabel } from '../lib/shell/tauri';
 import { closeNativeView } from '../lib/shell/nativeBrowserViews';
 import { spaceWindowId } from '../lib/windowRole';
 import { isWindowSpace } from '../lib/windowTabs';
+import { spaceWindowsNow } from '../state/windowPresence';
+import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { useWindowTabs } from './useWindowTabs';
 import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } from '../lib/previewTabs';
 import { pushUndo } from '../contexts/UndoContext';
@@ -514,6 +516,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (visiblePanels.includes(focusedPanelId)) return;
     const s = usePaneStore.getState();
     const target = resolvePaneSpace(s.panes[focusedPanelId], s.spaces);
+    // The only tab of this window, torn off, still has its focus. Its group is
+    // drawn in another window: going there and being sent back (`useSpaceGroups`)
+    // went round until React stopped the app.
+    if (isWindowSpace(target) || (spaceWindowsNow().has(target) && !isSpaceClaimedLocally(target))) return;
     if (target !== s.activeSpaceId) {
       // Push the focus into the STORE first: Effect C (React→store focus) is
       // gated by storeSyncInternalRef and may not have run yet, so the
