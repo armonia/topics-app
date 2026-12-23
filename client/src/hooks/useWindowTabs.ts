@@ -148,7 +148,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
     const store = usePaneStore.getState();
     // A tab inside a project has no pane in the store yet: this is what it
     // will be there. A draft exists in this window only, and stays.
-    const arriving = new Map<string, Pane>();
+    const incoming = new Map<string, Pane>();
     const ids = paneIds.map(plainId).filter((id) => {
       if (isDraftPaneId(id)) return false;
       if (store.panes[id]) return true;
@@ -156,20 +156,20 @@ export function useWindowTabs(args: WindowTabsArgs) {
       const pane = opensAsProjectPane(topic)
         ? asStray({ id, type: 'chat', title: topic?.name ?? '' }, topic!.projectPath!)
         : findProjectPane(id, latest.current.knownProjects()) as Pane | null;
-      if (pane) arriving.set(id, pane);
+      if (pane) incoming.set(id, pane);
       return !!pane;
     });
     if (ids.length === 0) return;
     const own = spaceWindowId();
     // The only tab of its window is already in a window of its own.
     if (isWindowSpace(own) && membersOf(own!).every((id) => ids.includes(id))) return;
-    const from = new Map(ids.filter((id) => !arriving.has(id)).map((id) => [id, resolvePaneSpace(store.panes[id], store.spaces)]));
+    const from = new Map(ids.filter((id) => !incoming.has(id)).map((id) => [id, resolvePaneSpace(store.panes[id], store.spaces)]));
     announceLeaving(ids);
     const spaceId = createWindowSpaceId();
     const first = ids[0]!;
-    store.dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: spaceId, name: topicsRef.current[first]?.name ?? (arriving.get(first) ?? store.panes[first])?.title ?? '' } } });
+    store.dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: spaceId, name: topicsRef.current[first]?.name ?? (incoming.get(first) ?? store.panes[first])?.title ?? '' } } });
     for (const id of ids) {
-      const pane = arriving.get(id);
+      const pane = incoming.get(id);
       if (pane) store.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId } });
       else movePaneToSpace(id, spaceId);
     }
