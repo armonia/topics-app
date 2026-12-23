@@ -1262,12 +1262,17 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key
 - **WHEN** a job is created asking to be on, with no signature
 - **THEN** it is created off
+
+#### Scenario: Unsigned scheduled card
+- **GIVEN** a registered key
+- **WHEN** a scheduled card is created with no signature
+- **THEN** it is off, it reads as waiting and a bell row says so, and an unsigned edit leaves it waiting
 
 ### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
 
