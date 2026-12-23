@@ -64,8 +64,6 @@ interface SelectProps<T extends string> {
   className?: string;
   /** `data-testid` sul grilletto — è lui l'ancora del controllo per i test. */
   testId?: string;
-  /** Larghezza minima del pannello su desktop. Default: quella del grilletto. */
-  minWidth?: number;
 }
 
 const TRIGGER_BASE =
@@ -84,7 +82,6 @@ export function Select<T extends string>({
   align = 'left',
   className = '',
   testId,
-  minWidth,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -123,7 +120,7 @@ export function Select<T extends string>({
         align={align}
         role="listbox"
         ariaLabel={ariaLabel}
-        minWidth={minWidth ?? Math.max(anchorWidth, 140)}
+        width={{ anchor: anchorWidth }}
       >
         {options.map((o) => (
           <button

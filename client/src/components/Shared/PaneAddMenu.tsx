@@ -491,7 +491,6 @@ export function PaneAddMenu({
         open={open && (isMobile || presentation === 'dropdown')}
         anchorRef={buttonRef}
         onClose={close}
-        minWidth={150}
         testId="pane-add-menu"
         ariaLabel="New"
         // From the bottom bar it is one of the doors: the same sheet as

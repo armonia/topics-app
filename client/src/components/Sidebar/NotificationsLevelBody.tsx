@@ -236,8 +236,6 @@ function PushLevels() {
         icon={Smartphone}
         label={tr('notif.level.thisDevice')}
         testId="notif-this-device"
-        minWidth={288}
-        maxWidth={340}
         tail={
           <span className={`max-w-24 flex-shrink-0 truncate text-mini ${subscribed && thisDevice?.enabled ? 'text-app-text-tertiary' : tone}`}>
             {subscribed ? (thisDevice?.enabled === false ? tr('notif.level.off') : tr('notif.level.on')) : tr('notif.level.notSubscribed')}
@@ -309,8 +307,6 @@ function PushLevels() {
           icon={Smartphone}
           label={tr('notif.push.others')}
           testId="notif-other-devices"
-          minWidth={260}
-          maxWidth={340}
           tail={<span className="flex-shrink-0 text-mini tabular-nums text-app-text-tertiary">{others.filter((d) => d.enabled).length}/{others.length}</span>}
         >
           <div className="max-h-65 overflow-y-auto py-1">

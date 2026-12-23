@@ -126,7 +126,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
           open={projMenuOpen}
           anchorRef={projChipRef}
           onClose={() => setProjMenuOpen(false)}
-          minWidth={230}
+          width="list"
           unmanagedFocus
         >
           <ProjectPickerBody
@@ -188,7 +188,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
                 </button>
               </div>
             )}
-            <Menu open={blockerMenuOpen} anchorRef={blockerAnchorRef} onClose={() => setBlockerMenuOpen(false)} align="right" minWidth={220} role="listbox" unmanagedFocus testId="task-blocker-picker">
+            <Menu open={blockerMenuOpen} anchorRef={blockerAnchorRef} onClose={() => setBlockerMenuOpen(false)} align="right" width="list" role="listbox" unmanagedFocus testId="task-blocker-picker">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.blockedBy')}</p>
               <button
                 role="option" aria-selected={!task.blockedByTaskId}
@@ -310,7 +310,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
         {/* One place for "the link": the chain icon beside it is gone, and
             copying lives inside the sharing panel. */}
         {task && <ShareControl resourceType="task" resourceId={task.id} deepLink={() => buildTaskLink(task.id, task.text)} />}
-        <Menu open={statusMenuOpen} anchorRef={statusBtnRef} onClose={() => setStatusMenuOpen(false)} minWidth={170} role="listbox">
+        <Menu open={statusMenuOpen} anchorRef={statusBtnRef} onClose={() => setStatusMenuOpen(false)} role="listbox">
           <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.moveTo')}</p>
           {TASK_STATUSES.map((s) => (
             <button
@@ -337,7 +337,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
             ><MoreHorizontal className="h-4 w-4" /></button>
           )}
           {task && (
-            <Menu open={optionsMenuOpen} anchorRef={optionsBtnRef} onClose={() => setOptionsMenuOpen(false)} align="right" minWidth={240}>
+            <Menu open={optionsMenuOpen} anchorRef={optionsBtnRef} onClose={() => setOptionsMenuOpen(false)} align="right">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.options')}</p>
               <button
                 role="menuitem" disabled={busy} onClick={togglePlanFirst}

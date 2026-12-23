@@ -55,8 +55,6 @@ const ROW = menuRowClass(false);
 
 export interface IdentityMenuPieceProps {
   data: IdentityMenuData;
-  /** The host panel's width: the levels' floor and ceiling. */
-  width: number;
   onClose: () => void;
   /** A level asked for by `openUserMenu`, open from the first render. */
   openLevel?: UserMenuLevel | null;
@@ -99,28 +97,23 @@ export function FirstRunRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>
 }
 
 /** The people: friends and groups. */
-export function PeopleRows({ data, width, onClose }: Pick<IdentityMenuPieceProps, 'data' | 'width' | 'onClose'>) {
-  // THE LEVELS OF NAMES ARE AS WIDE AS THE MENU, NOT AS THEIR LONGEST LINE. A
-  // level is a fixed box that grows to its content, so one unwrapped sentence
-  // pulled it out: with the host's width as the ceiling too, a long name
-  // truncates and a hint wraps.
+export function PeopleRows({ data, onClose }: Pick<IdentityMenuPieceProps, 'data' | 'onClose'>) {
   return (
     <>
-      <FriendsSection friends={data.friends} width={width} onClose={onClose} />
-      <OrgsSection orgs={data.orgs} width={width} onClose={onClose} />
+      <FriendsSection friends={data.friends} onClose={onClose} />
+      <OrgsSection orgs={data.orgs} onClose={onClose} />
     </>
   );
 }
 
 /** The machines and what the agents can reach: devices, agent tools. */
-export function MachineRows({ data, width, onClose, openLevel = null }: IdentityMenuPieceProps) {
+export function MachineRows({ data, onClose, openLevel = null }: IdentityMenuPieceProps) {
   const tr = useT();
   return (
     <>
       <DevicesLevel
         devices={data.devices}
         failed={data.devicesFailed}
-        width={width}
         onReadDevices={data.readDevices}
         defaultOpen={openLevel === 'devices' || openLevel === 'nodes'}
         machinesOpen={openLevel === 'nodes'}
@@ -151,7 +144,7 @@ export function SupportRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>)
 }
 
 /** The phone's sheet: the pieces in the order the sheet always had. */
-export function IdentityMenuItems({ data, width, onClose, openLevel = null }: IdentityMenuPieceProps) {
+export function IdentityMenuItems({ data, onClose, openLevel = null }: IdentityMenuPieceProps) {
   return (
     <>
       <AccountHeader data={data} onClose={onClose} />
@@ -159,10 +152,10 @@ export function IdentityMenuItems({ data, width, onClose, openLevel = null }: Id
       <PlanRows onClose={onClose} openLevel={openLevel} />
 
       <div className="border-t border-app-border" />
-      <PeopleRows data={data} width={width} onClose={onClose} />
+      <PeopleRows data={data} onClose={onClose} />
 
       <div className="border-t border-app-border" />
-      <MachineRows data={data} width={width} onClose={onClose} openLevel={openLevel} />
+      <MachineRows data={data} onClose={onClose} openLevel={openLevel} />
 
       <div className="border-t border-app-border" />
       <SupportRow onClose={onClose} />
@@ -180,10 +173,8 @@ export function IdentityMenuItems({ data, width, onClose, openLevel = null }: Id
  * section: sending a person to a page to press "accept" is the round trip the
  * panel exists to remove.
  */
-function FriendsSection({ friends, width, onClose }: {
+function FriendsSection({ friends, onClose }: {
   friends: FriendPresence;
-  /** The host panel's width: the level's floor and its ceiling. */
-  width: number;
   onClose: () => void;
 }) {
   const tr = useT();
@@ -207,8 +198,6 @@ function FriendsSection({ friends, width, onClose }: {
       icon={Users}
       label={tr('statusBar.friends.title')}
       testId="profile-menu-friends"
-      minWidth={244}
-      maxWidth={width}
       // A COUNT ONLY WHEN THERE IS SOMETHING TO COUNT. It used to read «0 of
       // 7 online», which spends the tail of the row on the one state that has
       // nothing to say: how many friends you have is not news, and «0 of» is a
@@ -291,10 +280,8 @@ function FriendsSection({ friends, width, onClose }: {
  * AND IT IS THERE AT ZERO, because "what is an organisation, and how do I end
  * up in one" is a question only somebody in none can have.
  */
-function OrgsSection({ orgs, width, onClose }: {
+function OrgsSection({ orgs, onClose }: {
   orgs: OrgWithPresence[];
-  /** The host panel's width: the level's floor and its ceiling. */
-  width: number;
   onClose: () => void;
 }) {
   const tr = useT();
@@ -311,8 +298,6 @@ function OrgsSection({ orgs, width, onClose }: {
       icon={Building2}
       label={only ? only.nome : tr('statusBar.orgs.title')}
       testId="profile-menu-orgs"
-      minWidth={244}
-      maxWidth={width}
       tail={
         <span data-testid="orgs-count" className={`min-w-0 max-w-[60%] truncate tabular-nums ${online > 0 ? SEGNALE_OK : CHIP_INK_DIM}`}>
           {tailText}

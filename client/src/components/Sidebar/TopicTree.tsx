@@ -2518,7 +2518,6 @@ export function TopicTree({
           x={pinOnlyMenu.x}
           y={pinOnlyMenu.y}
           onClose={() => setPinOnlyMenu(null)}
-          minWidth={160}
         >
           {onTogglePin && (() => {
             const isPinned = pinnedIds.has(pinOnlyMenu.id);
@@ -2552,10 +2551,11 @@ export function TopicTree({
       {projectContextMenu && (
         <ContextMenuPortal
           open
+          // It holds a form: the limit and the default profile of the project.
+          width="list"
           x={projectContextMenu.x}
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}
-          minWidth={160}
         >
           {projectContextMenu.unseenSubjects.length > 0 && (
             <button
@@ -2903,7 +2903,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             x={ctxMenu.x}
             y={ctxMenu.y}
             onClose={() => setCtxMenu(null)}
-            minWidth={200}
           >
             {onTogglePin && (
               <RowMenuItem
@@ -3309,7 +3308,6 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           x={ctxMenu.x}
           y={ctxMenu.y}
           onClose={() => setCtxMenu(null)}
-          minWidth={200}
         >
           {onTogglePin && (
             <RowMenuItem

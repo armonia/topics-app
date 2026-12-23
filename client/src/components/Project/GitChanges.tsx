@@ -705,7 +705,6 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         x={contextMenu.x}
         y={contextMenu.y}
         onClose={closeContextMenu}
-        minWidth={180}
       >
         <div className="px-3 py-1 text-mini text-app-text-muted truncate max-w-70 border-b border-app-border mb-0.5">
           {label}

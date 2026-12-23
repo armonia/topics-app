@@ -364,7 +364,7 @@ test.describe("agents and jobs", () => {
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
-        const sheet = el.closest<HTMLElement>("[data-popover]")!;
+        const sheet = el.closest<HTMLElement>('[data-testid="sidebar-topics-menu-panel"]')!;
         const top = sheet.getBoundingClientRect().top;
         // What is on top just below the sheet's edge is the sheet itself, not the profile menu.
         const hit = document.elementFromPoint(195, top + 30);
