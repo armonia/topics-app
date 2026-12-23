@@ -812,7 +812,8 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 
 #### Scenario: un nome che git non traccia non è per forza un file mancante
 
-- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`),
+- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`,
+  anche doppie come `.test.ts/.test.tsx`),
   un file degli agenti sotto `~/.claude` (`MEMORY.md`) o un file che il
   `.gitignore` del repo nomina per intero (`CLAUDE.md`)
 - **WHEN** il rapporto viene verificato
