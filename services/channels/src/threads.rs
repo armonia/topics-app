@@ -191,7 +191,9 @@ fn words(s: &str) -> std::collections::HashSet<String> {
 /// that person carries the conversation from the main channel (the last answer, in that thread within `FOLLOW_UP_MS`,
 /// was to a message they wrote in the channel: 09/12). A running job alone is no topic: on 15/12 a guest who had been
 /// talking inside the thread of an eleven-hour job asked something new in the channel, and the answer went into that
-/// thread. None: a new discourse, which gets its own thread.
+/// thread. Once the newest answer to the person is in the main channel the discourse has moved there (22/12: a plain
+/// answer stays in the channel): neither a short message nor an earlier exchange pulls into a thread any more, only a
+/// topic word of its title does. None: nothing to continue.
 pub fn continuing(db: &Db, channel: &str, chat: &str, sender: &str, said: &str, now: i64) -> Option<(String, String)> {
     if sender.is_empty() {
         return None;
@@ -203,25 +205,31 @@ pub fn continuing(db: &Db, channel: &str, chat: &str, sender: &str, said: &str, 
             .ok()?;
         q.query_map((channel, chat, sender), |r| r.get(0)).ok()?.filter_map(Result::ok).collect()
     };
-    // the last answer to this person in a thread of this chat, with the key of the turn it answered: the key ends with
-    // the thread their message was written in, empty for the main channel
+    // the answers given to this person in this chat; the pointer lines of a thread are not answers
+    let answers = format!(
+        "FROM outbox o JOIN turns t ON t.id = CAST(substr(o.origin, instr(o.origin, ':') + 1) AS INTEGER)
+         WHERE o.channel = ?1 AND o.chat = ?2 AND json_extract(t.meta, '$.sender_id') = ?3 AND o.status NOT IN {DEAD}
+         AND (o.origin LIKE 'turno:%' OR o.origin LIKE 'invio:%' OR o.origin LIKE 'manda:%')"
+    );
+    // the last one in a thread, with the key of the turn it answered: the key ends with the thread their message was
+    // written in, empty for the main channel
     let last: Option<(String, i64, String)> = db
         .lock()
         .unwrap()
         .query_row(
-            &format!(
-                "SELECT o.thread, o.created, t.key FROM outbox o JOIN turns t ON t.id = CAST(substr(o.origin, instr(o.origin, ':') + 1) AS INTEGER)
-                 WHERE o.channel = ?1 AND o.chat = ?2 AND o.thread IS NOT NULL AND o.thread <> '' AND o.created >= ?3 AND o.status NOT IN {DEAD}
-                 AND (o.origin LIKE 'turno:%' OR o.origin LIKE 'invio:%' OR o.origin LIKE 'manda:%') AND json_extract(t.meta, '$.sender_id') = ?4
-                 ORDER BY o.id DESC LIMIT 1"
-            ),
-            (channel, chat, now - SENDER_WINDOW_MS, sender),
+            &format!("SELECT o.thread, o.created, t.key {answers} AND o.thread IS NOT NULL AND o.thread <> '' AND o.created >= ?4 ORDER BY o.id DESC LIMIT 1"),
+            (channel, chat, sender, now - SENDER_WINDOW_MS),
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .ok();
-    let short = !said.trim().is_empty() && said.split_whitespace().count() <= FOLLOW_UP_WORDS;
+    let moved_to_channel: bool = db
+        .lock()
+        .unwrap()
+        .query_row(&format!("SELECT coalesce(o.thread, '') = '' {answers} ORDER BY o.id DESC LIMIT 1"), (channel, chat, sender), |r| r.get(0))
+        .unwrap_or(false);
+    let short = !moved_to_channel && !said.trim().is_empty() && said.split_whitespace().count() <= FOLLOW_UP_WORDS;
     let on_topic = |title: &str| !words(said).is_disjoint(&words(title));
-    let carried = |thread: &str| last.as_ref().is_some_and(|(t, at, key)| t == thread && now - at <= FOLLOW_UP_MS && key.ends_with(':'));
+    let carried = |thread: &str| !moved_to_channel && last.as_ref().is_some_and(|(t, at, key)| t == thread && now - at <= FOLLOW_UP_MS && key.ends_with(':'));
     let jobs: Vec<(String, String)> = running
         .into_iter()
         .filter(|t| !closed(db, t))
