@@ -1,5 +1,24 @@
 [
   {
+    "version": "2.5.164",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "On a very busy computer Topics no longer freezes other apps, Discord for example, for a few seconds (#5359)",
+          "scope": null
+        }
+      ],
+      "perf": [
+        {
+          "text": "Receiving the work of a cloud session no longer floods the computer with processes (#5344)",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.163",
     "date": "2026-12-23",
     "sections": {
