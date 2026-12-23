@@ -13,15 +13,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { CompletionOptions } from "../types";
 
 const home = mkdtempSync(join(tmpdir(), "hosted-calls-"));
 const settings: Record<string, string | undefined> = {
-  TOPICS_AI_BRIDGE_SOCKET: join(tmpdir(), `hosted-calls-${process.pid}.sock`),
+  TOPICS_AI_BRIDGE_SOCKET: testBridgeSocket("hosted-calls"),
   TOPICS_DATA_DIR: home, HOME: home, TOPICS_HOME: join(home, "topics"), TOPICS_AI_BRIDGE: "1", TOPICS_CREDENTIALS_KEYCHAIN: "0",
-  TOPICS_NATIVE_DETACHED: undefined, ANTHROPIC_BASE_URL: undefined,
+  TOPICS_NATIVE_DETACHED: undefined, ANTHROPIC_BASE_URL: undefined, OAUTH_USAGE_URL_OVERRIDE: undefined, OAUTH_TOKEN_URL_OVERRIDE: undefined,
 };
 const previousEnv = Object.fromEntries(Object.keys(settings).map((k) => [k, process.env[k]]));
 const setEnv = (values: Record<string, string | undefined>) => {
@@ -31,7 +31,7 @@ setEnv(settings);
 
 const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../../lib/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
-const { pingFromHost } = await import("./hosted-calls");
+const { pingFromHost, runHostedCompletion } = await import("./hosted-calls");
 const { pingPromptCache } = await import("./agent-loop");
 const { getAccessToken } = await import("./auth");
 const { CODING_TOOLS } = await import("./tools");
@@ -41,6 +41,7 @@ import type { AgentMessage, RoundRequestOptions } from "./agent-loop";
 let fake: FakeAnthropic;
 let undoFake: () => void;
 let provider: InstanceType<typeof NativeProvider>;
+const USAGE = "/api/oauth/usage";
 const HOOK_RAN = join(home, "hook-ran");
 
 const refusal = { failFirst: { status: 400, times: 999, body: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "THE-REQUEST-IS-BROKEN" } }) } };
@@ -58,9 +59,14 @@ beforeAll(async () => {
     "signed-out": [{ requireToken: "none-has-this" }],
     full: [{ failFirst: { status: 429, times: 999, retryAfterSec: 1 } }],
     overloaded: [{ failFirst: { status: 529, times: 999, retryAfterSec: 1 } }],
+    "slow-usage": [{ failFirst: { status: 429, times: 999, retryAfterSec: 1 } }],
     dying: [{ textPieces: 200, pieceMs: 100 }],
     blank: [{ text: " " }],
   });
+  // The plan's windows and the token's renewal too: without these a 429 asked the real API, inside the call's deadline.
+  setEnv({ OAUTH_USAGE_URL_OVERRIDE: `${fake.baseUrl}${USAGE}`, OAUTH_TOKEN_URL_OVERRIDE: fake.tokenUrl });
+  fake.oauth.status = 400;
+  fake.oauth.body = { error: "invalid_grant" };
   undoFake = installFakeAnthropic(home, fake.baseUrl);
   provider = new NativeProvider({ type: "native", defaultWorkspace: home, model: "claude-sonnet-5-5" });
 });
@@ -88,7 +94,8 @@ async function sentBy(run: () => Promise<unknown>, inServer: boolean) {
   const headers: Record<string, string> = {};
   const raw = sent[0]!.rawHeaders;
   for (let i = 0; i < raw.length; i += 2) headers[raw[i]!.toLowerCase()] = raw[i + 1]!;
-  const own = ["anthropic-beta", "anthropic-version", "authorization", "content-type", "user-agent", "x-topics-cwd"];
+  // On Windows the server's loop looks for the CLI's version in the user's real profile, not in this test's HOME.
+  const own = ["anthropic-beta", "anthropic-version", "authorization", "content-type", ...(process.platform === "win32" ? [] : ["user-agent"]), "x-topics-cwd"];
   return { body: JSON.stringify(sent[0]!.body), headers: Object.fromEntries(own.map((k) => [k, headers[k]])) };
 }
 
@@ -158,13 +165,44 @@ describe("complete() in the turn host", () => {
     await until(async () => (await liveCalls()).length === 0);
   }, 30_000);
 
+  /**
+   * A call whose time ends once `refused` holds, not after a number of ms: on a loaded runner 900 ms went by
+   * before the first refusal was said (merge group of 23/12, job 158451598431).
+   * The whole call in between comes back on the same pipes, so what the host said before it has been read.
+   */
+  const outOfTimeOnce = async (scen: string, refused: () => boolean): Promise<Error | null> => {
+    const clock = new AbortController();
+    const why = runHostedCompletion(
+      { purpose: "goal-judge", history: [{ role: "user", content: `SCEN:${scen} is the goal met?` }], model: "claude-sonnet-5-5", workspace: home, signal: clock.signal },
+      () => {},
+    ).then(() => null, (e: Error) => e);
+    await until(refused);
+    await ask("ok");
+    clock.abort(new DOMException("The operation timed out.", "TimeoutError"));
+    return why;
+  };
+
   for (const [scen, reason] of [["full", "the plan's limit is reached (API 429)"], ["overloaded", "the API is overloaded (API 529)"]] as const) {
     test(`its deadline spent on refusals says why: ${scen}`, async () => {
-      const why = await ask(scen, { purpose: "goal-judge", timeoutMs: 900 }).then(() => null, (e: Error) => e);
+      // The second request comes after the host has said the first refusal.
+      const why = await outOfTimeOnce(scen, () => fake.requests.filter((r) => r.scen === scen).length >= 2);
       expect(why?.name).toBe("TimeoutError");
       expect(why?.message).toContain(reason);
     }, 30_000);
   }
+
+  test("a deadline that ends while the plan's windows are being read says why all the same", async () => {
+    let answer: ((page: unknown) => void) | undefined;
+    fake.pages[USAGE] = () => new Promise((resolve) => { answer = resolve; });
+    try {
+      const why = await outOfTimeOnce("slow-usage", () => answer !== undefined);
+      expect(why?.name).toBe("TimeoutError");
+      expect(why?.message).toContain("the plan's limit is reached (API 429)");
+    } finally {
+      delete fake.pages[USAGE];
+      answer?.({});
+    }
+  }, 30_000);
 });
 
 describe("the prompt cache's keep-alive in the turn host", () => {

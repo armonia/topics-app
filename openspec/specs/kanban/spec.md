@@ -395,6 +395,12 @@ Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `
 - **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
 - **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
 
+Lo stesso riferimento breve SHALL valere per ogni argomento di ogni strumento che riceve l'id di una card (`task_id`, `parent_task_id`, `blocked_by_task_id`, `until_task_id`, `approve_task_ids`), con le stesse risposte: un prefisso ambiguo o sconosciuto non scrive nulla. La risoluzione SHALL stare in un solo punto per le rotte degli agenti.
+
+#### Scenario: uno strumento nuovo riceve l'id di una card
+- **GIVEN** un argomento `…task_id` aggiunto al catalogo degli strumenti senza il suo caso di prova
+- **WHEN** girano i test
+- **THEN** `server/mcp/card-tools.test.ts` SHALL fallire
 
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
@@ -806,7 +812,8 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 
 #### Scenario: un nome che git non traccia non è per forza un file mancante
 
-- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`),
+- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`,
+  anche doppie come `.test.ts/.test.tsx`),
   un file degli agenti sotto `~/.claude` (`MEMORY.md`) o un file che il
   `.gitignore` del repo nomina per intero (`CLAUDE.md`)
 - **WHEN** il rapporto viene verificato
@@ -4173,6 +4180,11 @@ MISURA: `bun test server/services/task-dispatcher-remote-node.test.ts` verde: 20
 minuti senza poll non seppelliscono nulla, 30 poll falliti seppelliscono UNA
 volta con una nota sola, il rapporto tardivo di una corsa sepolta è scartato, e
 la corsa nuova è preceduta dalla cancellazione della vecchia.
+
+#### Scenario: una sessione cloud che lavora senza commentare
+- **GIVEN** una corsa sul cloud che continua a mandare eventi ma non scrive commenti da oltre tre ore
+- **WHEN** la board la legge
+- **THEN** il rapporto porta l'ora dell'ultimo evento come segno di vita e la corsa non è chiusa per stallo
 
 #### Scenario: la macchina che dorme
 - **GIVEN** una corsa remota e venti minuti senza NESSUN poll

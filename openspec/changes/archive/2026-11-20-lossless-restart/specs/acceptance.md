@@ -1,7 +1,7 @@
 # Barra di lossless-restart
 
 ## Comandi (escono non-zero se rotti)
-- `bun test server/providers/native/turn-host.test.ts server/providers/native/detached-turn.test.ts server/lib/quiescence.test.ts server/lib/boot-partial-sweep.test.ts`
+- `bun test server/providers/native/turn-host-contract.test.ts server/providers/native/detached-turn.test.ts server/lib/quiescence.test.ts server/lib/boot-partial-sweep.test.ts`
 - `bunx tsc --noEmit -p .` e i cancelli `check:*` che la CI già gira.
 - `bash scripts/test-e2e.sh tests/e2e/restart-loses-nothing.spec.ts` (sul PC: `pw-remote -- npx playwright test tests/e2e/restart-loses-nothing.spec.ts`), con video.
 

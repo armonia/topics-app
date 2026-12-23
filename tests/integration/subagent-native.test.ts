@@ -155,6 +155,8 @@ beforeAll(async () => {
   sharedMod._setTerminalTrackerForTests(null);
   terminal.setSubAgentExitHandler((info) => { reports.push(info); info.settle?.(); });
   router = terminal.createTerminalRouter(ctx) as typeof router;
+  // A machine with room, measured: without one the door holds each parent to 5 (SUBAGENT-15).
+  terminal.setChildAdmissionPreview(() => ({ admit: true, blockedBy: null, firstAgentExempt: false, costCoreUnits: 0.5 }));
   const native = await import("../../server/lib/native-subagents");
   native.configureNativeSubagents({
     route: fakeChatRoute,
@@ -552,10 +554,8 @@ describe("depth 2: a child delegates once, a grandchild does not (SUBAGENT-15, C
     expect(toolAllowedByPolicy(nativeSubagentToolPolicy(grand.body.sessionKey as string), "spawn_agent")).toBe(false);
   });
 
-  test("native children working hold slots: the sixth live one under a parent is refused", async () => {
+  test("native children working do not cap their chat: the sixth and the twelfth start", async () => {
     mode = "hold";
-    for (let i = 0; i < 5; i++) expect((await spawn(OTHER_PARENT, { name: `slot ${i}` })).status).toBe(200);
-    const sixth = await spawn(OTHER_PARENT, { name: "slot 5" });
-    expect(sixth.status).toBe(429);
-  });
+    for (let n = 1; n <= 12; n++) expect((await spawn(OTHER_PARENT, { name: `working ${n}` })).status).toBe(200);
+  }, 60_000);
 });

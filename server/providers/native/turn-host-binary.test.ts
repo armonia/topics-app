@@ -74,7 +74,7 @@ describe.skipIf(process.platform === "win32")("the turn host at boot", () => {
   test("a binary named by hand is checked, not built", async () => {
     const f = checkout("touch built; exit 1");
     const named = join(f.tree, "mine");
-    const r = await boot(f.tree, { TOPICS_NATIVE_HOST_BIN: named });
+    const r = await boot(f.tree, { TOPICS_TURN_HOST_BIN: named });
     expect(r.ok).toBe(false);
     expect(r.said).toContain(`missing at ${named}`);
     expect(existsSync(join(f.tree, "native/turn-host/built"))).toBe(false);
@@ -93,7 +93,7 @@ describe.skipIf(process.platform === "win32")("the turn host at boot", () => {
 
   test("a turn that finds no binary waits for the build at boot, and a Stop ends the wait", async () => {
     const f = checkout(`sleep 1 && ${leaves("cat > /dev/null")}`);
-    const env = { TOPICS_NATIVE_HOST_BIN: f.bin };
+    const env = { TOPICS_TURN_HOST_BIN: f.bin };
     const booting = boot(f.tree);
     const stop = new AbortController();
     const stopped = requireTurnHost(env, stop.signal).catch((e: unknown) => e);

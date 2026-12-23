@@ -11,6 +11,7 @@
 import { expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir, waitForSpawnedServer } from "./helpers";
 import { slackMs } from "../helpers/time-slack";
@@ -114,6 +115,8 @@ export async function bootOnce(s: ServerUnderTest, opts: { deadlineMs?: number }
       USERPROFILE: home,
       APP_DATA_DIR: join(s.root, "app-data"),
       TOPICS_HOME: join(s.root, "topics-home"),
+      // Without it the child's tmpdir() is the machine's /tmp, where the server writes `topics-mcp/`.
+      TMPDIR: tmpdir(),
       TOPICS_PUBLIC_DIR: join(s.root, "public"),
       TOPICS_BROWSER_SWEEP: "0",
       TOPICS_DISABLE_PTY_BRIDGE: "1",
