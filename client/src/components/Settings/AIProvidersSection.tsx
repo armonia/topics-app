@@ -12,12 +12,9 @@
  * app settings, the programs and the endpoints the server knows, and the test
  * of a provider with its 15 s watchdog.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProviderSnapshotEntry } from '../../types';
-import { providersApi, appSettingsApi, type AppBehaviorSettings, type CliAgentPresence } from '../../lib/api';
-import type { DirectEndpointView } from '../../../../shared/direct-endpoints';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { providersApi } from '../../lib/api';
 import { providerNameForEndpoint } from '../../../../shared/direct-endpoints';
-import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { usePlanUsage } from '../../state/planUsage';
 import { useT } from '../../hooks/useT';
 import { focusableWithin } from '../../hooks/useModalDialog';
@@ -25,11 +22,12 @@ import { isTypingSurface } from '../../hooks/useMenuKeyboard';
 import { stepFocus } from '../Sidebar/stepFocus';
 import { claudePlanWarning, claudeSubscription, providersCountTail, subscriptionLabel } from '../Sidebar/formLevelTails';
 import { signInCommand } from '../Shared/ModelSelector/useModelCatalog';
-import { endpointHost, providerCards, type ProviderCard } from './providersModel';
-import { API_PROVIDERS, PROVIDER_MODEL_FIELD, type ApiProviderName } from './providerFormat';
+import type { ProviderCard } from './providersModel';
+import { API_PROVIDERS, type ApiProviderName } from './providerFormat';
 import { LevelBack, ProvidersView } from './ProvidersView';
 import { SessionDefaultsSection } from './SessionDefaultsSection';
-import { ProviderDetail, type TestResult } from './ProviderDetail';
+import { ProviderDetail } from './ProviderDetail';
+import { useProvidersState } from './useProvidersState';
 import { ApiKeyForm } from './ApiProviderSetup';
 import { EndpointForm } from './DirectEndpointsPanel';
 import { CliAgentRow } from './CliAgentsPanel';
@@ -43,124 +41,8 @@ export interface ProvidersTarget {
 type View =
   | { kind: 'list' }
   | { kind: 'account'; name: string; focus?: 'key' | 'path' }
-  | { kind: 'add'; what: 'key' | 'endpoint' | 'program' }
+  | { kind: 'add'; what: AddWhat }
   | { kind: 'defaults' };
-
-/** How long a test waits for a fresh snapshot before it reports a timeout. */
-const TEST_WATCHDOG_MS = 15_000;
-
-/** One settings copy shared by every level. Saves reconcile with the server;
- *  `apply` mirrors changes made through the separate provider-default endpoint. */
-function useBehaviorSettings() {
-  const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const tr = useT();
-
-  useEffect(() => {
-    let live = true;
-    appSettingsApi.get()
-      .then((s) => { if (live) setSettings(s); })
-      .catch((e) => { if (live) setError(e instanceof Error ? e.message : tr('ai.providers.saveError')); });
-    return () => { live = false; };
-  }, [tr]);
-
-  const apply = useCallback((patch: Partial<AppBehaviorSettings>) => {
-    setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
-  }, []);
-
-  const save = useCallback(async (patch: Partial<AppBehaviorSettings>) => {
-    setSaving(true);
-    setError(null);
-    apply(patch);
-    try {
-      setSettings(await appSettingsApi.update(patch));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : tr('ai.providers.saveError'));
-      // Re-fetch to drop the optimistic value on failure.
-      try { setSettings(await appSettingsApi.get()); } catch { /* keep the last one */ }
-      throw e;
-    } finally {
-      setSaving(false);
-    }
-  }, [apply, tr]);
-
-  return { settings, saving, error, save, apply };
-}
-
-/**
- * «Prova» and «Riprova»: ask the server for a fresh probe of one provider and
- * read the answer from the snapshot it pushes, so every window sees the same
- * state. A watchdog stops the spinner if no fresh entry arrives in time.
- */
-function useProviderTest(entries: ProviderSnapshotEntry[], refresh: (name?: string) => Promise<void>) {
-  const tr = useT();
-  const [testing, setTesting] = useState<string | null>(null);
-  const [results, setResults] = useState<Record<string, TestResult>>({});
-  const triggeredAt = useRef(new Map<string, string>());
-  const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => { if (watchdog.current) clearTimeout(watchdog.current); }, []);
-
-  useEffect(() => {
-    if (!testing) return;
-    const entry = entries.find((e) => e.name === testing);
-    const previous = triggeredAt.current.get(testing);
-    if (!entry || !previous || entry.fetchedAt === previous) return;
-    const ok = entry.status === 'ready';
-    const message = ok
-      ? [tr('ai.selector.status.ready'), entry.models.length ? tr('ai.test.models', { count: entry.models.length }) : '', entry.version ? `v${entry.version}` : '']
-        .filter(Boolean).join(' · ')
-      : entry.lastError ?? tr(`ai.selector.status.${entry.status}`);
-    if (watchdog.current) { clearTimeout(watchdog.current); watchdog.current = null; }
-    setResults((prev) => ({ ...prev, [testing]: { ok, message, at: Date.now() } }));
-    triggeredAt.current.delete(testing);
-    setTesting(null);
-  }, [entries, testing, tr]);
-
-  const test = useCallback(async (name: string) => {
-    triggeredAt.current.set(name, entries.find((e) => e.name === name)?.fetchedAt ?? '');
-    setTesting(name);
-    if (watchdog.current) clearTimeout(watchdog.current);
-    watchdog.current = setTimeout(() => {
-      watchdog.current = null;
-      triggeredAt.current.delete(name);
-      setResults((prev) => ({ ...prev, [name]: { ok: false, message: tr('ai.test.timedOut'), at: Date.now() } }));
-      setTesting(null);
-    }, TEST_WATCHDOG_MS);
-    try {
-      await refresh(name);
-    } catch (err) {
-      if (watchdog.current) { clearTimeout(watchdog.current); watchdog.current = null; }
-      triggeredAt.current.delete(name);
-      setResults((prev) => ({ ...prev, [name]: { ok: false, message: err instanceof Error ? err.message : tr('ai.test.failed'), at: Date.now() } }));
-      setTesting(null);
-    }
-  }, [entries, refresh, tr]);
-
-  return { testing, results, test };
-}
-
-/** The programs the server looks for, and the endpoints it keeps. */
-function useLocalSources() {
-  const [agents, setAgents] = useState<CliAgentPresence[]>([]);
-  const [endpoints, setEndpoints] = useState<DirectEndpointView[]>([]);
-  const loadEndpoints = useCallback(async () => {
-    try {
-      setEndpoints((await providersApi.listEndpoints()).endpoints);
-    } catch {
-      // A failed list is an empty list: the cards still come from the snapshot.
-      setEndpoints([]);
-    }
-  }, []);
-  useEffect(() => {
-    let live = true;
-    providersApi.cliAgents().then((res) => { if (live) setAgents(res.agents); }, () => { /* no programs to show */ });
-    providersApi.listEndpoints().then((res) => { if (live) setEndpoints(res.endpoints); }, () => { /* the snapshot still lists them */ });
-    return () => { live = false; };
-  }, []);
-  return { agents, setAgents, endpoints, loadEndpoints };
-}
 
 /** A press of Escape that belongs to something opened inside the level (a
  *  list of a `Select`), not to the level. */
@@ -184,26 +66,14 @@ export interface ProvidersLevelsProps {
 export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }: ProvidersLevelsProps) {
   const tr = useT();
   const rootRef = useRef<HTMLDivElement>(null);
-  const { snapshot, error, refresh, retry } = useProvidersSnapshot();
-  const entries = useMemo(() => snapshot?.providers ?? [], [snapshot]);
-  const { settings, saving, error: settingsError, save, apply } = useBehaviorSettings();
-  const { testing, results, test } = useProviderTest(entries, refresh);
-  const { agents, setAgents, endpoints, loadEndpoints } = useLocalSources();
+  const {
+    snapshot, error, refresh, retry, entries, settings, saving, settingsError, save, testing, results, test, agents, setAgents,
+    endpoints, loadEndpoints, names, cards, defaultError, setDefault, clearDefault, modelSharedWith,
+  } = useProvidersState();
   const usage = usePlanUsage();
-  const [defaultError, setDefaultError] = useState<string | null>(null);
   const [view, setView] = useState<View>(() => (target?.account ? { kind: 'account', name: target.account, focus: target.focus } : { kind: 'list' }));
   const lastOpened = useRef<string | null>(null);
 
-  const names = useMemo(() => new Set(entries.map((entry) => entry.name)), [entries]);
-  const hosts = useMemo(() => Object.fromEntries(endpoints.flatMap((endpoint) => {
-    const host = endpointHost(endpoint.baseUrl);
-    return host ? [[providerNameForEndpoint(endpoint), host]] : [];
-  })), [endpoints]);
-  const unregistered = useMemo(
-    () => agents.filter((agent) => agent.installed && !names.has(agent.id)).map((agent) => ({ name: agent.id, label: agent.name })),
-    [agents, names],
-  );
-  const cards = useMemo(() => providerCards(snapshot, unregistered, hosts), [snapshot, unregistered, hosts]);
   const count = providersCountTail(snapshot, tr);
   const plan = subscriptionLabel(claudeSubscription(snapshot));
   const planWarning = claudePlanWarning(usage?.fiveHour ?? null, usage?.sevenDay ?? null, tr);
@@ -298,32 +168,6 @@ export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }
     items[next]?.focus();
   };
 
-  const setDefault = async (name: string) => {
-    setDefaultError(null);
-    try {
-      await providersApi.setDefault(name);
-      apply({ aiProvider: name });
-      await refresh();
-    } catch {
-      setDefaultError(tr('ai.providers.default.error'));
-    }
-  };
-  const clearDefault = async () => {
-    setDefaultError(null);
-    try {
-      await save({ aiProvider: null });
-      await refresh();
-    } catch {
-      setDefaultError(tr('ai.providers.default.error'));
-    }
-  };
-
-  const modelSharedWith = (name: string) => {
-    const field = PROVIDER_MODEL_FIELD[name];
-    if (!field) return [];
-    return entries.filter((e) => e.name !== name && PROVIDER_MODEL_FIELD[e.name] === field).map((e) => e.label ?? e.name);
-  };
-
   let body: React.ReactNode;
   const account = view.kind === 'account' ? cards.find((card) => card.name === view.name) : undefined;
   if (view.kind === 'account' && account) {
@@ -375,15 +219,12 @@ export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }
     );
   } else if (view.kind === 'add') {
     body = (
-      <AddLevel
-        what={view.what}
-        missingKeys={(Object.keys(API_PROVIDERS) as ApiProviderName[]).filter((name) => !names.has(name))}
-        missingPrograms={agents.filter((agent) => !agent.installed && !names.has(agent.id))}
-        onBack={() => setView({ kind: 'list' })}
-        onKeySaved={async (name) => { await refresh(name); lastOpened.current = name; setView({ kind: 'list' }); }}
-        onEndpointSaved={async () => { await loadEndpoints(); await refresh(); setView({ kind: 'list' }); }}
-        onAgentsChanged={setAgents}
-      />
+      <AddLevel what={view.what} onBack={() => setView({ kind: 'list' })}>
+        <AddProviderForm
+          what={view.what} state={{ names, agents, refresh, loadEndpoints, setAgents }}
+          onDone={(added) => { if (added) lastOpened.current = added; setView({ kind: 'list' }); }}
+        />
+      </AddLevel>
     );
   } else {
     body = (
@@ -415,16 +256,49 @@ export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }
   );
 }
 
+/** What «+» can add. */
+export type AddWhat = 'key' | 'endpoint' | 'program';
+
 /** «+ Chiave API», «+ Endpoint», «+ Programma»: the forms of what is not here yet. */
-function AddLevel({ what, missingKeys, missingPrograms, onBack, onKeySaved, onEndpointSaved, onAgentsChanged }: {
-  what: 'key' | 'endpoint' | 'program';
-  missingKeys: ApiProviderName[];
-  missingPrograms: CliAgentPresence[];
-  onBack: () => void;
-  onKeySaved: (name: ApiProviderName) => Promise<void>;
-  onEndpointSaved: () => Promise<void>;
-  onAgentsChanged: (agents: CliAgentPresence[]) => void;
+export function AddProviderForm({ what, state, onDone }: {
+  what: AddWhat;
+  state: Pick<ReturnType<typeof useProvidersState>, 'names' | 'agents' | 'refresh' | 'loadEndpoints' | 'setAgents'>;
+  /** Closes the form; with the provider just added, when one was. */
+  onDone: (added?: string) => void;
 }) {
+  const tr = useT();
+  const { names, agents, refresh, loadEndpoints, setAgents } = state;
+  const missingKeys = (Object.keys(API_PROVIDERS) as ApiProviderName[]).filter((name) => !names.has(name));
+  const missingPrograms = agents.filter((agent) => !agent.installed && !names.has(agent.id));
+  if (what === 'key') {
+    if (missingKeys.length === 0) return <p className="text-compact text-app-text-secondary">{tr('ai.providers.add.keyNone')}</p>;
+    return (
+      <div className="space-y-3">
+        <p className="text-mini text-app-text-secondary">{tr('ai.api.chat')}</p>
+        {missingKeys.map((name) => <ApiKeyForm key={name} provider={name} replacing={false} onSaved={async () => { await refresh(name); onDone(name); }} />)}
+        <p data-testid="api-billing-note" className="text-mini text-app-text-secondary">{tr('ai.api.billing')}</p>
+      </div>
+    );
+  }
+  if (what === 'endpoint') {
+    return (
+      <div className="space-y-3">
+        <p className="text-mini text-app-text-secondary">{tr('ai.endpoints.hint')}</p>
+        <EndpointForm onCancel={() => onDone()} onSaved={async () => { await loadEndpoints(); await refresh(); onDone(); }} />
+      </div>
+    );
+  }
+  if (missingPrograms.length === 0) return <p className="text-compact text-app-text-secondary">{tr('ai.providers.add.programNone')}</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-mini text-app-text-secondary">{tr('ai.local.hint')}</p>
+      {missingPrograms.map((agent) => <CliAgentRow key={agent.id} agent={agent} onChanged={setAgents} />)}
+    </div>
+  );
+}
+
+/** The same forms as a level of the selector, with the way back to the list. */
+function AddLevel({ what, onBack, children }: { what: AddWhat; onBack: () => void; children: React.ReactNode }) {
   const tr = useT();
   const title = what === 'key' ? tr('ai.providers.add.keyTitle') : what === 'endpoint' ? tr('ai.endpoints.add') : tr('ai.local.title');
   return (
@@ -433,31 +307,7 @@ function AddLevel({ what, missingKeys, missingPrograms, onBack, onKeySaved, onEn
         <LevelBack label={tr('ai.providers.backToList')} onBack={onBack} />
         <h2 className="min-w-0 flex-1 truncate px-1 text-compact font-semibold text-app-text">{title}</h2>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-2">
-        {what === 'key' && (missingKeys.length === 0
-          ? <p className="text-compact text-app-text-secondary">{tr('ai.providers.add.keyNone')}</p>
-          : (
-            <>
-              <p className="text-mini text-app-text-secondary">{tr('ai.api.chat')}</p>
-              {missingKeys.map((name) => <ApiKeyForm key={name} provider={name} replacing={false} onSaved={() => onKeySaved(name)} />)}
-              <p data-testid="api-billing-note" className="text-mini text-app-text-secondary">{tr('ai.api.billing')}</p>
-            </>
-          ))}
-        {what === 'endpoint' && (
-          <>
-            <p className="text-mini text-app-text-secondary">{tr('ai.endpoints.hint')}</p>
-            <EndpointForm onCancel={onBack} onSaved={onEndpointSaved} />
-          </>
-        )}
-        {what === 'program' && (missingPrograms.length === 0
-          ? <p className="text-compact text-app-text-secondary">{tr('ai.providers.add.programNone')}</p>
-          : (
-            <>
-              <p className="text-mini text-app-text-secondary">{tr('ai.local.hint')}</p>
-              {missingPrograms.map((agent) => <CliAgentRow key={agent.id} agent={agent} onChanged={onAgentsChanged} />)}
-            </>
-          ))}
-      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2">{children}</div>
     </div>
   );
 }

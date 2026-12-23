@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
+import { SettingLine } from '../../ui/settings/SettingList';
+import { usePageRows } from '../Shared/rowLook';
 import { TextArea } from '../../ui/primitives/Field';
 import { WorktreesPreview } from './WorktreesPreview';
 import { WorktreesMachines } from './WorktreesMachines';
@@ -40,6 +42,7 @@ function rootRefusalCode(err: unknown): string | null {
  */
 export function WorktreesSection() {
   const t = useT();
+  const page = usePageRows();
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
   const [phrases, setPhrases] = useState('');
@@ -83,10 +86,10 @@ export function WorktreesSection() {
   const dirty = root.trim() !== saved;
 
   return (
-    <div className="space-y-5">
-      <p className="text-compact leading-relaxed text-app-text-muted">{t('worktrees.blurb')}</p>
+    <div className={page ? 'divide-y divide-app-border' : 'space-y-5'}>
+      {!page && <p className="text-compact leading-relaxed text-app-text-muted">{t('worktrees.blurb')}</p>}
 
-      <div className="space-y-2">
+      <div className={page ? 'space-y-2 px-3.5 py-3' : 'space-y-2'}>
         <label className="block text-compact text-app-text" htmlFor="worktrees-root">{t('worktrees.root')}</label>
         <p className="text-mini leading-relaxed text-app-text-muted">{t('worktrees.root.hint')}</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -124,7 +127,7 @@ export function WorktreesSection() {
         )}
       </div>
 
-      <div className="space-y-1 border-t border-app-border pt-3">
+      <div className={page ? 'divide-y divide-app-border' : 'space-y-1 border-t border-app-border pt-3'}>
         <Dial
           label={t('worktrees.max')}
           hint={t('worktrees.max.hint')}
@@ -176,7 +179,7 @@ export function WorktreesSection() {
       </div>
 
       <div
-        className="border-t border-app-border pt-3"
+        className={page ? 'px-3.5 py-3' : 'border-t border-app-border pt-3'}
         data-testid="finished-session-phrases"
         onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
       >
@@ -184,7 +187,7 @@ export function WorktreesSection() {
       </div>
 
       <div
-        className="border-t border-app-border pt-3"
+        className={page ? 'px-3.5 py-3' : 'border-t border-app-border pt-3'}
         data-testid="agent-deletable-folders"
         onBlur={() => { if (deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
       >
@@ -212,20 +215,25 @@ function Dial({ label, hint, value, options, onChange }: {
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
 }) {
+  const page = usePageRows();
+  const select = (
+    <Select
+      ariaLabel={label}
+      align="right"
+      value={value}
+      onChange={onChange}
+      className="max-w-full min-w-35 flex-shrink-0"
+      options={options}
+    />
+  );
+  if (page) return <SettingLine label={label} hint={hint} control={select} />;
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
       <span className="flex min-w-0 flex-col">
         <span className="text-compact text-app-text">{label}</span>
         <span className="text-mini break-words text-app-text-muted">{hint}</span>
       </span>
-      <Select
-        ariaLabel={label}
-        align="right"
-        value={value}
-        onChange={onChange}
-        className="max-w-full min-w-35 flex-shrink-0"
-        options={options}
-      />
+      {select}
     </div>
   );
 }

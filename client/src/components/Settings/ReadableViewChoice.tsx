@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
+import { usePageRows } from '../Shared/rowLook';
 import { TextField } from '../../ui/primitives/Field';
 import { apiFetch } from '../../lib/shell/net';
 import { useT } from '@/hooks/useT';
@@ -14,6 +15,7 @@ interface ServerSettings { fallbackEnabled: boolean; model: string }
  */
 export function ReadableViewChoice() {
   const tr = useT();
+  const page = usePageRows();
   const [settings, setSettings] = useState<ServerSettings | null>(null);
   const [draft, setDraft] = useState('');
   useEffect(() => {
@@ -34,8 +36,9 @@ export function ReadableViewChoice() {
   };
   if (!settings) return null;
   return (
-    <div className="border-t border-app-border pt-2">
+    <div className={page ? undefined : 'border-t border-app-border pt-2'}>
       <ToggleRow
+        setting="readable"
         label={tr('settings.readableView.label')}
         description={tr('settings.readableView.blurb')}
         value={settings.fallbackEnabled}
@@ -49,7 +52,7 @@ export function ReadableViewChoice() {
           value={draft}
           onChange={setDraft}
           onBlur={() => { if (draft.trim() !== settings.model) save({ model: draft.trim() }); }}
-          className="mt-1"
+          className={page ? 'mx-3.5 mb-3' : 'mt-1'}
         />
       )}
     </div>

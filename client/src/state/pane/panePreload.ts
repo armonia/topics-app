@@ -124,6 +124,10 @@ export const loadSystem = retryingChunk('SystemPane', async () => {
   const { SystemPane } = await import('../../components/System/SystemPane');
   return { SystemPane };
 });
+export const loadSettings = retryingChunk('SettingsPane', async () => {
+  const { SettingsPane } = await import('../../components/SettingsPage/SettingsPane');
+  return { SettingsPane };
+});
 export const loadFeatures = retryingChunk('FeaturesPane', async () => {
   const { FeaturesPane } = await import('../../components/Features/FeaturesPane');
   return { FeaturesPane };
@@ -192,6 +196,7 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   automations: [loadAutomations],
   agents: [loadAgents],
   'system-page': [loadSystem],
+  settings: [loadSettings],
   features: [loadFeatures],
   // A project window is a host: what it tiles inside is a file tree and the
   // editor next to it, so its chunk is theirs. The tiles it persisted are

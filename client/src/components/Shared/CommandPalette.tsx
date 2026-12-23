@@ -516,7 +516,7 @@ export function CommandPalette({
         });
       }
     }
-    // EVERY FORM BY ITS NAME (SETHOME-01): no «Settings» to open.
+    // The Settings page, and every form by its name (SETHOME-01).
     items.push(...homeCommands(t, onClose));
     return items;
   }, [focusedTabTarget, copyTabLink, onResetPanels, onAutoTilePanels, onClose, t, hubPresent]);

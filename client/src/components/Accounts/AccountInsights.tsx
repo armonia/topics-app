@@ -16,6 +16,7 @@
 import { useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Radar, Rows3 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
+import { useSharesOnly } from '../Shared/rowLook';
 import { hubProse } from '../../lib/accountQuotas';
 import { tokenParts } from '../../lib/hubUsage';
 import {
@@ -51,11 +52,12 @@ function bandClass(b: AttributionBand): string {
 /** The window in slices, oldest first: the hub's strip, with each slice's own sentence on hover. */
 function Strip({ window: w, money }: { window: AttributionWindow; money: Money }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const peak = Math.max(0, ...w.bands.map((b) => b.tokens));
   const when = (ms: number) => new Date(ms).toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const title = (b: AttributionBand) => (b.kind === 'mine'
-    ? tr('accounts.band.mine', { when: when(b.toMs), tokens: tokenWords(b.tokens, locale), n: b.requests, money: money(b.usd) })
+    ? tr(shares ? 'settingsPage.share.band' : 'accounts.band.mine', { when: when(b.toMs), tokens: tokenWords(b.tokens, locale), n: b.requests, money: money(b.usd) })
     : b.kind === 'outside' ? tr('accounts.band.outside', { when: when(b.toMs), pct: b.deltaPct ?? 0 })
       : tr(`accounts.band.${b.kind}`, { when: when(b.toMs) }));
   return (
@@ -98,12 +100,13 @@ function Spark({ points, span, now }: { points: TrendPoint[]; span: 'fiveH' | 'w
 /** The window's own figures: tokens through the proxy and their list price, I/O against cache, internal against external. */
 function Figures({ window: w, span, money }: { window: AttributionWindow; span: 'fiveH' | 'week'; money: Money }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const v = attributionVerdict(w);
   const tip = tr('accounts.figures.title', { n: w.requests });
   return (
     <div className="mt-0.75 text-mini leading-snug tabular-nums text-app-text-secondary" data-testid="account-figures" data-verdict={v.kind} title={tip}>
-      <div>{tr('accounts.figures.tokens', { tokens: tokenWords(w.tokens, locale), money: money(w.usd), period: tr(`accounts.figures.period.${span}`) })}</div>
+      <div>{tr(shares ? 'settingsPage.share.tokens' : 'accounts.figures.tokens', { tokens: tokenWords(w.tokens, locale), money: money(w.usd), period: tr(`accounts.figures.period.${span}`) })}</div>
       <div>
         {v.kind === 'unmeasured' && <span>{tr('accounts.verdict.unmeasured')}</span>}
         {v.kind === 'partial' && <span>{tr('accounts.verdict.partial', { cov: v.coveragePct, ext: v.externalPct })}</span>}
@@ -174,6 +177,7 @@ export function PaceDial({ needle, zone, label }: { needle: number; zone: string
  */
 export function BoardExtras({ board: b }: { board: BoardAccount }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const ended = subscriptionEnded(b);
   const dial = ended ? null : b.dial;
@@ -209,7 +213,7 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
           <Bar label={tr('accounts.bonus')} pct={b.bonus.used} testId="account-bar-bonus" />
           <div className={`${UNDER_BAR} text-mini tabular-nums text-app-text-secondary`} data-testid="account-bonus">
             {[
-              tr('accounts.bonus.left', { left: Math.round(b.bonus.left), limit: b.bonus.limit }),
+              shares ? tr('settingsPage.share.left', { pct: Math.round((b.bonus.left / Math.max(1, b.bonus.limit)) * 100) }) : tr('accounts.bonus.left', { left: Math.round(b.bonus.left), limit: b.bonus.limit }),
               b.bonus.renews ? tr('accounts.bonus.renews', { date: b.bonus.renews }) : null,
               b.bonus.stale ? tr('accounts.bonus.stale') : null,
             ].filter(Boolean).join(' · ')}
@@ -228,6 +232,7 @@ export function BoardExtras({ board: b }: { board: BoardAccount }) {
  */
 export function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api']> }) {
   const tr = useT();
+  const shares = useSharesOnly();
   const locale = useLocale();
   const spent = Math.min(100, Math.max(0, Math.round((1 - c.left / c.granted) * 100)));
   const end = c.expiresAtMs === null ? null : new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'it-IT', { day: '2-digit', month: '2-digit' }).format(c.expiresAtMs);
@@ -238,7 +243,7 @@ export function ApiCredit({ credit: c }: { credit: NonNullable<BoardAccount['api
     <div className="mb-2" data-testid="account-api" data-expiring={c.expiring ? 'true' : 'false'} data-reset={c.reset ? 'true' : 'false'} title={hubProse(c.hint, locale) ?? undefined}>
       <Bar label={tr('accounts.api')} pct={spent} testId="account-bar-api" />
       <div className={`${UNDER_BAR} flex flex-wrap items-center gap-x-1.5 text-mini tabular-nums text-app-text-secondary`}>
-        <span className="inline-flex items-center gap-1.5">{tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${ROW_CHIP} ${CHIP_TONE.quiet}`} data-testid="account-api-reserve" title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
+        <span className="inline-flex items-center gap-1.5">{shares ? tr('settingsPage.share.left', { pct: 100 - spent }) : tr('accounts.api.left', { left: dollars(c.left, locale), granted: dollars(c.granted, locale) })}<span className={`${ROW_CHIP} ${CHIP_TONE.quiet}`} data-testid="account-api-reserve" title={tr('accounts.api.reserveHint')}>{tr('accounts.api.reserve')}</span></span>
         {ends && <span className={c.expiring ? `inline-flex items-center gap-1 whitespace-nowrap font-semibold ${WARNING_TEXT}` : 'whitespace-nowrap'} data-testid="account-api-ends">{c.expiring && <AlertTriangle size={11} aria-hidden="true" />}{ends}</span>}
       </div>
     </div>

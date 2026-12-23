@@ -1,14 +1,15 @@
 /**
  * EVERY FORM BY ITS NAME, in the palette (SETHOME-01).
  *
- * There is no «Settings» to open any more: each command opens the form where it
- * lives (beside the model selector, the composer's «+», the calendar tile, or
+ * «Settings» opens the page with all of them; each of the others opens the form
+ * where it lives (beside the model selector, the composer's «+», the calendar tile, or
  * the user menu) and, with that home not on screen, as a sheet of its own
  * (`Settings/HomePanelHost`). Searchable rows of the palette's action list, so
  * the arrows and Enter reach them like any other command.
  */
-import { Bell, CalendarDays, CreditCard, Gauge, GitBranch, KeyRound, Mail, Palette, Plug, Server, ShieldCheck } from 'lucide-react';
+import { Bell, CalendarDays, CreditCard, Gauge, GitBranch, KeyRound, Mail, Palette, Plug, Server, Settings, ShieldCheck } from 'lucide-react';
 import { openHome, type SettingHome } from '../../lib/openHome';
+import { openSettingsPlace } from '../SettingsPage/settingsNav';
 import type { CommandAction } from './CommandPalette';
 import type { Translate } from '../../../../shared/queue-reason-text';
 
@@ -28,7 +29,7 @@ const HOMES: Array<{ home: SettingHome; label: string; hint: string; icon: React
 
 /** The rows, translated; each closes the palette and opens its home. */
 export function homeCommands(t: Translate, onClose: () => void): CommandAction[] {
-  return HOMES.map((h) => ({
+  const forms = HOMES.map((h) => ({
     id: `home-${h.home}`,
     label: t(h.label),
     description: t(h.hint),
@@ -37,4 +38,8 @@ export function homeCommands(t: Translate, onClose: () => void): CommandAction[]
     testId: `palette-home-${h.home}`,
     action: () => { onClose(); openHome(h.home); },
   }));
+  return [{
+    id: 'settings', label: t('palette.settings'), description: t('palette.settingsHint'), icon: <Settings size={14} />, category: 'action' as const,
+    testId: 'palette-settings', action: () => { onClose(); openSettingsPlace('appearance'); },
+  }, ...forms];
 }
