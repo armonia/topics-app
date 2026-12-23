@@ -218,3 +218,19 @@ test("on Windows the menu opens the pop-out it always did, and no drag is follow
   expect(await calls(main, "window_detach_space")).toEqual([]);
   expect(await calls(main, "window_drag_track")).toEqual([]);
 });
+
+test("the only tab of the main window torn off: the main one stays up, empty, and takes it back", async ({ context, request }) => {
+  await resetPaneStore(request, [chatId]);
+  const main = await openMain(context);
+  await rowOf(main, CHAT).click();
+  await expect(tabOf(main, chatId)).toBeAttached();
+  await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await expect(tabOf(torn, chatId)).toBeAttached({ timeout: 15_000 });
+  await expect(rowOf(main, CHAT).locator("[data-elsewhere]")).toBeAttached({ timeout: 15_000 });
+  await expect(main.getByText("Topics si è fermata")).toHaveCount(0);
+  await expect(tabOf(main, chatId)).toHaveCount(0);
+  await closeAsked(main, torn, spaceId);
+  await expect(tabOf(main, chatId)).toBeAttached({ timeout: 15_000 });
+  await expect(main.getByText("Topics si è fermata")).toHaveCount(0);
+});
