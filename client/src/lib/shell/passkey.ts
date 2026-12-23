@@ -7,7 +7,7 @@
 // assertion challenge is base64url(sha256(payload)), payload = `v2\nMETHOD\npath\nbodyHash\nts\nnonce`.
 
 import { isTauri } from './index';
-import { mayAskThePerson, type GestureInit } from './personGesture';
+import type { GestureInit } from './personGesture';
 import { newNonce, requestBodyBytes, sha256Hex } from './personKey';
 
 export const PASSKEY_HEADER = 'X-Topics-Passkey';
@@ -153,12 +153,11 @@ export async function personCanAct(send: Send): Promise<boolean> {
 }
 
 /**
- * Sends the request; on a 403 `person_only` to something the person asked for (`personGesture.ts`), and with a
- * registered passkey, signs and retries ONCE. Anything else returns the original response untouched.
+ * `first` is a 403 `person_only` to something the person asked for: `apiFetch` decides that (`personGesture.ts`)
+ * before loading this file. With a registered passkey, signs and retries ONCE; else gives `first` back untouched.
  */
-export async function withPasskeyRetry(path: string, init: GestureInit | undefined, send: Send): Promise<Response> {
-  const first = await send(path, init);
-  if (isTauri || !hasCredentials() || !(await mayAskThePerson(first, init))) return first;
+export async function retryWithPasskey(first: Response, path: string, init: GestureInit | undefined, send: Send): Promise<Response> {
+  if (!hasCredentials()) return first;
   const allow = await listPasskeys(send);
   if (allow.length === 0) return first;
   const body = await requestBodyBytes(init);
