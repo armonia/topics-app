@@ -1,5 +1,64 @@
 [
   {
+    "version": "2.5.161",
+    "date": "2026-12-22",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [
+        {
+          "it": "La finestra usa meno memoria: file e stato di git che non cambiano non vengono ricaricati",
+          "en": "The window uses less memory: files and git status that have not changed are not reloaded",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente",
+          "en": "Sidebar, board counts and inbox are not recomputed when nothing has changed",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "topics/pure-cairn (card b554cdb1) (#4982)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/winter-marsh (card 62adf7a0) (#5091)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the sidecar smoke uses macOS only after the merge (#5143)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/bronze-basket (card 899b3856) (#5156)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/flickering-desert (card 7c11a7b6) (#5144)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.160",
     "date": "2026-12-22",
     "sections": {
