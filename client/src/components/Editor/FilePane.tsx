@@ -18,7 +18,6 @@ import { lazyWarm, warm } from '../../lib/lazyWarm';
 import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
-import { UnsavedNotice } from './UnsavedNotice';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
 // asks for its chunk before React renders) and then stopped HERE, on a second
@@ -29,6 +28,8 @@ const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 // `lazyWarm` for the same reason, and warmed by the diff read itself (see the
 // load effect): the chunk arrives with the content, so the viewer mounts in the
 // same commit as the text instead of suspending once more behind a fallback.
+// Asked for only when there is something to say: most files never need it.
+const UnsavedNotice = lazy(() => import('./UnsavedNotice').then((m) => ({ default: m.UnsavedNotice })));
 const loadDiffViewer = () => import('./DiffViewer');
 const DiffViewer = lazyWarm(loadDiffViewer, (m) => m.DiffViewer);
 // The Markdown preview drags parse5 in through `rehype-raw` — see the header
@@ -130,6 +131,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
           // Our own file already landed: nothing to bridge.
           if (shownPathRef.current !== null) return;
           setContent(from.content);
+          setOriginalContent(from.content);
           setDiffOriginal(from.diffOriginal);
           setHunkSeed(from.hunks);
           setShownPath((cur) => cur ?? from.path);
@@ -225,7 +227,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     // would keep the previous file's text on screen until the fetch answers.
     const cached = readFileContentCache(filePath);
     if (cached === null) setLoading(true);
-    else { setContent(cached); setLoading(false); setShownPath(filePath); }
+    else { setContent(cached); setOriginalContent(cached); setLoading(false); setShownPath(filePath); }
     setError(null);
 
     // HTML source view: fetch via /preview/ (no 100KB limit, unlike /api/files/content)
@@ -379,14 +381,16 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
       {diff && <DiffModeStrip />}
 
       {opened && notice && (
-        <UnsavedNotice
-          notice={notice}
-          text={content}
-          filename={shownName}
-          darkMode={darkMode}
-          onSave={() => { void write(opened, saveOver(unsaved, opened, notice, contentRef.current)); }}
-          onThrowAway={() => showOpened({ source: opened, text: throwAway(unsaved, opened, notice), notice: null })}
-        />
+        <Suspense fallback={null}>
+          <UnsavedNotice
+            notice={notice}
+            text={content}
+            filename={shownName}
+            darkMode={darkMode}
+            onSave={() => { void write(opened, saveOver(unsaved, opened, notice, contentRef.current)); }}
+            onThrowAway={() => showOpened({ source: opened, text: throwAway(unsaved, opened, notice), notice: null })}
+          />
+        </Suspense>
       )}
 
       {/* ⌘F in this file (FILE-FIND-01/02): the editor, the diff or the
@@ -409,7 +413,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
       )}
 
       {/* Content area */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden peer-data-[comparing=true]/unsaved:hidden">
         {shownIsMedia ? (
           <MediaViewer filePath={displayPath} mediaType={shownMediaType} filename={shownName} />
         ) : diff ? (

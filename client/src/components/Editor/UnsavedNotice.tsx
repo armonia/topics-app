@@ -1,6 +1,9 @@
 /**
  * Over a file whose text is not saved and needs a word (WINDOW-08): it was taken
  * up again, there is no room to keep it, or the file changed on disk meanwhile.
+ *
+ * The editor is its next sibling and hides while the two versions are compared
+ * (`peer/unsaved`): it would repeat the right side.
  */
 import { lazy, Suspense, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
@@ -8,7 +11,13 @@ import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import type { FileNotice } from '../../lib/fileEdits';
+import { addCatalogue } from '../../lib/i18n';
+import UNSAVED_IT from '../../lib/i18n-unsaved-it';
+import UNSAVED_EN from '../../lib/i18n-unsaved-en';
 import { EditorSkeleton } from '../Layout/PaneSkeletons';
+
+addCatalogue('it', UNSAVED_IT);
+addCatalogue('en', UNSAVED_EN);
 
 const DiffViewer = lazy(() => import('./DiffViewer').then((m) => ({ default: m.DiffViewer })));
 
@@ -31,7 +40,7 @@ export function UnsavedNotice({ notice, text, filename, darkMode, onSave, onThro
     : t(notice.kind === 'restored' ? 'editor.unsaved.restored' : 'editor.unsaved.unprotected');
   return (
     <>
-      <div data-testid="unsaved-notice" data-kind={notice.kind} role="status" className="flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-app-border bg-elevated px-3 py-1.5 text-compact text-app-text-secondary">
+      <div data-testid="unsaved-notice" data-kind={notice.kind} data-comparing={comparing && disk !== null} role="status" className="peer/unsaved flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-app-border bg-elevated px-3 py-1.5 text-compact text-app-text-secondary">
         {notice.kind !== 'restored' && <TriangleAlert size={12} aria-hidden="true" className={`flex-shrink-0 ${WARNING_TEXT}`} />}
         <span className="min-w-0 flex-1 basis-48">{words}</span>
         {disk !== null && (
@@ -47,9 +56,9 @@ export function UnsavedNotice({ notice, text, filename, darkMode, onSave, onThro
         </Button>
       </div>
       {comparing && disk !== null && (
-        <div data-testid="unsaved-compare" className="min-h-40 flex-1 overflow-hidden border-b border-app-border">
+        <div data-testid="unsaved-compare" className="min-h-60 flex-1 overflow-hidden">
           <Suspense fallback={<EditorSkeleton />}>
-            <DiffViewer originalContent={disk} modifiedContent={text} filename={filename} darkMode={darkMode} />
+            <DiffViewer originalContent={disk} modifiedContent={text} filename={filename} darkMode={darkMode} originalName={t('editor.unsaved.inFile')} modifiedName={t('editor.unsaved.mine')} />
           </Suspense>
         </div>
       )}
