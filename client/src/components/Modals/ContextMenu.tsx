@@ -311,7 +311,6 @@ function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: strin
       .catch((err: unknown) => { if (live) toast.error(tr('chatMove.grant.readFailed', { error: err instanceof Error ? err.message : String(err) })); });
     return () => { live = false; };
   }, [sessionKey, toast, tr]);
-  if (granted === null) return null;
   const flip = (next: boolean) => { setGranted(next); void setMoveGrant(sessionKey, next).catch((err: unknown) => {
     setGranted(!next);
     toast.error(tr('chatMove.grant.writeFailed', { error: err instanceof Error ? err.message : String(err) }));
@@ -319,7 +318,11 @@ function MoveGrantItem({ sessionKey, label }: { sessionKey: string; label: strin
   return (
     <div className={`${POPOVER_ITEM} justify-between`} data-testid="move-grant-row">
       <span>{label}</span>
-      <Switch checked={granted} label={label} onChange={flip} testId="move-grant-switch" />
+      {/* The row is there from the start and only the switch waits for the
+          answer: drawn on arrival, it made every open chat menu a row taller. */}
+      {granted === null
+        ? <span className="invisible" aria-hidden="true"><Switch checked={false} label={label} onChange={() => {}} disabled /></span>
+        : <Switch checked={granted} label={label} onChange={flip} testId="move-grant-switch" />}
     </div>
   );
 }

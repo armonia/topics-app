@@ -27,6 +27,7 @@
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { seedPaneStore } from "./helpers/api-fixtures";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { openUserMenuLevel } from "./helpers/user-menu";
 import { beat, didascalia } from "./helpers/evidence";
@@ -209,4 +210,25 @@ test("i comandi sui pannelli non compaiono dove non ci sono pannelli", async ({ 
   await expect(page.getByRole("button", { name: /Disponi automaticamente|Arrange automatically/ })).toBeVisible();
   await didascalia(page, "1280px: ci sono, perché lì hanno effetto");
   await beat(page);
+});
+
+test("sul telefono la porta Profilo porta davanti il pannello che il cassetto copriva", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
+  // The old page goes first, or it writes its panes back over the seed.
+  await page.goto("about:blank");
+  // A device that has never opened Topics, and a server that remembers the
+  // Profile pane alone: the app opens on the list, with that pane under it.
+  await seedPaneStore(request, () => ({
+    panes: { __profile__: { id: "__profile__", type: "profile", title: "Profilo", preview: false, stableKey: "__profile__" } },
+    groups: { "group:default": { id: "group:default", paneIds: ["__profile__"], splitRatio: 1, splitAxis: "horizontal" } },
+    projects: {}, groupOrder: ["group:default"], closedStack: [],
+  }));
+  await page.addInitScript(() => localStorage.clear());
+  await page.goto("/");
+  const drawer = page.locator("[data-sidebar]");
+  await expect(page.getByTestId("profile-home-tools")).toBeVisible({ timeout: 15_000 });
+  await expect(drawer).toHaveAttribute("data-drawer", "open");
+  await (await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu").tap();
+  await expect(drawer).toHaveAttribute("data-drawer", "closed");
+  await expect(page.getByTestId("user-menu-topics-entry")).toBeVisible();
 });

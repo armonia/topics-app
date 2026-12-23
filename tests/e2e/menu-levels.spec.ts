@@ -4,9 +4,10 @@
  *
  * @covers MENU-01 @covers MENU-02 @covers MENU-03
  */
+import { mkdirSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { cleanupAll, createTopic, resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
+import { cleanupAll, createTopic, deleteTask, resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
 import { expectConstantWidth } from "./helpers/menu-width";
 import { openUserMenuLevel } from "./helpers/user-menu";
@@ -14,7 +15,9 @@ import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { longPress } from "./helpers/long-press";
 import { projectRow } from "./helpers/project-row";
 import { openSceneInSidebar, seedScene } from "./helpers/shot-scene";
-import { canonicalTmpRoot } from "./helpers/test-server";
+import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
+import { removeTmpDir } from "./helpers/file-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
@@ -216,12 +219,8 @@ test.describe("with a finger on a phone", () => {
     test.info().annotations.push({ type: "spec", description: "MENU-02" });
     await goToApp(page);
     await expect(row(page)).toBeVisible({ timeout: 15_000 });
-    // The list redraws its rows while it loads, and a redrawn row drops the
-    // finger held on it: hold again until the menu is there.
-    await expect(async () => {
-      await longPress(page, `[role="treeitem"][aria-label="${LONG}"]`);
-      await expect(menu(page)).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 20_000 });
+    await longPress(page, `[role="treeitem"][aria-label="${LONG}"]`);
+    await expect(menu(page)).toBeVisible();
     const width = (await menu(page).boundingBox())!.width;
     for (const id of ["colour", "move"]) {
       await item(page, id).tap();
@@ -235,6 +234,30 @@ test.describe("with a finger on a phone", () => {
       await back.tap();
       await expect(level(page, id)).toHaveCount(0);
       await expect(item(page, id)).toBeVisible();
+    }
+  });
+
+  test("MENU-02g: a card that arrives while the finger is down does not cost the menu", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-02" });
+    const path = `${canonicalTmpRoot()}/e2e-menu-held-${Date.now()}`;
+    mkdirSync(path, { recursive: true });
+    const board = projectIdForPath(path);
+    let card = "";
+    try {
+      await goToApp(page);
+      await expect(row(page)).toBeVisible({ timeout: 15_000 });
+      const chip = row(page).getByTestId("topic-cards-chip");
+      await expect(chip).toHaveCount(0);
+      const held = longPress(page, `[role="treeitem"][aria-label="${LONG}"]`, { until: chip, ms: 750 });
+      await expect(row(page)).toHaveAttribute("data-pressing", "true");
+      const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Rivedere i grafici", status: "review", originTopicId: topics[0] } });
+      expect(made.ok(), await made.text()).toBe(true);
+      card = ((await made.json()) as { id: string }).id;
+      await held;
+      await expect(menu(page)).toBeVisible();
+    } finally {
+      if (card) await deleteTask(request, board, card);
+      removeTmpDir(path);
     }
   });
 });
@@ -277,6 +300,144 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 
     }
   });
 }
+
+// Topics in the desktop shell, so the two Finder entries of the project menu are
+// in; the reads the menu makes on opening are held until `release`.
+async function openProjectMenuWithLateRows(page: Page) {
+  await fakeTauriShell(page, () => (cmd: string) => {
+    if (cmd === "browser_devtools_open") return Promise.resolve(false);
+    if (cmd.startsWith("browser_take_") || cmd === "browser_download_progress") return Promise.resolve([]);
+    return Promise.resolve(null);
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/projects/quota-limit?*", async (route) => { await held; await route.continue(); });
+  // The entry that hides the project is drawn once its record is read: the row
+  // that makes the menu taller after it opened.
+  await page.route("**/api/projects?path=*", async (route) => {
+    await held;
+    await route.fulfill({ json: { id: "e2e-late-project", incognito: false } });
+  });
+  await goToApp(page);
+  await projectRow(page, "acme-web").click({ button: "right" });
+  const limit = page.getByTestId("project-quota-limit");
+  await expect(limit).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("project-reveal")).toBeVisible();
+  return { panel: page.locator(".glass-surface").filter({ has: limit }), release: () => release() };
+}
+
+for (const height of [900, 700]) {
+  test(`MENU-01d: rows that arrive late do not move the project menu, 1440x${height}`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-01" });
+    const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-late-${Date.now().toString(36)}`);
+    try {
+      await openSceneInSidebar(request, scene);
+      await page.setViewportSize({ width: 1440, height });
+      const { panel, release } = await openProjectMenuWithLateRows(page);
+      const at = () => panel.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left }; });
+      const opened = await at();
+      const content = () => panel.evaluate((el) => el.scrollHeight);
+      const before = await content();
+      release();
+      await expect(panel.getByRole("button", { name: /incognito/i })).toBeVisible();
+      await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
+      expect(await content(), "the late row made the content taller").toBeGreaterThan(before);
+      expect(await at(), "an open menu stays where it opened").toEqual(opened);
+      const box = (await panel.boundingBox())!;
+      expect(box.y + box.height, "it ends inside the window").toBeLessThanOrEqual(height);
+      // What does not fit is reached by scrolling the menu itself.
+      const last = panel.getByRole("combobox", { name: "Delega" });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      expect(await at(), "nor does scrolling it").toEqual(opened);
+    } finally {
+      await scene.cleanup(request);
+    }
+  });
+}
+
+test("MENU-01e: the choices of the default profile are one column, and one thread runs down the left", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-01" });
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-thread-${Date.now().toString(36)}`);
+  try {
+    await openSceneInSidebar(request, scene);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { panel, release } = await openProjectMenuWithLateRows(page);
+    release();
+    await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
+    const read = await panel.evaluate((el) => {
+      const textLeft = (node: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().left;
+      };
+      const profile = el.querySelector('[data-testid="session-defaults-project"]')!;
+      const choices = [...profile.querySelectorAll('[role="combobox"]')];
+      const boxes = choices.map((c) => c.getBoundingClientRect());
+      return {
+        x: boxes.map((b) => b.left),
+        width: boxes.map((b) => b.width),
+        sameLine: choices.map((c) => {
+          const label = c.parentElement!.querySelector("span")!.getBoundingClientRect();
+          const b = c.getBoundingClientRect();
+          return label.right <= b.left && label.top < b.bottom && label.bottom > b.top;
+        }),
+        cut: choices.flatMap((c) => [...c.querySelectorAll("span")]).filter((t) => t.scrollWidth > t.clientWidth).map((t) => t.textContent),
+        left: [
+          el.querySelector('[data-testid="project-share"] svg')!.getBoundingClientRect().left,
+          textLeft(el.querySelector('[data-testid="project-quota-unit"]')!.previousElementSibling!),
+          el.querySelector('[data-testid="project-quota-unit"]')!.getBoundingClientRect().left,
+          textLeft(profile.querySelector("h3")!),
+          ...choices.map((c) => textLeft(c.parentElement!.querySelector("span")!)),
+        ],
+      };
+    });
+    expect(read.x).toHaveLength(5);
+    const spread = (v: number[]) => Math.max(...v) - Math.min(...v);
+    expect(spread(read.x), `x of the choices: ${read.x}`).toBe(0);
+    expect(spread(read.width), `width of the choices: ${read.width}`).toBe(0);
+    expect(read.sameLine, "label on the left, choice on the right").toEqual([true, true, true, true, true]);
+    expect(read.cut, "no choice is cut").toEqual([]);
+    expect(spread(read.left), `left edges: ${read.left}`).toBe(0);
+  } finally {
+    await scene.cleanup(request);
+  }
+});
+
+test("MENU-02f: the arrows reach every step of the limit, on both lines, and walk past without choosing", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-02" });
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-arrows-${Date.now().toString(36)}`);
+  try {
+    await openSceneInSidebar(request, scene);
+    await goToApp(page);
+    await projectRow(page, "acme-web").click({ button: "right" });
+    const limit = page.getByTestId("project-quota-limit");
+    const step = (name: string) => limit.getByRole("radio", { name, exact: true });
+    await expect(step("10%")).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });
+    const writes: unknown[] = [];
+    page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/projects/quota-limit")) writes.push(r.postDataJSON().limit); });
+    // Down the menu to the control, through its second line, and out of it.
+    await page.getByTestId("project-quota-unit").getByRole("radio", { checked: true }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(step("10%")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(step("75%")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("combobox", { name: "Motore" })).toBeFocused();
+    expect(writes, "walking past chooses nothing").toEqual([]);
+    // Right, pressed without waiting for the server, reaches them one by one.
+    await page.keyboard.press("ArrowUp");
+    await expect(step("10%")).toBeFocused();
+    for (const name of ["20%", "30%", "40%", "50%", "75%", "100%", "Nessuno", "5%"]) {
+      await page.keyboard.press("ArrowRight");
+      await expect(step(name)).toBeFocused();
+    }
+    await expect(step("5%"), "the last choice is the one kept").toHaveAttribute("aria-checked", "true");
+    expect(writes.at(-1)).toBe(5);
+  } finally {
+    await scene.cleanup(request);
+  }
+});
 
 test.describe("over a native web page", () => {
   test.use({ viewport: { width: 1440, height: 900 } });

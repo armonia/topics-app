@@ -49,6 +49,17 @@ describe('Segmented', () => {
     expect(segmentTarget('a', 1, 3)).toBeNull();
   });
 
+  test('nine steps on two lines: right reaches them all, up and down cross the lines and then leave', () => {
+    const walked = [0];
+    for (let i = 0; i < 8; i++) walked.push(segmentTarget('ArrowRight', walked.at(-1)!, 9, 5)!);
+    expect(walked).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(segmentTarget('ArrowDown', 2, 9, 5)).toBe(7);
+    expect(segmentTarget('ArrowDown', 4, 9, 5)).toBe(8);
+    expect(segmentTarget('ArrowDown', 7, 9, 5)).toBeNull();
+    expect(segmentTarget('ArrowUp', 7, 9, 5)).toBe(2);
+    expect(segmentTarget('ArrowUp', 2, 9, 5)).toBeNull();
+  });
+
   test('the indicator slides on the shared tokens, no duration written by hand', () => {
     const source = readFileSync(join(import.meta.dir, 'Segmented.tsx'), 'utf8');
     expect(source).toContain('control-slide');

@@ -51,6 +51,8 @@ async function release(page: Page): Promise<void> {
  * is the condition the gesture is FOR. No `waitForTimeout` — the repo forbids
  * fixed sleeps here (`tests/e2e/CONVENTIONS.md:16`) for exactly this reason.
  *
+ * With both, the finger stays down until the thing is there AND `ms` more.
+ *
  * Without `until` the old behaviour is kept: a flat hold, fine where the caller
  * has nothing to wait for.
  */
@@ -59,9 +61,9 @@ export async function longPress(
   selector: string,
   opts: { until?: Locator; ms?: number } = {},
 ): Promise<void> {
-  const { until, ms = 750 } = opts;
+  const { until, ms = until ? 0 : 750 } = opts;
   await press(page, selector);
   if (until) await expect(until).toBeVisible();
-  else await page.locator(selector).first().evaluate((_el, hold) => new Promise<void>((r) => setTimeout(r, hold)), ms);
+  if (ms) await page.locator(selector).first().evaluate((_el, hold) => new Promise<void>((r) => setTimeout(r, hold)), ms);
   await release(page);
 }

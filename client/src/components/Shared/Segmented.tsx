@@ -63,13 +63,18 @@ export function SegmentedControl<T extends string>({
   const rows = Math.ceil(count / perRow);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const next = segmentTarget(e.key, index, count);
+    // From the option in focus, not from the checked one: a caller that shows
+    // the value only once saved would send a second press back to the first step.
+    const at = refs.current.indexOf(e.target as HTMLButtonElement);
+    const next = segmentTarget(e.key, at < 0 ? index : at, count, perRow);
     if (next === null) return;
     // Stopped here: inside a menu level ArrowLeft would otherwise close the
     // level, and the host's roving would move the focus away.
     e.preventDefault();
     e.stopPropagation();
-    onChange(options[next].value);
+    // Up and down only move the focus: they are how a menu is walked, and
+    // walking past a control must not change it. Enter or Space chooses.
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') onChange(options[next].value);
     refs.current[next]?.focus();
   };
 
