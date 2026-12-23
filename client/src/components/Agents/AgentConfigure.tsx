@@ -12,7 +12,10 @@ import { useEffect, useState } from 'react';
 import {
   Archive, Bot, Briefcase, Brain, Clock, MessageSquare, Settings2, ShieldCheck, Sparkles, Users, Wrench,
 } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
+import { useTokenText } from '../../hooks/useTokenText';
+import { shortTokens } from '../../lib/formatTokens';
+import { PERSONA_GROUPS, PERSONA_LAYER_FILE } from '../System/harnessLayers';
 import { apiFetch } from '../../lib/shell/net';
 import { useChannelPlaces, useChannelTitles } from '../../state/agentGroups';
 import { FIELD, SAVE, AgentJobsSection, AgentModelSection, BTN } from './AgentConfigPieces';
@@ -374,6 +377,8 @@ const CONTEXT_SNAPSHOT_KEY = (agentId: string) => `topics.agentContext.${agentId
 
 function ContextSection({ agentId }: { agentId: string }) {
   const tr = useT();
+  const locale = useLocale();
+  const tokens = useTokenText();
   const [layers, setLayers] = useState<{ name: string; tokens: number; files?: { name: string; tokens: number }[] }[] | null>(null);
   const [prev, setPrev] = useState<number | null>(null);
   useEffect(() => {
@@ -398,28 +403,33 @@ function ContextSection({ agentId }: { agentId: string }) {
   const delta = prev === null ? null : total - prev;
   return (
     <div data-testid="agent-context" className="space-y-2">
-      <p data-testid="agent-context-total" className="text-prose text-app-text">{tr('agentConfig.context.tokens', { n: total })}</p>
+      <p data-testid="agent-context-total" className="text-prose text-app-text">{tokens(total)}</p>
       <p className="text-mini text-app-text-muted">
-        {delta === null ? tr('agentConfig.context.vsPrev.none') : delta > 0 ? tr('agentConfig.context.vsPrev.more', { n: delta }) : delta < 0 ? tr('agentConfig.context.vsPrev.less', { n: -delta }) : tr('agentConfig.context.vsPrev.same')}
+        {delta === null ? tr('agentConfig.context.vsPrev.none') : delta > 0 ? tr('agentConfig.context.vsPrev.more', { n: shortTokens(delta, locale) }) : delta < 0 ? tr('agentConfig.context.vsPrev.less', { n: shortTokens(-delta, locale) }) : tr('agentConfig.context.vsPrev.same')}
       </p>
       <ul className="space-y-1">
-        {layers.map((l) => (
-          <li key={l.name}>
-            <p className="flex items-center justify-between text-mini text-app-text-secondary">
-              <span className="text-app-text">{tr(`agentConfig.context.layer.${l.name}` as 'agentConfig.context.layer.base')}</span>
-              <span>{tr('agentConfig.context.tokens', { n: l.tokens })}</span>
-            </p>
-            {l.files && l.files.length > 0 && (
-              <ul className="ml-3">
-                {l.files.map((f) => (
-                  <li key={f.name} className="flex items-center justify-between text-mini text-app-text-muted">
-                    <span>{f.name}</span><span>{tr('agentConfig.context.tokens', { n: f.tokens })}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
+        {PERSONA_GROUPS.map((group) => {
+          const own = layers.filter((l) => (group.names as readonly string[]).includes(l.name));
+          const files = own.flatMap((l) => l.files ?? (PERSONA_LAYER_FILE[l.name] && l.tokens > 0 ? [{ name: PERSONA_LAYER_FILE[l.name], tokens: l.tokens }] : []));
+          const weight = own.reduce((sum, l) => sum + l.tokens, 0);
+          return (
+            <li key={group.id}>
+              <p className="flex items-center justify-between text-mini text-app-text-secondary">
+                <span className="text-app-text">{tr(`system.harness.${group.id}`)}</span>
+                <span data-testid={`agent-context-layer-${group.id}`} data-tokens={weight} className="tabular-nums">{tokens(weight)}</span>
+              </p>
+              {files.length > 0 && (
+                <ul className="ml-3">
+                  {files.map((f) => (
+                    <li key={f.name} className="flex items-center justify-between text-mini text-app-text-muted">
+                      <span>{f.name}</span><span className="tabular-nums">{tokens(f.tokens)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

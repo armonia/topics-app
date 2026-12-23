@@ -23,7 +23,7 @@ import { BridgeAckStalled, BridgeConnectionLost, BridgeSpawnRefused, isRetryable
 export { shouldRecycleSocket } from "./ai-bridge-errors";
 // runtime-dep-ok: a static import, not a spawn. The compiled server bundles this
 // module like any other, so there is no loose .mjs to miss and no runtime to run it.
-import { bridgeOutsideGuiSession, guiSessionName } from "../pty-bridge-platform.mjs";
+import { aiBridgeSocketPath, bridgeOutsideGuiSession, guiSessionName, socketIsFile } from "../pty-bridge-platform.mjs";
 
 import type { AttachResult, SessionHandlers, SessionInfo, SpawnOpts } from "./ai-bridge-types";
 export type { AttachResult, SessionHandlers, SessionInfo, SpawnOpts } from "./ai-bridge-types";
@@ -201,6 +201,7 @@ export class AiBridgeClient {
     // classe di daemon randagi che `ai-bridge.mjs` racconta di aver già trovato
     // 28 volte, e contraddiceva il contratto scritto su `dispose()` stesso.
     if (this.disposed) throw new Error("ai-bridge: client chiuso");
+    if (process.env.TOPICS_AI_BRIDGE === "0") throw new Error("ai-bridge: turned off by TOPICS_AI_BRIDGE=0"); // no daemon behind their back
     if (this.ready && this.socket && !this.socket.destroyed) return;
     if (this.connecting) return new Promise<void>((r) => this.readyResolvers.push(r));
     this.connecting = true;
@@ -253,14 +254,14 @@ export class AiBridgeClient {
           "--parent-pid", String(process.pid),
         ],
         // No gateway token: the daemon merges its own env into every `claude` it spawns.
-        { detached: true, stdio: ["ignore", "ignore", logFd ?? "ignore"], env: { ...withoutGatewayToken(), PATH: augmentPath() } },
+        { detached: true, windowsHide: true, stdio: ["ignore", "ignore", logFd ?? "ignore"], env: { ...withoutGatewayToken(), PATH: augmentPath() } },
       );
       child.unref();
       if (logFd !== null) { try { fs.closeSync(logFd); } catch { /* already closed */ } }
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 100));
-        if (fs.existsSync(this.socketPath) && (await this.tryConnect())) break;
+        if (await this.tryConnect()) break;
       }
       if (!this.ready) throw new Error("ai-bridge: failed to connect after spawning daemon");
     } finally {
@@ -272,7 +273,7 @@ export class AiBridgeClient {
 
   private tryConnect(): Promise<boolean> {
     return new Promise((res) => {
-      if (!fs.existsSync(this.socketPath)) { res(false); return; }
+      if (socketIsFile() && !fs.existsSync(this.socketPath)) { res(false); return; } // a Windows pipe is no file: only connecting tells
       const socket = net.connect(this.socketPath, () => {
         this.socket = socket;
         this.ready = true;
@@ -778,7 +779,7 @@ function computeSocketPath(): string {
   const dataDir = envDataDir();
   const basis = dataDir ? `${process.cwd()}\0${dataDir}` : process.cwd();
   const hash = createHash("md5").update(basis).digest("hex").slice(0, 8);
-  return `/tmp/topics-ai-bridge-${hash}.sock`;
+  return aiBridgeSocketPath(hash);
 }
 
 let singleton: AiBridgeClient | null = null;
