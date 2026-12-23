@@ -85,3 +85,29 @@ describe('foldMergedProjects', () => {
     expect(child.children![0]!.viaProject).toBeUndefined();
   });
 });
+
+/** @covers TOPIC-FOLDER-01 */
+describe('foldMergedProjects with folder members', () => {
+  const FOLDER = '/w/Archive/box';
+  const KIDS = ['/w/a/zeta', '/w/b/alpha', '/w/c/mid'];
+  const links = new Map(KIDS.map((k) => [projectIdForPath(k), projectIdForPath(FOLDER)]));
+  const paths = new Map([FOLDER, ...KIDS].map((p) => [projectIdForPath(p), p]));
+  const deps = { pathOfBoard: (id: string) => paths.get(id), isFolderMember: (id: string) => links.has(id) };
+
+  test('lists every member inside the folder, chats or not, and none on the first level', () => {
+    const out = foldMergedProjects([project(OTHER, [chat('o1', 50)])], links, deps);
+    expect(out.map((i) => i.projectPath)).toEqual([OTHER, FOLDER]);
+    const folder = out[1]!;
+    expect(folder.archived).toBe(false);
+    expect(folder.children!.map((c) => [c.name, c.type, c.inFolder])).toEqual([['alpha', 'project', true], ['mid', 'project', true], ['zeta', 'project', true]]);
+  });
+
+  test('a member keeps its own chats under its row, the folder carries the lit count', () => {
+    const items = [project(FOLDER, [chat('p1', 90)], { pinned: true, pinOnly: true }), project(KIDS[0]!, [chat('c1', 30)], { notificationCount: 1, litSince: 5 })];
+    const folder = foldMergedProjects(items, links, deps)[0]!;
+    expect(folder.children!.map((c) => c.id)).toEqual([`project:${KIDS[1]}`, `project:${KIDS[2]}`, `project:${KIDS[0]}`, 'p1']);
+    expect(folder.children![2]!.children!.map((c) => c.id)).toEqual(['c1']);
+    expect(folder.notificationCount).toBe(1);
+    expect(folder.pinOnly).toBeUndefined();
+  });
+});

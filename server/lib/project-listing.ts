@@ -1,10 +1,11 @@
 /**
- * TOPIC-LISTED-01: a chat that is the only one of its project is `listed`.
+ * TOPIC-LISTED-01: a chat entering a project with no listed chat is `listed`.
  *
  * The sidebar draws a project chat only while something holds it (a tab, a
- * notification, a pin) or it is `listed`. With no other chat there, closing or
+ * notification, a pin) or it is `listed`. With no listed chat there, closing or
  * never opening its tab takes the whole project out of the sidebar: the chat
- * that had just created it left nothing to click on (23/12).
+ * that had just created it left nothing to click on (23/12). An unlisted chat
+ * already there does not hold the row, so it does not count.
  */
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
@@ -30,7 +31,7 @@ function isProjectChat(db: ProjectListingDeps["db"], t: Topic): boolean {
 }
 
 /**
- * Mark `topic` listed when its project has no other chat of its own. Call it
+ * Mark `topic` listed when its project has no other listed chat of its own. Call it
  * where a chat enters a project, before saving it. True when the mark is new.
  */
 export function listIfOnlyProjectChat(deps: ProjectListingDeps, topic: Topic): boolean {
@@ -39,7 +40,7 @@ export function listIfOnlyProjectChat(deps: ProjectListingDeps, topic: Topic): b
   const shared = deps.topicIdsInProject(projectPath).some((id) => {
     if (id === topic.id) return false;
     const other = deps.getTopicById(id);
-    return !!other && !other.adoptedBy && isProjectChat(deps.db, other);
+    return !!other?.listed && !other.adoptedBy && isProjectChat(deps.db, other);
   });
   if (shared) return false;
   topic.listed = true;
