@@ -368,7 +368,9 @@ function adaptInlineSystem(
     // saltato resta in sessione eccome, ed è proprio il motivo per cui va
     // riportato — altrimenti il turno dopo lo rimanderemmo.
     inlineSlots.push({ slot: s.slot, hash });
-    if (shared?.inSystem && SHARED_SLOTS.has(s.slot)) continue;
+    // Known to the conversation although nothing is pinned: it was corrected
+    // before its state was dropped, so the new system copy alone is not enough.
+    if (shared?.inSystem && SHARED_SLOTS.has(s.slot) && !alreadySent?.has(s.slot)) continue;
     if (!VOLATILE_SLOTS.has(s.slot) && alreadySent?.get(s.slot) === hash) {
       skipped.push(s.slot);
       savedTokens += estimateTokens(s.content);

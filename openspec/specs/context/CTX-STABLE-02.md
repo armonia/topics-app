@@ -9,6 +9,9 @@ viaggia nel messaggio, col dedup per slot. La copia si rifissa solo quando la cr
 ricostruita (sessione ricostruita dal database, riavvio): una compattazione la tiene, e dopo di
 essa un documento già corretto in un messaggio viaggia di nuovo nella versione attuale. Un turno
 di ripresa senza contesto (lean) non la tocca e non dichiara ritirato nulla.
+La memoria di ciò che è stato inviato SHALL tenere le chat usate più di recente; una chat uscita da
+quella memoria che riprende SHALL ricevere nel messaggio la versione attuale dei documenti che le
+erano già stati corretti.
 
 #### Scenario: Due chat sullo stesso progetto
 
@@ -48,3 +51,15 @@ di ripresa senza contesto (lean) non la tocca e non dichiara ritirato nulla.
 - **GIVEN** un documento corretto in un messaggio (B) e cambiato ancora (C) mentre il turno compatta
 - **WHEN** parte il turno successivo
 - **THEN** il messaggio porta C e il prompt di sistema resta quello di partenza
+
+#### Scenario: Più chat di quante la memoria degli invii ne tenga
+
+- **GIVEN** una chat con un documento corretto in un messaggio (B) che continua a lavorare
+- **WHEN** nel frattempo passano più di 256 altre chat e il documento cambia (C)
+- **THEN** il messaggio porta C e il prompt di sistema resta quello di partenza
+
+#### Scenario: Una chat dimenticata riprende
+
+- **GIVEN** una chat con un documento corretto in un messaggio (B), ferma mentre ne passano più di 256
+- **WHEN** il documento cambia (C) e la chat riprende, anche con un turno lean prima
+- **THEN** C viaggia nel messaggio, dopo ogni versione precedente

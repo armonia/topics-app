@@ -14,6 +14,7 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir 
 import { createChatRouter } from "./chat";
 import { NativeProvider } from "../providers/native/provider";
 import { claudeMemoryDir } from "../lib/native-parity";
+import { markInlineSent } from "../context/inline-sent-state";
 import type { Topic } from "../types";
 
 const ROOT = testTmpDir("chat-native-shared-context");
@@ -127,6 +128,11 @@ async function openChat(id: string) {
 
 const lastMessage = (b: Body) => JSON.stringify(b.messages.at(-1));
 
+/** More other chats than the sent-state tracks (256). */
+const otherChats = (tag: string, from = 0, to = 300) => {
+  for (let i = from; i < to; i++) markInlineSent(`topic:${tag}-${i}`, "other#0", [{ slot: "template", hash: "x" }]);
+};
+
 describe("the shared context of a live native chat", () => {
   test("MEMORY.md edited between two turns: same system prompt byte for byte, the edit in the message", async () => {
     const { turn, index } = await openChat("native-shared");
@@ -178,5 +184,55 @@ describe("the shared context of a live native chat", () => {
     const third = await turn("third");
     expect(JSON.stringify(third.system)).toBe(JSON.stringify(first.system));
     expect(lastMessage(third)).toContain("VERSION-C");
+  });
+
+  test("a chat that keeps working is not the one dropped when 300 others pass", async () => {
+    const { turn, index } = await openChat("native-busy");
+    writeFileSync(index, "- VERSION-A\n");
+    const first = await turn("first");
+    writeFileSync(index, "- VERSION-B\n");
+    await turn("second");
+
+    otherChats("busy", 0, 200);
+    await turn("still working");
+    otherChats("busy", 200, 300);
+
+    writeFileSync(index, "- VERSION-C\n");
+    const last = await turn("third");
+    expect(JSON.stringify(last.system)).toBe(JSON.stringify(first.system));
+    expect(lastMessage(last)).toContain("VERSION-C");
+  });
+
+  test("a chat left idle past 300 others resumes with the current version last", async () => {
+    const { turn, index } = await openChat("native-idle");
+    writeFileSync(index, "- VERSION-A\n");
+    await turn("first");
+    writeFileSync(index, "- VERSION-B\n");
+    await turn("second");
+
+    otherChats("idle");
+    writeFileSync(index, "- VERSION-C\n");
+    const resumed = await turn("back again");
+    expect(lastMessage(resumed)).toContain("VERSION-C");
+
+    // And again: the correction is remembered after the state was rebuilt.
+    otherChats("idle-again");
+    writeFileSync(index, "- VERSION-D\n");
+    const again = await turn("back once more");
+    expect(lastMessage(again)).toContain("VERSION-D");
+  });
+
+  test("a lean resume of a forgotten chat does not lose the correction", async () => {
+    const { turn, index } = await openChat("native-idle-lean");
+    writeFileSync(index, "- VERSION-A\n");
+    await turn("first");
+    writeFileSync(index, "- VERSION-B\n");
+    await turn("second");
+
+    otherChats("lean");
+    writeFileSync(index, "- VERSION-C\n");
+    await turn("carry on", { contextMode: "lean" });
+    const full = await turn("a full turn");
+    expect(lastMessage(full)).toContain("VERSION-C");
   });
 });

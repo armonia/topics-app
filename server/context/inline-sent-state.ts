@@ -16,7 +16,7 @@
  */
 import { createHash } from "node:crypto";
 
-/** Cap sulle sessioni tracciate: oltre, sfratto la più vecchia (FIFO). */
+/** Cap on tracked sessions: beyond it the least recently used one goes. */
 const MAX_TRACKED_SESSIONS = 256;
 
 interface SessionState {
@@ -37,11 +37,6 @@ interface PinnedContext {
   text: string;
   /** `slot → hash` of the documents inside `text`. */
   hashes: ReadonlyMap<string, string>;
-  /**
-   * Shared slots that have differed from `text` since: the history may still
-   * hold that correction, so after a compaction the current one is sent again.
-   */
-  overridden: ReadonlySet<string>;
 }
 
 /** The slots whose documents go in the system prompt on the native runtime. */
@@ -57,6 +52,24 @@ function pinFor(state: SessionState | undefined, scope: string): PinnedContext |
 }
 
 const states = new Map<string, SessionState>();
+
+/**
+ * Shared slots a conversation has been sent a correction of. The history may
+ * still hold it, above any system prompt, so once the current document is no
+ * longer known to be there (compaction, evicted state) it is sent again.
+ * Never evicted: a few names per chat that saw a document change.
+ */
+const corrections = new Map<string, Correction>();
+
+interface Correction {
+  history: string;
+  slots: ReadonlySet<string>;
+}
+
+function correctedSlots(sessionKey: string, scope: string): ReadonlySet<string> {
+  const found = corrections.get(sessionKey);
+  return found && found.history === historyOf(scope) ? found.slots : new Set();
+}
 
 /** Hash del contenuto di uno slot. Troncato: qui si confrontano stringhe, non si firma nulla. */
 export function hashSlot(content: string): string {
@@ -98,11 +111,10 @@ export function getInlineSentState(sessionKey: string, scope: string): ReadonlyM
   const existing = states.get(sessionKey);
   if (existing?.scope === scope) return existing.sent;
   // After a compaction only the system prompt is certain: its documents are
-  // known, the corrected ones are not (an empty hash matches nothing).
-  const pin = pinFor(existing, scope);
-  if (!pin) return new Map();
-  const known = new Map(pin.hashes);
-  for (const slot of pin.overridden) known.set(slot, "");
+  // known, the corrected ones are not (an empty hash matches nothing). The
+  // same corrected ones are all that is left of an evicted conversation.
+  const known = new Map(pinFor(existing, scope)?.hashes);
+  for (const slot of correctedSlots(sessionKey, scope)) known.set(slot, "");
   return known;
 }
 
@@ -133,30 +145,34 @@ export function markInlineSent(
   const snapshot: SessionState | undefined = previous
     ? { scope: previous.scope, sent: new Map(previous.sent), pin: previous.pin }
     : undefined;
+  const correctionBefore = corrections.get(sessionKey);
 
   const sent = new Map(slots.map((s) => [s.slot, s.hash]));
   const held = pinFor(previous, scope);
   let pin: PinnedContext | undefined;
   if (held && held.text === pinned) {
+    pin = held;
     const changed = [...SHARED_SLOTS].filter((id) => sent.get(id) !== held.hashes.get(id));
-    pin = { ...held, overridden: new Set([...held.overridden, ...changed]) };
+    if (changed.length > 0) {
+      corrections.set(sessionKey, {
+        history: historyOf(scope),
+        slots: new Set([...correctedSlots(sessionKey, scope), ...changed]),
+      });
+    }
   } else if (pinned !== undefined) {
-    pin = { text: pinned, hashes: new Map([...sent].filter(([id]) => SHARED_SLOTS.has(id))), overridden: new Set() };
+    pin = { text: pinned, hashes: new Map([...sent].filter(([id]) => SHARED_SLOTS.has(id))) };
   }
+  // A Map lists keys by insertion: deleting first makes this one the newest.
+  states.delete(sessionKey);
   states.set(sessionKey, { scope, sent, pin });
 
-  if (states.size > MAX_TRACKED_SESSIONS) {
-    for (const oldest of states.keys()) {
-      if (oldest !== sessionKey) {
-        states.delete(oldest);
-        break;
-      }
-    }
-  }
+  if (states.size > MAX_TRACKED_SESSIONS) states.delete(states.keys().next().value!);
 
   return () => {
+    states.delete(sessionKey);
     if (snapshot) states.set(sessionKey, snapshot);
-    else states.delete(sessionKey);
+    if (correctionBefore) corrections.set(sessionKey, correctionBefore);
+    else corrections.delete(sessionKey);
   };
 }
 
@@ -195,6 +211,10 @@ export function rekeyInlineSent(sessionKey: string, fromScope: string, toScope: 
   // giusto.
   if (compactionPart(fromScope) !== compactionPart(toScope)) return;
   existing.scope = toScope;
+  const correction = corrections.get(sessionKey);
+  if (correction?.history === historyOf(fromScope)) {
+    corrections.set(sessionKey, { ...correction, history: historyOf(toScope) });
+  }
 }
 
 /** La coda `#<n>` di uno scope. Stringa e non numero: conta solo confrontarla. */
@@ -206,4 +226,5 @@ function compactionPart(scope: string): string {
 /** @internal Solo per i test: svuota tutto. */
 export function __clearInlineSentStateForTests(): void {
   states.clear();
+  corrections.clear();
 }
