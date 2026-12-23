@@ -119,6 +119,9 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   const misses = new Map<string, number>();
   // First failed read of the run per child; also in memory, so a restart restarts the clock.
   const unreachableSince = new Map<string, number>();
+  // Seats of runs still starting, per node: their rows are written only once the node answers,
+  // so without this a burst reads the same free seat for every child (SUBAGENT-27).
+  const starting = new Map<string, number>();
 
   function nodeNameOf(machineId: string): string {
     return ctx.machineStore.list().find((m) => m.id === machineId)?.name ?? machineId;
@@ -131,12 +134,26 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       .map((m) => ({
         machineId: m.id, name: m.name, online: true,
         slots: m.slots ?? 1,
-        load: countRunningRemoteChildren(getDatabase(), m.id),
+        load: countRunningRemoteChildren(getDatabase(), m.id) + (starting.get(m.id) ?? 0),
       }));
   }
 
   /** `null` = never eligible (`spawnRemoteChild` said no): the caller's local spawn runs unchanged. */
   async function trySpawnRemote(input: SpawnRemoteChildAttemptInput): Promise<SpawnRemoteChildAttemptResult | null> {
+    let held: string | null = null;
+    const holdSeat = (machineId: string) => {
+      held = machineId;
+      starting.set(machineId, (starting.get(machineId) ?? 0) + 1);
+    };
+    try {
+      return await startOnNode(input, holdSeat);
+    } finally {
+      // The row, when there is one, is already written: it takes over the seat.
+      if (held) starting.set(held, starting.get(held)! - 1);
+    }
+  }
+
+  async function startOnNode(input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void): Promise<SpawnRemoteChildAttemptResult | null> {
     if (input.runtime === "claude-code") return null; // decideRemoteSpawn would say the same, skip the git probe
     // An unknown runtime is the local path's 400 (`childRuntimeFor`), never a remote start.
     if (input.runtime !== undefined && input.runtime !== null && input.runtime !== "topics") return null;
@@ -153,14 +170,14 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
         scratchDirs: ["/tmp", "/private/tmp", tmpdir()],
       }),
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
-      nodes: childNodeCandidates(),
+      nodes: childNodeCandidates(), holdSeat,
       baseUrlOf: road().baseUrlOf, tokenOf: road().tokenOf, createRun: road().createRun, nodeModels: road().codingModels,
     });
     if (!remote) {
       // An explicit machine "node" is never silently answered with a local child: the caller learns why.
       if (input.machine === "node") {
         const nodes = childNodeCandidates();
-        if (nodes.length === 0) return { ok: false, reason: "no node is online (no paired node with a free seat): machine \"node\" cannot be honoured" };
+        if (!nodes.some((n) => n.load < n.slots)) return { ok: false, reason: "no node is online (no paired node with a free seat): machine \"node\" cannot be honoured" };
         return { ok: false, reason: "no online node could take this child (no git origin, model missing on the node, bundle too large or run refused): machine \"node\" cannot be honoured" };
       }
       return null;

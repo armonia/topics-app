@@ -968,12 +968,17 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
 - **WHEN** a seat is picked for a new child
 - **THEN** none is picked and the child stays on this Mac
+
+#### Scenario: A burst takes no more seats than there are
+- **GIVEN** a node with 2 free seats
+- **WHEN** 6 `spawn_agent` calls for a node arrive at once
+- **THEN** 2 runs SHALL start and the other 4 SHALL be refused
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer
