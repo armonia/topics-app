@@ -27,7 +27,7 @@ import { chatAcceptsFileDrag, watchFileDragEnd } from './chatFileDrop';
 import { readPictureSize, sizesByPath, type PendingSize } from './attachmentSizes';
 import { dragLeftHost } from '../../lib/dragLeave';
 import { errMessage } from '../../lib/errMessage';
-import { BAND_OWN_PROPERTY, CHAT_NOTICE_PROPERTY } from '../../lib/selectionStyles';
+import { BAND_OWN_PROPERTY, CHAT_NOTICE_PROPERTY, chatNoticeHeight } from '../../lib/selectionStyles';
 import { sendFocusTopic } from '../../lib/focusMessaging';
 import type { MentionedFile } from './FileMentionMenu';
 import { PinnedMessages } from './PinnedMessages';
@@ -1199,7 +1199,7 @@ function ChatPaneComponent({
       className={`relative flex flex-col min-w-0 min-h-0 chrome-passthrough-y flex-1 w-full max-w-full${swapFreeze ? ' swap-ice-ring' : ''}`}
       data-swap-frozen={swapFreeze ? 'true' : undefined}
       style={{
-        [CHAT_NOTICE_PROPERTY]: noticesAbove ? 'var(--mobile-transport-h, 0px)' : '0px',
+        [CHAT_NOTICE_PROPERTY]: chatNoticeHeight(noticesAbove),
         ...(browserInset ? { paddingRight: `${browserInset}px` } : null),
       } as CSSProperties}
     >
