@@ -201,8 +201,7 @@ export class AiBridgeClient {
     // classe di daemon randagi che `ai-bridge.mjs` racconta di aver già trovato
     // 28 volte, e contraddiceva il contratto scritto su `dispose()` stesso.
     if (this.disposed) throw new Error("ai-bridge: client chiuso");
-    // Turned off by whoever runs this server: no caller may start a daemon behind their back.
-    if (process.env.TOPICS_AI_BRIDGE === "0") throw new Error("ai-bridge: turned off by TOPICS_AI_BRIDGE=0");
+    if (process.env.TOPICS_AI_BRIDGE === "0") throw new Error("ai-bridge: turned off by TOPICS_AI_BRIDGE=0"); // no daemon behind their back
     if (this.ready && this.socket && !this.socket.destroyed) return;
     if (this.connecting) return new Promise<void>((r) => this.readyResolvers.push(r));
     this.connecting = true;
@@ -274,8 +273,7 @@ export class AiBridgeClient {
 
   private tryConnect(): Promise<boolean> {
     return new Promise((res) => {
-      // A pipe is no file: there only the connection says whether anybody listens.
-      if (socketIsFile() && !fs.existsSync(this.socketPath)) { res(false); return; }
+      if (socketIsFile() && !fs.existsSync(this.socketPath)) { res(false); return; } // a Windows pipe is no file: only connecting tells
       const socket = net.connect(this.socketPath, () => {
         this.socket = socket;
         this.ready = true;
