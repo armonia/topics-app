@@ -5,15 +5,20 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ## 2.5.163 — 2026-12-23
 
 ### Novità
+- Chat: nuova testata dei messaggi, con comandi, ragionamento e sotto-agenti (#4394)
+- Barra laterale: spazi uguali fra le righe e tastini allineati (#4926)
 - Per confermare una mail o una modifica su Google basta un clic, senza firma (#5166)
+- Su Mac e Linux il motore delle chat di Topics è ora scritto in Rust (#5142)
 
 ### Correzioni
-- «Segna tutte come lette» segna anche le chat a riposo (#5236)
+- Il server non si ferma più mentre conta la spesa dei sotto-agenti (#5170)
+- «Segna tutte come lette» non salta più le chat a riposo (#5236)
 - Meno falsi allarmi sui file mancanti quando una card consegna il lavoro (#5183)
 
 ### Prestazioni
-- La finestra spreca meno memoria ogni volta che cambia una chat (#5225)
-- Al riavvio la finestra non riceve più un aggiornamento per ogni chat, solo ciò che è cambiato (#5236)
+- L'elenco dei file di un progetto non si ricarica se non è cambiato niente, né mentre la finestra è nascosta (#5136)
+- Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente (#5148)
+- Un riavvio del server manda molti meno messaggi alla finestra (#5236)
 
 ### Sotto il cofano
 - Move the launch-orphan case out of the remote-node test (#5137)
@@ -29,22 +34,6 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - fix(attention): the whole snapshot keeps the unread of chats at rest
 - Tests: a spawned server keeps the test's temp folder
 - Tests: a spawned server keeps the test's temp folder
-
-## 2.5.162 — 2026-12-23
-
-### Novità
-- Barra laterale: spazi uguali fra le righe e tastini allineati (#4926)
-- Chat: nuova testata dei messaggi, con comandi, ragionamento e sotto-agenti (#4394)
-
-### Correzioni
-- Il server non si ferma più mentre conta la spesa dei sotto-agenti (#5170)
-
-### Prestazioni
-- La finestra usa meno memoria: file e stato di git che non cambiano non vengono ricaricati (#5136)
-- Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente (#5148)
-- Su Mac e Linux ogni chat al lavoro usa meno memoria (#5142)
-
-### Sotto il cofano
 - board: topics/pure-cairn (card b554cdb1) (#4982)
 - Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)
 - board: topics/winter-marsh (card 62adf7a0) (#5091)
