@@ -359,7 +359,7 @@ test.describe("agents and jobs", () => {
         await level.getByTestId("agents-jobs-filter-waiting").tap();
       }
       await expect(level.getByTestId("agents-jobs-section-line")).toBeVisible({ timeout: 20_000 });
-      // One sheet in sight: the level takes the place of the rows it came from, with its way back and its close.
+      // One sheet in sight: the level covers the menus it came from, with its way back and its close.
       await expect(level.getByTestId("agents-jobs-back")).toHaveText("Sistema");
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
