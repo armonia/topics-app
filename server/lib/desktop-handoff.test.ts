@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
-import { isThisMachine, openInDesktopApp } from "./desktop-handoff";
+import { appShellResponse, isThisMachine, openInDesktopApp } from "./desktop-handoff";
 import { upgradeWebSocket } from "./ws-upgrade";
 
 /** A socket whose data is what the real upgrade writes for that origin. */
@@ -52,5 +52,23 @@ describe("handing a link to the desktop app", () => {
     expect(isThisMachine("::ffff:192.168.1.10", own)).toBe(true);
     expect(isThisMachine("192.168.1.11", own)).toBe(false);
     expect(isThisMachine(null, own)).toBe(false);
+  });
+});
+
+describe("the app shell of a navigation", () => {
+  const shell = async (site: string | null) => {
+    const res = appShellResponse(new Request("https://127.0.0.1:3333/task/abc", site ? { headers: { "sec-fetch-site": site } } : {}), "<head></head>");
+    return { html: await res.text(), csp: res.headers.get("content-security-policy") };
+  };
+
+  test("is stamped only when the navigation started on a Topics page", async () => {
+    expect((await shell("same-origin")).html).toContain('<meta name="topics-from-inside">');
+    for (const site of ["none", "cross-site", "same-site", null]) {
+      expect((await shell(site)).html).toBe("<head></head>");
+    }
+  });
+
+  test("may be framed by Topics and by the desktop shell only", async () => {
+    expect((await shell("cross-site")).csp).toBe("frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost");
   });
 });

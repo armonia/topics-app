@@ -5,6 +5,9 @@
  * and what it shows for each of the two answers.
  */
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fakeTauriShell } from './helpers/fake-tauri-shell';
 import { hermetic } from './fixtures/hermetic';
 
 hermetic(test);
@@ -68,4 +71,103 @@ test('a tab with a past never asks: the person is already using the browser', as
   await page.goto(TAB_LINK);
   await expect(page.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
   expect(asked).toBe(0);
+});
+
+/** Counts what the page asks, and answers as a running app would. */
+async function runningApp(context: BrowserContext): Promise<{ asked: number }> {
+  const seen = { asked: 0 };
+  await context.route(ENDPOINT, (route) => { seen.asked += 1; return route.fulfill({ json: { opened: true } }); });
+  return seen;
+}
+
+/**
+ * A new tab on a page of another origin that hides the link in a frame, no click.
+ * A real server: a page made up by `route.fulfill` has no address space, and
+ * Chromium would refuse its frame by itself, proving nothing about ours.
+ */
+async function openStranger(context: BrowserContext, blank: Page, baseURL: string | undefined): Promise<Page> {
+  const link = new URL(TAB_LINK, baseURL).href;
+  const stranger = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end(`<iframe src="${link}" style="width:1200px;height:700px;opacity:0"></iframe>`);
+  });
+  await new Promise<void>((ready) => stranger.listen(0, '127.0.0.1', ready));
+  context.on('close', () => stranger.close());
+  const opened = context.waitForEvent('page');
+  await blank.evaluate((url) => { window.open(url, '_blank', 'noopener'); }, `http://127.0.0.1:${(stranger.address() as AddressInfo).port}/`);
+  const tab = await opened;
+  // The page's `load` waits for its frame's, once the new tab has left about:blank.
+  await tab.waitForURL(/127\.0\.0\.1/, { waitUntil: 'load' });
+  return tab;
+}
+
+test('a foreign page that frames the link gets no app and no frame', async ({ context, page, baseURL }) => {
+  const app = await runningApp(context);
+  const tab = await openStranger(context, page, baseURL);
+  // The server refuses the frame, so the app never runs inside it.
+  await expect(tab.frameLocator('iframe').locator('#root')).toHaveCount(0);
+  expect(app.asked).toBe(0);
+});
+
+test('a framed page never asks, even from a server that allows the frame', async ({ context, page, baseURL }) => {
+  const app = await runningApp(context);
+  // Strip the server's refusal, to read the page's own guard by itself.
+  await context.route(new URL(TAB_LINK, baseURL).href, async (route) => {
+    const response = await route.fetch();
+    const headers = response.headers();
+    delete headers['content-security-policy'];
+    await route.fulfill({ response, headers });
+  });
+  const tab = await openStranger(context, page, baseURL);
+  // The app booting inside the frame means the bundle ran and took its decision.
+  await expect(tab.frameLocator('iframe').locator(SIDEBAR)).toBeAttached({ timeout: 15_000 });
+  expect(app.asked).toBe(0);
+});
+
+test('a `noreferrer` link opened from inside Topics stays in the browser', async ({ context, page }) => {
+  const app = await runningApp(context);
+  // A same-origin page stands for Topics; the link has the attributes the chat gives its own.
+  await page.goto('/manifest.json');
+  const opened = context.waitForEvent('page');
+  await page.evaluate((href) => {
+    const a = Object.assign(document.createElement('a'), { href, target: '_blank', rel: 'noreferrer', textContent: 'card' });
+    document.body.append(a);
+    a.click();
+  }, TAB_LINK);
+  const tab = await opened;
+  await expect(tab.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
+  expect(await tab.evaluate(() => document.referrer)).toBe('');
+  expect(app.asked).toBe(0);
+});
+
+test('a link shown in the app browser pane loads there', async ({ context, page, baseURL }) => {
+  const app = await runningApp(context);
+  // The mark the shell injects into every page of its browser pane.
+  await context.addInitScript(() => { (window as unknown as { __topicsConsoleInstalled: boolean }).__topicsConsoleInstalled = true; });
+  const pane = await openFromOutside(context, page, baseURL);
+  await expect(pane.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
+  await expect(pane.getByTestId('desktop-handoff')).toHaveCount(0);
+  expect(app.asked).toBe(0);
+});
+
+/** The app window, and the frame the server sends it when it hands a link over. */
+async function appWindow(page: Page, address: string): Promise<(path: string) => void> {
+  await fakeTauriShell(page, () => () => null);
+  let socket: { send: (frame: string) => void } | undefined;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => { ws.connectToServer(); socket = ws; });
+  await page.goto(address);
+  await expect.poll(() => socket !== undefined).toBe(true);
+  return (path) => socket!.send(JSON.stringify({ type: 'open-tab', path }));
+}
+
+test('the app opens the link the server hands it', async ({ page }) => {
+  const handOver = await appWindow(page, '/');
+  const board = page.getByTestId('kanban-board');
+  await expect(page.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
+  await expect(board).toHaveCount(0);
+  // Sent until it lands: the first frame may precede the resolver's subscription.
+  await expect(async () => {
+    handOver(TAB_LINK);
+    await expect(board).toBeVisible({ timeout: 1_000 });
+  }).toPass();
 });

@@ -13,6 +13,16 @@ SHALL cambiare: resta nel browser.
 - **WHEN** il browser del Mac apre da un link `/task/<id>`
 - **THEN** la card SHALL aprirsi nell'app e la scheda SHALL chiudersi
 
+La pagina NON SHALL chiedere nulla quando è incorniciata, quando sta nel
+riquadro browser dell'app o quando la navigazione è partita da una pagina di
+Topics, anche con `noreferrer`. Il server SHALL vietare a un'origine estranea di
+incorniciare l'app. Una finestra staccata dell'app NON SHALL aprire il link.
+
+#### Scenario: sito estraneo
+- **GIVEN** l'app collegata
+- **WHEN** una pagina di un'altra origine carica il link in un riquadro nascosto
+- **THEN** il riquadro SHALL essere rifiutato e l'app NON SHALL ricevere nulla
+
 #### Scenario: app chiusa
 - **GIVEN** nessuna app collegata
 - **WHEN** il browser apre la stessa pagina

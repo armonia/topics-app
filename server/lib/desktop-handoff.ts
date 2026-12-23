@@ -8,14 +8,27 @@
 import os from "node:os";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
+import { FROM_TOPICS_META } from "../../shared/desktop-handoff";
 import { buildTabPath, parseTabRef } from "../../shared/tab-link";
 import { isLoopbackAddress } from "./auth-gate";
-
-export const OPEN_IN_APP_PATH = "/api/tabs/open-in-app";
 
 const BUNDLE_ID = "io.armonia.topics.tauri";
 /** Shorter than the page's own wait (2.5 s, `askDesktopApp`): past it the page has already booted in the browser. */
 const ACTIVATE_TIMEOUT_MS = 2_000;
+
+/** Who may frame the app: its own pages, and the desktop shell (`tauri:` on macOS, `tauri.localhost` elsewhere). */
+const FRAME_ANCESTORS = "frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost";
+
+/**
+ * The app shell as sent to one navigation: no foreign page may frame it, and a
+ * navigation that started on a Topics page is stamped so it stays in the browser.
+ */
+export function appShellResponse(req: Request, html: string): Response {
+  const inside = req.headers.get("sec-fetch-site") === "same-origin";
+  return new Response(inside ? html.replace("<head>", `<head><meta name="${FROM_TOPICS_META}">`) : html, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": FRAME_ANCESTORS },
+  });
+}
 
 /** Loopback, or an address one of this machine's interfaces holds (a LAN or tailnet name of itself). */
 export function isThisMachine(
