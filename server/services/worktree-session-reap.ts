@@ -31,6 +31,8 @@ type Db = Pick<Database, "prepare">;
 export interface SessionReapDeps {
   db: Db;
   chatActive?: (sessionKey: string) => boolean;
+  /** The cleanup only lists: the timed round removes nothing. Asked at every round. */
+  listOnly?: () => boolean;
   now?: number;
   /** The folders that are Topics' own; default the live worktree root. */
   roots?: readonly string[];
@@ -278,7 +280,7 @@ export async function runSessionReapRound(deps: SessionReapDeps): Promise<{ remo
 export function startSessionWorktreeReap(deps: SessionReapDeps, firstDelayMs: number, intervalMs: number = SESSION_REAP_INTERVAL_MS): () => void {
   let running = false;
   const round = () => {
-    if (running) return;
+    if (running || deps.listOnly?.()) return;
     running = true;
     void runSessionReapRound(deps).catch(() => {}).finally(() => { running = false; });
   };

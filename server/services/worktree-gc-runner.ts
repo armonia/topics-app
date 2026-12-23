@@ -32,16 +32,16 @@ import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
 import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from "./worktree-gc-pin";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
-import { ownIgnoredAt } from "../lib/own-ignored-file";
+import { createOnlyCopyGuard } from "./worktree-gc-salvage";
 import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
 export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
-import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
+import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeGcMode, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
-import { capPass, foreignPass, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
+import { capPass, foreignPass, listOnlySummary, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";
 import { createBurstReads } from "./worktree-gc-burst";
 import { createFolderHolders, type ReadProcesses } from "./worktree-gc-holders";
@@ -156,6 +156,8 @@ export type GcRunSummary = WorktreeGcSummary & {
   root?: Omit<RootPassResult, "plan"> | null;
   foreignRemoved?: number;
   capped?: number;
+  /** The pass only worked out the plan: nothing was removed. */
+  listOnly?: true;
 };
 
 export interface WorktreeGcRunner {
@@ -194,7 +196,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     if (deps.settings) return deps.settings();
     return {
       abandonDays: resolveWorktreeAbandonDays(), gcForeign: resolveGcForeign(), maxPerProject: resolveWorktreeMaxPerProject(),
-      quarantineDays: resolveWorktreeQuarantineDays(),
+      quarantineDays: resolveWorktreeQuarantineDays(), listOnly: resolveWorktreeGcMode() === "list",
     };
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
@@ -475,11 +477,12 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /** Every removal of this file: the manager asks `heldNow` again inside its queue, where a removal can wait behind an install. */
   const removeRow = (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean } = {}): Promise<boolean> => {
-    const absPath = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id)?.absPath;
-    return deps.worktreeManager.delete(id, { ...opts, ...(absPath ? { heldNow: () => holders.heldNow(absPath, id) } : {}) });
+    const row = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id);
+    return deps.worktreeManager.delete(id, { ...opts, ...(row ? { heldNow: async () => await holders.heldNow(row.absPath, id) ?? await onlyCopy.salvage(row) } : {}) });
   };
 
   const repoOf = (wt: { projectId: string }): string | null => deps.projectStore.get(wt.projectId)?.path ?? null;
+  const onlyCopy = createOnlyCopyGuard(git, repoOf);
 
   /** Pins what the folder and its branch hold (`worktree-gc-pin.ts`), named after the task or `wt-<id>`. False = the checkout stays. */
   const pinRow = async (wt: { id: string; projectId: string; absPath: string; branchName: string | null; mode: string }): Promise<boolean> => {
@@ -611,7 +614,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       // Solo la cartella. `deleteBranch: false` è tutta la differenza con `reap`
       // qui sotto: i commit restano raggiungibili dal ref, e il worktree smette di
       // occupare ~400 MB per una copia di lavoro che nessuno riaprirà.
-      ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
+      ownIgnored: onlyCopy.keeps,
       freeCheckout: async (worktreeId) => {
         const row = population.find((w) => w.id === worktreeId);
         if (row && !(await pinRow(row))) return false;
@@ -705,6 +708,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   async function sweepOnce(): Promise<GcRunSummary | null> {
     try {
       const settings = readSettings();
+      if (settings.listOnly) return listOnlySummary(await previewPass(passesCtx));
       await holders.refresh();
       // The disk first: register orphans, remove ghosts, prune what git forgot.
       const root = canScanRoot() ? await runRootPass(rootPassDeps()) : null;
@@ -729,7 +733,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     taskOf: resolveTaskOf,
     isInFlight: (taskId) => deps.isInFlight(taskId),
     refreshHolders: () => holders.refresh(),
-    heldAsRead: (absPath, rowId) => holders.held(absPath, rowId),
+    heldAsRead: (absPath, rowId) => holders.held(absPath, rowId) ?? onlyCopy.refused(rowId),
     liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)) !== null,
     busyInside: (wt) => qualcosaVivoDentro(wt),
     slim: (absPath) => slimWorktree(absPath, WORKTREE_SLIM_SKIP),
@@ -748,7 +752,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         if ((await headStatusOfCheckout(w, repoPath, git)) !== "merged") return false;
         const dirt = await worktreeDirtProbe(w.absPath);
         return dirt.ok && dirt.paths.length === 0 && dirt.unregistered !== true; },
-      ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
+      ownIgnored: onlyCopy.keeps,
       heldNow: (w) => holders.heldNow(w.absPath, w.id),
       remove: (id) => removeRow(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
       log: (msg) => console.log(msg),
@@ -759,6 +763,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /** One cap pass at a time: a burst of creates asks once, not once each. */
   function enforceCap(projectId?: string): Promise<number> {
+    if (readSettings().listOnly) return Promise.resolve(0);
     if (capInFlight) return capInFlight;
     const run = capPass(passesCtx, projectId).catch((err) => { console.warn("[worktree-gc] cap pass failed", err); return 0; });
     capInFlight = run;

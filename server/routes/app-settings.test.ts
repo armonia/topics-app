@@ -349,7 +349,7 @@ describe("worktree settings (worktree-standard T1)", () => {
   beforeEach(() => {
     updateAppSettings({
       worktreeRoot: null, worktreeMaxPerProject: null, worktreeDiskFloorGb: null,
-      cargoTargetMode: null, gcForeign: null, worktreeAbandonDays: null, worktreeQuarantineDays: null,
+      cargoTargetMode: null, gcForeign: null, worktreeGcMode: null, worktreeAbandonDays: null, worktreeQuarantineDays: null,
     });
   });
 
@@ -429,6 +429,12 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.errors[0].field).toBe("cargoTargetMode");
     expect((await put({ gcForeign: "all" })).status).toBe(400);
+  });
+
+  test("worktree_gc_mode: list or remove, nothing else", async () => {
+    expect((await put({ worktreeGcMode: "remove" })).status).toBe(200);
+    expect(getAppSettings().worktreeGcMode).toBe("remove");
+    expect((await put({ worktreeGcMode: "delete" })).status).toBe(400);
   });
 
   test("claude_worktree_hooks: off or topics, nothing else (WORKTREE-STD-13)", async () => {

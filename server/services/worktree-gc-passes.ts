@@ -7,7 +7,7 @@
  * the wiring (and stays under the size gate).
  */
 import type { GcForeignMode } from "../../shared/worktree-settings";
-import type { GcWorktree, TaskStatus, WorktreeGcSummary } from "./worktree-gc";
+import { normalizeKeepReason, type GcWorktree, type TaskStatus, type WorktreeGcSummary } from "./worktree-gc";
 import { planOverCap } from "./worktree-cap";
 import { planSweep, weighFolders, type PlannedOutcome } from "./worktree-gc-dryrun";
 import { previewRoot, removeMergedForeign, type RootPassDeps } from "./worktree-gc-root-pass";
@@ -20,6 +20,8 @@ export interface GcSettings {
   maxPerProject: number;
   /** Days a quarantined ghost folder is kept; absent = the default. */
   quarantineDays?: number;
+  /** Work out the plan and log it, remove nothing. */
+  listOnly?: boolean;
 }
 
 /** A row as the passes see it. */
@@ -127,6 +129,25 @@ export async function capPass(ctx: PassesCtx, projectId?: string): Promise<numbe
 /** `gc_foreign = merged`: adopted worktrees already on main, clean and idle, are removed (the folder, never the branch). */
 export function foreignPass(ctx: PassesCtx): Promise<number> {
   return removeMergedForeign(ctx.rows(), ctx.removeForeign);
+}
+
+/** A list-only pass: the plan, logged, in the shape of a pass that kept everything. */
+export function listOnlySummary(plan: GcPlan): WorktreeGcSummary & { listOnly: true } {
+  const goes = (e: GcPlan["entries"][number]) => e.planned && e.action === "judge"
+    ? e.planned.action !== "keep" && e.planned.action !== "error"
+    : e.action === "quarantine" || e.action === "purge" || e.action === "close-row";
+  const keptReasons: Record<string, number> = {};
+  for (const e of plan.entries) {
+    const reason = goes(e) ? "solo elenco: si toglierebbe" : normalizeKeepReason(e.planned?.reason || e.reason);
+    keptReasons[reason] = (keptReasons[reason] ?? 0) + 1;
+    if (goes(e)) console.log(`[worktree-gc] list only, would go: ${e.absPath} (${e.action === "judge" ? e.planned!.action : e.action})`);
+  }
+  const total = plan.entries.length;
+  console.log(`[worktree-gc] list only: ${plan.entries.filter(goes).length} of ${total} would go, nothing removed`);
+  return {
+    total, kept: total, keptReasons, reaped: 0, archived: 0, abandoned: 0, unbound: 0, freed: 0,
+    residueCommitted: 0, slimmed: 0, slimmedBytes: 0, errors: 0, listOnly: true,
+  };
 }
 
 /** The preview: the real decision code over every folder and row, effects stubbed, nothing written. */

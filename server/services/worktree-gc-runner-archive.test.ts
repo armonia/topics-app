@@ -153,6 +153,7 @@ describe("the runner archives a card closed without a land", () => {
       previewList: () => [],
       previewTeardown: async () => {},
       readProcesses: async () => [],
+      settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 20 }),
     };
   }
 

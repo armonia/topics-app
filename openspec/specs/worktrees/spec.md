@@ -339,6 +339,11 @@ holds a privilege the server lacks: that one process does not make the list part
 other process of the same user does, when it is still refused after three looks a pause
 apart; a pid taken by a new process starts its looks over.
 
+The machine setting `worktree_gc_mode` says what the timed cleanup does: `list`, the
+default, works out the plan, logs it and removes nothing; `remove` acts on it. It covers
+the sweep, the per-project cap, the quarantine, the native chats' checkouts and those of
+ended sessions, and the by-hand pass too. A value nobody knows SHALL read as `list`.
+
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
 
@@ -354,6 +359,10 @@ server down with it.
 - **GIVEN** a clean folder already on main, no card, and a shell or a script started outside Topics in one of its subfolders
 - **THEN** the folder SHALL stay and the plan SHALL read `processo nella cartella: <command>`
 - **AND** the same if it walks in after the pass began; once it ends the folder SHALL go
+
+#### Scenario: list only
+- **GIVEN** `worktree_gc_mode` unset or `list`, and a folder the plan would remove
+- **THEN** a pass SHALL log it, remove no folder and write no ref; with `remove` the same folder SHALL go
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
@@ -411,6 +420,14 @@ is on `main` or because its tip is archived, and an open card (review, or idle p
 the abandonment threshold) SHALL keep it. The note SHALL name the branch the folder
 was on; a stored branch that no longer exists SHALL NOT be stamped.
 
+A folder may also be the only one to remember some commits: its HEAD reflog, the
+autostash of a stopped rebase, its private refs (`refs/worktree`, `refs/bisect`). Right
+before the removal, inside the manager's queue, the sweep SHALL pin those no ref reaches
+under ONE ref `refs/topics/archive/salvage/<row>/<commit>`, so that `git gc --prune=now`
+keeps them, and then the folder SHALL go. When they cannot be read or the ref cannot be
+written the folder SHALL stay and the plan SHALL say so. A submodule keeps its own
+repository in the worktree's private folder: a folder that ever initialised one SHALL stay.
+
 A free-checkout that fails SHALL fall back to keeping the worktree.
 
 #### Scenario: unmergeable, branch alive
@@ -418,6 +435,10 @@ A free-checkout that fails SHALL fall back to keeping the worktree.
 - **THEN** the directory SHALL be removed and the branch SHALL survive
 - **AND** the branch SHALL still resolve, and its files SHALL still be readable
   through git
+
+#### Scenario: a commit only the folder's reflog reaches, or an autostash
+- **GIVEN** a clean folder that left a commit on a detached HEAD for another branch, or whose rebase stopped with `--autostash`
+- **THEN** the folder SHALL go and the commit, or the unsaved change, SHALL still be readable in the repository after `git gc --prune=now`
 
 #### Scenario: the folder is on another branch
 - **GIVEN** a terminal task or no task, a clean folder on a local branch that is not the row's and not in `main`

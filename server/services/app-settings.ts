@@ -45,6 +45,9 @@ import {
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   DEFAULT_WORKTREE_QUARANTINE_DAYS,
   GC_FOREIGN_MODES,
+  DEFAULT_WORKTREE_GC_MODE,
+  WORKTREE_GC_MODES,
+  type WorktreeGcMode,
   CLAUDE_WORKTREE_HOOK_MODES,
   DEFAULT_CLAUDE_WORKTREE_HOOK_MODE,
   type ClaudeWorktreeHookMode,
@@ -115,6 +118,7 @@ const EMPTY: AppSettings = {
   worktreeDiskFloorGb: null,
   cargoTargetMode: null,
   gcForeign: null,
+  worktreeGcMode: null,
   worktreeAbandonDays: null,
   claudeWorktreeHooks: null,
   worktreeQuarantineDays: null,
@@ -187,6 +191,7 @@ interface Row {
   worktree_disk_floor_gb: number | null;
   cargo_target_mode: string | null;
   gc_foreign: string | null;
+  worktree_gc_mode: string | null;
   worktree_abandon_days: number | null;
   claude_worktree_hooks: string | null;
   worktree_quarantine_days: number | null;
@@ -268,6 +273,7 @@ function rowToSettings(r: Row): AppSettings {
     worktreeDiskFloorGb: r.worktree_disk_floor_gb ?? null,
     cargoTargetMode: r.cargo_target_mode ?? null,
     gcForeign: r.gc_foreign ?? null,
+    worktreeGcMode: r.worktree_gc_mode ?? null,
     worktreeAbandonDays: r.worktree_abandon_days ?? null,
     claudeWorktreeHooks: r.claude_worktree_hooks ?? null,
     worktreeQuarantineDays: r.worktree_quarantine_days ?? null,
@@ -327,7 +333,7 @@ export function readAppSettings(): AppSettings {
                 browser_store_cache_reap_enabled, browser_store_reap_enabled,
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
-                cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
+                cargo_target_mode, gc_foreign, worktree_gc_mode, worktree_abandon_days, claude_worktree_hooks,
                 worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
                 session_default_provider, session_default_model, session_default_effort, session_default_fast,
                 owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders,
@@ -394,6 +400,7 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   worktreeDiskFloorGb: "worktree_disk_floor_gb",
   cargoTargetMode: "cargo_target_mode",
   gcForeign: "gc_foreign",
+  worktreeGcMode: "worktree_gc_mode",
   worktreeAbandonDays: "worktree_abandon_days",
   claudeWorktreeHooks: "claude_worktree_hooks",
   worktreeQuarantineDays: "worktree_quarantine_days",
@@ -745,6 +752,12 @@ export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
 export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
   const raw = (s.gcForeign ?? "").trim().toLowerCase();
   return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
+}
+
+/** Setting, then `TOPICS_WORKTREE_GC_MODE`, then `list`. A value nobody knows never removes. */
+export function resolveWorktreeGcMode(s = getAppSettings(), env: NodeJS.ProcessEnv = process.env): WorktreeGcMode {
+  const raw = (s.worktreeGcMode ?? env.TOPICS_WORKTREE_GC_MODE ?? "").trim().toLowerCase();
+  return (WORKTREE_GC_MODES as readonly string[]).includes(raw) ? (raw as WorktreeGcMode) : DEFAULT_WORKTREE_GC_MODE;
 }
 
 /** The names a waits line may carry; empty = none declared. */

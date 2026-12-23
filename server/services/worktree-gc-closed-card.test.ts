@@ -143,6 +143,7 @@ describe("the node GC removes the checkout of a closed card", () => {
       previewList: () => [],
       previewTeardown: async () => {},
       readProcesses: async () => [],
+      settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 20 }),
       now: () => clock,
     };
   }

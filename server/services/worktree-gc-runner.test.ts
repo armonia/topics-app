@@ -53,6 +53,7 @@ function fakeDeps(over: Partial<WorktreeGcDeps> = {}): { deps: WorktreeGcDeps; t
     previewList: () => [],
     previewTeardown: async () => { toccati.push("previewTeardown"); },
     readProcesses: async () => [],
+    settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 20 }),
     ...over,
   };
   return { deps, toccati, annunci, db };
