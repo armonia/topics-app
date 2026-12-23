@@ -1,10 +1,12 @@
 //! A retrospective for every finished job of a chat. It runs on a fork of the Topics chat: the original is only read, the
 //! copy stays visible as a normal chat, and nothing can leave from it (`quiet.rs`). Off by default, all in `config.rs`.
 //!
-//! A thread is one job. A chat without threads is divided into jobs once a day by a model (`split.rs`).
+//! A thread is one job. A chat without threads is divided into jobs once a day by a model (`split.rs`). `due.rs` says which
+//! jobs are ready, `run.rs` does one retrospective at a time.
 pub mod config;
 pub mod diary;
 pub mod due;
+pub mod run;
 pub mod split;
 
 use crate::store::Db;
@@ -45,11 +47,16 @@ pub struct Retro {
     cfg: Arc<Config>,
     /// After a failure of the model, no new question about a day before this time.
     split_wait: AtomicI64,
+    /// Held for a whole round, the turn of the copy included.
+    busy: tokio::sync::Mutex<()>,
 }
+
+/// How often the service looks for something to do.
+pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Retro {
     pub fn new(home: PathBuf, db: Db, cfg: Arc<Config>) -> Self {
-        Retro { home, db, cfg, split_wait: AtomicI64::new(0) }
+        Retro { home, db, cfg, split_wait: AtomicI64::new(0), busy: Default::default() }
     }
 
     fn c(&self) -> MutexGuard<'_, Connection> {

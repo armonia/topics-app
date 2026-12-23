@@ -1294,6 +1294,17 @@ async fn run(home: &Path) {
         }
     });
 
+    // one retrospective at a time (retro/run.rs), each step on disk: a stop in the middle goes on at the next start
+    if outbox.diary.get().is_some() {
+        let retro = jarvis_channels::retro::Retro::new(home.to_path_buf(), db.clone(), retro_cfg);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(jarvis_channels::retro::EVERY).await;
+                retro.tick(store::now_ms()).await;
+            }
+        });
+    }
+
     // jobs.json cambia da fuori (cron add/rm/edit, l'aggancio al taglio): si ricaricano i job senza riavviare
     let (sch, h, ldb) = (Arc::clone(&scheduler), home.to_path_buf(), db.clone());
     tokio::spawn(async move {
