@@ -2,7 +2,7 @@
  * THE RAIL OF DIALOG-01: a dialog is drawn by `components/Shared/Dialog`, takes
  * its width from `DIALOG_WIDTH`, and a choice is the house's `Select`.
  *
- * Read on the SOURCE. The two lists are ratchets: a new entry fails, and so does
+ * Read on the SOURCE. The list is a ratchet: a new entry fails, and so does
  * one nobody needs any more.
  *
  * @covers DIALOG-01
@@ -30,7 +30,6 @@ const OUTSIDE_THE_SHELL: Record<string, string> = {
 const ANCHORED_DIALOGS: Record<string, string> = {
   'components/Sidebar/PresencePopover.tsx': "the profile menu: hung from the footer, width from the menus' scale",
   'components/Shared/TabSheetBody.tsx': 'the tab opened as a sheet: one surface with its tab',
-  'components/Project/GitChanges.tsx': 'DEBT: the history popover, moved to `Menu` by #5291',
 };
 
 /** Floating surfaces whose width is not on the scale, line by line, each with its reason. */
@@ -45,15 +44,6 @@ const OWN_WIDTH: Record<string, { lines: number; why: string }> = {
   'components/Shared/FieldOver.tsx': { lines: 1, why: 'the field of the new tab over the page: as wide as in its tab' },
   'components/Shared/TooltipDelegate.tsx': { lines: 1, why: 'the same tooltip' },
   'components/Project/ProjectSidebar.tsx': { lines: 1, why: "the project's column, as a drawer" },
-  'components/Project/GitChanges.tsx': { lines: 3, why: 'DEBT: branches and history, moved to `Menu` by #5291' },
-};
-
-/** Native `<select>`s still in the app, with how many: all DEBT, each to become `Select`. */
-const NATIVE_SELECTS: Record<string, number> = {
-  'components/Auth/PairingApproval.tsx': 1,
-  'components/Board/IntakePlanPanel.tsx': 2,
-  'components/Board/ProjectFamilySettings.tsx': 1,
-  'components/Share/ShareControl.tsx': 1,
 };
 
 const MODAL = /\baria-modal\b|\b(?:MODAL_PANEL|MODAL_OVERLAY|MODAL_BACKDROP|MODAL_VEIL)\b|role=["{']+alertdialog|ui\/primitives\/Dialog/;
@@ -113,8 +103,8 @@ describe('DIALOG-01: one shell for every dialog', () => {
     expect(found).toEqual(Object.fromEntries(Object.entries(OWN_WIDTH).map(([file, { lines }]) => [file, lines])));
   });
 
-  test('no native select beyond the declared ones', () => {
-    expect(nativeSelects(files)).toEqual(NATIVE_SELECTS);
+  test("no native select: a choice is the house's `Select`", () => {
+    expect(nativeSelects(files)).toEqual({});
   });
 
   test('the rail sees each way of drawing one', () => {

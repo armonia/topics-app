@@ -654,7 +654,7 @@ test.describe("Infinite scroll della chat", () => {
     const pill = page.getByTestId("scroll-to-bottom");
     await expect(pill, "far from the bottom, the arrow is there").toBeVisible();
     expect((await pill.innerText()).trim(), "no message arrived: the arrow carries no number").not.toMatch(/\d/);
-    await expect(page.getByRole("button", { name: /New messages/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Nuovi messaggi/ })).toHaveCount(0);
     expect(older()).toBe(1);
   });
 
