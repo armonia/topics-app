@@ -42,7 +42,8 @@ export function createApprovalCiGate(deps: {
   return async (projectId, taskId, force) => {
     const clear: ApprovalCiVerdict = { response: null, warning: null, queueRedForced: false };
     const card = deps.svc.get(taskId, { projectId })?.task;
-    if (!card || card.status !== "review" || !card.deliveryBranch || landedOnMain(deps.db, card)) return clear;
+    // Whatever the column: the land quick replies are drawn outside review too.
+    if (!card || !card.deliveryBranch || landedOnMain(deps.db, card)) return clear;
     const cwd = deps.repoPathOf(projectId);
     if (!cwd) return clear;
     const facts = await readApprovalCi(ports, { cwd, branch: card.deliveryBranch, commit: card.deliveryCommit?.trim() || null });

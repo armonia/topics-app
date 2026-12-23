@@ -1,6 +1,6 @@
 ### Requirement: LAND-33 — L'approvazione chiede prima alla coda di unione
 
-La CI di una PR non esegue gli e2e: li esegue il gruppo di merge. Alla richiesta di approvazione la board SHALL leggere i gruppi di merge della PR del ramo, dal più recente, e fermarsi al primo che dice qualcosa sul codice: un gruppo verde lascia passare, una caduta dell'infrastruttura non conta, un rosso del codice (`classifyEjection`) rifiuta con 409 `merge_group_red` (nome e file dei test, link alla run) se la PR porta ancora ciò che quel gruppo ha provato. Il confronto SHALL essere sul contenuto del diff, non sullo sha: un riallineamento o un rebase non cura niente. Quando il rosso nomina dei test, documenti, altri test e `scripts/` non contano come cambiamento. GitHub muto o illeggibile non trattiene l'approvazione.
+La CI di una PR non esegue gli e2e: li esegue il gruppo di merge. Alla richiesta di approvazione, e a ogni richiesta di land che non ci passa (`POST …/land`, le risposte rapide «Landa su main» e «Landa e pubblica» dalla review o dal thread), la board SHALL leggere i gruppi di merge della PR del ramo, dal più recente, e fermarsi al primo che dice qualcosa sul codice: un gruppo verde lascia passare, una caduta dell'infrastruttura non conta, un rosso del codice (`classifyEjection`) rifiuta con 409 `merge_group_red` (nome e file dei test, link alla run) se la PR porta ancora ciò che quel gruppo ha provato. Il confronto SHALL essere sul contenuto del diff, non sullo sha: un riallineamento o un rebase non cura niente. Quando il rosso nomina dei test, documenti, altri test e `scripts/` non contano come cambiamento. GitHub muto o illeggibile non trattiene l'approvazione.
 
 `force` SHALL scavalcare il solo rifiuto: l'approvazione prosegue fino al land, e una PR uscita dalla coda, anche per `failed_checks`, SHALL tornarci una volta. Con i controlli della card rossi `force` resta quello di sempre.
 
@@ -23,6 +23,11 @@ I job che riassumono altri job (`unit`, `check`, `verdict`) NON SHALL dare la co
 - **GIVEN** un rifiuto `merge_group_red`
 - **WHEN** qualcuno approva con `force`
 - **THEN** la card SHALL andare al land, non in `done`, e la board SHALL rimettere in coda la PR che ne era uscita
+
+#### Scenario: land chiesto senza approvare
+- **GIVEN** un ramo già caduto e fermo
+- **WHEN** qualcuno chiede il land con `POST …/land` o con la risposta rapida
+- **THEN** la risposta SHALL essere lo stesso 409 e niente SHALL entrare in coda
 
 #### Scenario: e2e saltati su un cambio del client
 - **GIVEN** la PR tocca `client/src` e i job e2e della sua CI sono saltati

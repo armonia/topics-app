@@ -1,6 +1,7 @@
 /**
  * The approval asks the merge queue first: a branch that already fell there, unchanged, is refused with
- * the spec names; the content is compared, not the sha; skipped e2e on a client change is said, never blocking. The jobs, log lines and check
+ * the spec names; the content is compared, not the sha; skipped e2e on a client change is said, never blocking;
+ * every door that lands asks the same. The jobs, log lines and check
  * runs and diffs are the real ones of PR #4965 (card d9569283) and of run 50617962556 (PR #4837).
  * @covers LAND-33
  */
@@ -9,6 +10,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
+import { interceptBoardAction } from "../services/board-actions";
+import { LAND_ACTION_LABEL, PUBLISH_ACTION_LABEL } from "../../shared/board";
 import { freshDb, makeCtx, call, setCiPhaseMode } from "./tasks-test-support";
 import type { ApprovalCiPorts } from "../services/approval-merge-group";
 
@@ -89,7 +92,8 @@ async function reviewedCard(world: World, commit: string = world.head) {
   const approve = async (extra: object = {}) => (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve", ...extra }))!;
   const thread = () => svc.get(t.id)!.comments.map((c) => c.content).join("\n");
   const marks = () => (db.query("SELECT title FROM activity_log WHERE category = 'landing-path' AND entity_id = ?").all(t.id) as { title: string }[]).map((m) => m.title);
-  return { approve, thread, marks, card: () => svc.get(t.id)!.task };
+  const post = async (path: string, body: object) => (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/${path}`, body))!;
+  return { approve, post, thread, marks, card: () => svc.get(t.id)!.task };
 }
 
 describe("approving a branch the merge queue already saw", () => {
@@ -148,5 +152,56 @@ describe("approving a branch the merge queue already saw", () => {
   test.each([50617962556, 50984141443])("run %d fell for the infrastructure: 202", async (id) => {
     const { approve } = await reviewedCard({ ...FELL, run: { id, conclusion: "cancelled" }, files: [] });
     expect((await approve()).status).toBe(202);
+  });
+});
+
+/** Every door that lands a card without going through the approval. */
+const LAND_DOORS: [string, string, object][] = [
+  ["POST /land", "land", {}],
+  ["the land quick reply on the review", "review", { decision: "reject", comment: LAND_ACTION_LABEL }],
+  ["the publish quick reply on the review", "review", { decision: "reject", comment: PUBLISH_ACTION_LABEL }],
+  ["the land quick reply in the thread", "comments", { content: LAND_ACTION_LABEL }],
+];
+
+describe.each(LAND_DOORS)("%s over a branch the merge queue already saw", (_name, path, body) => {
+  test("409 naming the specs, nothing queued", async () => {
+    const { post, card, marks } = await reviewedCard(FELL);
+    const res = await post(path, body);
+    expect(res.status).toBe(409);
+    const answer = await res.json();
+    expect(answer.code).toBe("merge_group_red");
+    expect(answer.error).toContain("tests/e2e/browser-native-host-sync.spec.ts");
+    expect(card().status).toBe("review");
+    expect(marks()).toEqual([]);
+  });
+
+  test("force overrides it, marked for the re-arm", async () => {
+    const { post, marks } = await reviewedCard(FELL);
+    expect((await post(path, { ...body, force: true })).status).toBeLessThan(300);
+    expect(marks()).toContain("approved_over_red");
+  });
+});
+
+describe("the land quick reply over a red of the queue", () => {
+  const forceQueued = async (checksRed: boolean) => {
+    const queued: { force?: boolean }[] = [];
+    await interceptBoardAction({
+      svc: { get: () => ({ task: { id: "t" }, children: [] }) } as never,
+      broadcast: () => {},
+      enqueueLand: (_p, _t, opts) => queued.push(opts ?? {}),
+      checksRedGate: (_p, _t, force) => (checksRed && force !== true ? new Response(null, { status: 409 }) : null),
+      queueGate: async () => ({ response: null, warning: null, queueRedForced: true }),
+      json: (answer, status) => new Response(JSON.stringify(answer), { status }),
+      by: "person",
+    }, { projectId: "pX", taskId: "t" }, LAND_ACTION_LABEL, { force: true });
+    return queued[0]!.force;
+  };
+
+  test("force overrides the queue only: the land still asks for a CI verdict", async () => {
+    expect(await forceQueued(false)).toBe(false);
+  });
+
+  test("with the card's own checks red too, force stays what it was", async () => {
+    expect(await forceQueued(true)).toBe(true);
   });
 });
