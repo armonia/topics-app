@@ -15,14 +15,15 @@ const NO_PERSON = "owner";
 /**
  * Whose preferences a device follows. A guest device with no person gets a key
  * of its own: `actingPersonId` would answer with the owner of the machine.
+ * `role` is the request's, already resolved by the gate.
  */
 export function noticePersonOf(db: Database, deviceId: string | null | undefined, role?: "owner" | "guest"): string {
   if (deviceId) {
     // A read that fails must not take the notice with it: it follows the owner's choices.
-    let device: { person_id: string | null; role: string | null } | null;
-    try { device = db.query("SELECT person_id, role FROM devices WHERE id = ?").get(deviceId) as typeof device; } catch { device = null; }
+    let device: { person_id: string | null } | null;
+    try { device = db.query("SELECT person_id FROM devices WHERE id = ?").get(deviceId) as typeof device; } catch { device = null; }
     if (device?.person_id) return device.person_id;
-    if (role === "guest" || device?.role === "guest") return `device:${deviceId}`;
+    if (role === "guest") return `device:${deviceId}`;
   }
   return actingPersonId(db as never, null) ?? NO_PERSON;
 }
