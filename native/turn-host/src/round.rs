@@ -34,7 +34,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
     if let Some(extra) = spec["system"].as_str().filter(|s| !s.is_empty()) {
         system.push(json!({"type":"text","text":extra}));
     }
-    crate::cache::mark_system(&mut system);
+    crate::cache::mark_system(&mut system, crate::cache::mark_for(spec));
     let mut body = json!({
         "model": bare,
         "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)),
@@ -49,7 +49,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
         body["output_config"] = o;
     }
     let mut tools = crate::deferral::offer(spec, history);
-    crate::cache::mark_list(&mut tools);
+    crate::cache::mark_list(&mut tools, crate::cache::mark_for(spec));
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
@@ -195,7 +195,7 @@ async fn stream_round(
                             Step::ThinkingStart => emit(json!({"e":"think_start"})),
                             Step::ThinkingEnd => emit(json!({"e":"think_end"})),
                             Step::ToolStart { id, name } => emit(json!({"e":"tool_start","id":id,"name":name,"args":{}})),
-                            Step::ToolActivity(id) => being_written.fragment(&id, round.input_so_far(&ev["index"])).into_iter().for_each(&mut *emit),
+                            Step::ToolActivity(id) => being_written.fragment(&id, round.input_so_far(&ev["index"]), std::time::Instant::now()).into_iter().for_each(&mut *emit),
                             Step::ToolArgs { id, input } => emit(json!({"e":"tool_args","id":id,"args":input})),
                             Step::Error { error_type, message } => {
                                 return Err(RoundErr::Failed(Failure::Stream { error_type, emitted: round.emitted, message }));
@@ -273,7 +273,7 @@ pub async fn round_with_retry(
                 }
             }
             Action::Wait { attempt, delay_ms, reason } => {
-                if let Some(next) = next_account(client, token, &reason, ctl, &mut *emit).await.map_err(RoundErr::Failed)? {
+                if let Some(next) = next_account(client, token, &reason, ctl).await.map_err(RoundErr::Failed)? {
                     *token = next;
                     log(&format!("{reason}: account spent, switching to the next one (attempt {}/{max})", attempt + 1));
                     emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
@@ -293,12 +293,10 @@ pub async fn round_with_retry(
 /// `None` = not spent, or nobody to switch to on a credit refusal: wait and try
 /// again. A 429 with a published end is a clock, not a backoff: with no account
 /// to switch to the round ends now, with the hour in the message.
-async fn next_account(client: &reqwest::Client, token: &str, reason: &str, ctl: &mut Ctl, emit: Emit<'_>) -> Result<Option<String>, Failure> {
+async fn next_account(client: &reqwest::Client, token: &str, reason: &str, ctl: &mut Ctl) -> Result<Option<String>, Failure> {
     let mut spent_until = None;
     if reason == retry::REASON_429 {
-        let effects = ctl.effects.0.clone();
-        let until = ctl.pumped(crate::usage::saturation_hold(client, token, &effects)).await;
-        ctl.journal_effects(emit);
+        let until = ctl.pumped(crate::usage::saturation_hold(client, token)).await;
         spent_until = until.filter(|u| *u > now_ms() + retry::CAP_MS);
     }
     if spent_until.is_none() && reason != retry::REASON_CREDIT {
