@@ -34,7 +34,7 @@ export function ByModel({ usage, quotaOf, tr }: { usage: HubUsage | null; quotaO
           </span>
           <Bar pct={usage ? sharePct(m, usage) : 0} tone={toneAt(i).bg} />
           <span className={FIGURE_COL}><b className="font-semibold text-app-text">{usage ? sharePct(m, usage) : 0}%</b> · {tokensShort(m.tokens, locale)}</span>
-          <span className={SHARE_COL} data-testid="hub-usage-model-quotaOf" title={tr('hubUsage.listTitle')}>{quotaOf(m.listUsd)}</span>
+          <span className={SHARE_COL} data-testid="hub-usage-model-share" title={tr('hubUsage.listTitle')}>{quotaOf(m.listUsd)}</span>
         </div>
       ))}
     </Box>
