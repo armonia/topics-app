@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useImperativeHandle, forwardRef, useRef, Suspense } from 'react';
+import { draftedFiles, dropFileDraft, fileDraft, keepFileDraft } from '../../state/fileDrafts';
 import { copyText } from '../../lib/clipboard';
 import { X, File, Copy, Check, Pin } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -51,6 +52,13 @@ interface EditorTabsProps {
   projectPath: string;
 }
 
+/** A file just read from disk: unsaved edits win over it, and pin the tab. */
+function loadedFile(path: string, disk: string): Partial<TabInfo> {
+  const draft = fileDraft(path);
+  keepFileDraft(path, draft ?? disk, disk);
+  return { content: draft ?? disk, originalContent: disk, loadError: undefined, loading: false, ...(draft !== null && draft !== disk ? { preview: false } : {}) };
+}
+
 export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function EditorTabs({ projectPath }, ref) {
   const t = useT();
   const confirm = useConfirm();
@@ -72,6 +80,19 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
   const [htmlPreviewTabs, setHtmlPreviewTabs] = useState<Record<string, boolean>>({});
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const fetchAbortRef = useRef<AbortController | null>(null);
+
+  // Unsaved edits come back as tabs: the pane may have been dropped (another
+  // project, a reload) and the person would not know which file to reopen.
+  useEffect(() => {
+    for (const path of draftedFiles(projectPath)) {
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      setTabs(prev => prev.some(t => t.path === path) ? prev : [...prev, { path, name, content: '', originalContent: '', loading: true, preview: false }]);
+      setActiveIndex(i => Math.max(i, 0));
+      filesApi.content(path)
+        .then(disk => setTabs(prev => prev.map(t => t.path === path ? { ...t, ...loadedFile(path, disk) } : t)))
+        .catch((err: unknown) => setTabs(prev => prev.map(t => t.path === path ? { ...t, loadError: err instanceof Error ? err.message : String(err), loading: false } : t)));
+    }
+  }, [projectPath]);
 
   // Abort any in-flight fetch when component unmounts
   useEffect(() => {
@@ -142,7 +163,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
 
       filesApi.content(path).then(content => {
         if (controller.signal.aborted) return; // Discard if overtaken by newer open
-        setTabs(t => t.map(tab => tab.path === path ? { ...tab, content, originalContent: content, loadError: undefined, loading: false } : tab));
+        setTabs(t => t.map(tab => tab.path === path ? { ...tab, ...loadedFile(tab.path, content) } : tab));
       }).catch((err: unknown) => {
         if (controller.signal.aborted) return;
         const message = err instanceof Error ? err.message : String(err);
@@ -163,8 +184,10 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     // lo stesso caso. Prima la X (e il click centrale) buttavano via il lavoro senza
     // una parola — e il pallino "Unsaved changes" era lì a dire che c'era.
     const closing = tabs[index];
-    if (closing && !closing.loadError && closing.content !== closing.originalContent) {
+    const unsaved = closing && (closing.loadError ? fileDraft(closing.path) !== null : closing.content !== closing.originalContent);
+    if (unsaved) {
       if (!await confirm({ title: `"${closing.name}" ha modifiche non salvate.`, body: 'Chiudere senza salvare?', confirmLabel: 'Chiudi senza salvare' })) return;
+      dropFileDraft(closing.path);
     }
     setTabs(prev => {
       const next = prev.filter((_, i) => i !== index);
@@ -178,7 +201,11 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
   }, [tabs, confirm]);
 
   const handleContentChange = useCallback((path: string, newContent: string) => {
-    setTabs(prev => prev.map(t => t.path === path ? { ...t, content: newContent, preview: false } : t));
+    setTabs(prev => prev.map(t => {
+      if (t.path !== path) return t;
+      keepFileDraft(path, newContent, t.originalContent);
+      return { ...t, content: newContent, preview: false };
+    }));
   }, []);
 
   const handleSave = useCallback(async (content: string) => {
@@ -190,7 +217,8 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     if (tab.loadError) return;
     try {
       await filesApi.save(tab.path, content);
-      setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, content, originalContent: content } : t));
+      dropFileDraft(tab.path, content);
+      setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, originalContent: content } : t));
       setSaveStatus(prev => ({ ...prev, [tab.path]: 'saved' }));
       setTimeout(() => setSaveStatus(prev => { const n = { ...prev }; delete n[tab!.path]; return n; }), 2000);
     } catch {
@@ -224,7 +252,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       fetch(`/preview${tab.path}`)
         .then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)))
         .then(content => {
-          setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, content, originalContent: content, loadError: undefined, loading: false } : t));
+          setTabs(prev => prev.map(t => t.path === tab.path ? { ...t, ...loadedFile(t.path, content) } : t));
         })
         .catch((err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
@@ -361,7 +389,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
                 {t('editor.loadFailed')}
               </p>
               <button
-                onClick={() => { const p = activeTab.path; setTabs(prev => prev.map(t => t.path === p ? { ...t, loadError: undefined, loading: true } : t)); filesApi.content(p).then(content => setTabs(prev => prev.map(t => t.path === p ? { ...t, content, originalContent: content, loadError: undefined, loading: false } : t))).catch((err: unknown) => setTabs(prev => prev.map(t => t.path === p ? { ...t, loadError: err instanceof Error ? err.message : String(err), loading: false } : t))); }}
+                onClick={() => { const p = activeTab.path; setTabs(prev => prev.map(t => t.path === p ? { ...t, loadError: undefined, loading: true } : t)); filesApi.content(p).then(content => setTabs(prev => prev.map(t => t.path === p ? { ...t, ...loadedFile(t.path, content) } : t))).catch((err: unknown) => setTabs(prev => prev.map(t => t.path === p ? { ...t, loadError: err instanceof Error ? err.message : String(err), loading: false } : t))); }}
                 className="text-compact text-primary hover:underline"
               >
                 {t('common.retry')}

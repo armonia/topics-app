@@ -54,20 +54,36 @@ function alwaysReadOnly(node: ts.JsxOpeningLikeElement): boolean {
   return !!attr && (!attr.initializer || attr.initializer.getText() === '{true}');
 }
 
+const binds = (name: ts.BindingName, wanted: string): boolean =>
+  ts.isIdentifier(name) ? name.text === wanted : name.elements.some((e) => ts.isBindingElement(e) && binds(e.name, wanted));
+
+/**
+ * Whether `name`, read where `node` stands, is the value of a draft hook. The
+ * NEAREST declaration decides: a same-named one in another component of the
+ * file says nothing about this field.
+ */
+function isDrafted(node: ts.Node, name: string): boolean {
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some((p) => binds(p.name, name))) return false;
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!binds(declaration.name, name)) continue;
+        const init = declaration.initializer;
+        if (!init || !ts.isCallExpression(init) || !DRAFT_HOOKS.has(init.expression.getText())) return false;
+        const first = ts.isArrayBindingPattern(declaration.name) ? declaration.name.elements[0] : undefined;
+        return !!first && ts.isBindingElement(first) && binds(first.name, name);
+      }
+    }
+  }
+  return false;
+}
+
 /** The free-text fields of one source file. */
 export function scanSource(file: string, code: string): Field[] {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const drafted = new Set<string>();
   const fields: Field[] = [];
-  const collect = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && node.initializer && ts.isCallExpression(node.initializer)
-      && DRAFT_HOOKS.has(node.initializer.expression.getText()) && ts.isArrayBindingPattern(node.name)) {
-      const [first] = node.name.elements;
-      if (first && ts.isBindingElement(first)) drafted.add(first.name.getText());
-    }
-    ts.forEachChild(node, collect);
-  };
-  collect(source);
   const visit = (node: ts.Node): void => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText();
@@ -83,7 +99,7 @@ export function scanSource(file: string, code: string): Field[] {
           file,
           line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
           field,
-          drafted: value !== null && drafted.has(value.split(/[^\w$]/)[0]),
+          drafted: value !== null && isDrafted(node, value.split(/[^\w$]/)[0]),
         });
       }
     }
