@@ -130,6 +130,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') ||
       url.pathname.startsWith('/ws') ||
       url.pathname.startsWith('/chat/')) {
+    // Opened in a tab, the browser has already sent the request (preload): leaving
+    // it unread makes it send a second one. Its answer goes back untouched. The
+    // fetch covers a preload switched off after this worker was activated.
+    if (event.request.mode === 'navigate' && event.preloadResponse) {
+      event.respondWith(event.preloadResponse.then((response) => response || fetch(event.request)));
+    }
     return;
   }
 

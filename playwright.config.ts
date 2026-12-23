@@ -903,6 +903,8 @@ export default defineConfig({
         // A Topics link handed to the desktop app: who asks depends on what the engine
         // says about frames, history and the initiator, and the Mac's browser may be Safari.
         "**/desktop-handoff.spec.ts",
+        // The worker's navigations, counted on the server: WebKit has its own preload.
+        "**/sw-navigation-preload.spec.ts",
         // The Muse provider in the UI: its card in Settings → Providers, its
         // models in the chat ModelSelector, a turn answering on the topic.
         // A DOM/functional spec like the rest, read on the engine that ships.
