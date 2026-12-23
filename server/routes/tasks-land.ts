@@ -235,7 +235,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     readTask: (taskId) => svc.get(taskId)?.task,
     declaredChecks: (projectId) => svc.getBoardSettings(projectId).reviewChecks,
     checkout: opts?.nodeDeliveryCheckout,
-    runGate: (taskId, projectId, legMs, checkout) => runChecksGate(taskId, projectId, legMs, checkout),
+    runGate: (taskId, projectId, legMs, checkout) => runChecksGate(taskId, projectId, legMs, checkout), cancelGate: (taskId) => late.cancelChecks(taskId),
     recapture: async (taskId) => {
       await capturaConsegna(taskId);
       const t = svc.get(taskId)?.task;

@@ -20,7 +20,9 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-latest
+    # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
+    # triple), and hosted arm64 Macs often never take the job.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -80,4 +82,24 @@ jobs:
           name: tear-off-check
           path: ${{ runner.temp }}/tear-off
           retention-days: 7
+          if-no-files-found: ignore
+
+      # The menu is as wide as its cards (540 pt). Only a real NSMenu says so, and the pictures are
+      # drawn at the width it measures, so an empty strip on the right shows in them.
+      # The value AppKit reads as «align right» differs on Apple Silicon: on Intel alone the defect
+      # this came from (numbers centred on their stop) cannot show.
+      - name: Cargo test (tray menu width)
+        env:
+          TRAY_MENU_WIDTH_SNAPSHOT: ${{ runner.temp }}/tray-menu
+        run: |
+          mkdir -p "$TRAY_MENU_WIDTH_SNAPSHOT"
+          cargo test --lib tray_menu -- --nocapture
+        working-directory: desktop-tauri/src-tauri
+
+      - name: Pictures of the tray menu
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-menu-pictures
+          path: ${{ runner.temp }}/tray-menu
           if-no-files-found: ignore

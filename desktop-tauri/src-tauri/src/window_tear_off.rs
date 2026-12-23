@@ -12,6 +12,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub(crate) type Rect = (f64, f64, f64, f64);
 
+/// Our windows: system window number to label.
+pub(crate) type Names = std::collections::HashMap<i64, String>;
+
+/// A window as the system lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Listed {
+    pub number: i64,
+    pub rect: Rect,
+}
+
 /// A window on screen, front to back. `label` is set only for one of ours.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OnScreen {
@@ -69,6 +79,22 @@ pub(crate) fn zone_at(point: (f64, f64), front_to_back: &[OnScreen], source: &st
         Some((label, rect)) if holds_tabs(label) => Zone::Window(label.to_string(), rect),
         _ => Zone::Outside,
     }
+}
+
+/// Without the names nothing can be told apart, and a drop must not become a
+/// new window by mistake: the drag counts as inside.
+pub(crate) fn zone_of(point: (f64, f64), listed: &[Listed], names: Option<&Names>, source: &str) -> Zone {
+    let Some(names) = names.filter(|n| !n.is_empty()) else { return Zone::Inside };
+    let front_to_back: Vec<OnScreen> =
+        listed.iter().map(|w| OnScreen { label: names.get(&w.number).cloned(), rect: w.rect }).collect();
+    zone_at(point, &front_to_back, source)
+}
+
+/// The drop, from the pointer and the windows as they were at the release. A
+/// busy app gives the names late: `late` waits for them, the place is settled.
+pub(crate) fn settle(point: (f64, f64), listed: &[Listed], known: Option<Names>, late: impl FnOnce() -> Option<Names>, source: &str) -> DragOutcome {
+    let names = known.or_else(late);
+    outcome_of(&zone_of(point, listed, names.as_ref(), source), point)
 }
 
 /// `None` while the drag goes on. Esc wins over a release seen in the same look.
@@ -166,7 +192,7 @@ fn number_of(dict: id, key: &str) -> f64 {
 /// Topics window hidden behind another app is not what the pointer is over.
 /// Panels, the Dock and the dragged image sit on other layers and are skipped.
 #[cfg(target_os = "macos")]
-fn windows_on_screen(ours: &std::collections::HashMap<i64, String>) -> Vec<OnScreen> {
+fn windows_on_screen() -> Vec<Listed> {
     // On screen only (1) and without the desktop (16).
     let list = unsafe { CGWindowListCopyWindowInfo(1 | 16, 0) };
     if list == nil {
@@ -185,8 +211,8 @@ fn windows_on_screen(ours: &std::collections::HashMap<i64, String>) -> Vec<OnScr
             if bounds == nil {
                 continue;
             }
-            out.push(OnScreen {
-                label: ours.get(&(number_of(w, "kCGWindowNumber") as i64)).cloned(),
+            out.push(Listed {
+                number: number_of(w, "kCGWindowNumber") as i64,
                 rect: (number_of(bounds, "X"), number_of(bounds, "Y"), number_of(bounds, "Width"), number_of(bounds, "Height")),
             });
         }
@@ -195,13 +221,14 @@ fn windows_on_screen(ours: &std::collections::HashMap<i64, String>) -> Vec<OnScr
     out
 }
 
+/// Only the main thread knows them, and it can be busy for seconds.
 #[cfg(target_os = "macos")]
-fn our_window_numbers(app: &tauri::AppHandle) -> std::collections::HashMap<i64, String> {
+fn our_window_numbers(app: &tauri::AppHandle) -> std::sync::mpsc::Receiver<Names> {
     use tauri::Manager;
     let (tx, rx) = std::sync::mpsc::channel();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let mut map = std::collections::HashMap::new();
+        let mut map = Names::new();
         for (label, w) in handle.windows() {
             if let Ok(ns) = w.ns_window() {
                 let n: isize = unsafe { msg_send![ns as id, windowNumber] };
@@ -210,8 +237,12 @@ fn our_window_numbers(app: &tauri::AppHandle) -> std::collections::HashMap<i64, 
         }
         let _ = tx.send(map);
     });
-    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_default()
+    rx
 }
+
+/// After a release, how long the names may take before the tab stays where it was.
+#[cfg(target_os = "macos")]
+const NAMES_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[cfg(target_os = "macos")]
 fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
@@ -220,7 +251,8 @@ fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
     CANCELLED.store(false, Ordering::SeqCst);
     let app = window.app_handle().clone();
     let source = window.label().to_string();
-    let ours = our_window_numbers(&app);
+    let numbers = our_window_numbers(&app);
+    let mut names: Option<Names> = None;
     let started = std::time::Instant::now();
     let mut shown = Zone::Inside;
     let outcome = loop {
@@ -229,17 +261,16 @@ fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
         let retired = CURRENT.load(Ordering::SeqCst) != mine || started.elapsed().as_secs() > 300;
         let end = drag_end(button_down(), esc || retired);
         let at = pointer();
-        // An unreadable window table must not turn a drop into a new window.
-        let zone = if ours.is_empty() {
-            Zone::Inside
-        } else {
-            objc2::rc::autoreleasepool(|_| zone_at(at, &windows_on_screen(&ours), &source))
-        };
+        let listed = objc2::rc::autoreleasepool(|_| windows_on_screen());
+        if names.is_none() {
+            names = numbers.try_recv().ok();
+        }
         match end {
-            Some(true) => break outcome_of(&zone, at),
+            Some(true) => break settle(at, &listed, names, || numbers.recv_timeout(NAMES_LIMIT).ok(), &source),
             Some(false) => break ended("cancelled"),
             None => {}
         }
+        let zone = zone_of(at, &listed, names.as_ref(), &source);
         if std::mem::discriminant(&zone) != std::mem::discriminant(&shown) {
             tell_page(&app, &source, zone != Zone::Inside);
         }
@@ -432,6 +463,28 @@ mod tests {
         // Another app covers space-2: the pointer is over that app.
         assert_eq!(zone_at((1600.0, 10.0), &stack, "main"), Zone::Outside);
         assert_eq!(zone_at((5000.0, 10.0), &stack, "main"), Zone::Outside);
+    }
+
+    #[test]
+    fn names_that_come_after_the_release_still_decide_the_drop() {
+        let listed = [
+            Listed { number: 7, rect: (0.0, 0.0, 400.0, 300.0) },
+            Listed { number: 9, rect: (500.0, 0.0, 400.0, 300.0) },
+        ];
+        let names = || Some(Names::from([(7, "main".to_string()), (9, "space-1".to_string())]));
+        let there = settle((600.0, 10.0), &listed, None, names, "main");
+        assert_eq!((there.kind, there.label.as_deref()), ("window", Some("space-1")));
+        assert_eq!(settle((450.0, 10.0), &listed, None, names, "main").kind, "outside");
+        assert_eq!(settle((10.0, 10.0), &listed, None, names, "main").kind, "inside");
+        // Known already: nobody waits.
+        assert_eq!(settle((600.0, 10.0), &listed, names(), || panic!("waited"), "main").kind, "window");
+    }
+
+    #[test]
+    fn without_names_the_tab_stays() {
+        let listed = [Listed { number: 9, rect: (0.0, 0.0, 400.0, 300.0) }];
+        assert_eq!(settle((900.0, 10.0), &listed, None, || None, "main").kind, "inside");
+        assert_eq!(settle((900.0, 10.0), &listed, Some(Names::new()), || None, "main").kind, "inside");
     }
 
     #[test]

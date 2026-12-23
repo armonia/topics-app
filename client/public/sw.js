@@ -61,10 +61,12 @@ function delay(ms) {
 // (network unreachable) do we fall back to the cached copy. An HTTP response
 // that arrives, even a non-ok one, ends the loop: the server is there and its
 // answer is authoritative, which is not the "server absent" case covered here.
-async function fetchWithRetry(request, cacheKey) {
+// `preload` is the browser's own request for a navigation (see `activate`): it
+// takes the place of the first attempt, so the waits and their number are the same.
+async function fetchWithRetry(request, cacheKey, preload) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(request);
+      const response = (attempt === 0 && await preload) || await fetch(request);
       if (response.ok) {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, clone));
@@ -98,7 +100,16 @@ self.addEventListener('install', () => {
 // new SW only takes control of pages on next navigation/reload. Pages
 // that are already open keep using the old SW until they navigate or
 // reload manually. The user stays in control.
+//
+// Navigation preload: the browser sends the navigation itself and hands us the
+// answer. A `fetch()` from here is a request of OURS: WebKit labels it
+// `Sec-Fetch-Site: same-origin` whoever opened the link, and hides the original
+// value from the worker, so the server took every link from outside for one opened
+// inside Topics and never offered it to the desktop app (OSLINK-02). Without
+// preload (old engine) that stays the outcome: the link opens in the browser.
 self.addEventListener('activate', (event) => {
+  const preload = self.registration.navigationPreload;
+  if (preload) event.waitUntil(preload.enable());
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
@@ -119,6 +130,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') ||
       url.pathname.startsWith('/ws') ||
       url.pathname.startsWith('/chat/')) {
+    // Opened in a tab, the browser has already sent the request (preload): leaving
+    // it unread makes it send a second one. Its answer goes back untouched. The
+    // fetch covers a preload switched off after this worker was activated.
+    if (event.request.mode === 'navigate' && event.preloadResponse) {
+      event.respondWith(event.preloadResponse.then((response) => response || fetch(event.request)));
+    }
     return;
   }
 
@@ -138,7 +155,7 @@ self.addEventListener('fetch', (event) => {
   // always right; and a chunk that fails reaches WebKit's module map as dead
   // for the life of the document. They take the same retry as navigations.
   if (isNavigation || url.pathname.startsWith('/assets/')) {
-    event.respondWith(fetchWithRetry(event.request, cacheKey));
+    event.respondWith(fetchWithRetry(event.request, cacheKey, event.preloadResponse));
     return;
   }
 
