@@ -67,19 +67,29 @@ pub(crate) fn remember(app: &tauri::AppHandle, space: &str, win: &tauri::Window)
     }
 }
 
-/// The user closed the window: forget it, and tell the main page, which brings
-/// the tabs back. A quit is not a close, the window must be there next time.
-pub(crate) fn closed(app: &tauri::AppHandle, space: &str) {
+/// The user closed the window. Its pages move to the main window first
+/// (WINDOW-06), then the main page is told, and brings the tabs back. A quit
+/// does not come through here: the window must be there next time.
+pub(crate) fn close(app: &tauri::AppHandle, space: &str, label: &str) {
     use tauri::Manager;
-    if QUITTING.load(Ordering::Relaxed) {
-        return;
+    // Gone from the screen at once: the rest takes a few frames.
+    if let Some(win) = app.get_window(label) {
+        let _ = win.hide();
     }
     with_frames(app, |f| f.remove(space));
     write(app);
-    let Ok(id) = serde_json::to_string(space) else { return };
-    if let Some(main) = app.get_webview("main") {
-        let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('topics:space-window-closed',{{detail:{{spaceId:{id}}}}}))"));
-    }
+    let (space, from) = (space.to_string(), label.to_string());
+    window_handoff::close_handing_over(app, label.to_string(), "main", |l| pane_id_from_label(l).is_some(), move |app, moved| {
+        let pages: Vec<String> = moved.iter().filter_map(|l| pane_id_from_label(l)).map(str::to_string).collect();
+        for id in &pages {
+            forget_pane_geometry(id);
+        }
+        if let (Some(main), Ok(detail)) = (app.get_webview("main"), serde_json::to_string(&serde_json::json!({ "spaceId": space, "pages": pages }))) {
+            let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('topics:space-window-closed',{{detail:{detail}}}))"));
+        }
+        // Whatever did not move dies with the window, and gives its memory back.
+        evict_panes_of_window(app, &from);
+    });
 }
 
 /// Where to put a new window: the asked corner, or the nearest place that can
@@ -107,15 +117,16 @@ pub(crate) fn window_space_forget(app: tauri::AppHandle, space: String) {
 }
 
 /// Bring `label` to the front and show `pane` in it. `adopt` moves the tab into
-/// that window's group first. Called for a gesture of the user, never by itself.
+/// that window's group first; `data` is the tab itself, for one the other page
+/// cannot know (a project's terminal, file or browser). Called for a gesture of the user, never by itself.
 /// `false`: no such window on this machine.
 #[tauri::command]
-pub(crate) fn window_show_pane(app: tauri::AppHandle, label: String, pane: String, adopt: bool) -> bool {
+pub(crate) fn window_show_pane(app: tauri::AppHandle, label: String, pane: String, adopt: bool, data: Option<serde_json::Value>) -> bool {
     use tauri::Manager;
     no_abort("window_show_pane", || {
         let (Some(win), Some(page)) = (app.get_window(&label), app.get_webview(&label)) else { return Ok(false) };
-        let id = serde_json::to_string(&pane).map_err(|e| e.to_string())?;
-        page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{{paneId:{id},adopt:{adopt}}}}}))"))
+        let detail = serde_json::json!({ "paneId": pane, "adopt": adopt, "pane": data });
+        page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{detail}}}))"))
             .map_err(|e| e.to_string())?;
         ensure_window_visible(&win);
         Ok(true)
