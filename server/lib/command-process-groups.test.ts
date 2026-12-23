@@ -24,6 +24,7 @@ const {
 } = await import("./command-process-groups");
 const { commandArgv, commandGroupArgv, readExitCode } = await import("./command-process");
 const { stopCardCommandProcesses } = await import("../routes/processes");
+const { flushState } = await import("../routes/processes-persist");
 const live: Array<{ proc: ReturnType<typeof Bun.spawn>; pgid: number }> = [];
 
 afterAll(async () => {
@@ -31,6 +32,7 @@ afterAll(async () => {
     try { process.kill(-pgid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch { /* best-effort: the process may already have exited */ } }
   }
   await Promise.all(live.map(({ proc }) => Promise.race([proc.exited, Bun.sleep(1000)])));
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;
   if (previousTopicsDataDir === undefined) delete process.env.TOPICS_DATA_DIR;
