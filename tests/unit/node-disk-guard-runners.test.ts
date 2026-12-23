@@ -19,9 +19,9 @@ test("the guard prunes _diag after 3 days and dedups files of at least 1 MB, alw
   expect(guard).toMatch(/hardlink -n -o -t -s 1M/);
 });
 
-test("job scratch is emptied at job end and swept by the guard, busy caches lose only stale files", () => {
+test("job scratch is emptied at job end and swept by the guard, no cache is pruned file by file", () => {
   expect(guard).toMatch(/\njob_tmp\n/);
-  expect(guard).toMatch(/-atime \+"\$\{CACHE_STALE_DAYS:-2\}"/);
+  expect(guard).not.toMatch(/-atime\b/);
   expect(readFileSync(join(dir, "ci-runners.sh"), "utf8")).toMatch(/runner@\*\.service\) find \/tmp/);
 });
 
