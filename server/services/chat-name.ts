@@ -3,40 +3,39 @@
  * language, short enough to read in a column. The first words of a message say
  * how it starts, not what it is about.
  */
+import { ownWords, SECOND_LOOK_AT } from "../../shared/chat-name";
 import { ripulisci } from "./task-title";
 
 interface Said { role: string; content: string }
 
-/** What the composer wraps around the person's words: attachments and quoted files are not the subject. */
-function words(content: string): string {
-  return content
-    .replace(/\[Context files\][\s\S]*?\[\/Context files\]/g, "")
-    .replace(/^\[Attached file: .*\]$/gm, "")
-    .replace(/```[\s\S]*?```/g, "")
-    .trim();
-}
+const words = (content: string): string => ownWords(content).replace(/```[\s\S]*?```/g, "").trim();
 
-function talk(messages: readonly Said[], second: boolean): string {
+function talk(messages: readonly Said[], long: boolean): string {
   const said = messages.map((m) => ({ who: m.role === "user" ? "User" : "Assistant", text: words(m.content) })).filter((m) => m.text);
-  // The first look reads what was asked and the first answer, the second where
-  // the talk got to since.
+  // A short chat is what was asked and the first answer, a long one is also
+  // where the talk got to since.
   const answered = said.findIndex((m) => m.who === "Assistant");
   const asked = said.filter((m) => m.who === "User");
-  const picked = second ? [...asked.slice(0, 1), ...asked.slice(1).slice(-4)] : said.slice(0, answered + 1 || 3);
+  const picked = long ? [...asked.slice(0, 1), ...asked.slice(1).slice(-4)] : said.slice(0, answered + 1 || 3);
   return picked.map((m) => `${m.who}: ${m.text.slice(0, m.who === "User" ? 700 : 300)}`).join("\n\n");
 }
 
 const RULES =
-  "Rules: 3 to 6 words, in the language the User writes in. Name the work, the thing and what is done to it, not how the message begins. " +
+  "Rules: 4 or 5 words, 3 to 6 at the outside: count every word, articles and prepositions included, and drop the least useful until they fit. " +
+  "Write in the language the User writes in. Name the work, the thing and what is done to it, in one plain phrase without commas, not how the message begins. " +
   "Skip preambles («could we», «I would like», «vorrei», «puoi»). Keep the proper names that tell it apart. The User says what the work is, the Assistant only helps to understand it; when the User asks for several things, name the main one. " +
+  "Good: «Rimborsi clienti di dicembre», «Fix login on iPad». Too long: «Verifica dei rimborsi dei clienti per il mese di dicembre». " +
   "Sentence case, no quotes, no emoji, no final period, no prefix such as «Title:».";
+
+/** Whether the talk has gone on enough to be read from both ends. */
+export const isLongTalk = (messages: readonly Said[]): boolean => messages.filter((m) => m.role === "user").length >= SECOND_LOOK_AT;
 
 /** `current` set = the second look: the answer SAME keeps the name. */
 export function chatNamePrompt(messages: readonly Said[], current?: string): string {
   const ask = current
     ? `This chat is called «${current}». If that still says what the work is about, reply only SAME. If the talk has moved to a different subject, reply only with a new name.`
     : "Give this chat a name. Reply only with the name.";
-  return `${ask}\n${RULES}\n\nDo not answer the messages below, they are only what the chat is about.\n<chat>\n${talk(messages, !!current)}\n</chat>`;
+  return `${ask}\n${RULES}\n\nDo not answer the messages below, they are only what the chat is about.\n<chat>\n${talk(messages, isLongTalk(messages))}\n</chat>`;
 }
 
 /** The model's answer as a name, or null when it is not one (an error, a sentence, a list). */

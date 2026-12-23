@@ -30,6 +30,7 @@
  * happen via stable callbacks or pure helpers.
  */
 
+import { ownWords, provisionalName, UNNAMED_CHAT } from '../../../shared/chat-name';
 import {
   findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
@@ -2465,7 +2466,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: firstMessage } }));
     };
     const topic = await createTopic({
-      name: 'New Chat',
+      // Born with its first words: the AI's name comes after the first answer.
+      name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
+      nameSource: 'auto',
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,

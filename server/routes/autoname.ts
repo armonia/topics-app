@@ -1,7 +1,7 @@
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
-import { chatNamePrompt, readChatName } from "../services/chat-name";
+import { chatNamePrompt, isLongTalk, readChatName } from "../services/chat-name";
 import { chatNameDue } from "../../shared/chat-name";
 
 export interface AutoNameDeps {
@@ -36,7 +36,8 @@ export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): Route
       // may have named it, and their name wins.
       const fresh = getTopicById(topic.id);
       if (!fresh || fresh.nameSource !== "auto" || (fresh.nameRounds ?? 0) !== round) return;
-      fresh.nameRounds = round + 1;
+      // Named from the whole of a long talk, there is no second look to take.
+      fresh.nameRounds = isLongTalk(messages) ? 2 : round + 1;
       if (name) { fresh.name = name; fresh.slug = slugify(name); }
       saveSingleTopic(fresh);
       broadcastToAll({ type: "topic:updated", topic: fresh });

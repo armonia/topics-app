@@ -176,6 +176,14 @@ describe("naming a chat", () => {
     expect(b.calls).toHaveLength(2);
   });
 
+  test("a long chat named for the first time is read from both ends, and has no second look", async () => {
+    const b = bench({ nameSource: "auto" }, "Rimborsi clienti di dicembre", longer);
+    await b.ask();
+    await b.settle();
+    expect(b.calls[0]).toContain("passo 5");
+    expect(b.topic()).toMatchObject({ name: "Rimborsi clienti di dicembre", nameRounds: 2 });
+  });
+
   test("the second look changes the name only if the subject did, and is the last", async () => {
     const same = bench({ nameSource: "auto", nameRounds: 1, name: "Rimborsi di dicembre" }, "SAME", longer);
     await same.ask();

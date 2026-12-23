@@ -3,13 +3,15 @@
  * `*-topic-name-source.sql`, run as the file on a synthetic database.
  *
  * A name the person wrote must come out «user», and so must every name that
- * only looks automatic: in doubt it is theirs. Names never change here.
+ * could be theirs; «auto» are the bare placeholder and the names that are
+ * certainly the start of the first message. Names never change here.
  * @covers CHAT-NAME-01
  */
 import { beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { MIGRATION_STEPS } from "../../server/db/migration-steps";
 import { PROJECT_ROOT, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
 
 const DIR = path.join(PROJECT_ROOT, "server/db/migrations");
@@ -20,7 +22,7 @@ const NAMES = ["Rimborsi dicembre", "Potresti sistemare la pagina dei", "New web
 beforeAll(() => setupTestDataDir(testTmpDir("migration-topic-name-source-data")));
 
 describe("migration topic-name-source", () => {
-  test("every existing name is the person's, only the bare placeholder is not, and none changes", () => {
+  test("with the SQL alone every name is the person's, but for the bare placeholder", () => {
     const db = new Database(":memory:");
     db.exec("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL)");
     NAMES.forEach((name, i) => db.run("INSERT INTO topics VALUES (?, ?)", [`t${i}`, name]));
@@ -28,6 +30,28 @@ describe("migration topic-name-source", () => {
     const rows = db.query("SELECT name, name_source AS source, name_rounds AS rounds FROM topics ORDER BY id").all();
     expect(rows).toEqual(NAMES.map((name) => ({ name, source: name === "New Chat" ? "auto" : "user", rounds: 0 })));
     expect(() => db.run("UPDATE topics SET name_source = 'robot'")).toThrow();
+    db.close();
+  });
+
+  test("the step marks the names that are the first message's first words, and changes none", () => {
+    const db = new Database(":memory:");
+    db.exec("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT NOT NULL, session_key TEXT NOT NULL)");
+    db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+    const chat = (id: string, name: string, ...said: string[]) => {
+      db.run("INSERT INTO topics VALUES (?, ?, ?)", [id, name, `s:${id}`]);
+      said.forEach((content, i) => db.run("INSERT INTO messages VALUES (?, 'user', ?, '', ?)", [`s:${id}`, content, i]));
+    };
+    chat("first-words", "Potresti sistemare la pagina dei", "potresti sistemare la pagina dei contatti?", "grazie");
+    chat("theirs", "Pagina contatti", "potresti sistemare la pagina dei contatti?");
+    chat("later-words", "Quando provo ad assegnare un", "committa", "quando provo ad assegnare un task");
+    chat("one-word", "Ciao", "ciao");
+    chat("empty", "Potresti sistemare la pagina dei");
+    const names = () => db.query("SELECT id, name FROM topics ORDER BY id").all();
+    const before = names();
+    db.exec(SQL);
+    MIGRATION_STEPS[FILE]!(db);
+    expect(names()).toEqual(before);
+    expect(db.query("SELECT id FROM topics WHERE name_source = 'auto'").all()).toEqual([{ id: "first-words" }]);
     db.close();
   });
 

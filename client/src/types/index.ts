@@ -139,6 +139,8 @@ export interface ChatMessage extends Message {
 
 export interface CreateTopicRequest {
   name: string;
+  /** 'auto' = born with its first words, until the AI names it. */
+  nameSource?: 'auto';
   parentId?: string;
   color?: string;
   icon?: string;

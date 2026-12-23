@@ -672,7 +672,7 @@ export function createTopicsRouter(
         sortOrder: topicCount,
         provider: body.provider || null,
       };
-      if (topic.name === UNNAMED_CHAT) topic.nameSource = "auto";
+      if (topic.name === UNNAMED_CHAT || body.nameSource === "auto") topic.nameSource = "auto";
       // One-call create: model and effort are accepted here with the same rules
       // as PATCH, so a chat with its model, effort and first prompt
       // (`initialMessage`) is a single POST instead of POST + PATCH + /api/chat.
