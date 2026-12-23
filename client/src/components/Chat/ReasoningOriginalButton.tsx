@@ -1,14 +1,6 @@
 import { Languages } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import type { ContentBlock } from '../../types';
 import { applyReasoningTranslations, toggleReasoningOriginal, useReasoningTranslationsVersion, useShowReasoningOriginal } from '../../state/reasoningTranslations';
-
-/** The reasoning a message carries, from its blocks or from the flat field. */
-export function reasoningTextsOf(message: { thinking?: string | null; blocks?: readonly ContentBlock[] | null }): string[] {
-  const fromBlocks = (message.blocks ?? []).flatMap((b) => (b.kind === 'thinking' ? [b.text] : []));
-  if (fromBlocks.length) return fromBlocks;
-  return message.thinking ? [message.thinking] : [];
-}
 
 /**
  * «Original», in the menu of a message whose reasoning is shown translated
