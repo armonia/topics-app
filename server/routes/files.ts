@@ -9,7 +9,7 @@ import { watchProjectFiles } from "../file-watcher";
 import { resolveStateDir } from "../lib/data-dir";
 import { BRANCH_FORMAT, parseBranchLines } from "../lib/git-branch-refs";
 import { STATUS_ARGS, gitRead, parsePorcelainZ, repoPrefixOf } from "../lib/git-porcelain";
-import { fileManagerCommand, fileManagerFailed } from "../lib/file-manager";
+import { fileManagerCommand, fileManagerFailed, isPlainFolder, realTarget } from "../lib/file-manager";
 import { moveToTrash } from "../lib/trash";
 import { isInsideDir } from "../lib/path-containment";
 import { realPathForNewEntry } from "../lib/real-path";
@@ -191,7 +191,18 @@ const fileTreeTags = new WeakMap<object, string>();
 /** Tetto di durata per una ricerca nei file. Oltre, si tronca e lo si DICE. */
 const SEARCH_TIMEOUT_MS = 15_000;
 
-export function createFilesRouter(ctx: AppContext): RouteHandler {
+/** The one place that starts the system file manager, injectable so that a test
+ *  can never open a window, or an application, on the machine it runs on. */
+interface FileManagerPort {
+  platform: NodeJS.Platform;
+  run: (command: string[]) => { exited: Promise<unknown>; readonly exitCode: number | null; stderr: ReadableStream<Uint8Array> | null };
+}
+const SYSTEM_FILE_MANAGER: FileManagerPort = {
+  platform: process.platform,
+  run: (command) => spawnBounded(command, { stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query }),
+};
+
+export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort = SYSTEM_FILE_MANAGER): RouteHandler {
   // `GATEWAY_URL`/`GATEWAY_TOKEN` non si prendono più: l'unico consumatore era
   // il generatore del messaggio di commit, che ora passa dal provider vero
   // (`getProvider("claude-code")`) invece che da un gateway HTTP a parte —
@@ -1212,15 +1223,22 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
     if (method === "POST" && pathname === "/api/files/reveal") {
       const parsed = await readPathBody(req);
       if (parsed instanceof Response) return parsed;
-      const { body, resolved: resolvedFile } = parsed;
-      if (!existsSync(resolvedFile)) return json({ error: "Path not found" }, 404);
-      // `open` is for folders only: on a file it would run whatever app owns it.
-      const action = body.action === "open" ? "open" : "reveal";
-      if (action === "open" && !statSync(resolvedFile).isDirectory()) return json({ error: "Not a folder" }, 400);
+      const { body, resolved } = parsed;
+      const action = body.action ?? "reveal";
+      if (action !== "open" && action !== "reveal") return json({ error: "Unknown action" }, 400);
+      if (!existsSync(resolved)) return json({ error: "Path not found" }, 404);
+      // From here on only the real path: judging the written one let a link to
+      // an application through, and `open` launched it (`lib/file-manager.ts`).
+      const real = realTarget(resolved, resolveProjectPath);
+      if (real === null) return errorResponse(400, "Invalid path");
       try {
-        const proc = spawnBounded(fileManagerCommand(action, resolvedFile, process.platform), { stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        // `open` is for folders only: on a file it would run whatever app owns it.
+        if (action === "open" && !statSync(real).isDirectory()) return json({ error: "Not a folder" }, 400);
+        const command = fileManagerCommand(action, real, fileManager.platform, isPlainFolder(real));
+        if (command === null) return json({ error: "This name cannot be shown in the file manager" }, 400);
+        const proc = fileManager.run(command);
         await proc.exited;
-        if (fileManagerFailed(proc.exitCode, process.platform)) {
+        if (fileManagerFailed(proc.exitCode, fileManager.platform)) {
           const stderr = await new Response(proc.stderr).text();
           return json({ error: "Failed to reveal: " + stderr }, 500);
         }
