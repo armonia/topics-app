@@ -438,3 +438,37 @@ describe("a turn with no idle baseline (MACHINE-36)", () => {
     expect(m.measuredGB(B)).toBe(MEASURED_WEIGHT_FLOOR_GB);
   });
 });
+
+describe("which saved vote a turn may replace (MACHINE-36)", () => {
+  const saved = (gbs: number[]) => {
+    const at = Date.now();
+    const text = JSON.stringify({ [B]: gbs.map((gb, i) => ({ taskId: "abc"[i], gb, at })) });
+    return { load: () => text, save: () => {} };
+  };
+
+  it("with a baseline the new reading replaces it, lower included", () => {
+    const m = createCardWeightMeter({ store: saved([6, 6, 6]) });
+    m.sample(0.8, []);
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.8, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeCloseTo(1, 6);
+  });
+
+  it("without a baseline the card keeps its own vote, not another card's", () => {
+    const m = createCardWeightMeter({ store: saved([2, 3, 6]), livePeakGB: () => 0.5 });
+    m.sample(1.5, [{ taskId: "c", projectId: B }]);
+    m.finish("c");
+    expect(m.measuredGB(B)).toBe(3);
+  });
+
+  it("a session peak of zero is not a reading", () => {
+    const m = createCardWeightMeter({ livePeakGB: () => 0 });
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeNull();
+  });
+});
