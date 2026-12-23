@@ -1102,6 +1102,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
         {turnFold ? (
           <>
             {turnFold.head.map(renderGroup)}
+            {turnFold.lead.map(renderGroup)}
             <TurnWorkRow tools={turnFold.tools} work={turnFold.work} messageId={messageId}>
               {turnFold.work.map(renderGroup)}
             </TurnWorkRow>
