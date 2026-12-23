@@ -2641,8 +2641,8 @@ impl TurnQueue {
         let settles = indicators && r.meta.owner && !r.meta.walled && self.cfg.cmd.is_empty();
         let watch = !own && settles;
         // il testo in volo si mostra solo dove il testo finale partirà comunque: nei gruppi a invio esplicito resta privato.
-        // Nel canale principale di un server niente avanzamento: il messaggio che cresce resterebbe nel canale, mentre la
-        // risposta passa dalla coda e apre il suo thread (04/12, #zeno-growth: la risposta di Visione era cresciuta lì)
+        // No growing message in the main channel of a server: where the answer lands (the channel, or a thread for long
+        // work) is decided by the queue when the final text is queued (04/12, #zeno-growth: it had grown in the channel)
         let in_channel = crate::threads::opens_thread(&self.db, &r.channel, &r.chat, thread.as_deref());
         let stream = watch && !r.meta.explicit_send_only && !in_channel;
         if watch {
