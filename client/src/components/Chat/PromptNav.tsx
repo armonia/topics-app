@@ -10,7 +10,7 @@ import { Spinner } from '../Shared/Spinner';
 import { promptText, type PromptEntry } from '../../../../shared/prompt-index';
 import type { ChatMessage } from '../../types';
 import { PromptList } from './PromptList';
-import { promptEdge, promptLineHeight, promptLineTop } from './promptLanding';
+import { promptEdge, promptLineHeight, promptLineRise, promptLineTop } from './promptLanding';
 import { usePromptIndex } from './usePromptIndex';
 import { useReadingPrompt } from './useReadingPrompt';
 
@@ -93,6 +93,7 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
     if (!list || !nav) return;
     const place = () => {
       nav.style.top = `${promptLineTop(list)}px`;
+      nav.style.setProperty('--prompt-line-rise', `${promptLineRise(list)}px`);
       nav.style.left = `${list.offsetLeft}px`;
       nav.style.width = `${list.offsetWidth}px`;
     };
@@ -112,7 +113,9 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
   // wheel on the transcript, gesture included.
   const onWheel = (e: React.WheelEvent) => {
     if (!scrollerEl || (e.target as Element).closest('[data-testid="my-prompt-text"], [data-popover]')) return;
-    scrollerEl.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey }));
+    // Only its direction: WebKit scrolls for a synthetic wheel too, and the whole
+    // delta here moved the chat twice.
+    scrollerEl.dispatchEvent(new WheelEvent('wheel', { deltaY: Math.sign(e.deltaY) * 0.01, ctrlKey: e.ctrlKey }));
     if (!e.ctrlKey) scrollerEl.scrollBy(0, e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY);
   };
 
@@ -120,37 +123,42 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
     <nav ref={navRef} onWheel={onWheel} aria-label={tr('chat.prompts.nav')} className="absolute z-10 h-0">
       {/* Mounted only while it shows: hidden, it would say every message twice to whoever reads the page. */}
       {shown && (
-        <div
-          data-testid="my-prompt-line"
-          data-prompt-number={current.n}
-          className="chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden transition-opacity duration-instant starting:opacity-0 motion-reduce:transition-none"
-        >
-          <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
-            <Button
-              variant="ghost"
-              testId="my-prompt-go"
-              title={tr('chat.prompts.goTo', { n: current.n })}
-              className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal! focus-visible:ring-inset"
-              onClick={() => goTo(current)}
-            >
-              {/* New nodes for a new message: «#9» becoming «#10» would push the text beside it. */}
-              <span key={`n-${current.id}`} className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">#{current.n}</span>
-              <span key={current.id} className="truncate">{current.text}</span>
-              {at && partial && !rowOf.has(at.id) && <Spinner size={12} />}
-            </Button>
-            <LineButton icon={ArrowUp} label={tr('chat.prompts.prev')} testId="my-prompt-prev" onClick={before && (() => goTo(before))} />
-            <LineButton icon={ArrowDown} label={tr('chat.prompts.next')} testId="my-prompt-next" onClick={after && (() => goTo(after))} />
-            <span ref={listButtonRef} className="flex">
-              <LineButton icon={List} label={tr('chat.prompts.list')} testId="my-prompt-list-open" expanded={listOpen} onClick={() => setListOpen((v) => !v)} />
-            </span>
-            {/* On a phone the words need that width: the message itself is one tap away. */}
-            {!isMobile && (
-              <LineButton icon={expanded ? ChevronUp : ChevronDown} label={tr('chat.prompts.full')} testId="my-prompt-expand" expanded={expanded} onClick={() => setOpenText(expanded ? null : current.id)} />
+        <div className="transition-opacity duration-instant starting:opacity-0 motion-reduce:transition-none">
+          {/* The transcript goes on under the title bar: above the line it would show as a strip of cut text. The
+              chat's own ground covers it, short of the scroll bar. On the phone the fade at the top already does. */}
+          <div aria-hidden data-testid="my-prompt-ground" className="absolute left-0 right-1.5 bottom-full h-(--prompt-line-rise) bg-surface max-md:hidden" />
+          <div
+            data-testid="my-prompt-line"
+            data-prompt-number={current.n}
+            className="chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden"
+          >
+            <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
+              <Button
+                variant="ghost"
+                testId="my-prompt-go"
+                title={tr('chat.prompts.goTo', { n: current.n })}
+                className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal! focus-visible:ring-inset"
+                onClick={() => goTo(current)}
+              >
+                {/* New nodes for a new message: «#9» becoming «#10» would push the text beside it. */}
+                <span key={`n-${current.id}`} className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">#{current.n}</span>
+                <span key={current.id} className="truncate">{current.text}</span>
+                {at && partial && !rowOf.has(at.id) && <Spinner size={12} />}
+              </Button>
+              <LineButton icon={ArrowUp} label={tr('chat.prompts.prev')} testId="my-prompt-prev" onClick={before && (() => goTo(before))} />
+              <LineButton icon={ArrowDown} label={tr('chat.prompts.next')} testId="my-prompt-next" onClick={after && (() => goTo(after))} />
+              <span ref={listButtonRef} className="flex">
+                <LineButton icon={List} label={tr('chat.prompts.list')} testId="my-prompt-list-open" expanded={listOpen} onClick={() => setListOpen((v) => !v)} />
+              </span>
+              {/* On a phone the words need that width: the message itself is one tap away. */}
+              {!isMobile && (
+                <LineButton icon={expanded ? ChevronUp : ChevronDown} label={tr('chat.prompts.full')} testId="my-prompt-expand" expanded={expanded} onClick={() => setOpenText(expanded ? null : current.id)} />
+              )}
+            </div>
+            {expanded && (
+              <WholePrompt key={current.id} sessionKey={sessionKey} prompt={current} loaded={items[rowOf.get(current.id) ?? -1]?.content} maxHeight={(scrollerEl?.clientHeight ?? 0) * 0.4} />
             )}
           </div>
-          {expanded && (
-            <WholePrompt key={current.id} sessionKey={sessionKey} prompt={current} loaded={items[rowOf.get(current.id) ?? -1]?.content} maxHeight={(scrollerEl?.clientHeight ?? 0) * 0.4} />
-          )}
         </div>
       )}
       <PromptList open={listOpen} anchorRef={listButtonRef} prompts={prompts} current={n} onClose={() => setListOpen(false)} onPick={(p) => { setListOpen(false); goTo(p); }} />
