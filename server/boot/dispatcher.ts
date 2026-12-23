@@ -259,8 +259,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const w = cardLiveWeights.get(taskId);
       return w ? { nowGB: w.memMB / MB_PER_GB, peakGB: w.peakMB / MB_PER_GB, samples: w.samples } : null;
     },
-    cardLastPeakGB: (taskId) => {
-      const mb = cardLiveWeights.lastPeakMB(taskId);
+    cardLastPeakGB: (taskId, minReadings) => {
+      const mb = cardLiveWeights.lastPeakMB(taskId, minReadings);
       return mb === null ? null : mb / MB_PER_GB;
     },
     cardCheckBurstGB: cardMemPeakGB,
