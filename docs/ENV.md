@@ -100,11 +100,11 @@ the env still wins, so nothing changes until a user edits Settings in the UI.
 | `BROWSER_ALLOW_ALL_SCHEMES` | Relax browser URL-scheme allowlist | dev |
 | `TOPICS_SESSION_MCP_INHERIT_ALL` | Inherit all MCP servers into sessions | dev |
 
-## rollout — env only (temporary)
+## broker — env only
 
 | Var | Purpose | Set by |
 |-----|---------|--------|
-| `TOPICS_AI_BRIDGE` | Route the chat provider through the AI broker. **Temporary** — removed when the broker becomes default. Do **not** promote to Settings. | dev |
+| `TOPICS_AI_BRIDGE` | `0` turns the AI broker off: native turns then fail and say so (they run only under it), and chats on the Claude CLI run as children of the server. On by default; for the CLI on Windows only with `1`. For measuring copies and tests, never for an install. | dev |
 
 ## toggle — migrate to Settings (Phase B), env stays fallback
 

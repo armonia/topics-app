@@ -1065,6 +1065,46 @@ bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
 window. The 5-minute bar after the cure needs the cured release in service and
 is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
 
+## Turn host: Rust only (card 58db05d8): status 2026-12-22
+
+Every native turn runs in `native/turn-host`; the Bun host, its choice and its
+switch are gone. The sections below are the record of how it got there: where they
+name `hostChoice`, `TOPICS_NATIVE_HOST` or a turn that stays on Bun, that code no
+longer exists.
+
+**Where the binary comes from** (`server/providers/native/turn-host-binary.ts`):
+
+| server | who puts it there |
+|---|---|
+| installed app | shipped beside `topics-server` (`scripts/build-turn-host-sidecar.sh`, `externalBin`) |
+| release folder | built at `bun install`; a build that fails fails the release |
+| checkout, production | `start-prod.sh` before each launch, and the server again at boot |
+| checkout, development | the server at boot |
+| cloud node | as production; installs cargo when the image has none |
+
+The server builds it at boot too because a supervisor started from an older
+`start-prod.sh` keeps its old loop in memory. A turn that arrives meanwhile waits
+for that build. With no binary, or one that does not run, the server says so in its
+error log at boot and every turn fails in its chat with the path and the cure.
+
+**Cost.** One launch of the binary at boot, closed at once. A first build on this
+Mac under load (3 to 5 per core, `-j 4`, low priority): 322 s.
+
+**The calls that are no turn** (`hosted-calls.ts`: titles, judges, plans, digests,
+the keep-alive of the prompt cache) run in the host too. Hosts are shared, so a
+call rarely starts one: about 5 ms more than in the server, 30 to 65 ms when a
+host has to start, 6 to 8 MB per host. In the week to 23/12 there were 7 an hour
+on average, 23 in the busiest hour.
+
+**Windows** runs the same way since the broker listens on a named pipe there
+(`aiBridgeSocketPath`). Proven on Windows 11 with the compiled server: a server
+killed mid-answer finds the turn again, whole and asked once.
+
+**Nothing falls back to Bun.** With `TOPICS_AI_BRIDGE=0` there is no broker, and a
+native turn fails saying so. The server's own loop (`agent-loop.ts`) is reachable
+only from the test suite; what still asks the model from the server is the
+one-token probe of a new model (`probeModel`), which is no turn.
+
 ## Turn host to Rust (card 735db2e7): status 2026-12-21
 
 Decided. First real slice done: the Rust host runs **text-only turns** for real
@@ -1254,9 +1294,34 @@ redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
 MCP calls and hooks) is green on the Bun host and on the Rust binary through
 `TOPICS_TURN_HOST_CMD`.
 
-**Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
-or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
-repair, resuming a round cut by `max_tokens`, account switching on a spent plan.
+**Still on Bun, on 2026-12-21.** A turn carrying `grep`, `glob`, `web_fetch`, the
+Topics tools or a delegation counter; the next section closes that list.
+
+### Rust turn host, parity with Bun (PR #5065, card bd07b2bb): status 2026-12-22
+
+The Rust host now runs every turn a chat or an agent can carry: the tools above,
+the prompt-cache marks, the cut of a round by `max_tokens`, the switch of a spent
+account, images, MCP schemas behind `tool_search`, all under the same contract as
+Bun. Where each piece lives is the header of `native/turn-host/src/turn.rs`.
+
+What the last pass added, each with a contract case that failed before it:
+
+| behaviour | Rust host | how |
+|---|---|---|
+| `send_mail`, `google_call`, a delivery with `update_task`, server restarted meanwhile | the same call is made again, under the same `callId` | `mcp.rs` (`asked_again`); the mail register takes the id as its key |
+| heavy commands (suites, builds, type checks) | stand in the server's line, `GET /api/heavy-slot` shows them | `heavy.rs`, held for the command, fail-open |
+| a spent plan window, and its end | on the journal of every turn of the process, at once | `usage.rs` (`listen`) |
+| a broken entry of `hooks.json` | dropped with a line that names it, once | `hooks.rs` (`parse`) |
+
+Two places where the Rust host is right and Bun is not, kept by a contract case: a
+Stop in the middle of an answer hands over the prose of the finished rounds, and a
+spec that cannot be read closes its turn with an error.
+
+**Cost of the line of heavy commands.** A light command pays one regular
+expression set, compiled once per process, and no request. A heavy one pays one
+loopback request before it starts and one after it ends.
+
+Not measured again after this pass: the 200-agent footprint above.
 
 ### Renderer at rest (card feebaa55): status 2026-12-21
 

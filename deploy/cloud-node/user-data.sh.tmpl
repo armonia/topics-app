@@ -22,7 +22,7 @@ printf '[Unit]\nDescription=Restart logind when closed ssh sessions are never re
 printf '[Unit]\nDescription=Check for logind sessions stuck in closing\n[Timer]\nOnBootSec=10min\nOnUnitActiveSec=5min\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/logind-stale-sessions.timer
 systemctl daemon-reload && systemctl enable --now logind-stale-sessions.timer
 apt-get update -qq
-apt-get install -y -qq @APT@ lsof curl ca-certificates
+apt-get install -y -qq @APT@ lsof curl ca-certificates build-essential
 # node con la major del Mac, come offload-hetzner
 b=https://nodejs.org/dist/latest-v@NODE_MAJOR@.x
 f=$(curl -fsSL $b/SHASUMS256.txt | awk '/linux-x64.tar.xz/{print $2}')

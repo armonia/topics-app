@@ -121,6 +121,8 @@ fn durations_and_ages_use_the_service_words() {
     assert_eq!(dur_text(82.0 * 60_000.0), "1 h 22 min");
     assert_eq!(dur_text(600.0 * 60_000.0), "10 h");
     assert_eq!(idle_text(3.0 * 86_400_000.0), "3 g");
+    // the state column holds one unit, the page of the project the whole span
+    assert_eq!([20_000.0, 12.0 * 60_000.0, 82.0 * 60_000.0, 17.0 * 3_600_000.0, 23.0 * 86_400_000.0].map(idle_short), ["ora", "12 min", "1 h", "17 h", "23 g"]);
     assert_eq!(ago_text(100_000, 10_000), "1 min fa");
     assert_eq!(ago_text(10_000, 10_000), "ora");
 }

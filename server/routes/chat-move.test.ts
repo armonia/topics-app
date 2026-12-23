@@ -7,7 +7,7 @@
  * @covers CHAT-MOVE-01
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
@@ -15,7 +15,8 @@ import type { AppContext, StoredMessage, Topic } from "../types";
 import { createChatMoveRoutes } from "./chat-move";
 import { moveChat, type ChatMoveDeps } from "../lib/chat-move";
 import { getSubagentBySessionKey, insertSubagent, isAdoptedSubagent } from "../lib/subagent-store";
-import { configureNativeSubagents, _resetNativeSubagents } from "../lib/native-subagents";
+import { archiveEndedChildChats, configureNativeSubagents, _resetNativeSubagents } from "../lib/native-subagents";
+import { recordRetirement } from "../services/retirement";
 import { configureSubagentRuntime } from "../lib/subagent-runtime";
 import type { SubAgentExitInfo } from "./subagent-exit";
 import { recordTurnEnd, recordTurnStart, resetTurnEndRegistry } from "../providers/turn-end-registry";
@@ -45,6 +46,7 @@ function deps(): ChatMoveDeps {
     getTopicBySessionKey: byKey,
     saveTopic: (t) => { topics.set(t.id, t); saved.push(t); },
     announce: () => {},
+    reopen: (id) => { topics.set(id, { ...topics.get(id)!, archived: false }); },
     isGlobalCoordinator: (sk) => sk === "topic:coordinator",
     cwdOf: () => root,
   };
@@ -85,7 +87,7 @@ async function call(path: string, body: unknown, headers: Record<string, string>
 }
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "chat-move-"));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "chat-move-"))); // the route answers canonical paths
   home = join(root, "home");
   mkdirSync(home);
   writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: AGENT_TOKEN, startedAt: "x" }));
@@ -226,6 +228,52 @@ describe("an adopted chat", () => {
     // Another parent is fine: its results follow it.
     expect(moveChat(deps(), { kind: "person", label: "human" }, "kid", { parent: "other" }).ok).toBe(true);
     expect(getSubagentBySessionKey(db, "topic:kid")?.parentSessionKey).toBe("topic:other");
+  });
+
+  test("a sub-agent archived at the end of its turn, moved into a project, is open and listed there", async () => {
+    configureSubagentRuntime({
+      liveChildren: () => [], adoptTranscriptId: () => {}, readLines: async () => null, branchOf: () => null,
+      park: () => false, broadcast: () => {}, handler: () => () => {},
+    });
+    configureNativeSubagents({
+      route: async () => new Response(null, { status: 200 }),
+      isBusy: () => false,
+      getTopicBySessionKey: byKey,
+      saveTopic: (t) => { topics.set(t.id, t); saved.push(t); },
+      loadMessages: (sk) => messages.get(sk) ?? [],
+      engineReady: () => true,
+      archive: (t) => { topics.set(t.id, { ...t, archived: true }); recordRetirement(getDatabase(), "topic", t.id, new Date().toISOString(), "subagent-end"); },
+    });
+    const db = getDatabase();
+    const project = join(root, "followed");
+    mkdirSync(project, { recursive: true });
+    insertSubagent(db, { id: "kid", parentSessionKey: "topic:coord", name: "kid", model: null, agentType: null, effort: null, promptSnippet: null, cwd: root, branch: null, claudeSessionId: null, createdAt: new Date().toISOString(), runtime: "topics", sessionKey: "topic:kid" });
+    topic("kid");
+    messages.set("topic:kid", [
+      { id: "k1", role: "user", content: "study it", timestamp: "2026-12-22T18:39:02.000Z" },
+      { id: "k2", role: "assistant", content: "studied", timestamp: "2026-12-22T18:39:11.000Z" },
+    ]);
+    recordTurnStart("topic:kid", "k1", { byPerson: false, key: null });
+    recordTurnEnd("topic:kid", { end: "end_turn", turnId: "k1" });
+    for (let i = 0; i < 100 && !topics.get("kid")?.archived; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(topics.get("kid")?.archived).toBe(true);
+    db.run("UPDATE subagents SET pending_results = NULL WHERE id = 'kid'"); // the parent read the result
+
+    const res = await call("/api/sessions/topic%3Acoord/move-chat", { topicId: "kid", projectPath: project }, { "x-daemon-token": AGENT_TOKEN });
+    expect(res.status).toBe(200);
+    expect(topics.get("kid")).toMatchObject({ archived: false, listed: true, projectPath: project });
+    // Without this the boot's reconcile would close it again.
+    expect(db.query("SELECT 1 FROM retirements WHERE kind = 'topic' AND ref_id = 'kid'").get()).toBeNull();
+    // Nobody's child any more: the hourly sweep of ended children leaves it alone.
+    expect(archiveEndedChildChats(Date.now() + 48 * 3_600_000)).toBe(0);
+    expect(topics.get("kid")?.archived).toBe(false);
+  });
+
+  test("a chat that was nobody's child and its person archived stays archived when moved", () => {
+    topic("shelved", { archived: true });
+    mkdirSync(join(root, "p3"), { recursive: true });
+    expect(moveChat(deps(), { kind: "person", label: "human" }, "shelved", { projectPath: join(root, "p3") }).ok).toBe(true);
+    expect(topics.get("shelved")?.archived).toBe(true);
   });
 
   test("into another project: it leaves its parent and shows there; the undo restores both", async () => {

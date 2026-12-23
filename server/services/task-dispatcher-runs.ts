@@ -23,6 +23,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
     client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, proveDelivery: deps.proveDelivery, workRefBeforeReview: deps.workRefBeforeReview, measureDeliveryRed: deps.measureBeforeReview, publishDelivery: deps.publishBeforeReview, measureCeilingMs: deps.measureBeforeReviewCeilingMs, saveNodeMedia: deps.saveNodeMedia,
     log, emit: (...args) => ctx.queue.emit(...args), inFlight, beginRun, endRun, ownsRun, bindRunSession, releaseAndEmit: (...args) => ctx.queue.releaseAndEmit(...args), deferWait: (...args) => ctx.events.deferWait(...args),
     delegatedPolicyForTask: deps.delegatedPolicyForTask,
+    capabilitiesOf: (machineId) => deps.overflowMachines?.().find((m) => m.id === machineId)?.capabilities ?? null,
     seatElsewhere: (task, skip) => {
       let settings: { dispatchModel?: string | null } = {};
       try { settings = deps.svc.getBoardSettings(task.projectId); } catch { /* no board row: the card's own model */ }

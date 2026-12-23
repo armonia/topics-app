@@ -17,6 +17,7 @@
  */
 
 import * as fs from "node:fs";
+import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { closeDatabase, getDatabase } from "../../../server/db";
@@ -290,9 +291,16 @@ export interface RealServer {
  * (dual stack, every interface): a test child left on the default is
  * reachable from the LAN for as long as it runs, and these tests only ever
  * probe 127.0.0.1 anyway, so the child is always told to bind loopback only.
+ *
+ * And the temp folder of this test: the children's env is built from scratch,
+ * so without it their `os.tmpdir()` is the real `/tmp`. A server alive for over
+ * a minute after 07:00 runs its daily self-check, whose model call writes
+ * `topics-mcp` there: the leak check of the unit runner then failed whole merge
+ * groups with no red test, and only from 07:00 on (23/12).
  */
 export function spawnedServerHostEnv(): Record<string, string> {
-  return { SERVER_HOST: "127.0.0.1" };
+  const tmp = tmpdir();
+  return { SERVER_HOST: "127.0.0.1", TMPDIR: tmp, TMP: tmp, TEMP: tmp };
 }
 
 /**
