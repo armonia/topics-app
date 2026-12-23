@@ -2226,6 +2226,8 @@ const EN = {
   'board.group.expand': 'Expand {name}',
   'board.group.total': '{n} cards in this group',
   'board.scheduled.title': 'Scheduled cards',
+  'board.scheduled.titleWaiting': 'Scheduled cards, waiting for your signature: {n}',
+  'board.scheduled.waiting': 'Waiting for your signature: it will not run until you switch it on.',
   'board.scheduled.add': 'Add',
   'board.scheduled.empty': 'No recurring cards on this board.',
   'board.scheduled.enabled': 'Enable recurrence: {text}',
