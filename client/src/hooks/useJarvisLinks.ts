@@ -4,13 +4,13 @@
  * change while Topics runs. Null while unread or when the hub has none.
  */
 import { useEffect, useState } from 'react';
-import { apiFetch } from '../lib/shell/net';
+import { hubFetch } from '../state/hubLive';
 import { jarvisLinks, type JarvisLinks } from '../lib/hubSystem';
 
 let pending: Promise<JarvisLinks | null> | null = null;
 
 function readLinks(): Promise<JarvisLinks | null> {
-  pending ??= apiFetch('/api/hub/hub-config')
+  pending ??= hubFetch('/api/hub/hub-config')
     .then(async (resp) => (resp.ok ? jarvisLinks(await resp.json()) : null))
     .catch(() => null)
     .then((links) => {

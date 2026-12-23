@@ -74,6 +74,7 @@ import { decodeCol } from "../../shared/message-blob";
 
 /** Project id -> GitHub owner/repo, filled by the overflow's origin lookup: the cloud's per-repository refusals are read through it. */
 const projectSlugs = new Map<string, string>();
+const projectSlugsAsked = new Set<string>();
 
 export function bootDispatcher(scope: AfterHeadlessTurns) {
   // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
@@ -122,6 +123,22 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       return null;
     }
   };
+  // The cloud brake reads repository refusals: a card pinned by hand never went through the overflow's
+  // lookup, so its project's repository is learnt here, once.
+  const slugOfProject = (projectId: string): string | null => {
+    const known = projectSlugs.get(projectId);
+    if (!known && !projectSlugsAsked.has(projectId)) {
+      projectSlugsAsked.add(projectId);
+      void Promise.resolve(nodeBranchPlanter.originUrlOf(projectId))
+        .then((origin) => (origin ? resolveGithubSlug(origin) : null))
+        .then((slug) => { if (slug) projectSlugs.set(projectId, slug); })
+        .catch(() => {});
+    }
+    return known ?? null;
+  };
+  const cloudHold = (task: { priority?: number | null; projectId: string }): string | null =>
+    cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId)), slugOfProject(task.projectId));
+
   const taskDispatcher = createTaskDispatcher({
     ...fallbackHooks(ctx.db, dispatcherSvc),
     // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
@@ -532,7 +549,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       },
       // The Claude cloud signs its own branch: no checkout identity to pass or to require.
       skipsGitIdentity: (baseUrl) => isCloudBaseUrl(baseUrl),
-      cloudPaceHold: (task, baseUrl) => (isCloudBaseUrl(baseUrl) ? cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) : null),
+      cloudPaceHold: (task, baseUrl) => (isCloudBaseUrl(baseUrl) ? cloudHold(task) : null),
       plantBranch: (input) => nodeBranchPlanter.plantBranch(input),
       // A card that already has a branch carries it to the node: pushed first,
       // from this machine's checkout (`branch-on-origin.ts`).
@@ -547,8 +564,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // memory floor can go. The cloud has no heartbeat: it is there while its
     // login is; a paired node only while its heartbeat says online.
     // Cloud Claude clones only from GitHub: the overflow asks before choosing it.
-    cloudPaceReason: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))),
-    cloudPaced: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) !== null,
+    cloudPaceReason: (task) => cloudHold(task),
+    cloudPaced: (task) => cloudHold(task) !== null,
     githubOriginOf: async (projectId) => {
       const origin = await nodeBranchPlanter.originUrlOf(projectId);
       const slug = origin ? await Promise.resolve(resolveGithubSlug(origin)).catch(() => null) : null;
