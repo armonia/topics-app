@@ -14,13 +14,13 @@ Common preconditions shared across scenarios:
 
 ### Requirement: CTX-01 — Inspector, Budget Bar, Source Toggle & Memory CRUD
 
-The system SHALL provide a context inspector that displays context sources with token counts, a budget bar showing total usage, the ability to toggle sources on and off, context pills in chat input, and inline CRUD operations for topic memory entries. Global rules are shown read-only from the hub (see CTX-HUB-01); there is no editable global memory (CTX-HUB-02).
+The system SHALL provide a context inspector that displays context sources with token counts, a budget bar showing total usage, the ability to toggle sources on and off, context pills in chat input, and inline editing of the topic memory and of the chat's system prompt (see CTX-LAYERS-02). Sources are grouped in the six layers of CTX-LAYERS-01. Global rules are shown read-only from the hub (see CTX-HUB-01); there is no editable global memory (CTX-HUB-02).
 
 #### Scenario: Context inspector displays list of context sources
 - **GIVEN** a topic is selected with an active chat session
 - **WHEN** the user opens the context inspector
 - **THEN** a list of context sources is displayed
-- **AND** each source shows its name and category
+- **AND** each source shows its name inside its layer
 
 #### Scenario: Each context source displays token count
 - **GIVEN** the context inspector is open
@@ -32,7 +32,7 @@ The system SHALL provide a context inspector that displays context sources with 
 - **GIVEN** a topic exists with default configuration
 - **WHEN** the user opens the context inspector
 - **THEN** at least four source rows are visible
-- **AND** sources include SOUL.md, Topic Memory, `~/.agents/AGENTS.md`, and System Prompt
+- **AND** sources include the topic memory, `~/.agents/AGENTS.md` and the system prompt, named in the reader's language
 
 #### Scenario: Budget bar shows total token usage as a percentage
 - **GIVEN** the context inspector is open

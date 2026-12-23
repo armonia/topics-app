@@ -27,7 +27,8 @@ import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isPersonSpeech, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
-import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
+import type { MachineCapabilities } from "./machine-capabilities";
+import { emptyRunBlocks, leaveUnfitNode, mergeRequires, returnEmptyNodeRunToTodo, type NodeNeeds } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
@@ -360,6 +361,8 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
+  /** A machine's last reported capabilities. Absent or null = unknown. */
+  capabilitiesOf?: (machineId: string) => MachineCapabilities | null;
   /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** Whether an online machine outside `skip` satisfies the card's `requires` (load ignored). Absent = always skip. */
@@ -1337,9 +1340,24 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return { media: landed.length ? landed : undefined, missingPaths, retryPaths };
   }
 
+  /** A delegated run has none: its machine is fixed by the capability, the node cannot move the card. */
+  function nodeNeeds(node: NodeSlot, report: NodeRunReport): NodeNeeds | undefined {
+    if (node.delegation) return undefined;
+    return { reported: report.requires, capabilities: host.capabilitiesOf?.(node.machineId) ?? null };
+  }
+
   async function mirrorNodeReport(taskId: string, node: NodeSlot, report: NodeRunReport): Promise<void> {
     const got = svc.get(taskId);
     if (!got) return;
+    // What the node's agent declared the card needs is true of the card, not of that node's copy.
+    const reported = nodeNeeds(node, report)?.reported;
+    if (reported?.length) {
+      const requires = mergeRequires(got.task.requires, reported);
+      if (requires.join() !== (got.task.requires ?? []).join()) {
+        try { emit(svc.update({ taskId, actor: "agent", by: "dispatcher", patch: { requires } })); }
+        catch (err) { log(`node: requires not mirrored on ${taskId}`, err); }
+      }
+    }
     if (report.dispatchState && report.dispatchState !== got.task.dispatchState) {
       try { emit(svc.setDispatchState({ taskId, state: report.dispatchState })); }
       catch (err) { log(`nodo: chip non specchiato su ${taskId}`, err); }
@@ -1549,7 +1567,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // A run that produced commits ends the streak: the next empty one is a first, not a repeat.
     if (!producedNothing) emptyRunBlocks.delete(taskId);
     if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
-      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
+      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed, node: nodeNeeds(node, report) },
       fresh, name,
     )) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
@@ -1963,6 +1981,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         inFlight.delete(taskId);
         lastNodeRun.delete(taskId);
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
+        // A wait for another machine is not a wait: deferred with its pin, the card went back to this same node.
+        const fresh = svc.get(taskId)?.task ?? task;
+        if (leaveUnfitNode({ svc, releaseAndEmit, emit, log }, fresh, nodeName(node.machineId), nodeNeeds(node, report))) continue;
         try { host.deferWait(taskId, why, undefined, "agent"); }
         catch (err) { log(`nodo: attesa dichiarata di ${taskId} non applicata`, err); }
         continue;
