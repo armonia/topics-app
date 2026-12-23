@@ -77,8 +77,10 @@ jobs:
   # The wall (sandbox-exec) exists only on macOS: the Linux green says nothing
   # about it. These test files carry `#![cfg(target_os = "macos")]`, so on
   # Linux they compile to nothing.
+  # Intel: sandbox-exec and these tests are the same on both architectures, and hosted arm64
+  # Macs often never take the job.
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -93,8 +95,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             services/channels/target
-          key: channels-${{ runner.os }}-${{ hashFiles('services/channels/Cargo.lock') }}
-          restore-keys: channels-${{ runner.os }}-
+          key: channels-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('services/channels/Cargo.lock') }}
+          restore-keys: channels-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cargo test, the wall tests that run only on macOS
         run: >
