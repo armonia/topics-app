@@ -20,6 +20,7 @@ export interface ChatMoveAnswer {
 export function moveChatRequest(topicId: string, to: ChatDestination): Promise<ChatMoveAnswer> {
   return request<ChatMoveAnswer>(`/topics/${encodeURIComponent(topicId)}/move`, {
     method: 'POST',
+    personGesture: true,
     // A person's gesture: the server refuses an agent credential the same move.
     headers: { 'X-Topics-Action-Origin': 'interface' },
     body: JSON.stringify(to),
@@ -67,6 +68,7 @@ export async function getMoveGrant(sessionKey: string): Promise<boolean> {
 export async function setMoveGrant(sessionKey: string, granted: boolean): Promise<void> {
   await request(grantPath(sessionKey), {
     method: 'PUT',
+    personGesture: true,
     // A person's gesture: the server refuses an agent credential this grant.
     headers: { 'X-Topics-Action-Origin': 'interface' },
     body: JSON.stringify({ granted }),
