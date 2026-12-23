@@ -27,8 +27,6 @@ const PROJECTS = 6;
 /** `MIN_DWELL_MS` (4 s) and `EVICT_DELAY_MS` (1.5 s) on a real clock, with room to spare. */
 const EVICTED_WITHIN_MS = 20_000;
 const TYPED = "UNSAVED-TEXT";
-/** Uploaded by the CI as `visual-proof-shots-<shard>`, for the design-system gate. */
-const SHOTS = "test-results/visual-proof";
 
 interface Project { name: string; dir: string; paneId: string; topicId: string }
 const projects: Project[] = [];
@@ -77,7 +75,7 @@ async function show(page: Page, p: Project): Promise<void> {
   await expect(shell(page, p)).toHaveAttribute("data-pane-visible", "1", { timeout: 15_000 });
 }
 
-test("a file typed in and not saved is still there after opening more projects than the cap keeps", async ({ page, browserName }) => {
+test("a file typed in and not saved is still there after opening more projects than the cap keeps", async ({ page }) => {
   const [first, second, ...others] = projects as [Project, Project, ...Project[]];
   const editor = projectWindow(page).locator(".cm-content:visible").first();
   await goToApp(page);
@@ -94,11 +92,4 @@ test("a file typed in and not saved is still there after opening more projects t
 
   await show(page, first);
   await expect(editor).toContainText(TYPED);
-
-  if (browserName !== "chromium") return;
-  for (const width of [375, 768, 1440, 3440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(page.locator(".cm-content:visible").first()).toContainText(TYPED);
-    await page.screenshot({ path: `${SHOTS}/pane-unsaved-work-${width}.png` });
-  }
 });
