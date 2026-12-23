@@ -193,13 +193,16 @@ impl Snapshot {
         }
         let backup = live_backup.or_else(|| backup_cache.and_then(|p| std::fs::read_to_string(p).ok()));
         let live = http_get(base, "/api/live");
+        let procs = http_get(base, "/api/mac/procs");
+        // The CPU only fills the rows of the census: without one, nothing is asked.
+        let cpu = procs.as_ref().map(|_| cpu::cpu_by_pid(base)).unwrap_or_default();
         // The icons are read here, on the poller's thread: never when the menu opens.
         fetch_project_icons(base, &live);
         Snapshot {
             board: http_get(base, "/api/board"),
             overview: http_get(base, "/api/overview"),
             heavy: http_get(base, "/api/heavy"),
-            procs: http_get(base, "/api/mac/procs"),
+            procs,
             automations: http_get(base, "/api/automations/summary"),
             live,
             gates: http_get(base, "/api/gates"),
@@ -207,7 +210,7 @@ impl Snapshot {
             primary_machines: crate::tray_menu_actions::daemon_get("/api/machines"),
             trust: http_get(base, "/api/mac/trust"),
             profiles: http_get(&crate::tray_menu_actions::switchboard_base(), "/api/profiles"),
-            cpu: cpu_by_pid(),
+            cpu,
             backup_set: backup.is_some(),
             backup,
             memory_sync_set: memory_sync.is_some(),
@@ -255,18 +258,10 @@ fn fetch_project_icons(base: &str, live: &Option<String>) {
     }
 }
 
-/// CPU of every process on this computer, as the system's `ps` reports it.
-fn cpu_by_pid() -> std::collections::HashMap<u32, f64> {
-    let Ok(out) = std::process::Command::new("ps").args(["-A", "-o", "pid=,pcpu="]).output() else { return Default::default() };
-    parse_ps(&String::from_utf8_lossy(&out.stdout))
-}
-
-pub(crate) fn parse_ps(text: &str) -> std::collections::HashMap<u32, f64> {
-    text.lines().filter_map(|l| {
-        let mut f = l.split_whitespace();
-        Some((f.next()?.parse().ok()?, f.next()?.replace(',', ".").parse().ok()?))
-    }).collect()
-}
+#[path = "tray_menu_cpu.rs"]
+mod cpu;
+#[cfg(test)]
+pub(crate) use cpu::parse_ps;
 
 pub(crate) fn parse(body: &Option<String>) -> Value {
     body.as_deref().and_then(|b| serde_json::from_str(b).ok()).unwrap_or(Value::Null)

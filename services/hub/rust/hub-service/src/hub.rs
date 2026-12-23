@@ -173,6 +173,12 @@ impl Hub {
             }
             return Some(self.close_proc(body).await);
         }
+        if !write && !self.has_upstream() && path == "/api/mac/cpu" {
+            return Some(match crate::reads::census_read::cpu_by_pid().await {
+                Ok(v) => json_reply(StatusCode::OK, &v),
+                Err(e) => json_reply(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": e })),
+            });
+        }
         if !write && !self.has_upstream() && path == "/api/mac/procs" {
             let fresh = uri.query().is_some_and(|q| q.split('&').any(|kv| kv == "fresh=1"));
             return Some(match self.sys.procs.get(fresh).await {
@@ -360,6 +366,18 @@ mod tests {
         assert_eq!(r.status(), StatusCode::FOUND);
         assert_eq!(r.headers()[header::LOCATION], TOPICS_URL);
         assert_eq!(page_redirect(true).headers()[header::LOCATION], "https://127.0.0.1:3333/#accounts");
+    }
+
+    /// The tray sums these over the pids of a unit: without the route the app starts `ps` itself.
+    #[tokio::test]
+    async fn the_cpu_of_every_process_is_served() {
+        let h = Hub::at(None, vec![41360], reqwest::Client::new(), Some(std::env::temp_dir()));
+        let r = h.native(&Method::GET, &"/api/mac/cpu".parse().unwrap(), &HeaderMap::new(), &Bytes::new()).await.expect("native");
+        assert_eq!(r.status(), StatusCode::OK);
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap()).unwrap();
+        assert!(v["cpu"][std::process::id().to_string()].is_number(), "{v}");
+        let parsed = crate::reads::census_read::parse_cpu("    1   0.0\n  345  12,5\nbad line\n");
+        assert_eq!(Value::Object(parsed), json!({"1": 0.0, "345": 12.5}));
     }
 
     #[tokio::test]

@@ -10,11 +10,12 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..", "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
-describe("TRAY-MENU-02: the tray reads system settings without starting programs", () => {
+describe("TRAY-MENU-02: the tray reads the Mac without starting programs", () => {
   test("the macOS job runs the tests that prove the reads", () => {
     const workflow = read(".github/workflows/tauri-macos-check.yml");
     expect(workflow).toContain("runs-on: macos-");
     expect(workflow).toContain("cargo test --lib mac_settings");
+    expect(workflow).toContain("cargo test --lib tray_menu ");
   });
 
   test("the appearance and the zone of the tray come from the in-process reads", () => {
