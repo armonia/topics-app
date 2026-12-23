@@ -1,4 +1,4 @@
-// @covers OSLINK-02
+// @covers OSLINK-02 SWCACHE-01
 /**
  * One navigation, one request on the server, with the shipped service worker in
  * control. The worker turns navigation preload on: a navigation it does not answer
@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { hermetic } from './fixtures/hermetic';
+import { serviceWorkerActivated } from './helpers/service-worker';
 
 hermetic(test);
 
@@ -50,7 +51,8 @@ async function startServer(): Promise<CountingServer> {
       return;
     }
     if (/^\/(api|chat|ws)/.test(path)) return send('text/html', '<p>document</p>', { 'X-Kept': 'yes', 'Content-Security-Policy': 'sandbox allow-same-origin' });
-    send('text/html', `<div id="root">${state.build}</div>`);
+    // The real server names the bundle of the page in this header (`appShellResponse`).
+    send('text/html', `<div id="root">${state.build}</div>`, { 'X-Bundle-Rev': state.build });
   };
   const server = createServer(answer);
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
@@ -64,9 +66,15 @@ let server: CountingServer;
 test.beforeEach(async () => { server = await startServer(); });
 test.afterEach(async () => { await server.stop(); });
 
-async function openWithWorker(page: Page): Promise<void> {
+/** The first visit: the page that installs the worker is not served by it. */
+async function visitOnce(page: Page): Promise<void> {
   await page.goto(server.origin);
-  await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
+  await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); });
+  await serviceWorkerActivated(page);
+}
+
+async function openWithWorker(page: Page): Promise<void> {
+  await visitOnce(page);
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
   expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).navigationPreload.getState()).enabled)).toBe(true);
@@ -129,4 +137,25 @@ test('a server that restarts serves the new page, one that stays down the offlin
   server.down = true;
   await page.goto(`${server.origin}/task/any`);
   await expect(page.locator('#root')).toHaveText('second build');
+});
+
+test('after one visit only, the app opens with the server down', async ({ page }) => {
+  // The navigation waits out the worker's retries, about 7 s.
+  test.slow();
+  await visitOnce(page);
+  server.down = true;
+  await page.goto(`${server.origin}/task/any`);
+  await expect(page.locator('#root')).toHaveText('first build');
+});
+
+test('a new build renews the offline copy, with one request of its own', async ({ page }) => {
+  await openWithWorker(page);
+  server.build = 'second build';
+  server.seen.length = 0;
+  await page.goto(`${server.origin}/tab/panel/board`);
+  await expect(page.locator('#root')).toHaveText('second build');
+  await expect.poll(() => page.evaluate(async () => (await caches.match('/'))?.text())).toContain('second build');
+  await page.goto(`${server.origin}/task/any`);
+  // The copy is a request for `/`: each address opened still arrives once.
+  expect(server.seen).toEqual(['/tab/panel/board', '/', '/task/any']);
 });

@@ -781,12 +781,29 @@ cache: l'app installata regge.
 
 Un OFFLINE VERO — rete staccata — SHALL continuare a servire il guscio.
 
+Una pagina aperta SHALL arrivare al server UNA volta sola, anche in Safari: la
+risposta che il browser ha già ricevuto SHALL tornare alla pagina senza essere
+letta né copiata. Il guscio in cache SHALL essere chiesto a parte, senza far
+aspettare la pagina, e solo quando il bundle servito è cambiato o non è noto.
+La prima copia SHALL essere presa all'installazione, così l'app si apre a server
+giù dopo una sola visita.
+
 #### Scenario: mezzo secondo di server giù
 - **GIVEN** un riavvio breve
 - **THEN** SHALL essere servito il guscio nuovo
 
 #### Scenario: rete staccata
 - **GIVEN** nessuna connessione
+- **THEN** SHALL essere servito il guscio in cache
+
+#### Scenario: una pagina aperta con il service worker attivo
+- **GIVEN** il guscio in cache dello stesso bundle che il server serve
+- **WHEN** si apre un indirizzo di Topics
+- **THEN** il server SHALL ricevere quell'indirizzo una volta e nient'altro
+
+#### Scenario: server giù dopo la prima visita
+- **GIVEN** l'app aperta una volta sola
+- **WHEN** il server resta giù e si apre un indirizzo di Topics
 - **THEN** SHALL essere servito il guscio in cache
 
 ### Requirement: RUNTIME-17 — La build PUBBLICATA per Windows regge il suo contratto sulla macchina vera

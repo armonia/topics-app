@@ -63,10 +63,14 @@ function delay(ms) {
 // answer is authoritative, which is not the "server absent" case covered here.
 // `preload` is the browser's own request for a navigation (see `activate`): it
 // takes the place of the first attempt, so the waits and their number are the same.
+// Its answer goes back untouched: once a worker copies or reads it (clone, blob,
+// text), WebKit sometimes sends the navigation to the server a second time.
 async function fetchWithRetry(request, cacheKey, preload) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = (attempt === 0 && await preload) || await fetch(request);
+      const preloaded = attempt === 0 && await preload;
+      if (preloaded) return preloaded;
+      const response = await fetch(request);
       if (response.ok) {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, clone));
@@ -88,12 +92,28 @@ async function fetchWithRetry(request, cacheKey, preload) {
   }
 }
 
+// Every navigation is kept under this one key (see the `fetch` handler).
+const shellKey = () => new Request(new URL('/', self.location.origin).href);
+
+// The offline copy of a preloaded page, asked for on its own. `rev` is the bundle
+// of the page just opened: when the copy already holds that bundle there is nothing
+// to ask. Without a rev on either side nobody can tell, so the copy is renewed.
+async function refreshOfflineCopy(rev) {
+  const cache = await caches.open(CACHE_NAME);
+  const kept = rev && await cache.match(shellKey());
+  if (kept && kept.headers.get('X-Bundle-Rev') === rev) return;
+  const fresh = await fetch(shellKey());
+  if (fresh.ok) await cache.put(shellKey(), fresh);
+}
+
 // Install: register the SW. We DO NOT call self.skipWaiting() — the
 // browser keeps the OLD SW in control until either the user closes every
 // tab OR our app posts SKIP_WAITING via the sidebar Reload button. This
 // preserves the user's session across silent backend rebuilds.
-self.addEventListener('install', () => {
-  // intentionally empty
+// The first visit never goes through the worker: taking the shell here is what
+// makes the app open offline after that one visit. No network, no copy, still installed.
+self.addEventListener('install', (event) => {
+  event.waitUntil(refreshOfflineCopy().catch(() => {}));
 });
 
 // Activate: clean old caches. We DO NOT call self.clients.claim() — the
@@ -144,11 +164,14 @@ self.addEventListener('fetch', (event) => {
   // Cacharle per URL faceva crescere la cache di una copia intera della shell
   // per ogni deep-link aperto da una notifica, e nessuna di quelle chiavi
   // veniva mai invalidata (CACHE_NAME è costante). Una chiave canonica sola:
-  // si riscrive a ogni navigazione e vale da fallback offline per ogni rotta.
+  // si riscrive quando cambia il bundle e vale da fallback offline per ogni rotta.
   const isNavigation = event.request.mode === 'navigate';
-  const cacheKey = isNavigation
-    ? new Request(new URL('/', self.location.origin).href)
-    : event.request;
+  const cacheKey = isNavigation ? shellKey() : event.request;
+  if (isNavigation && event.preloadResponse) {
+    event.waitUntil(event.preloadResponse
+      .then((page) => (page && page.ok ? refreshOfflineCopy(page.headers.get('X-Bundle-Rev')) : undefined))
+      .catch(() => {}));
+  }
 
   // Navigations take the retrying path (tells a server restart from offline).
   // The hashed chunks under `/assets/` are immutable, so waiting for them is
