@@ -8,8 +8,8 @@
  * counts zero, never the last number it gave.
  */
 import { useSyncExternalStore } from 'react';
-import { apiFetch } from '../lib/shell/net';
 import { gateWaitsOf } from '../lib/hubGates';
+import { hubFetch } from './hubLive';
 
 let count = 0;
 let inFlight: Promise<void> | null = null;
@@ -23,7 +23,7 @@ export function setGateWaits(n: number): void {
 
 /** Read the hub's automations now and count the gates; one read at a time. */
 export function refreshGateWaits(): Promise<void> {
-  inFlight ??= apiFetch('/api/hub/automations', { cache: 'no-store' })
+  inFlight ??= hubFetch('/api/hub/automations', { cache: 'no-store' })
     .then(async (r) => { setGateWaits(r.ok ? gateWaitsOf(await r.json()).length : 0); })
     .catch(() => { setGateWaits(0); })
     .finally(() => { inFlight = null; });

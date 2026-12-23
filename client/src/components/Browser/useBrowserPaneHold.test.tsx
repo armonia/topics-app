@@ -12,12 +12,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { mount } from '../../test/reactHarness';
-import { PaneKeyContext } from '../../state/pane/residency/holds';
+import { PaneKeysContext } from '../../state/pane/residency/holds';
 import { __residencyDebug, __resetResidency } from '../../state/pane/residency/registry';
 import { PENDING_LOGIN_JS } from '../../lib/shell/pendingLogin';
 import { useBrowserPaneHold } from './useBrowserPaneHold';
 
 const KEY = 'browser:ctx-1';
+const KEYS = [KEY];
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 const heldCount = () => __residencyDebug().holds[KEY] ?? 0;
 
@@ -33,7 +34,7 @@ function setup(answer: string) {
     seen.push(useBrowserPaneHold('ctx-1', state, evaluate));
     return null;
   }
-  const h = mount(createElement(PaneKeyContext.Provider, { value: KEY }, createElement(Probe)));
+  const h = mount(createElement(PaneKeysContext.Provider, { value: KEYS }, createElement(Probe)));
   return { h, state, asked, held: () => seen[seen.length - 1] };
 }
 

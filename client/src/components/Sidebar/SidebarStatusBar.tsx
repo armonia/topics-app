@@ -196,8 +196,6 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
    *  here rather than hanging off a dropdown at the top. */
   commands: SidebarCommands;
 }) {
-  const tr = useT();
-  const offline = wsStatus !== undefined && wsStatus !== 'connected';
   return (
     <>
       {/* The very same rows that on the phone live in the bottom band
@@ -212,14 +210,8 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
           6px at the sides — measured 2026-08-31. */}
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
         {/* «Sistema» is not a row here any more (18/12): it is an entry of
-            the user menu, and its problem count rides on the card. */}
-        <IdentityBlock
-          commands={commands}
-          // The alarm the title dot used to carry. It rides on the card's Mac
-          // mark, and outranks the load tint on it; the words say which alarm.
-          alarm={offline || !!dataNotice}
-          alarmText={offline ? tr('userBar.alarm.offline') : dataNotice ? tr('userBar.alarm.data', { text: dataNotice }) : null}
-        />
+            the user menu; its problems are listed in the bell. */}
+        <IdentityBlock commands={commands} />
       </div>
     </>
   );

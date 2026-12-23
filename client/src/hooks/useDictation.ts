@@ -16,6 +16,7 @@ import {
 } from '../lib/stt';
 import { ascoltaLivello, messaggioTrascrittoVuoto, type SondaLivello } from '../lib/livello-audio';
 import { errMessage } from '../lib/errMessage';
+import { usePaneHold } from '../state/pane/residency/holds';
 import type { RealtimeSession } from '../lib/stt-realtime';
 import { useSpeechToText } from './useSpeech';
 import { useLocale, useT } from './useT';
@@ -74,6 +75,8 @@ export function useDictation(opts: {
   const [capabilities, setCapabilities] = useState<SttCapabilities | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  // Unmounting discards what is being said (see the cleanup below).
+  usePaneHold(isListening || isTranscribing);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
