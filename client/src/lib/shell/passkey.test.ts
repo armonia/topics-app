@@ -5,10 +5,11 @@
  * @covers PERSON-GESTURE-01
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { __resetPasskeyCacheForTests, fromBase64url, passkeyHeader, personCanAct, toBase64url, withPasskeyRetry } from './passkey';
+import { __resetPasskeyCacheForTests, fromBase64url, passkeyHeader, personCanAct, toBase64url } from './passkey';
+import { apiFetch } from './net';
 
 const g = globalThis as unknown as Record<string, unknown>;
-const saved = { navigator: g.navigator, location: g.location };
+const saved = { navigator: g.navigator, location: g.location, fetch: g.fetch };
 let getCalls: Array<{ publicKey: { challenge: ArrayBuffer } }> = [];
 
 beforeEach(() => {
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   g.navigator = saved.navigator;
   g.location = saved.location;
+  g.fetch = saved.fetch;
 });
 
 const refusal = () => new Response(JSON.stringify({ code: 'person_only' }), { status: 403 });
@@ -47,7 +49,8 @@ function fakeSend(personOnly: boolean, passkeys: number) {
     if (path === '/api/person-passkey') return list(passkeys);
     return personOnly ? refusal() : new Response('{}', { status: 200 });
   };
-  return { send, calls };
+  g.fetch = send;
+  return { calls };
 }
 
 describe('passkey header', () => {
@@ -64,10 +67,10 @@ describe('passkey header', () => {
   });
 });
 
-describe('withPasskeyRetry', () => {
+describe('apiFetch on the phone', () => {
   test('retries once on person_only with the header', async () => {
-    const { send, calls } = fakeSend(true, 1);
-    const res = await withPasskeyRetry('/api/x', { personGesture: true, method: 'POST', body: '{}' }, send);
+    const { calls } = fakeSend(true, 1);
+    const res = await apiFetch('/api/x', { personGesture: true, method: 'POST', body: '{}' });
     const writes = calls.filter((c) => c.path === '/api/x');
     expect(writes).toHaveLength(2);
     expect(new Headers(writes[1]!.init?.headers).get('X-Topics-Passkey')!.split('.')).toHaveLength(6);
@@ -75,26 +78,27 @@ describe('withPasskeyRetry', () => {
   });
 
   test('does not retry on other answers', async () => {
-    const { send, calls } = fakeSend(false, 1);
-    await withPasskeyRetry('/api/x', { personGesture: true, method: 'POST' }, send);
+    const { calls } = fakeSend(false, 1);
+    await apiFetch('/api/x', { personGesture: true, method: 'POST' });
     expect(calls).toHaveLength(1);
     const other = async () => new Response(JSON.stringify({ code: 'nope' }), { status: 403 });
     let n = 0;
-    await withPasskeyRetry('/api/x', { personGesture: true }, async (...a) => { n++; return other(); void a; });
+    g.fetch = async () => { n++; return other(); };
+    await apiFetch('/api/x', { personGesture: true });
     expect(n).toBe(1);
   });
 
   test('a write the person did not ask for is refused in silence', async () => {
-    const { send, calls } = fakeSend(true, 1);
-    const res = await withPasskeyRetry('/api/x', { method: 'POST', body: '{}' }, send);
+    const { calls } = fakeSend(true, 1);
+    const res = await apiFetch('/api/x', { method: 'POST', body: '{}' });
     expect(res.status).toBe(403);
     expect(calls.map((c) => c.path)).toEqual(['/api/x']);
     expect(getCalls).toHaveLength(0);
   });
 
   test('no retry without registered passkeys', async () => {
-    const { send, calls } = fakeSend(true, 0);
-    const res = await withPasskeyRetry('/api/x', { personGesture: true, method: 'POST' }, send);
+    const { calls } = fakeSend(true, 0);
+    const res = await apiFetch('/api/x', { personGesture: true, method: 'POST' });
     expect(calls.filter((c) => c.path === '/api/x')).toHaveLength(1);
     expect(res.status).toBe(403);
     expect(getCalls).toHaveLength(0);

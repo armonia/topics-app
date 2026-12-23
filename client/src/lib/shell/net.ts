@@ -8,7 +8,6 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
-import { withPasskeyRetry } from './passkey';
 import { mayAskThePerson, type GestureInit } from './personGesture';
 import { PERSON_SIGNATURE_HEADER, offerFirstKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
@@ -118,9 +117,19 @@ async function noticeIdentityRefusal(res: Response): Promise<Response> {
  */
 export function apiFetch(path: string, init?: GestureInit): Promise<Response> {
   const send = (p: string, i?: RequestInit) => globalThis.fetch(serverHttpBase() + p, i);
-  // Outside Tauri the phone signs with a passkey on a `person_only` refusal (inside, the shell signs).
-  const sent = isTauri ? send(path, init) : withPasskeyRetry(path, init, send);
-  return sent.then(noticeIdentityRefusal);
+  const sent = send(path, init);
+  return (isTauri ? sent : sent.then((first) => signOnPhone(first, path, init, send))).then(noticeIdentityRefusal);
+}
+
+/**
+ * Outside Tauri the phone signs with a passkey when something the person asked for is refused (inside, the
+ * shell signs). The signing code is loaded only then: no page needs it to start. If it does not load, the
+ * refusal goes back as it is.
+ */
+async function signOnPhone(first: Response, path: string, init: GestureInit | undefined, send: typeof apiFetch): Promise<Response> {
+  if (!(await mayAskThePerson(first, init))) return first;
+  const passkey = await import('./passkey').catch(() => null);
+  return passkey ? passkey.retryWithPasskey(first, path, init, send) : first;
 }
 
 let shimInstalled = false;
