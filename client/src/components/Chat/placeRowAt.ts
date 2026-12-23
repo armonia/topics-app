@@ -71,7 +71,7 @@ const settling = new WeakSet<HTMLElement>();
 
 /** Is a jump still settling in this list? Its rows move by themselves until then. */
 export function isJumpSettling(el: HTMLElement): boolean {
-  return placing.has(el);
+  return settling.has(el);
 }
 
 /**
@@ -95,7 +95,7 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
   const gestures = ['wheel', 'touchstart', 'pointerdown'] as const;
   const release = (): void => {
     cancelAnimationFrame(frameRequest);
-    placing.delete(el);
+    settling.delete(el);
     for (const g of gestures) el.removeEventListener(g, release);
   };
   const tick = (): void => {
@@ -121,7 +121,7 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     else release();
   };
   for (const g of gestures) el.addEventListener(g, release, { passive: true });
-  placing.add(el);
+  settling.add(el);
   tick();
   return release;
 }
