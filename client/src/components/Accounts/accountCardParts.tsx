@@ -66,7 +66,7 @@ export function CardShell({ current, testId, data, children }: { current: boolea
 export function CardHead({ name, plan, chip }: { name: string; plan: string | null; chip: ReactNode }) {
   return (
     <div className="mb-1.75 flex min-w-0 items-center gap-1.5">
-      <b className="min-w-0 truncate text-prose font-semibold text-app-text" title={name}>{name}</b>
+      <b className="min-w-0 truncate text-prose font-semibold text-app-text">{name}</b>
       {plan && <span className="flex-none whitespace-nowrap text-app-text-secondary">{plan}</span>}
       {chip}
     </div>

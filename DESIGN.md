@@ -328,3 +328,12 @@ barra dei menu.
 - 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
   rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
   cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
+- 23/12 «ci sono tooltip a volte invasivi inutili che si mettono davanti alle scatole. dall'altra parte a
+  volte se il testo è trimmato, passando il mouse su potrebbe scorrere tipo per leggerlo (vedi come farlo
+  al top)» → un suggerimento compare solo se dice qualcosa che non si legge già, dopo 600 ms (subito sul
+  vicino), largo al massimo 280 px, mai sopra il suo elemento e sul lato che copre meno; al primo gesto se
+  ne va e non torna finché il puntatore non esce. Un testo tagliato scorre da solo dopo mezzo secondo, a
+  40 px al secondo, col bordo sfumato, da qualunque punto della riga; con movimento ridotto o su più righe
+  c'è il suggerimento. Mai le due cose insieme. Un `title` che ripete il testo non si scrive. Da macOS: il
+  testo intero solo dove è tagliato, e il secondo suggerimento immediato. Da Apple Music e Spotify: lo
+  scorrimento lento col bordo sfumato, ma qui solo al passaggio e una volta sola, non a ciclo.

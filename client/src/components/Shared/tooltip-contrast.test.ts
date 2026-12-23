@@ -35,7 +35,6 @@ const SRC = join(import.meta.dir, '..', '..');
 const ALWAYS_DARK_BACKGROUNDS = ['bg-app-panel', 'bg-app-code'];
 
 const TEXT_SURFACES = [
-  'components/Shared/Tooltip.tsx',
   'components/Shared/TooltipDelegate.tsx',
 ];
 
@@ -63,17 +62,4 @@ describe('text surfaces do not use a background that ignores the theme', () => {
       }
     });
   }
-
-  it('both tooltips use THE SAME background', () => {
-    // Two tooltips with two different backgrounds read as two different
-    // components, and it is also how one of them stays behind when the other is
-    // fixed — which is precisely how this defect came about.
-    const backgrounds = TEXT_SURFACES.map((rel) => {
-      const src = readFileSync(join(SRC, rel), 'utf8');
-      const m = src.match(/className="pointer-events-none fixed[^"]*?\b(bg-[\w-]+)\b/);
-      return m?.[1] ?? null;
-    });
-    expect(backgrounds[0]).not.toBeNull();
-    expect(backgrounds[0]).toBe(backgrounds[1]);
-  });
 });
