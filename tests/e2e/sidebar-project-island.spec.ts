@@ -238,6 +238,14 @@ test.describe("sidebar: an open project is one card", () => {
       const closed = await readIsland(page, CLOSED);
       test.info().annotations.push({ type: "misure", description: JSON.stringify(m) });
       expect(m.island, "the open project is wrapped in its card").toBe(true);
+      // Card 61f9d054: the corner of a project is the same closed and open.
+      const cornerOf = (name: string) =>
+        projectRow(page, name).evaluate((el) => {
+          const surface = el.closest<HTMLElement>("[data-project-island]") ?? el.closest<HTMLElement>(".row-card")!;
+          return getComputedStyle(surface).borderTopLeftRadius;
+        });
+      expect(await cornerOf(OPEN), "opening a project does not change its corner").toBe(await cornerOf(CLOSED));
+      expect(await cornerOf(OPEN)).toBe("8px");
       expect(m.children, "the card holds the project's child rows").toBeGreaterThanOrEqual(OPEN_CHATS.length);
       expect(m.escaped, "no child row leaves the project's card").toEqual([]);
       expect(m.titleRight, "project title measured").not.toBeNull();

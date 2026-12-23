@@ -8,9 +8,10 @@ import { branchAheadOfMain } from "../services/own-branch";
 import { resolveStateDir } from "../lib/data-dir";
 import { cloudOffReason, setCloudCapacityReader } from "../providers/claude-cloud/capacity";
 import { claudeReadingOf } from "../usage/quota-readings";
+import { isClientFolder } from "../usage/hub-project-budget";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
-import { currentCloudPace, setCloudPaceAccountOrder } from "../usage/cloud-pace";
+import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
 import { runtimeStatePath } from "../lib/runtime-state";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
@@ -494,8 +495,9 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Every vdm account that can open cloud sessions, in priority order, each with its quota.
   // Dedicated login folders, or TOPICS_CLAUDE_CLOUD_ROTATION=0, keep the single-login path
   // (TOPICS_CLAUDE_CLOUD_ACCOUNT then still names it); with no vdm account the order is empty and that path runs too.
+  const cloudQuota = cachedQuotaReader(switcherAccountQuota);
   const cloudRotation = process.env.TOPICS_CLAUDE_CLOUD_ROTATION !== "0" && cloudConfigDirs().length === 0 && cloudApiIsReal() && !quietSkip("Claude cloud account rotation")
-    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cachedQuotaReader(switcherAccountQuota), readingOf: (a) => claudeReadingOf(a) })
+    ? createCloudAccountRotation({ accounts: () => listSwitcherCloudAccounts(), quotaOf: cloudQuota, refreshQuota: cloudQuota.refresh, readingOf: (a) => claudeReadingOf(a), onBlock: resetCloudPaceCache })
     : undefined;
   // The Mac bridge, OFF unless TOPICS_MAC_BRIDGE=1: what a cloud card may take from this Mac.
   const macBridge = createMacBridgeWiring({
@@ -512,6 +514,17 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const cloudNode = createCloudNodeClient({
     bridge: macBridge?.cloud,
     rotation: cloudRotation,
+    chooseAccounts: (taskId, accounts, loadOf) => {
+      resetCloudPaceCache(); // a session is about to start: the brake must look again
+      const task = dispatcherSvc.get(taskId)?.task;
+      const seats = cloudSeats(cloudRotation?.rows(() => 0) ?? [], loadOf).filter((s) => accounts.includes(s.name));
+      return cloudLaunchAccounts(currentCloudPace(), seats, task?.priority, task ? isClientFolder(projectPathForNode(task.projectId)) : false);
+    },
+    // The words of the brake for a normal card, over what this launch has just learned.
+    waitReason: (slug) => {
+      resetCloudPaceCache();
+      return cloudPaceHoldReason(null, Date.now(), false, slug);
+    },
     api: new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)),
     repoPathOfTask: (taskId) => {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
@@ -541,10 +554,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
-  setCloudPaceAccountOrder(
-    () => cloudRotation?.order() ?? [],
-    (name) => cloudRotation?.rows(() => 0).find((r) => r.account === name)?.label ?? name,
-  );
+  setCloudPaceSeats((slug) => cloudSeats(cloudRotation?.rows(() => 0) ?? [], cloudNode.loadOf, (name) => (slug ? cloudNode.repoRefusedUntil(name, slug) : null)));
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
   // Re-read at every heartbeat while it is off: a login Keychain not yet available at boot must not switch the cloud off until the next restart.

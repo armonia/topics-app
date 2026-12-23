@@ -41,10 +41,13 @@ const t0 = '2026-10-07T20:00:00.000Z';
 const ROWS: LiveWorkRow[] = [
   { kind: 'agent', id: 'cli-1', name: 'reviewer', runtime: 'cli', state: 'working', preview: 'Bash: npm test', startedAt: t0 },
   { kind: 'agent', id: 'nat-1', name: 'Muse', runtime: 'topics', sessionKey: 'topic:nat1', state: 'waiting', preview: '', startedAt: t0 },
-  { kind: 'agent', id: 'old-1', name: 'anim-fix', runtime: 'topics', state: 'ended', preview: '', startedAt: t0, endedAt: t0, goneInMs: 80 },
+  { kind: 'agent', id: 'old-1', name: 'anim-fix', runtime: 'topics', state: 'ended', preview: '', startedAt: t0, endedAt: t0, goneInMs: 60_000 },
   { kind: 'command', id: 'p1', name: 'tick', command: 'while true; do echo tick; sleep 1; done', preview: 'tick 1', startedAt: t0, listen: [], wakes: true },
   { kind: 'command', id: 'p2', name: 'clips', command: 'python3 -m http.server 8781 --bind 127.0.0.1', preview: '', startedAt: '2026-10-07T20:00:05.000Z', listen: [{ host: '127.0.0.1', port: 8781 }], wakes: false },
 ];
+
+/** The same rows, with the ended sub-agent about to leave. */
+const LEAVING: LiveWorkRow[] = ROWS.map((r) => (r.id === 'old-1' ? { ...r, goneInMs: 80 } as LiveWorkRow : r));
 
 beforeEach(() => {
   events = [];
@@ -139,8 +142,8 @@ describe('the rows of what works now', () => {
   });
 
   test('an ended sub-agent leaves when the server said it would', async () => {
+    answers = [LEAVING];
     const h = await mounted();
-    expect(hosts(h, 'subagent-row')).toHaveLength(3);
     await new Promise<void>((resolve) => setTimeout(resolve, 120));
     h.rerender();
     expect(hosts(h, 'subagent-row').map((n) => n.props['data-subagent-id'])).toEqual(['cli-1', 'nat-1']);
@@ -224,6 +227,17 @@ describe('a row opens what it is', () => {
     await toggle(h, 'p1');
     expect(openOf(h, 'p1')).toBe('false');
     expect(rowButton(h, 'live-command-row', 'data-process-id', 'p1').props['aria-expanded']).toBe(false);
+  });
+
+  test('a row that leaves above an open log does not hand it to the next row', async () => {
+    answers = [LEAVING];
+    const h = await mounted();
+    await toggle(h, 'p1');
+    await new Promise<void>((resolve) => setTimeout(resolve, 120));
+    h.rerender();
+    expect(hosts(h, 'subagent-row').map((n) => n.props['data-subagent-id'])).toEqual(['cli-1', 'nat-1']);
+    expect(inRow(h, 'p1', 'shell-live-output')?.props.children).toBe('tick 1\ntick 2');
+    expect(inRow(h, 'p2', 'shell-live-output')).toBeUndefined();
   });
 
   test("the log is drawn under its row's header, as an accordion", async () => {
