@@ -28,9 +28,13 @@
  * taken while a terminal was heavier) never hands out unlimited seats; ceiling
  * the price list's own. A card flagged heavy never reads this: it pays the list.
  *
- * In memory and not in the DB, like the check peaks: a restart empties it, and
- * an empty ledger prices as before, which is the conservative answer.
+ * The votes are written to a file: the server restarts often, and a ledger kept
+ * only in memory left every board unmeasured (cards reserving the 4 GB floor)
+ * until three more cards had ended. Readings of turns in flight and the idle
+ * baseline stay in memory, since they describe the process that took them.
  */
+import { readFileSync } from "node:fs";
+import { writeFileAtomic } from "../lib/atomic-write";
 import { AGENT_COST_CEILING_MEM_GB } from "../../shared/board";
 import { CLI_AGENT_PEAK_GB } from "./dispatch-capacity";
 
@@ -58,6 +62,31 @@ export interface WeighedTurn {
 
 interface CardWeight { taskId: string; gb: number; at: number }
 
+/** Where the votes outlive the process; a failing read or write leaves the ledger in memory. */
+export interface CardWeightStore {
+  load(): string | null;
+  save(text: string): void;
+}
+
+export function fileCardWeightStore(path: string): CardWeightStore {
+  return {
+    load: () => { try { return readFileSync(path, "utf8"); } catch { return null; } },
+    save: (text) => writeFileAtomic(path, text),
+  };
+}
+
+/** The saved ledger, entry by entry: anything malformed is no vote. */
+function parseVotes(text: string | null): Map<string, CardWeight[]> {
+  const boards = new Map<string, CardWeight[]>();
+  try {
+    for (const [projectId, list] of Object.entries(JSON.parse(text ?? "{}") as Record<string, CardWeight[]>)) {
+      const valid = list.filter((c) => typeof c?.taskId === "string" && Number.isFinite(c.gb) && c.gb >= 0 && Number.isFinite(c.at));
+      boards.set(projectId, valid.slice(-MEASURED_WEIGHT_KEPT));
+    }
+  } catch { /* unreadable: start empty, which prices as before */ }
+  return boards;
+}
+
 function median(values: readonly number[]): number {
   const v = [...values].sort((a, b) => a - b);
   const mid = Math.floor(v.length / 2);
@@ -78,11 +107,16 @@ export function createCardWeightMeter(deps: {
   checkPeakGB?: (taskId: string) => number | null;
   /** The peak of the card's whole session in GB (`card-live-weight.ts`), or null when never read. */
   livePeakGB?: (taskId: string) => number | null;
+  store?: CardWeightStore;
 } = {}) {
   const now = deps.now ?? Date.now;
   const idle: { gb: number; at: number }[] = [];
   const running = new Map<string, { projectId: string; gb: number }>();
-  const boards = new Map<string, CardWeight[]>();
+  const boards = parseVotes(deps.store?.load() ?? null);
+
+  function persist(): void {
+    try { deps.store?.save(JSON.stringify(Object.fromEntries(boards))); } catch { /* disk refused: memory only */ }
+  }
 
   function baselineGB(at: number): number | null {
     while (idle.length > 0 && at - idle[0]!.at > BASELINE_MAX_AGE_MS) idle.shift();
@@ -98,11 +132,18 @@ export function createCardWeightMeter(deps: {
     const since = now() - rule.windowMs;
     const recent = cards.filter((c) => c.at >= since);
     if (recent.length < rule.minCards) return null;
+    let raised = false;
     const weights = recent.map((c) => {
       let checks: number | null = null;
       try { checks = deps.checkPeakGB?.(c.taskId) ?? null; } catch { /* no check peak: the tree alone */ }
-      return Math.max(c.gb, checks != null && Number.isFinite(checks) ? checks : 0);
+      // Check peaks are lost at a restart and arrive after the turn ended: fold them into the saved vote.
+      if (checks != null && Number.isFinite(checks) && checks > c.gb) {
+        c.gb = checks;
+        raised = true;
+      }
+      return c.gb;
     });
+    if (raised) persist();
     return Math.min(AGENT_COST_CEILING_MEM_GB, Math.max(MEASURED_WEIGHT_FLOOR_GB, rule.stat(weights)));
   }
 
@@ -139,6 +180,7 @@ export function createCardWeightMeter(deps: {
       list.push({ taskId, gb, at: now() });
       if (list.length > MEASURED_WEIGHT_KEPT) list.splice(0, list.length - MEASURED_WEIGHT_KEPT);
       boards.set(card.projectId, list);
+      persist();
     },
 
     /** The board's measured weight in GB, or null while it has too few recent cards. */
