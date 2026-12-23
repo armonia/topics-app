@@ -216,7 +216,7 @@ export function PaneAddMenuItems({
 /* ── The full menu component ───────────────────────────────────────────── */
 
 export interface PaneAddMenuProps extends Omit<PaneAddMenuItemsProps, 'onClose'> {
-  /** Tooltip on the trigger button. Defaults to "Add pane". */
+  /** Tooltip on the trigger button. Defaults to `names.addPane`. */
   triggerTitle?: string;
   /** Trigger button visual preset. Three flavours so the menu sits naturally
    *  alongside differently-sized neighbours without divergent code paths:
@@ -333,7 +333,7 @@ export function PaneAddMenu({
   // The pencil names itself (A6): the tap is a new chat, so the old 'Add'
   // would promise the menu the tap skips. Prop-set words still win, like
   // everywhere on this trigger — these are defaults, not a second knob.
-  const triggerTitle = triggerTitleProp ?? (quickChat ? t('sidebar.pencilDoorTitle') : 'Add pane');
+  const triggerTitle = triggerTitleProp ?? (quickChat ? t('sidebar.pencilDoorTitle') : t('names.addPane'));
   const triggerLabel = triggerLabelProp ?? (quickChat ? t('sidebar.pencilDoor') : undefined);
 
   // La palette è centrata, non ancorata: non passa da `Menu` e quindi si porta
@@ -493,7 +493,7 @@ export function PaneAddMenu({
         onClose={close}
         minWidth={150}
         testId="pane-add-menu"
-        ariaLabel="New"
+        ariaLabel={t('names.newMenu')}
         // From the bottom bar it is one of the doors: the same sheet as
         // Search and Waiting (`DoorSheet`). Elsewhere it stays a menu.
         sheet={triggerVariant === 'bar' ? 'door' : 'fit'}
@@ -527,7 +527,7 @@ export function PaneAddMenu({
           <div
             ref={paletteRef}
             role="menu"
-            aria-label="New"
+            aria-label={t('names.newMenu')}
             tabIndex={-1}
             onKeyDown={onPaletteKeyDown}
             /* `text-compact`: il pannello e' portato su `document.body`, cioe'

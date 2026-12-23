@@ -21,7 +21,7 @@
   *
  * @covers CONTRAST-01
 */
-import { describe, expect, it } from 'bun:test';
+import { describe, it } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 

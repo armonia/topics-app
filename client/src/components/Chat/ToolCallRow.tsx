@@ -455,8 +455,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const emptyReason = hasBody
     ? undefined
     : detail.type === 'skill'
-      ? 'Nessuna istruzione registrata per questa skill: la chiamata è anteriore alla correzione che le raccoglie. Dalla prossima si apre.'
-      : 'Niente da mostrare: questa azione non ha né argomenti né risultato.';
+      ? tr('names.skillNotRecorded')
+      : tr('names.nothingToShow');
 
   // Costo/token dell'azione: preferisci il prezzo (modello noto), altrimenti i
   // token come fallback. Il title esplicita cos'è, così non si confonde con la
@@ -465,9 +465,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const costFromTokens = typeof toolCall.tokens === 'number' ? formatTokensCompact(toolCall.tokens) : '';
   const costLabel = costFromCents || (costFromTokens ? `${costFromTokens} tok` : '');
   const costTitle = costFromCents
-    ? `Costo di questa azione${costFromTokens ? ` · ${costFromTokens} token` : ''} · la chiamata che l'ha decisa`
+    ? [tr('names.actionCost'), costFromTokens && tr('names.tokens', { n: costFromTokens })].filter(Boolean).join(' · ')
     : costFromTokens
-      ? `${costFromTokens} token attribuiti a questa azione`
+      ? tr('names.actionTokens', { n: costFromTokens })
       : undefined;
 
   // The header's content, the same in the button (a row with a body) and in

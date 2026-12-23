@@ -36,7 +36,7 @@ async function openPanel(page: Page) {
   await page.goto("/");
   await page.waitForSelector('[aria-label="Topics sidebar"]', { timeout: 20000 });
   await page.keyboard.press("Meta+?");
-  const panel = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+  const panel = page.getByRole("dialog", { name: "Scorciatoie da tastiera" });
   await expect(panel).toBeVisible({ timeout: 10000 });
   return panel;
 }

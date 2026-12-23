@@ -144,7 +144,7 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   const text = `${lead}${elapsed}${trail}`;
   const timeClass = timeToneClass(timeVoice(activity.working, activity.tier === 'input'), onFill);
   const title = activity.working && time?.approx
-    ? `${text}\n(il turno era già in corso all'ultimo riavvio del server: la durata è un minimo)`
+    ? `${text}\n${tr('names.approxDuration')}`
     : text;
 
   // Full-strength inherited colour on a fill (NOT the dimmed soft tone): this is

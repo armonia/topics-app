@@ -38,8 +38,10 @@ import { isTauriWindows } from '../../lib/shell';
 import { windowChrome } from '../../lib/shell/windowChrome';
 import { tauriInvoke } from '../../lib/shell/tauri';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
+import { useT } from '../../hooks/useT';
 
 export function WindowControls({ visible }: { visible: boolean }) {
+  const tr = useT();
   const [maximized, setMaximized] = useState(false);
 
   // The maximised state is ASKED of the window, never remembered: it can also be
@@ -131,7 +133,7 @@ export function WindowControls({ visible }: { visible: boolean }) {
       // Not decoration: without a name, to assistive technology these are three
       // empty cells at the top of the window.
       role="group"
-      aria-label="Window controls"
+      aria-label={tr('names.windowControls')}
     >
       {/* CLOSE FIRST, and it is the one line of this file that will look wrong to
           whoever knows Windows 11. It is where the Mac puts it, these three come
@@ -142,20 +144,20 @@ export function WindowControls({ visible }: { visible: boolean }) {
       <button type="button"
               className={`${cellClass} hover:!bg-[#c42b1c] hover:text-white`}
               onClick={() => command('close')}
-              aria-label="Close" title="Close" data-testid="win-close" tabIndex={tab}>
+              aria-label={tr('common.close')} title={tr('common.close')} data-testid="win-close" tabIndex={tab}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" strokeWidth="1" />
         </svg>
       </button>
       <button type="button" className={cellClass} onClick={() => command('minimize')}
-              aria-label="Minimize" title="Minimize" data-testid="win-minimize" tabIndex={tab}>
+              aria-label={tr('names.minimize')} title={tr('names.minimize')} data-testid="win-minimize" tabIndex={tab}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M0 5h10" stroke="currentColor" strokeWidth="1" />
         </svg>
       </button>
       <button type="button" className={cellClass} onClick={() => command('maximize')}
-              aria-label={maximized ? 'Restore' : 'Maximize'}
-              title={maximized ? 'Restore' : 'Maximize'} data-testid="win-maximize" tabIndex={tab}>
+              aria-label={maximized ? tr('names.restore') : tr('names.maximize')}
+              title={maximized ? tr('names.restore') : tr('names.maximize')} data-testid="win-maximize" tabIndex={tab}>
         {maximized ? (
           // Restore: two offset rectangles, the way Windows draws them.
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1">

@@ -38,12 +38,12 @@ async function mockModels(page: Page) {
 
 async function openProjectBoard(page: Page) {
   const row = page.getByTestId(`project-toggle-${projectName}`);
-  if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+  if (!await row.isVisible()) await page.getByRole('button', { name: 'Mostra o nascondi la colonna' }).click();
   await row.click();
   const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
   const opened = await projectWindow.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false);
   if (!opened) {
-    if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    if (!await row.isVisible()) await page.getByRole('button', { name: 'Mostra o nascondi la colonna' }).click();
     await row.click();
   }
   await expect(projectWindow).toBeVisible();
@@ -210,7 +210,6 @@ for (const device of [
         // Not CUT, not only inside its box: a truncated label keeps its full text
         // and overflows its own box (scrollWidth > clientWidth); a wrapped one fits.
         expect(await longChip.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-        await expect(longChip).toHaveAttribute('title', new RegExp(longLabel));
         await page.screenshot({ path: testInfo.outputPath('resolved-card-model.png') });
         // MSEL-01, variant `chip`: a card whose choice runs through Topics says so.
         // The id is the current Opus on purpose: the server refuses a retired

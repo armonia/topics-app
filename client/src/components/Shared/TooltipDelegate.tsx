@@ -7,8 +7,8 @@
  *  - a line that is cut slides to its end instead, and the hint waits for it:
  *    two things never move at once;
  *  - the first hint waits, the neighbours of a hint on screen do not;
- *  - it covers neither its element nor a control or text it can avoid
- *    (`lib/tipPlacement.ts`), and never takes the mouse;
+ *  - it stands right beside its element, never on it, on the side that hides
+ *    the least (`lib/tipPlacement.ts`), and never takes the mouse;
  *  - a press, a key, a scroll, a drag or a menu sends it away until the pointer
  *    leaves.
  *
@@ -31,7 +31,7 @@ import { addsNothing, borrowedHint, canScroll, cutLineAt, ROW } from '../../lib/
 import { lastPointerWasTouch, watchPointerType } from '../../lib/lastPointer';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { startTextScroll } from '../../lib/textScroll';
-import { coverCost, groupBox, placeTip, type Spot } from '../../lib/tipPlacement';
+import { coverCost, lineBox, placeTip, type Spot } from '../../lib/tipPlacement';
 
 /** A pointer resting this long on a cut line starts it. */
 const SCROLL_AFTER_MS = 500;
@@ -82,7 +82,7 @@ interface Rest {
   muted: boolean;
 }
 
-interface Shown { text: string; anchor: Element; x: number }
+interface Shown { text: string; anchor: Element; x: number; y: number }
 
 /** Takes `title` off for as long as the pointer is there. Returns how to give it back. */
 function holdTitle(el: Element, onMenu: () => void): () => void {
@@ -179,7 +179,7 @@ export function TooltipDelegate() {
       visible = true;
       stood = at.region.getBoundingClientRect();
       setPos(null);
-      setShown({ text, anchor, x: at.x });
+      setShown({ text, anchor, x: at.x, y: at.y });
     };
 
     /** The cut line that answers here, unless the pointer is on a smaller thing with a hint of its own. */
@@ -342,9 +342,9 @@ export function TooltipDelegate() {
     const { width, height } = tip.getBoundingClientRect();
     setPos(toFixed(placeTip({
       anchor: shown.anchor.getBoundingClientRect(),
-      group: groupBox(shown.anchor),
+      line: lineBox(shown.anchor),
       tip: { width, height },
-      pointerX: shown.x,
+      pointer: { x: shown.x, y: shown.y },
       view: { width: window.innerWidth, height: window.innerHeight },
       cost: coverCost(shown.anchor),
     })));
