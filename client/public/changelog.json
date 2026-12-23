@@ -5,16 +5,40 @@
     "sections": {
       "new": [
         {
+          "it": "Chat: nuova testata dei messaggi, con comandi, ragionamento e sotto-agenti",
+          "en": "Chat: a new message header with commands, reasoning and sub-agents",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Barra laterale: spazi uguali fra le righe e tastini allineati",
+          "en": "Sidebar: even spacing between rows and aligned buttons",
+          "scope": null,
+          "breaking": false
+        },
+        {
           "it": "Per confermare una mail o una modifica su Google basta un clic, senza firma",
           "en": "Confirming an email or a Google change takes one click, no signature",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Su Mac e Linux il motore delle chat di Topics è ora scritto in Rust",
+          "en": "On Mac and Linux the Topics chat engine is now written in Rust",
           "scope": null,
           "breaking": false
         }
       ],
       "fixes": [
         {
-          "it": "«Segna tutte come lette» segna anche le chat a riposo",
-          "en": "\"Mark all as read\" now also covers idle chats",
+          "it": "Il server non si ferma più mentre conta la spesa dei sotto-agenti",
+          "en": "The server no longer stalls while it adds up what sub-agents spent",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "«Segna tutte come lette» non salta più le chat a riposo",
+          "en": "\"Mark all as read\" no longer skips idle chats",
           "scope": null,
           "breaking": false
         },
@@ -27,14 +51,20 @@
       ],
       "perf": [
         {
-          "it": "La finestra spreca meno memoria ogni volta che cambia una chat",
-          "en": "The window wastes less memory each time a chat changes",
+          "it": "L'elenco dei file di un progetto non si ricarica se non è cambiato niente, né mentre la finestra è nascosta",
+          "en": "A project's file list is not reloaded when nothing changed, nor while the window is hidden",
           "scope": null,
           "breaking": false
         },
         {
-          "it": "Al riavvio la finestra non riceve più un aggiornamento per ogni chat, solo ciò che è cambiato",
-          "en": "After a restart the window no longer gets one update per chat, only what changed",
+          "it": "Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente",
+          "en": "Sidebar, board counts and inbox are not recomputed when nothing has changed",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Un riavvio del server manda molti meno messaggi alla finestra",
+          "en": "A server restart sends far fewer messages to the window",
           "scope": null,
           "breaking": false
         }
@@ -117,57 +147,7 @@
           "en": "Tests: a spawned server keeps the test's temp folder",
           "scope": null,
           "breaking": false
-        }
-      ]
-    }
-  },
-  {
-    "version": "2.5.162",
-    "date": "2026-12-23",
-    "sections": {
-      "new": [
-        {
-          "it": "Barra laterale: spazi uguali fra le righe e tastini allineati",
-          "en": "Sidebar: even spacing between rows and aligned buttons",
-          "scope": null,
-          "breaking": false
         },
-        {
-          "it": "Chat: nuova testata dei messaggi, con comandi, ragionamento e sotto-agenti",
-          "en": "Chat: a new message header with commands, reasoning and sub-agents",
-          "scope": null,
-          "breaking": false
-        }
-      ],
-      "fixes": [
-        {
-          "it": "Il server non si ferma più mentre conta la spesa dei sotto-agenti",
-          "en": "The server no longer stalls while it adds up what sub-agents spent",
-          "scope": null,
-          "breaking": false
-        }
-      ],
-      "perf": [
-        {
-          "it": "La finestra usa meno memoria: file e stato di git che non cambiano non vengono ricaricati",
-          "en": "The window uses less memory: files and git status that have not changed are not reloaded",
-          "scope": null,
-          "breaking": false
-        },
-        {
-          "it": "Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente",
-          "en": "Sidebar, board counts and inbox are not recomputed when nothing has changed",
-          "scope": null,
-          "breaking": false
-        },
-        {
-          "it": "Su Mac e Linux ogni chat al lavoro usa meno memoria",
-          "en": "On Mac and Linux each working chat uses less memory",
-          "scope": null,
-          "breaking": false
-        }
-      ],
-      "internal": [
         {
           "it": "board: topics/pure-cairn (card b554cdb1) (#4982)",
           "en": "board: topics/pure-cairn (card b554cdb1) (#4982)",
