@@ -222,8 +222,11 @@ function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSec
 }
 
 const ORIGIN_RETRIES = 10;
-/** What a session writes when GitHub refuses its push. */
-const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
+/**
+ * What a session writes when GitHub refuses its push. A bare «403» is not enough: a summary that
+ * talks about an HTTP 403 of the code it wrote would keep a good account off the repository for 6 hours.
+ */
+const PUSH_DENIED = /permission to \S+ denied|\b(push|git)[^.\n]{0,80}\b403\b|\b403\b[^.\n]{0,80}\b(push|git)|push .*(rifiut|denied|refused)/i;
 
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
@@ -746,8 +749,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // rotates to another account, or leaves the cloud when none can push (21/12/2026, ~10 cards a day).
       if (!branch && ambiguous.length === 0 && PUSH_DENIED.test(run.resultText)) {
         const slug = await resolveGithubSlug(run.originUrl);
-        if (slug) repoRefusals.refuse(run.account ?? currentAccount, slug);
-        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account non può scrivere su questo repository`, ...EMPTY };
+        const account = run.account ?? currentAccount;
+        if (slug) repoRefusals.refuse(account, slug);
+        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account${account ? ` ${account}` : ""} non può scrivere su ${slug ?? "questo repository"}`, ...EMPTY };
       }
       if (!branch) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_no_branch", comments, reason: ambiguous.length
