@@ -43,3 +43,8 @@ files and the API of Topics by hand.
 - **WHEN** `POST /api/chat` names another `provider`, for a new turn or a reattach
 - **THEN** the answer SHALL be 409 `limited_chat`, before the message is stored and before any provider is asked
 - **AND** a message that names the native engine, none, or only a model SHALL go on as before
+
+#### Scenario: The plan of the engine is spent
+- **GIVEN** a limited chat whose turn dies on a spent plan
+- **WHEN** another provider could take over
+- **THEN** the chat SHALL stay on the native engine, unlike a chat without a list
