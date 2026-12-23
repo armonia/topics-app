@@ -640,6 +640,10 @@ test.describe("sidebar: an open project is one card", () => {
       // the kanban inside THIS project's window, not the general one.
       const projectBoard = page.locator(`[data-testid="project-window"][data-project-path="${paths[OPEN]}"]`).getByTestId("kanban-board");
       await expect(projectBoard).toHaveCount(0);
+      // Whether the chip opens a dropdown follows its fit, which moves while the
+      // row reopens: read it with the pointer on the chip and the row at rest.
+      await boardChip.hover();
+      await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       const hidesSome = (await boardChip.getAttribute("aria-expanded")) !== null;
       await boardChip.click();
       if (hidesSome) await page.getByTestId("project-board-menu-open").click();
@@ -720,6 +724,12 @@ test.describe("sidebar: an open project is one card", () => {
       await expect(menu.getByTestId(`project-board-menu-${kind}`)).toHaveText(/\d{2}/);
     }
     await expect(projectBoard, "the chip that hides numbers opens the dropdown, not the board").toHaveCount(0);
+    // The dropdown opens inside the sidebar's column, not over the panes.
+    const column = (await page.locator('[aria-label="Topics sidebar"]').boundingBox())!;
+    await expect.poll(async () => {
+      const box = (await menu.boundingBox())!;
+      return Math.max(column.x - box.x, box.x + box.width - (column.x + column.width));
+    }, { message: "the dropdown stays in the sidebar column" }).toBeLessThanOrEqual(0.5);
     await page.screenshot({ path: test.info().outputPath("three-counts-menu-1440.png") });
     await page.getByTestId("project-board-menu-open").click();
     await expect(menu).toHaveCount(0);
