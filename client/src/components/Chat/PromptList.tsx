@@ -10,7 +10,9 @@ interface PromptListProps {
   open: boolean;
   anchorRef: RefObject<HTMLElement | null>;
   prompts: readonly PromptEntry[];
-  /** Number of the prompt being read: the list opens there. */
+  /** Beside its anchor (a tick of the rail) instead of under it. */
+  beside?: boolean;
+  /** Number of the prompt the list opens on. */
   current: number;
   onPick: (p: PromptEntry) => void;
   onClose: () => void;
@@ -20,10 +22,10 @@ interface PromptListProps {
 const PANEL_WIDTH = 420;
 
 /** Every message of the person in this chat, to filter and jump to (CHAT-MYPROMPTS-01). */
-export function PromptList({ open, anchorRef, onClose, ...rest }: PromptListProps) {
+export function PromptList({ open, anchorRef, beside = false, onClose, ...rest }: PromptListProps) {
   const tr = useT();
   return (
-    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align="right" role="dialog" minWidth={PANEL_WIDTH} maxWidth={PANEL_WIDTH} unmanagedFocus sheet="door" sheetTitle={tr('chat.prompts.list')} closeLabel={tr('common.close')} ariaLabel={tr('chat.prompts.list')} testId="my-prompt-list">
+    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align="right" side={beside ? 'right' : 'bottom'} role="dialog" minWidth={PANEL_WIDTH} maxWidth={PANEL_WIDTH} unmanagedFocus sheet="door" sheetTitle={tr('chat.prompts.list')} closeLabel={tr('common.close')} ariaLabel={tr('chat.prompts.list')} testId="my-prompt-list">
       <PromptListBody {...rest} />
     </Menu>
   );
