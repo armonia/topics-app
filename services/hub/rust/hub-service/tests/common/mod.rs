@@ -73,6 +73,10 @@ pub fn tmp_dir(name: &str) -> TmpDir {
 }
 
 /// A killed test process runs no `Drop`: remove its folders, once they are an hour old and its pid is gone.
+#[cfg(not(unix))]
+fn sweep_dead() {}
+
+#[cfg(unix)]
 fn sweep_dead() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
     for e in entries.flatten() {
