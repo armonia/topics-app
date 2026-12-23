@@ -61,6 +61,8 @@ export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 export interface ScheduledJobView {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; deliver: unknown;
   policy: JobPolicy; enabled: boolean; shadow: boolean; nextRunAt: string | null; createdBy: string; createdAt: string; updatedAt: string;
+  /** Never switched on since it was made, and only the person can do it: the view lists these first (SCHED-15). */
+  waitsForSwitchOn: boolean;
   lastRun: RunView | null;
 }
 export interface RunView {
@@ -117,11 +119,14 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   function view(row: ScheduledJobRow): ScheduledJobView {
     const job = parseJob(row);
     const last = lastRunOf(row.id);
+    // An unsigned HTTP create is born off without `awaiting_owner`: an agent's job nobody has touched waits just the same.
+    const bornOffByAgent = !job.enabled && row.created_by.startsWith(AGENT_CREATOR_PREFIX) && row.updated_at === row.created_at && !last;
     return {
       id: job.id, name: job.name, projectId: job.projectId, schedule: job.schedule, action: job.action,
       deliver: row.deliver_json ? JSON.parse(row.deliver_json) : null, policy: job.policy, enabled: job.enabled, shadow: job.shadow,
       nextRunAt: row.next_run_at, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
       lastRun: last ? runView(last) : null,
+      waitsForSwitchOn: !job.shadow && (row.awaiting_owner === 1 || bornOffByAgent),
     };
   }
 
