@@ -21,6 +21,8 @@ import { isConfirmReply } from "../lib/outbound-gate";
 import { isLandActionLabel, isPublishActionLabel, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
+import { createApprovalCiGate } from "../services/approval-merge-group-gate";
+import { isNodeCard } from "../lib/node-card";
 import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -174,24 +176,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     return ids;
   };
 
-  // A card another machine's row owns AND that row answers at an address —
-  // the same two conditions `isRemoteTask` applies (task-dispatcher.ts).
-  // A row with no `base_url` is a STALE LOCAL row of THIS Mac (one per
-  // hostname, agent-census.ts), not a node: treating it as one sent the
-  // card to `todo` with FRESH_SESSION_NOTE while `launchOnNode` later
-  // bounced it back with "no known address" — the route had already
-  // answered `queued`. That case is already covered by `!assignedTopicId`
-  // below, so it does not need `isNodeCard` to lie about it.
-  const isNodeCard = (card: { machineId?: string | null }): boolean => {
-    if (!card.machineId) return false;
-    try {
-      const localId = ctx.machineStore?.upsertLocal().id ?? null;
-      if (localId === null || card.machineId === localId) return false;
-      return !!ctx.machineStore?.get(card.machineId)?.baseUrl;
-    } catch { return false; }
-  };
+  const approvalCi = createApprovalCiGate({ db: ctx.db, svc, repoPathOf: repoPathOfProject, json, broadcastToAll, ports: opts?.approvalCiPorts });
+  const checksAndQueueGate = async (projectId: string, taskId: string, force: unknown) =>
+    (await checksRedGate(projectId, taskId, force)) ?? (await approvalCi(projectId, taskId, force)).response;
 
-  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate: checksAndQueueGate, json, enqueueLand, broadcastToAll, boardOfSession });
   // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
   // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
@@ -706,6 +695,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       const decision = body?.decision === "approve" ? "approve" : body?.decision === "reject" ? "reject" : null;
       if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
+      // Carried by every accepted answer: what the card's own CI did not measure.
+      let approvalWarning: string | null = null;
+      const reply = (answer: object, status?: number) => json(approvalWarning ? { ...answer, approvalWarning } : answer, status);
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {
@@ -740,6 +732,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           cur = guard.task;
           if (guard.refusal) return json(guard.refusal, 409);
         }
+        if (body?.superseded !== true) {
+          const queue = await approvalCi(bReview.projectId, bReview.taskId, body?.force);
+          if (queue.response) return queue.response;
+          approvalWarning = queue.warning;
+        }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
@@ -769,7 +766,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             } catch { /* the card stays in review below either way */ }
             const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? c;
             broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
-            return json(noted, 202);
+            return reply(noted, 202);
           }
         }
           return null;
@@ -795,7 +792,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // `enterCiPhase` declines on its own `!deliveryCommit` guard and `holdForLand` lets close.
           const curForCi = cur;
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
-            return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
+            return reply(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
           // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
           // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
@@ -856,7 +853,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             if (cur) broadcastToAll({ type: "task:updated", projectId, task: cur });
           });
           const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
-          return json({ ...queued, landing: ticket }, 202);
+          return reply({ ...queued, landing: ticket }, 202);
         }
         // The agent offers "Landa su main" as a quick-reply at delivery; picking
         // it arrives here as a reject-with-that-text. It is not a rejection and
@@ -869,7 +866,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: signer,
+              checksRedGate, json: reply, by: signer,
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -908,7 +905,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // that node, so resuming the topic bound to it starts an agent HERE, on this Mac, where the branch
         // is not ("the work is on the node, not here"). It goes back to todo, where the dispatcher launches
         // it again on its node with the thread (the comments route already does this for the same card).
-        if (dispatcher && decision === "reject" && task.assignedTopicId && !isNodeCard(task)) {
+        if (dispatcher && decision === "reject" && task.assignedTopicId && !isNodeCard(ctx.machineStore, task)) {
           dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId], origin: PERSON } : { origin: PERSON })
             .catch((err) => console.warn(`[Tasks] resume after reject failed for ${bReview.taskId}:`, err));
         } else if (dispatcher && decision === "reject") {
@@ -970,7 +967,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (decision === "approve" && task.status === "done") {
           proposeDeployIfConfigured(bReview.projectId, bReview.taskId);
         }
-        return json(task);
+        return reply(task);
       } catch (e) { return fail(e); }
     }
 
@@ -1343,7 +1340,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // ONLY: see the `else` below for why a STEP never takes this
           // branch.
           if (dispatcher && !isStep && task && task.status === "review" && !isLandedWork(task) && !task.archived
-              && (isNodeCard(task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
+              && (isNodeCard(ctx.machineStore, task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
             const rejected = svc.reviewDecision({
               taskId: task.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
             });

@@ -277,7 +277,8 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
 
     // Environmental, or any other reason (a `manual` removal, the last one of #4143 live): the board
-    // does not realign, push or re-arm. The land waits; putting it back in the queue is not its business.
+    // does not realign or push. The land waits; only a proven infrastructure fall asks GitHub to take
+    // the head back, once (here the port refuses, so nothing is enqueued).
     for (const [json, jobs] of [[ejected(tip), [nodeHung]], [ejected(tip, "manual"), []], [ejected(tip, "manual"), [demoRed]], [ejected(tip, "failed_checks", 2), [nodeHung]]] as const) {
       const wait = await board(json, [...jobs]).tryMerge("t-demo", "Demo della landing");
       expect(wait).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci" });
@@ -289,8 +290,8 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
 
     // Control: once the agent commits a fix the tip is past the ejected head, and the branch is realigned as before.
     git(dir, "switch", "-q", BRANCH); commit(dir, "demo-fix.txt"); git(dir, "switch", "-q", "main");
-    // Nothing above, the red case and the four waiting cases included, reached GitHub to re-arm or change the PR.
-    expect(calls).toEqual([]);
+    // Nothing above, the red case and the four waiting cases included, re-armed or changed the PR.
+    expect(calls.filter((c) => !/^(repo|requeueState)\(/.test(c))).toEqual([]);
     const fixed = await board(ejected(tip), [demoRed]).realign("t-demo");
     expect(fixed).toMatchObject({ ok: true, commit: expect.any(String) });
   }, WITH_REAL_GIT);
