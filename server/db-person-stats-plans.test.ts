@@ -22,6 +22,7 @@ const AUTHOR = "person-heavy";
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "person-stats-plans-"));
   initDatabase(resolve(import.meta.dir, ".."), root);
+  getDatabase().query("INSERT INTO people (id, display_name, created_at, updated_at) VALUES (?, ?, 0, 0)").run(AUTHOR, "Heavy Author");
   const add = getDatabase().query(
     `INSERT INTO messages (id, session_key, role, content, timestamp, parent_id, author_person_id,
        usage_prompt_tokens, usage_completion_tokens, cost_cents) VALUES (?, 'topic:stats', ?, ?, ?, ?, ?, ?, ?, ?)`,
