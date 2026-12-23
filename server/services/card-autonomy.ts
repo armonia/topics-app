@@ -28,7 +28,7 @@ export const INTERVENTION_CLASSES = [
 ] as const;
 export type InterventionClass = (typeof INTERVENTION_CLASSES)[number];
 
-export type Outcome = "alone" | "chat" | "person" | "unattributed";
+export type CardAutonomyOutcome = "alone" | "chat" | "person" | "unattributed";
 
 export interface Transition { at: string; from: string; to: string; actor: Actor; reason: string | null }
 export interface Intervention { at: string; cls: InterventionClass; actor: Actor }
@@ -38,7 +38,7 @@ export interface CardReport {
   projectId: string;
   title: string;
   completedAt: string;
-  outcome: Outcome;
+  outcome: CardAutonomyOutcome;
   /** For a card nobody outside the engine touched: whether the clock review looked at it. */
   clockReview: boolean;
   transitions: Transition[];
@@ -240,7 +240,7 @@ function analyzeCard(
   if (!transitions.length) add(task.completed_at, "manual_close", "unattributed");
 
   const actors = new Set(interventions.map((i) => i.actor));
-  const outcome: Outcome = actors.has("person") ? "person" : actors.has("chat") ? "chat"
+  const outcome: CardAutonomyOutcome = actors.has("person") ? "person" : actors.has("chat") ? "chat"
     : actors.has("unattributed") ? "unattributed" : "alone";
   return {
     id: task.id, projectId: task.project_id, title: task.text, completedAt: task.completed_at,
@@ -249,7 +249,7 @@ function analyzeCard(
 }
 
 function tally(cards: readonly CardReport[]): Tally {
-  const of = (outcome: Outcome) => cards.filter((c) => c.outcome === outcome);
+  const of = (outcome: CardAutonomyOutcome) => cards.filter((c) => c.outcome === outcome);
   const alone = of("alone");
   return {
     total: cards.length,
