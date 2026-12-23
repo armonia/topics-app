@@ -95,7 +95,7 @@ describe('A. a chat waiting on its own background work is at work and asks nothi
   test('A2 the frame of a turn closed on a job left running carries no announce: no banner', () => {
     const ledger = createAnnounceLedger();
     const frame = { type: 'attention:updated', row: snap('topic:T', { state: 'working', epoch: 0, background: [bash] }), live: true };
-    expect(announceBannerOf(frame, { notificationsEnabled: true, notifyEvenWhenFocused: true, pushSubscribed: false }, ledger)).toBeNull();
+    expect(announceBannerOf(frame, { notificationsEnabled: true, notifyEvenWhenFocused: true, pushSubscribed: false, device: 'mac' as const }, ledger)).toBeNull();
   });
 
   test('A3 a Monitor armed: at work, no fill, not counted', () => {
@@ -118,7 +118,7 @@ describe('A. a chat waiting on its own background work is at work and asks nothi
     expect({
       waitingOnBackground: a.tier === 'working' && a.background.length === 2,
       doneMark: a.lit,
-      banner: announceBannerOf(frame, { notificationsEnabled: true, notifyEvenWhenFocused: true, pushSubscribed: false }, ledger),
+      banner: announceBannerOf(frame, { notificationsEnabled: true, notifyEvenWhenFocused: true, pushSubscribed: false, device: 'mac' as const }, ledger),
       globalCount: chromeAttentionSubjects(rows(), topics, []).length,
     }).toEqual({ waitingOnBackground: true, doneMark: false, banner: null, globalCount: 0 });
   });
