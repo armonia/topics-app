@@ -16,6 +16,10 @@ const MAX_FAILURES: i64 = 3;
 /// A copy that Topics does not answer for is waited this long before its failures count.
 const AWAY_MS: i64 = 6 * 3_600_000;
 const OUTCOME_CHARS: usize = 6000;
+/// The copy carries the period of its jobs and a little around it: what was agreed just before the first request, and the
+/// answer that Topics closed after its delivery.
+const BEFORE_MS: i64 = 6 * 3_600_000;
+const AFTER_MS: i64 = 3_600_000;
 
 #[derive(Debug, Clone)]
 struct Run {
@@ -238,9 +242,21 @@ impl Retro {
         }
     }
 
+    /// From the first line of the jobs of the run to their last, with the margins, as Topics wants instants.
+    fn period(&self, run: &Run) -> rusqlite::Result<(String, String)> {
+        let ids = json!(run.jobs.iter().map(|j| j.0).collect::<Vec<_>>()).to_string();
+        let (first, last): (i64, i64) =
+            self.c().query_row("SELECT MIN(first_t), MAX(last_t) FROM retro_jobs WHERE id IN (SELECT value FROM json_each(?1))", [ids], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let iso = |ms: i64| chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        Ok((iso(first - BEFORE_MS), iso(last + AFTER_MS)))
+    }
+
+    /// Only what was said, and only in the period of the jobs: a long chat with its tool calls does not fit a model, and
+    /// what was cut was the beginning. An older Topics ignores the three fields and copies everything, as before.
     async fn fork(&self, run: &Run, now: i64) -> Result<Forked, String> {
+        let (from, until) = self.period(run).map_err(|e| e.to_string())?;
         let (home, parent, name, tools) = (self.home.clone(), run.parent.clone(), run.name.clone(), self.cfg.tools.clone());
-        let (code, v) = blocking(move || topic_call(&home, "POST", &format!("/{parent}/fork"), Some(&json!({"name": name, "tools": tools})))).await?;
+        let (code, v) = blocking(move || topic_call(&home, "POST", &format!("/{parent}/fork"), Some(&json!({"name": name, "tools": tools, "from": from, "until": until, "textOnly": true})))).await?;
         match (code, v["code"].as_str()) {
             (200..300, _) => self.bind(run, &v, now).await,
             (409, Some("turn_in_progress")) => Ok(Forked::Busy),
@@ -259,7 +275,7 @@ impl Retro {
         let mut c = self.c();
         let tx = c.transaction().map_err(|e| e.to_string())?;
         crate::quiet::add(&tx, session, "retrospective", now).map_err(|e| format!("copia {id} non registrata, nessun messaggio parte: {e}"))?;
-        tx.execute("UPDATE retro_runs SET state = 'asking', topic = ?2, session_key = ?3 WHERE id = ?1", (run.id, id, session)).map_err(|e| e.to_string())?;
+        tx.execute("UPDATE retro_runs SET state = 'asking', topic = ?2, session_key = ?3, history_from = ?4 WHERE id = ?1", (run.id, id, session, topic["forkedFrom"]["historyFrom"].as_str())).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| format!("copia {id} non registrata, nessun messaggio parte: {e}"))?;
         Ok(Forked::Ready)
     }
@@ -398,6 +414,13 @@ impl Retro {
             if let Some(o) = old {
                 out.push_str(&format!("   Il lavoro è ripreso dopo una retrospettiva. Il suo esito, da aggiornare:\n<esito-precedente>\n{o}\n</esito-precedente>\n"));
             }
+        }
+        let from: Option<String> = self.c().query_row("SELECT history_from FROM retro_runs WHERE id = ?1", [run.id], |r| r.get(0))?;
+        if let Some(from) = from.and_then(|f| chrono::DateTime::parse_from_rfc3339(&f).ok()) {
+            out.push_str(&format!(
+                "\nLa chat era troppo lunga per entrare intera: questa copia comincia dal {}, i messaggi precedenti mancano. Se un lavoro è cominciato prima, scrivi che ne hai visto solo una parte e non dedurre il resto.\n",
+                at(from.timestamp_millis())
+            ));
         }
         out.push('\n');
         out.push_str(&self.cfg.instruction.replace("{marker}", &self.cfg.decision_marker));
