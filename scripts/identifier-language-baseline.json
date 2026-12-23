@@ -249,11 +249,6 @@
       "trascorso",
       "uguale"
     ],
-    "client/src/components/Chat/MessageMetaFooter.tsx": [
-      "contesto",
-      "costo",
-      "parti"
-    ],
     "client/src/components/Chat/ToolCards.tsx": [
       "LspCard",
       "armato"

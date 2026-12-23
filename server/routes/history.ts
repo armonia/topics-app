@@ -16,6 +16,7 @@ import { flushTurnBody } from "../lib/turn-body-flush";
 import { withLiveToolTails } from "../lib/stream-catchup-frame";
 import { streamOfRow } from "../lib/live-tool-tail";
 import { withMediaSizes, type MediaFileRules } from "../lib/media-size";
+import { messageQuotaField } from "../usage/project-quota";
 import { appendChatFind, CHAT_FIND_MAX_HITS, type ChatFindResult } from "../../shared/chat-find";
 
 /**
@@ -302,6 +303,7 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
       //   tests/integration/history-args-weight.test.ts.
       // `m` must already carry its bodies; `hydrateMessageBodies` fills them
       // in place, so `m === pageLast` still recognises the page's last row.
+      const provider = ctx.getTopicBySessionKey(sessionKey)?.provider;
       const shapeForWire = (m: StoredMessage) => {
         const n = numbers.get(m.id);
         let out = n ? { ...m, promptNumber: n } : m;
@@ -318,7 +320,7 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
         if (currentStream && m === pageLast && out.role === 'assistant' && out.partial) {
           out = withLiveToolTails(out, streamOfRow(currentStream, m.id)?.liveToolTails);
         }
-        const lean = leanMessagesForHistory(leanMessagesForWire([out]))[0]!;
+        const lean = { ...leanMessagesForHistory(leanMessagesForWire([out]))[0]!, ...messageQuotaField(ctx.db, m, provider) };
         // The size of each picture the row draws, so the client gives it its
         // box before the bytes arrive (`lib/media-size.ts`).
         return mediaRules ? withMediaSizes(lean, mediaRules) : lean;
