@@ -25,12 +25,12 @@
   },
   "budget": {
     "_": "La soglia che fa uscire non-zero. Ogni numero ha accanto il perche' in `budget_why`, e sotto c'e' la misura con la lentezza INIETTATA che l'ha vista diventare rossa: una soglia mai vista fallire non e' una soglia.",
-    "dropped_pct": 30,
+    "dropped_pct": 10,
     "worst_gap_ms": 150,
     "longtask_ms": 50
   },
   "budget_why": {
-    "dropped_pct": "30, e non il 60 che il ricalcolo automatico proponeva. Il numero sta fra due misure vere, non fra due opinioni: il sano oggi e' 20,7-24,4 su cinque corse, e un rallentamento che RADDOPPIA il costo per frame (16 ms bruciati dentro ogni rAF) porta la misura a 53,3. Con 60 quel raddoppio sarebbe passato verde, cioe' il cancello sarebbe stato cieco proprio alla famiglia di difetti per cui esiste. Con 30 lo prende, e lascia fuori lo scarto fra corsa e corsa.",
+    "dropped_pct": "10 in the CI profile. On the 60 Hz runner the healthy run recorded in ci_profile_why drops 0% of the frames, and doubling the cost of each frame reads about 20% (card 7131d09c, point 12): under the 30 used before, a doubling passed green. 10 sits between the two. The healthy side is one recorded run: if a healthy run gets near it, raise it with the numbers.",
     "worst_gap_ms": "150. Il buco cambia da runner a runner (sano 33-83 ms, ciclo da 50 ms 67): non distingue, lo fa il long task (sano 0, prova 9455 ms). Il tetto prende solo gli stalli veri.",
     "longtask_ms": "50. Un long task e' per definizione un blocco sopra i 50 ms: qui il sano e' ZERO in tutte le corse, quindi il primo che compare e' gia' un fatto nuovo."
   },
