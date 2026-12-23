@@ -2440,6 +2440,8 @@ const IT: Dict = {
   'board.group.expand': 'Apri {name}',
   'board.group.total': '{n} card in questo gruppo',
   'board.scheduled.title': 'Card a calendario',
+  'board.scheduled.titleWaiting': 'Card a calendario, in attesa della tua firma: {n}',
+  'board.scheduled.waiting': 'In attesa della tua firma: non parte finché non la accendi.',
   'board.scheduled.add': 'Aggiungi',
   'board.scheduled.empty': 'Nessuna ricorrenza su questa board.',
   'board.scheduled.enabled': 'Attiva ricorrenza: {text}',
