@@ -657,6 +657,20 @@ async fn one_retrospective_a_day_covers_every_ready_job_of_the_chat() {
     assert_eq!((b.topics.copies().len(), b.topics.dividers().len()), (1, 1));
 }
 
+// @covers RETRO-04
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_started_from_another_channel_of_the_same_conversation_holds_it() {
+    let b = Bed::new("channels", divider(&[GOOD]));
+    let t = mixed_day(&b);
+    b.db.lock().unwrap().execute("INSERT INTO job_diary (turn_id, conv, channel, chat, direction, author, text, t, split) VALUES (10, 'proprietario:privato', 'whatsapp', '39', 'in', 'Anna', 'x', ?1, 1)", [t]).unwrap();
+    b.db.lock().unwrap().execute("INSERT INTO bg_jobs (id, turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started) VALUES (1, 10, 'k', 'whatsapp', '39', 'dm', 'manual', 'x', 'x', '{}', 1)", []).unwrap();
+    b.service().tick(now_ms()).await;
+    assert_eq!((b.one::<i64>("SELECT COUNT(*) FROM retro_jobs"), b.topics.copies().len()), (2, 0));
+    b.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'closed'", []).unwrap();
+    b.service().tick(now_ms()).await;
+    assert_eq!(b.topics.copies().len(), 1);
+}
+
 // @covers RETRO-03
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_division_is_asked_once_more() {

@@ -246,6 +246,7 @@ impl Retro {
     /// The oldest day still to divide, of any conversation, written down before anything is asked.
     fn next_day(&self, now: i64) -> rusqlite::Result<Option<Day>> {
         let c = self.c();
+        super::diary::follow_threads(&c)?;
         let today = day_start(now);
         let Some((conv, first)) = c
             .query_row(
@@ -301,7 +302,8 @@ impl Retro {
             let answer = match blocking(move || crate::engine::side_turn(&cfg, &t, &s, &text, id, &seed)).await {
                 Ok(a) => a,
                 Err(e) if unreachable(&e) => return Err(e),
-                Err(e) if d.tries + 1 < MAX_FAILURES => {
+                // without quota nothing is wrong with the day: it is never given up for that
+                Err(e) if d.tries + 1 < MAX_FAILURES || crate::quota::is_quota_error(&e) => {
                     // the failed answer belongs to this key: the next question needs another one
                     self.c().execute("UPDATE retro_splits SET tries = tries + 1 WHERE id = ?1", [d.id]).map_err(sql)?;
                     return Err(e);

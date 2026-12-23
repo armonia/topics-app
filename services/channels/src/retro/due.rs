@@ -30,14 +30,20 @@ fn refresh_threads(c: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Something of this place still moves: a job in the background, or a promise the service is keeping.
-fn busy(c: &Connection, channel: &str, chat: &str, thread: Option<&str>) -> rusqlite::Result<bool> {
-    c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM bg_jobs WHERE state = 'running' AND channel = ?1 AND chat = ?2 AND COALESCE(thread, '') = ?3)
-             OR EXISTS (SELECT 1 FROM promises WHERE closed IS NULL AND channel = ?1 AND chat = ?2 AND COALESCE(thread, '') = ?3)",
-        (channel, chat, thread.unwrap_or("")),
-        |r| r.get(0),
-    )
+/// Something of this conversation still moves: a job in the background, or a promise the service is keeping. The same
+/// Topics chat can be fed by several channels, and a job started from one of them holds the others too.
+fn busy(c: &Connection, r: &Row) -> rusqlite::Result<bool> {
+    let still = |table: &str, open: &str| {
+        c.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM {table} x WHERE {open} AND COALESCE(x.thread, '') = ?3 AND ((x.channel = ?1 AND x.chat = ?2)
+                   OR (?3 = '' AND EXISTS (SELECT 1 FROM job_diary d WHERE d.conv = ?4 AND d.thread IS NULL AND d.channel = x.channel AND d.chat = x.chat))))"
+            ),
+            (&r.channel, &r.chat, r.thread.as_deref().unwrap_or(""), &r.conv),
+            |q| q.get::<_, bool>(0),
+        )
+    };
+    Ok(still("bg_jobs", "x.state = 'running'")? || still("promises", "x.closed IS NULL")?)
 }
 
 /// Closed with ✅. The mark of a closed thread is never taken back, so once a retrospective has run only the name the
@@ -81,7 +87,7 @@ impl Retro {
                 continue;
             }
             let by_hand = r.thread.as_deref().is_some_and(|t| closed(&c, t, r.covered_t > 0));
-            if (!by_hand && r.last_t > quiet_since) || busy(&c, &r.channel, &r.chat, r.thread.as_deref())? {
+            if (!by_hand && r.last_t > quiet_since) || busy(&c, &r)? {
                 continue;
             }
             let job = (r.id, r.last_t);
