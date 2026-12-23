@@ -13,7 +13,7 @@ import { useToast } from '../Shared/Toast';
 import { questionToProse } from '../../../../shared/question-prose';
 import { isSettledParkedQuestion } from '../../../../shared/parked-question';
 import { Button } from '../../ui/primitives/Button';
-import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
+import { splitDeliverySummary, STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { deferredToFoot } from './deferredCards';
 import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
@@ -752,7 +752,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const notesOfMachine = lastComment ? isMachineVoice(lastComment) : false;
   /** The agent's last word: the body's word when the last one is a machine's. */
   const agentWord = rowThread?.agentWord ?? thread?.agentWord ?? null;
-  const bodyWord = notesOfMachine ? agentWord : lastComment;
+  const lastWord = notesOfMachine ? agentWord : lastComment;
+  // A delivery with its five fields shows on the card only what changes: the rest is in the drawer, under «Details».
+  const delivered = lastWord?.kind === 'delivery' ? splitDeliverySummary(lastWord.content) : null;
+  const bodyWord = lastWord && delivered ? { ...lastWord, content: delivered.change } : lastWord;
   // Riga di avanzamento per una card in lavorazione: l'ultimo passo del tool,
   // o la prima riga dell'agente. Una sola riga, mai il testo intero. Una nota
   // della macchina non diventa mai la riga: va sotto «mostra».

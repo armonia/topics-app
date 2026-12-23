@@ -3,6 +3,7 @@
 // they are the part worth unit-testing without a DOM, and because a .tsx that
 // also exports plain functions breaks fast refresh.
 import type { Topic } from '@/types';
+import { readableAnswers } from '../../../../shared/open-questions';
 
 export interface UnsentMessage {
   sessionKey: string;
@@ -46,6 +47,6 @@ export function groupUnsentBySession(
 
 /** One line, cut short: the preview says WHICH message, it does not reprint it. */
 export function previewLine(content: string, max = 80): string {
-  const oneLine = content.replace(/\s+/g, ' ').trim();
+  const oneLine = readableAnswers(content).replace(/\s+/g, ' ').trim();
   return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
 }

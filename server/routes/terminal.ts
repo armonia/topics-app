@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readChatTools } from "../lib/chat-tools";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
@@ -727,6 +728,17 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         if (isGlobalOrchestratorSession(ctx.db, parentKey)) {
           return errorResponse(403, "global coordinator sessions cannot spawn, send to, read, or stop sub-agents");
         }
+        // The same for a chat with a limited list (CHAT-FORK-06): a script in its shell knows this road too.
+        let limited: boolean;
+        try { limited = readChatTools(ctx.db, parentKey) !== null; }
+        catch (err) {
+          // Whether it has a list cannot be told: refused, not let through.
+          console.error(`[agents] the tool list of ${parentKey} cannot be read:`, err);
+          limited = true;
+        }
+        if (limited) {
+          return errorResponse(403, "a chat with a limited list of tools cannot use sub-agents");
+        }
       }
 
       if (spawnM && method === "POST") {
@@ -822,8 +834,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         }
         // WORKTREE-14, and the opt-in IS the point: without `isolation` the
         // child inherits the parent's directory exactly as it always has. A
-        // checkout is ~600 MB and MAX_CHILDREN_PER_PARENT allows five of them,
-        // so a worktree default would bill that to every chat that delegates.
+        // checkout is ~600 MB and the number of children has no fixed cap, so a
+        // worktree default would bill that to every chat that delegates.
         const isolation = body.isolation === "worktree" ? "worktree" : "inherit";
         // SUBAGENT-25/26/27 wiring (SUBAGENT-28, `subagent-remote-wiring.ts`):
         // sequenced on the PARENT's own cwd, before any local worktree or

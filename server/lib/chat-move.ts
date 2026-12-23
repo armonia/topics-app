@@ -22,6 +22,11 @@
  * No session gets that right by its role, the coordinator included: a person
  * gives it, from the chat's menu.
  *
+ * OPEN. A child is archived when its turn ends, and it can leave its parent
+ * only once that turn ended: so a child moved out was always moved closed, and
+ * nobody saw it where it was put. Leaving its parent, it is the person's chat:
+ * it opens again and is listed in its project though no tab holds it.
+ *
  * UNDO. Every answer carries the move that puts the chat back where it was.
  */
 import type { Database } from "bun:sqlite";
@@ -29,6 +34,7 @@ import type { Topic } from "../types";
 import {
   adoptChat, getSubagent, getSubagentBySessionKey, pendingResultsOf, releaseSubagentRow, reparentSubagent,
 } from "./subagent-store";
+import { listIfOnlyProjectChat } from "./project-listing";
 
 type Db = Pick<Database, "query" | "run">;
 
@@ -45,9 +51,12 @@ export type MoveAnswer =
 export interface ChatMoveDeps {
   db: Db;
   getTopicById(id: string): Topic | null;
+  topicIdsInProject(projectPath: string): string[];
   getTopicBySessionKey(sessionKey: string): Topic | null;
   /** Persist a topic whose project changed. */
   saveTopic(topic: Topic): void;
+  /** Open an archived chat again, through the same door as the unarchive (`reopenTopicFully`). */
+  reopen(topicId: string): void;
   /** Tell every window the topic changed, re-read with its new placement. */
   announce(topicId: string): void;
   /** The global coordinator's session: it stays a top-level chat and is never moved. */
@@ -168,9 +177,19 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
   }
 
   const projectChanges = to.projectPath !== undefined && (to.projectPath ?? null) !== before.projectPath;
-  if (projectChanges) {
+  const leavesParent = parentChanges && parentKey === null;
+  // Only a child's chat: one that was nobody's child was archived on purpose, and stays so.
+  if (leavesParent && chat.archived) deps.reopen(chat.id);
+  if (projectChanges || leavesParent) {
     const fresh = deps.getTopicById(chat.id) ?? chat;
-    deps.saveTopic({ ...fresh, projectPath: to.projectPath ?? undefined, updatedAt: new Date().toISOString() });
+    const next: Topic = {
+      ...fresh,
+      ...(projectChanges ? { projectPath: to.projectPath ?? undefined } : {}),
+      ...(leavesParent ? { listed: true } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    if (projectChanges) listIfOnlyProjectChat(deps, next);
+    deps.saveTopic(next);
   }
 
   const changed = parentChanges || projectChanges;

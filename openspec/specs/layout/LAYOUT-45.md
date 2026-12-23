@@ -26,7 +26,8 @@ fra una tessera fissata e le righe della sua fascia, sopra e sotto.
 La testata e il piede della colonna SHALL galleggiare sulle righe che ci passano sotto. Il loro
 fondo sfocato, ad angoli vivi, SHALL comparire solo quando sotto c'è una riga: a riposo non si
 nota. Una riga raggiunta da tastiera SHALL fermarsi fuori da testata e piede. Una chat senza
-anteprima SHALL avere il nome al centro della riga.
+anteprima SHALL avere il nome al centro della riga. La freccia di una riga che aspetta l'utente SHALL avere lo stesso
+inchiostro del nome, in chiaro e in scuro.
 
 #### Scenario: aprire e chiudere un progetto con altri sotto
 
@@ -42,3 +43,9 @@ anteprima SHALL avere il nome al centro della riga.
 - **THEN** l'indicatore sta a destra di ogni card e le righe non cambiano posto né larghezza
 - **AND** il fondo della testata compare solo dopo che una riga le è passata sotto, quello del
   piede sparisce quando la lista è finita
+
+#### Scenario: un genitore che aspetta, nel tema scuro
+
+- **GIVEN** una chat con un figlio, tutti e due in attesa dell'utente
+- **WHEN** la riga del genitore prende il fondo dell'attesa
+- **THEN** la sua freccia ha il colore del nome, non quello del fondo

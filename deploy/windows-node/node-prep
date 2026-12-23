@@ -254,7 +254,7 @@ BOARD_DB = os.environ.get("TOPICS_NODE_MAC_DB", "")
 def copy_scripts():
     """The list and the scripts live in the repo here: the PC always gets today's copy."""
     files = [TOOLS_LIST] + [os.path.join(NODE_DIR, f) for f in (
-        "pc-tools.ps1", "install-node.ps1", "update-node.ps1", "card-jail.ps1", "restart-on-boot.ps1", "run-hidden.vbs", "start-node.ps1")]
+        "pc-tools.ps1", "claude-update.ps1", "install-node.ps1", "update-node.ps1", "card-jail.ps1", "restart-on-boot.ps1", "run-hidden.vbs", "start-node.ps1")]
     s = run(["scp", "-q", "-o", "BatchMode=yes", *files, f"{host_ssh()}:{PC_ROOT.replace(chr(92), '/')}/"], timeout=120)
     if s.returncode != 0:
         raise RuntimeError(f"copying the scripts to the PC failed: {s.stderr.strip()[-200:]}")

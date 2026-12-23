@@ -198,7 +198,8 @@ test.describe("Drawer del task — quello che mostra è quello che c'è", () => 
     await page.setViewportSize({ width: 1280, height: 800 });
     const text = `Anteprima ritirata ${Date.now()}`;
     const taskId = await seedTask(page.request, text, { status: "todo" });
-    await api(page.request, "post", `/api/boards/${PROJECT_ID}/tasks/${taskId}/comments`, { content: NOTA_RITIRO });
+    // `forPerson`: the note asks the person for a new preview, so it is not folded under «Details».
+    await api(page.request, "post", `/api/boards/${PROJECT_ID}/tasks/${taskId}/comments`, { content: NOTA_RITIRO, forPerson: true });
 
     await page.goto("/");
     await openProjectBoard(page);
