@@ -12,6 +12,7 @@ import { friendlyModelLabel } from '../../lib/modelLabel';
 import { hoverRevealClass } from '../../lib/hoverReveal';
 import { usageAmount } from '../../lib/usageAmount';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
+import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
 import { ProviderGlyph } from '../Shared/ProviderGlyph';
 import { UsageAmount } from '../Shared/UsageAmount';
@@ -47,7 +48,8 @@ interface Props {
 }
 
 const ITEM = 'flex flex-shrink-0 items-center gap-1';
-const ACTION = 'tap-expand flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center rounded-xs text-app-text-muted hover:text-app-text';
+/** The `Button` primitive inside a 14px line of text: its own box would make the row taller. */
+const FLAT = 'tap-expand !h-3.5 !rounded-xs !p-0 !font-normal !text-inherit hover:!bg-transparent hover:!text-app-text';
 
 /**
  * The figures of a turn. At rest, few things with an icon: how long, whose
@@ -59,7 +61,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   const locale = useLocale();
   const { hasHover } = useMobile();
   const [open, setOpen] = useState(false);
-  const figuresRef = useRef<HTMLButtonElement>(null);
+  const figuresRef = useRef<HTMLSpanElement>(null);
   const num = (n: number) => n.toLocaleString(locale);
 
   const prompt = safeNum(promptTokens);
@@ -95,30 +97,24 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
     <div
       data-testid="message-meta-footer"
       data-variant={variant}
-      className={variant === 'inline' ? 'contents' : 'group mt-2 flex h-3.5 w-full items-center gap-x-3 whitespace-nowrap text-mini leading-[14px] text-app-text-muted'}
+      className={variant === 'inline' ? 'contents' : 'group mt-2 flex h-3.5 w-full items-center gap-x-3 whitespace-nowrap text-mini leading-3.5 text-app-text-muted'}
     >
-      <button
-        ref={figuresRef}
-        type="button"
-        data-testid="message-figures"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={toggle}
-        className="tap-expand flex flex-shrink-0 items-center gap-3 rounded-xs hover:text-app-text"
-      >
-        {duration && (
-          <span className={ITEM} data-testid="message-duration" title={latencyTitle ?? tr('chat.meta.turnDurationTitle')}>
-            <Timer size={11} aria-hidden="true" />
-            {latencyPrefix ? `${latencyPrefix} ${duration}` : duration}
-          </span>
-        )}
-        {amount && (
-          <span className={ITEM} title={modelName || undefined}>
-            <ProviderGlyph provider={maker} size={11} className="" />
-            <UsageAmount {...figures} testId="message-usage" />
-          </span>
-        )}
-      </button>
+      <span ref={figuresRef} className="flex flex-shrink-0">
+        <Button variant="ghost" size="sm" testId="message-figures" expanded={open} onClick={toggle} className={`${FLAT} !gap-3`}>
+          {duration && (
+            <span className={ITEM} data-testid="message-duration" title={latencyTitle ?? tr('chat.meta.turnDurationTitle')}>
+              <Timer size={11} aria-hidden="true" />
+              {latencyPrefix ? `${latencyPrefix} ${duration}` : duration}
+            </span>
+          )}
+          {amount && (
+            <span className={ITEM} title={modelName || undefined}>
+              <ProviderGlyph provider={maker} size={11} className="" />
+              <UsageAmount {...figures} testId="message-usage" />
+            </span>
+          )}
+        </Button>
+      </span>
       {hasHover && (
         // One line high: an item that does not fit wraps out of sight whole, instead of being cut.
         <span data-testid="message-meta-extras" className={`flex h-3.5 min-w-0 flex-wrap items-center gap-x-3 overflow-hidden ${reveal}`}>
@@ -135,13 +131,15 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
       {hasHover && (
         <span data-testid="message-meta-actions" className={`flex flex-shrink-0 items-center gap-3 ${reveal}`}>
           {onCopy && (
-            <button type="button" data-testid="message-meta-copy" onClick={onCopy} className={ACTION} title={tr('chat.message.copy')} aria-label={tr('chat.message.copyAria')}>
+            <Button variant="ghost" size="sm" testId="message-meta-copy" onClick={onCopy} title={tr('chat.message.copy')} className={FLAT}>
               {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
-            </button>
+              <span className="sr-only">{tr('chat.message.copyAria')}</span>
+            </Button>
           )}
-          <button type="button" data-testid="message-meta-more" onClick={toggle} aria-haspopup="dialog" aria-expanded={open} className={ACTION} title={tr('chat.meta.detail')} aria-label={tr('chat.meta.detail')}>
+          <Button variant="ghost" size="sm" testId="message-meta-more" onClick={toggle} expanded={open} title={tr('chat.meta.detail')} className={FLAT}>
             <MoreHorizontal size={12} />
-          </button>
+            <span className="sr-only">{tr('chat.meta.detail')}</span>
+          </Button>
         </span>
       )}
       <Menu open={open} anchorRef={figuresRef} onClose={() => setOpen(false)} role="dialog" minWidth={280} maxWidth={320} ariaLabel={tr('chat.meta.detail')} testId="message-meta-detail">
