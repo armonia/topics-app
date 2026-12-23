@@ -3,11 +3,11 @@
  * does, never later, even when a grandchild holds the pipe open.
  * @covers GIT-DEADLINE-01
  */
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runBounded, spawnBounded } from "./bounded-spawn";
+import { pruneGoneGroups, runBounded, spawnBounded } from "./bounded-spawn";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const sh = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
@@ -232,5 +232,24 @@ describe("the server's shutdown closes the groups it launched", () => {
 
   it("a spawnBounded child is closed by the server's exit hook, not orphaned", async () => {
     expect((await stopLikeTheHost("bounded")).survived).toBe(false);
+  });
+});
+
+describe("pruneGoneGroups", () => {
+  test("checks a batch at a time and gets to every group, however many there are", () => {
+    const groups = new Set(Array.from({ length: 1000 }, (_, i) => i + 2));
+    let checks = 0;
+    const exists = (pid: number) => { checks++; return pid % 2 === 0; };
+    pruneGoneGroups(groups, exists, 256);
+    expect(checks).toBe(256);
+    expect(groups.size).toBe(1000 - 128);
+    for (let i = 0; i < 3; i++) pruneGoneGroups(groups, exists, 256);
+    expect(groups.size).toBe(500);
+  });
+
+  test("never checks a group twice in one prune", () => {
+    let checks = 0;
+    pruneGoneGroups(new Set([2, 3]), () => { checks++; return true; }, 256);
+    expect(checks).toBe(2);
   });
 });
