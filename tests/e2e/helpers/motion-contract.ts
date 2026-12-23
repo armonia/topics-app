@@ -1,15 +1,18 @@
 /**
  * THE SHAPE AND MOTION CONTRACT, as measurements any surface can be held to.
  *
- * Four judgements, each on what is PAINTED, each taking locators and nothing
+ * Six judgements, each on what is PAINTED, each taking locators and nothing
  * about the app that draws them:
  *  - expectStableShape   an element that changes state keeps its form;
  *  - expectOneMotion     everything a gesture moves starts and ends together,
  *                        and nothing jumps on the way;
  *  - expectScrollbarClear a scroll indicator never covers the content;
- *  - expectEvenRhythm    neighbours are one step apart, all of them.
+ *  - expectEvenRhythm    neighbours are one step apart, all of them;
+ *  - expectScrollbarGrips the thumb is wide enough to take and drags the content;
+ *  - expectFinalFirstFrame what is drawn once is drawn in its place.
  */
 import { expect, type Locator } from "@playwright/test";
+import { presentSamples, type Timeline } from "./frame-probe";
 
 /** Two 60Hz frames, and a little for the clock of the sampler itself. */
 export const TWO_FRAMES_MS = 36;
@@ -73,8 +76,9 @@ export async function sampleFrames(
           for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
           return o;
         }
-        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-        return (Math.atan2(m.b, m.a) * 180) / Math.PI;
+        const cs = getComputedStyle(el);
+        const m = new DOMMatrixReadOnly(cs.transform);
+        return (parseFloat(cs.rotate) || 0) + (Math.atan2(m.b, m.a) * 180) / Math.PI;
       };
       const tick = (now: number) => {
         const v: Record<string, number | null> = {};
@@ -180,4 +184,42 @@ export async function expectEvenRhythm(rows: Locator, step: number, what: string
   expect(gaps.length, `${what}: rows to measure`).toBeGreaterThan(0);
   expect(gaps.filter((g) => Math.abs(g - step) > 0.5), `${what}: one step of ${step}px, measured ${JSON.stringify(gaps)}`).toEqual([]);
   return gaps;
+}
+
+/** The least width a pointer can take a thumb by, whatever its drawing. */
+export const GRIP_PX = 12;
+
+/**
+ * Taking the thumb anywhere across `GRIP_PX`, centred on `edgeX`, moves the
+ * content with it, thumb and pointer together.
+ */
+export async function expectScrollbarGrips(thumb: Locator, scroller: Locator, edgeX: number): Promise<void> {
+  const mouse = thumb.page().mouse;
+  for (const x of [edgeX - GRIP_PX / 2 + 1, edgeX + GRIP_PX / 2 - 1]) {
+    await scroller.evaluate((el) => { el.scrollTop = 0; });
+    const before = (await thumb.boundingBox())!;
+    const y = before.y + before.height / 2;
+    await mouse.move(x, y);
+    await mouse.down();
+    await mouse.move(x + 3, y + 10, { steps: 3 });
+    await mouse.move(x + 3, y + 20, { steps: 3 });
+    const moved = async () => (await thumb.boundingBox())!.y - before.y;
+    await expect.poll(moved, { message: `the thumb taken at ${x} follows the pointer` }).toBeGreaterThan(18);
+    expect(await moved(), "and does not run ahead of it").toBeLessThan(22);
+    await mouse.up();
+    const rest = await scroller.evaluate((el) => el.scrollTop);
+    expect(rest, "the content moved").toBeGreaterThan(0);
+    await mouse.move(x, y + 5);
+    expect(await scroller.evaluate((el) => el.scrollTop), "released, it stays").toBe(rest);
+  }
+}
+
+/** Each watched element stands, from the first frame it is drawn in, where it stays. `allowed` counts tolerated moves. */
+export function expectFinalFirstFrame(timeline: Timeline, keys: string[], allowed = 0): void {
+  for (const key of keys) {
+    const places = presentSamples(timeline, key).map((s) => `${Math.round(s.x)}+${Math.round(s.w)}`);
+    expect(places.length, `${key} was drawn`).toBeGreaterThan(0);
+    const steps = places.filter((p, i) => i === 0 || p !== places[i - 1]);
+    expect(steps.length - 1, `${key} moves from its first frame on: ${steps.join(" then ")}`).toBeLessThanOrEqual(allowed);
+  }
 }

@@ -5,11 +5,17 @@ lo stesso rientro e la stessa larghezza da aperto e da chiuso. Aprirlo o chiuder
 essere un movimento solo: altezza e fondo della card, righe in entrata e in uscita, freccia e
 tutto ciò che sta sotto partono e arrivano entro due fotogrammi, con la stessa durata e la
 stessa curva; nessuna posizione salta, nemmeno premendo più volte di seguito, e con il
-movimento ridotto il cambio è istantaneo.
+movimento ridotto il cambio è istantaneo. La fascia di un progetto fissato SHALL aprirsi e
+chiudersi con lo stesso movimento.
+
+I nomi dei progetti SHALL stare al loro posto dal primo fotogramma: un'icona non ancora nota non
+riserva spazio, e sposta il nome una volta sola, la prima volta che il dispositivo la incontra.
 
 La barra di scorrimento della colonna e della fascia di un progetto fissato SHALL stare nel
 margine destro di 6 px, mai sopra una card; a riposo non si vede e quando compare non sposta
-niente. Fra due righe vicine nello stesso contenitore SHALL esserci un passo solo, 6 px, anche
+niente. Il pollice SHALL potersi trascinare, con una presa di 12 px a cavallo del bordo della
+colonna che non toglie clic a nessuna card, e un clic sul resto del binario SHALL scorrere di
+una pagina. Fra due righe vicine nello stesso contenitore SHALL esserci un passo solo, 6 px, anche
 fra una tessera fissata e le righe della sua fascia, sopra e sotto.
 
 La testata e il piede della colonna SHALL galleggiare sulle righe che ci passano sotto. Il loro
