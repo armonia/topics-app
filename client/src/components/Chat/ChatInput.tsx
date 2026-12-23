@@ -1,8 +1,10 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash } from 'lucide-react';
+import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2 } from 'lucide-react';
+import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction } from './composerAction';
+import type { ComposerFieldHeight } from './useComposerFieldHeight';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from './composerStyles';
 import { offeredSlashCommands } from './slashCommands';
 import { engineRow } from './commandMap';
@@ -299,6 +301,8 @@ interface ChatInputProps {
    * notes). Same gate as ChatPane's ⌘U handler.
    */
   isFocused: boolean;
+  /** Whether the text outgrows the field, and the switch between its two sizes (`useComposerFieldHeight`). */
+  fieldHeight: ComposerFieldHeight;
   topic: Topic;
   currentMessages: ChatMessage[];
   currentStreaming: boolean;
@@ -402,6 +406,7 @@ export interface ComposerControls {
 export function ChatInput({
   isMobile,
   isFocused,
+  fieldHeight,
   topic,
   currentMessages,
   currentStreaming,
@@ -1236,44 +1241,10 @@ export function ChatInput({
     parentOnKeyDown(e);
   };
 
+  const replySaid = readableAnswers(replyingTo?.content ?? '');
+  const expandLabel = tr(fieldHeight.expanded ? 'chat.composer.reduce' : 'chat.composer.enlarge');
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
   const hasContext = !isGlobalOrchestrator && (mentionedFiles.length > 0 || contextFilePaths.length > 0);
-
-  // ── L'altezza del campo la decide il testo, non le righe ─────────────────
-  //
-  // Il campo nasce alto una riga e cresce con quello che scrivi, fino a 140px
-  // (poi scorre). Stava in ChatPane, su `[message]`: è tornato qui perché
-  // dipende anche dalla LARGHEZZA del campo, e quella la conosce solo il
-  // composer. `useLayoutEffect` perché la correzione deve arrivare prima del
-  // disegno, o si vede lampeggiare l'altezza vecchia.
-  const MAX_COMPOSER_H = 140;
-  useLayoutEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, MAX_COMPOSER_H) + 'px';
-  }, [message, textareaRef]);
-
-  // …e quando la pane si allarga o si stringe. Trascinare un divisore o
-  // rimpicciolire la finestra cambia quante righe occupa lo stesso testo, e
-  // senza questo restava l'altezza della larghezza di prima: sotto il testo
-  // avanzava il vuoto (o, stringendo, l'ultima riga finiva sotto il bordo).
-  // Si reagisce alla sola LARGHEZZA: l'altezza la scriviamo noi qui dentro, e
-  // ascoltarla sarebbe un anello che si rincorre.
-  useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    let lastWidth = ta.clientWidth;
-    const ro = new ResizeObserver(() => {
-      const w = ta.clientWidth;
-      if (w === lastWidth) return;
-      lastWidth = w;
-      ta.style.height = 'auto';
-      ta.style.height = Math.min(ta.scrollHeight, MAX_COMPOSER_H) + 'px';
-    });
-    ro.observe(ta);
-    return () => ro.disconnect();
-  }, [textareaRef]);
 
   return (
     <>
@@ -1595,7 +1566,7 @@ export function ChatInput({
                     {tr(replyingTo.role === 'user' ? 'chat.reply.toYourself' : 'chat.reply.toAssistant')}
                   </div>
                   <div className="text-mini text-app-text-secondary truncate">
-                    {replyingTo.content.slice(0, 80)}{replyingTo.content.length > 80 ? '…' : ''}
+                    {replySaid.slice(0, 80)}{replySaid.length > 80 ? '…' : ''}
                   </div>
                 </div>
                 <button type="button" aria-label={tr('chat.cancelReply')} onClick={() => setReplyingTo(null)} className="text-app-text-tertiary hover:text-app-text p-0.5">
@@ -1642,7 +1613,24 @@ export function ChatInput({
                 `items-end`: quando il testo va a capo la colonna cresce verso
                 l'alto e i bottoni restano incollati al fondo, allineati alla
                 riga che stai scrivendo. */}
-            <div className="flex items-end gap-1 px-1.5 py-1.5">
+            <div className="relative flex items-end gap-1 px-1.5 py-1.5">
+              {/* Over the column of the send buttons, which is empty that high
+                  up: it covers no text and the row keeps its width. */}
+              {fieldHeight.overflows && (
+                <button
+                  type="button"
+                  data-testid="composer-expand"
+                  aria-pressed={fieldHeight.expanded}
+                  title={expandLabel}
+                  aria-label={expandLabel}
+                  // The caret stays in the text: the button must not take the focus.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={fieldHeight.toggle}
+                  className={`${COMPOSER_ICON_BUTTON} absolute top-1.5 right-1.5 z-10 flex items-center justify-center rounded-lg text-app-text-muted hover:text-app-text hover:bg-app-hover transition-colors`}
+                >
+                  {fieldHeight.expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
               <AddMenu
                 onAttach={() => fileInputRef.current?.click()}
                 onExport={onExportConversation}
@@ -1682,7 +1670,7 @@ export function ChatInput({
                 aria-describedby="chat-input-hint"
                 placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
                 className={`${COMPOSER_TEXTAREA} ${isMobile ? 'text-title' : 'text-prose'}`}
-                style={{ minHeight: '32px', maxHeight: '140px' }}
+                style={{ minHeight: '32px' }}
                 rows={1}
                 disabled={uploading}
               />
