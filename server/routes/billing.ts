@@ -71,7 +71,7 @@ export function createBillingRouter(ctx: AppContext, deps: DepsBilling = {}): Ro
 
   const rifiuto = (codice: string, status = 409) => json({ ok: false, code: codice }, status);
 
-  return async function billingRouter(req, url, pathname, method) {
+  return async function billingRouter(req, _url, pathname, method) {
     if (pathname !== "/api/billing"
       && pathname !== "/api/billing/checkout"
       && pathname !== PERCORSO_WEBHOOK) return null;

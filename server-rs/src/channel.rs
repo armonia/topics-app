@@ -10,7 +10,7 @@ pub const PREFIX: &str = "x-topics-front";
 pub const SECRET: &str = "x-topics-front";
 pub const PEER: &str = "x-topics-front-peer";
 pub const VIA: &str = "x-topics-front-via";
-pub const PROTO: &str = "x-topics-front-proto";
+pub const SCHEME: &str = "x-topics-front-scheme";
 
 /// Which door the request came through. Trust is a property of the port.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,8 +47,8 @@ pub fn stamp(headers: &mut HeaderMap, caller: Caller, secret: &HeaderValue) {
         Via::Tunnel => "tunnel",
     };
     headers.insert(HeaderName::from_static(VIA), HeaderValue::from_static(via));
-    let proto = if caller.tls { "https" } else { "http" };
-    headers.insert(HeaderName::from_static(PROTO), HeaderValue::from_static(proto));
+    let scheme = if caller.tls { "https" } else { "http" };
+    headers.insert(HeaderName::from_static(SCHEME), HeaderValue::from_static(scheme));
 }
 
 #[cfg(test)]
