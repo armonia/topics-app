@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { TerminalAgentType } from '../../../shared/terminal-session-types';
+import type { LatestFile } from '../../../shared/latest-file';
 import { filesApi } from '../lib/api';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
 import { buildHistoryRows } from '../lib/historyRows';
@@ -66,8 +67,6 @@ function useProjectFiles(projectPath: string | undefined): readonly string[] {
 }
 
 // ── The file changed last ───────────────────────────────────────────────────
-
-export interface LatestFile { path: string; at: number }
 
 const latestKey = (projectPath: string) => `topics:latest-file:${projectPath}`;
 
