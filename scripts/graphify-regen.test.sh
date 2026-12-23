@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # graphify-regen.test.sh — the gates of graphify-regen.sh, run against temp git
-# repos with a fake `graphify`, `sysctl` and `taskpolicy` first on PATH. Run:
+# repos with a fake `graphify`, `sysctl`, `nice` and `taskpolicy` first on PATH. Run:
 # bash scripts/graphify-regen.test.sh
 #
 # The worker is detached, so each case waits for what the worker leaves behind
@@ -61,6 +61,12 @@ echo "$*" >>"$TASKPOLICY_LOG"
 case "$1" in -c) shift 2 ;; *) shift 1 ;; esac
 exec "$@"
 EOF
+# The fake nice records its arguments, then runs the real one.
+cat >"$WORK/bin/nice" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$NICE_LOG"
+exec /usr/bin/nice "$@"
+EOF
 # The fake find counts its calls, then runs the real one. The script calls find
 # once per pass over a lock that has no live owner, so the count tells a worker
 # that sleeps between passes from one that spins.
@@ -69,7 +75,7 @@ cat >"$WORK/bin/find" <<'EOF'
 echo "called" >>"$FIND_CALLS"
 exec /usr/bin/find "$@"
 EOF
-chmod +x "$WORK/bin/graphify" "$WORK/bin/sysctl" "$WORK/bin/taskpolicy" "$WORK/bin/find"
+chmod +x "$WORK/bin/graphify" "$WORK/bin/sysctl" "$WORK/bin/taskpolicy" "$WORK/bin/nice" "$WORK/bin/find"
 
 # The Mac's readings, in the real formats, on a 12-core machine.
 printf '12\n' >"$WORK/sysctl/hw.ncpu"
@@ -106,7 +112,7 @@ run_with() {
   local script="$1"
   shift
   (cd "${RUN_DIR:-$REPO}" && env PATH="$WORK/bin:$PATH" GRAPHIFY_CALLS="$CALLS" FIND_CALLS="$REPO/findcalls" \
-    SYSCTL_DIR="$WORK/sysctl" TASKPOLICY_LOG="$WORK/taskpolicy.log" \
+    SYSCTL_DIR="$WORK/sysctl" TASKPOLICY_LOG="$WORK/taskpolicy.log" NICE_LOG="$WORK/nice.log" \
     GRAPHIFY_REGEN_DEBOUNCE=0 "$@" "$WORKER_SHELL" "$script")
 }
 run_hook() { run_with "$SCRIPT" "$@"; }
@@ -177,8 +183,10 @@ new_case unloaded
 run_hook
 expect "unloaded: run stamped" test -s "$REPO/graphify-out/.regen.last"
 check "unloaded: graphify called once" [ "$(calls)" = 1 ]
-# 1b. The rebuild runs at background QoS (-b) under nice.
-check "unloaded: taskpolicy gets -b and nice" grep -qF -- "-b nice -n 15 graphify update" "$WORK/taskpolicy.log"
+# 1b. The rebuild runs under nice and never through taskpolicy: born in the
+# background class it can stay half started and stall every process listing.
+check "unloaded: rebuild under nice 15" grep -qF -- "-n 15 graphify update" "$WORK/nice.log"
+check "unloaded: rebuild not started through taskpolicy" test ! -e "$WORK/taskpolicy.log"
 
 # 2. Busy (load 5.00/core) and then quiet: the rebuild is held, not lost. The
 # commit's request is kept by the waiting worker, which runs once the Mac is quiet.
