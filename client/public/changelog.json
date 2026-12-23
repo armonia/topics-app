@@ -1,5 +1,127 @@
 [
   {
+    "version": "2.5.163",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [
+        {
+          "it": "Per confermare una mail o una modifica su Google basta un clic, senza firma",
+          "en": "Confirming an email or a Google change takes one click, no signature",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "«Segna tutte come lette» segna anche le chat a riposo",
+          "en": "\"Mark all as read\" now also covers idle chats",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Meno falsi allarmi sui file mancanti quando una card consegna il lavoro",
+          "en": "Fewer false alarms about missing files when a card delivers its work",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "La finestra spreca meno memoria ogni volta che cambia una chat",
+          "en": "The window wastes less memory each time a chat changes",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Al riavvio la finestra non riceve più un aggiornamento per ogni chat, solo ciò che è cambiato",
+          "en": "After a restart the window no longer gets one update per chat, only what changed",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "Move the launch-orphan case out of the remote-node test (#5137)",
+          "en": "Move the launch-orphan case out of the remote-node test (#5137)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)",
+          "en": "Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: topics/wooly-muse (card 9fc2f5fd) (#5145)",
+          "en": "board: topics/wooly-muse (card 9fc2f5fd) (#5145)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)",
+          "en": "board: claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Fix delivery-check false alarms and card weight without an idle baseline (#5183)",
+          "en": "Fix delivery-check false alarms and card weight without an idle baseline (#5183)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "perf: one topic change stops copying the topic list per open question",
+          "en": "perf: one topic change stops copying the topic list per open question",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "perf: tell a path that is nobody's agent without copying it",
+          "en": "perf: tell a path that is nobody's agent without copying it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "perf: keep the index by session key from one topic change to the next",
+          "en": "perf: keep the index by session key from one topic change to the next",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fix(attention): a start says only what changed",
+          "en": "fix(attention): a start says only what changed",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "test: each piece of the topic-change cure has a test that fails without it",
+          "en": "test: each piece of the topic-change cure has a test that fails without it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fix(attention): the whole snapshot keeps the unread of chats at rest",
+          "en": "fix(attention): the whole snapshot keeps the unread of chats at rest",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tests: a spawned server keeps the test's temp folder",
+          "en": "Tests: a spawned server keeps the test's temp folder",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tests: a spawned server keeps the test's temp folder",
+          "en": "Tests: a spawned server keeps the test's temp folder",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.162",
     "date": "2026-12-23",
     "sections": {

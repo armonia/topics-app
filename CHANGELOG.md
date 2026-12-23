@@ -2,6 +2,34 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.163 — 2026-12-23
+
+### Novità
+- Per confermare una mail o una modifica su Google basta un clic, senza firma (#5166)
+
+### Correzioni
+- «Segna tutte come lette» segna anche le chat a riposo (#5236)
+- Meno falsi allarmi sui file mancanti quando una card consegna il lavoro (#5183)
+
+### Prestazioni
+- La finestra spreca meno memoria ogni volta che cambia una chat (#5225)
+- Al riavvio la finestra non riceve più un aggiornamento per ogni chat, solo ciò che è cambiato (#5236)
+
+### Sotto il cofano
+- Move the launch-orphan case out of the remote-node test (#5137)
+- Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)
+- board: topics/wooly-muse (card 9fc2f5fd) (#5145)
+- board: claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)
+- Fix delivery-check false alarms and card weight without an idle baseline (#5183)
+- perf: one topic change stops copying the topic list per open question
+- perf: tell a path that is nobody's agent without copying it
+- perf: keep the index by session key from one topic change to the next
+- fix(attention): a start says only what changed
+- test: each piece of the topic-change cure has a test that fails without it
+- fix(attention): the whole snapshot keeps the unread of chats at rest
+- Tests: a spawned server keeps the test's temp folder
+- Tests: a spawned server keeps the test's temp folder
+
 ## 2.5.162 — 2026-12-23
 
 ### Novità
