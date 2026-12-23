@@ -471,6 +471,12 @@ describe("native runtime: the shared context goes in the system prompt", () => {
     expect(after.userContent).toBe("riaccedi");
   });
 
+  it("a lean turn with no pinned copy pins nothing, not even an empty text", () => {
+    const out = adaptEnvelope({ ...native([WORKTREE]), lean: true });
+    expect(out.stableContext).toBeUndefined();
+    expect(out.userContent).toContain("/wt/a");
+  });
+
   it("`claude` gets no split", () => {
     expect(adaptEnvelope(inlineEnvelope([RULES, WORKTREE, README])).stableContext).toBeUndefined();
   });
