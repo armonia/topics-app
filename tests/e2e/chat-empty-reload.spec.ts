@@ -115,3 +115,73 @@ test.describe("reload of an open chat", () => {
     await expect(page.locator("[data-testid=chat-message]:visible").filter({ hasText: "late row 11" })).toBeInViewport();
   });
 });
+
+/**
+ * THE PHONE, WITH A SLOW LINK. «It moves the input down and then puts it back»:
+ * the notice about the connection took its room UNDER the composer, so the field
+ * went up by 69 px (half of it in an empty chat) when it came and down when it
+ * left. The socket is refused here, then let through: the notice comes and goes.
+ */
+test.describe("reload on a phone while the link is down", () => {
+  const PHONE = { width: 375, height: 740 };
+  test.use({ viewport: PHONE });
+  const BAND = '[data-testid="mobile-transport-band"]';
+
+  for (const [label, rows] of [["an empty chat", 0], ["a chat with messages", 12]] as const) {
+    test(`${label}: the field stays where it is while the notice comes and goes`, async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-RELOADNOTICE-01" });
+      let refused = false;
+      // Open means open and silent: what is on trial is the notice, and no engine has to reach a real socket.
+      await page.routeWebSocket(/\/ws(\?|$)/, (ws) => { if (refused) ws.close(); });
+      // The home indicator's band, which no headless engine has.
+      await page.addInitScript(() => {
+        const put = () => document.documentElement?.style.setProperty("--sab", "34px");
+        put();
+        new MutationObserver(put).observe(document, { childList: true });
+      });
+      const chat = await newChat(request, rows ? "Moving house" : "Birthday dinner", rows);
+      try {
+        await openChat(page, request, chat.id, rows === 0);
+        // The phone may start on the list: the chat is brought in front of it.
+        await page.keyboard.press("Escape");
+        const drawer = page.locator('[aria-label="Topics sidebar"][data-drawer="open"]');
+        if (await drawer.count()) await drawer.locator('[role="treeitem"]').filter({ hasText: rows ? "Moving house" : "Birthday dinner" }).first().click();
+        await expect(drawer).toHaveCount(0);
+        await expect(page.locator(BAND)).toHaveText("");
+        await nextFrames(page, 40);
+        const last = '[data-testid="virtuoso-item-list"] > :last-child';
+        const lastY = async () => (await page.locator(last).last().boundingBox())?.y ?? 0;
+        const read = rows ? await lastY() : 0;
+
+        refused = true;
+        const timeline = await expectStableReload(page, { field: SCREEN.field }, { watchMs: 2500 });
+        const notice = page.locator(`${BAND} [data-testid="ws-connection-status"]`);
+        await expect(notice).toBeVisible();
+        expect(new Set(presentSamples(timeline, "field").map((s) => s.y)).size, "one Y for the field in every frame").toBe(1);
+
+        const field = (await page.locator(`${SCREEN.field}:visible`).boundingBox())!;
+        const box = (await notice.boundingBox())!;
+        if (rows) {
+          expect(box.y + box.height, "over the field, never on it").toBeLessThanOrEqual(field.y + 0.5);
+          expect(Math.abs((await lastY()) - read), "the conversation is not moved either").toBeLessThanOrEqual(1);
+          // What the notice covers can still be read: the end scrolls above it.
+          await page.locator("[data-virtuoso-scroller]:visible").first().hover();
+          await expect.poll(async () => {
+            await page.mouse.wheel(0, 400);
+            const b = (await page.locator(last).last().boundingBox())!;
+            return b.y + b.height;
+          }, { message: "the last line, above the notice" }).toBeLessThanOrEqual(box.y);
+        } else {
+          expect(box.y, "under the centred field").toBeGreaterThan(field.y + field.height);
+        }
+
+        refused = false; // The app tries again by itself.
+        await expect(notice).toHaveCount(0, { timeout: 20_000 });
+        await nextFrames(page, 20);
+        expect((await page.locator(`${SCREEN.field}:visible`).boundingBox())!.y).toBe(field.y);
+      } finally {
+        await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+  }
+});

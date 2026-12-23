@@ -444,6 +444,23 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  * screens that still let the root reserve the band.
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
+
+/**
+ * The phone's notices («Reconnecting…», unsent messages) float above the
+ * composer of the chat in front instead of taking room under it: reserved
+ * there, a notice that came and went pushed the field up by 69 px and put it
+ * back, on every reload over a slow link (23/12). The chat publishes both on
+ * the document (`useNoticeOverComposer`): the room the notices reserve at the
+ * foot of the screen, and how high its composer block reaches.
+ */
+export const NOTICE_RESERVE_PROPERTY = '--mobile-notice-reserve';
+export const NOTICE_LIFT_PROPERTY = '--mobile-notice-lift';
+/** What the notices cover of the transcript, on the chat's own root. */
+export const CHAT_NOTICE_PROPERTY = '--chat-notice-h';
+/** The same height past the end of the transcript, from the reader's first scroll on. */
+export const CHAT_NOTICE_ROOM_PROPERTY = '--chat-notice-room';
+/** The buttons' row plus the notices, for every screen but a chat. */
+export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
  * Where the word of a bottom-row button starts: under the glyph, which is CENTRED
  * in the button. Half a 22px glyph (11) plus 2 of air. The word is out of flow so

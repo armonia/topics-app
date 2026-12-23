@@ -1,3 +1,4 @@
+import { CHAT_NOTICE_PROPERTY } from '../../lib/selectionStyles';
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import type { ChatMessage, WSMessage } from '../../types';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -100,7 +101,7 @@ export function LiveTurnDock({
     <div
       data-testid={DOCK_TEST_ID}
       className="pointer-events-none absolute left-0 right-0 z-10 chat-measure"
-      style={{ bottom: bottomInset }}
+      style={{ bottom: `calc(${bottomInset}px + var(${CHAT_NOTICE_PROPERTY}, 0px))` }}
     >
       <div aria-hidden="true" className="h-3 bg-linear-to-t from-surface to-transparent" />
       <div data-testid="live-turn-dock-band" className="flex justify-start bg-surface px-4 pb-1.5">
