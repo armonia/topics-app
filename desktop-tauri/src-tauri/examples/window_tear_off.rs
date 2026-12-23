@@ -1,0 +1,151 @@
+//! Checks window_tear_off.rs on real Tauri webviews: a real drag, started in the
+//! page and moved by posted mouse events, released outside, on a second window,
+//! inside, and cancelled with Esc.
+//!
+//! It MOVES THE POINTER, so it runs only on a CI runner (`CI` set).
+//! Exit 0 = every case as expected; 1 = one was not; 2 = this machine does not
+//! let a process post mouse events, nothing was proved.
+#[cfg(target_os = "macos")]
+#[allow(dead_code, unused_imports)]
+mod mac {
+    pub use objc2::runtime::AnyClass as Class;
+    pub use objc2::{class, msg_send, sel};
+    pub use objc2_foundation::{NSPoint, NSRect, NSSize};
+    #[allow(non_camel_case_types)]
+    pub type id = *mut objc2::runtime::AnyObject;
+    #[allow(non_upper_case_globals)]
+    pub const nil: id = std::ptr::null_mut();
+}
+#[cfg(target_os = "macos")]
+fn no_abort<T>(_: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    f()
+}
+#[cfg(target_os = "macos")]
+#[path = "../src/window_tear_off.rs"]
+#[allow(dead_code, unused_imports)]
+mod window_tear_off;
+
+#[cfg(target_os = "macos")]
+const PAGE: &str = "document.body.innerHTML='<div id=t draggable=true style=\"position:fixed;left:40px;top:80px;width:200px;height:60px;background:#ccc\">tab</div>';\
+document.title='s0 e0 a0';let s=0,e=0,a=0;const say=()=>{document.title=`s${s} e${e} a${a}`};\
+document.addEventListener('dragstart',(ev)=>{ev.dataTransfer.setData('text/plain','tab');s++;say()});\
+document.addEventListener('dragend',()=>{e++;say()});\
+window.addEventListener('topics:drag-away',(ev)=>{if(ev.detail.away)a++;say()});";
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightPostEventAccess() -> bool;
+    fn CGEventCreateMouseEvent(source: *const std::ffi::c_void, kind: u32, at: mac::NSPoint, button: u32) -> *mut std::ffi::c_void;
+    fn CGEventCreateKeyboardEvent(source: *const std::ffi::c_void, key: u16, down: bool) -> *mut std::ffi::c_void;
+    fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
+}
+
+#[cfg(target_os = "macos")]
+fn mouse(kind: u32, x: f64, y: f64) {
+    unsafe { CGEventPost(0, CGEventCreateMouseEvent(std::ptr::null(), kind, mac::NSPoint::new(x, y), 0)) };
+    std::thread::sleep(std::time::Duration::from_millis(25));
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    use mac::*;
+    use std::time::Duration;
+    use tauri::Manager;
+
+    if std::env::var_os("CI").is_none() {
+        println!("this check moves the pointer: it runs on a CI runner only");
+        std::process::exit(2);
+    }
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    context.config_mut().identifier = "io.armonia.topics.tear-off-check".into();
+    tauri::Builder::default()
+        .setup(|app| {
+            println!("post-event access: {}", unsafe { CGPreflightPostEventAccess() });
+            for (label, x, w) in [("main", 60.0, 420.0), ("space-check", 540.0, 260.0)] {
+                tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External("about:blank".parse()?))
+                    .title(label)
+                    .inner_size(w, 300.0)
+                    .position(x, 80.0)
+                    .disable_drag_drop_handler()
+                    .build()?;
+            }
+            let app = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                let main = app.get_webview_window("main").unwrap();
+                let _ = main.with_webview(|platform| unsafe {
+                    let script = objc2_foundation::NSString::from_str(PAGE);
+                    let done: Option<&block2::Block<dyn Fn(id, id)>> = None;
+                    let _: () = msg_send![platform.inner() as id, evaluateJavaScript: &*script, completionHandler: done];
+                });
+                std::thread::sleep(Duration::from_secs(1));
+                let title = || {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let _ = main.with_webview(move |platform| unsafe {
+                        let title: id = msg_send![platform.inner() as id, title];
+                        let _ = tx.send((*title.cast::<objc2_foundation::NSString>()).to_string());
+                    });
+                    rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+                };
+                let sf = main.scale_factor().unwrap_or(1.0);
+                let origin = main.inner_position().unwrap().to_logical::<f64>(sf);
+                let from = (origin.x + 100.0, origin.y + 110.0);
+                let mut ok = true;
+                let cases = [
+                    ("outside", (from.0 + 300.0, 560.0), false),
+                    ("window", (650.0, 240.0), false),
+                    ("inside", (from.0 + 60.0, from.1 + 90.0), false),
+                    ("cancelled", (from.0 + 300.0, 560.0), true),
+                ];
+                for (n, (expected, to, esc)) in cases.into_iter().enumerate() {
+                    mouse(5, from.0, from.1);
+                    mouse(1, from.0, from.1);
+                    for i in 1..=5 { mouse(6, from.0 + 3.0 * i as f64, from.1); }
+                    let text = window_tear_off::DragText {
+                        title: "Menu: larghezze uguali".into(),
+                        release_new: "Rilascia per aprire una finestra qui".into(),
+                        release_there: "Rilascia per spostarla in questa finestra".into(),
+                        esc: "Esc".into(),
+                        esc_hint: "la tab torna al suo posto".into(),
+                    };
+                    let window = app.get_window("main").unwrap();
+                    let answer = std::thread::spawn(move || tauri::async_runtime::block_on(window_tear_off::window_drag_track(window, text)));
+                    for i in 1..=20 {
+                        let t = i as f64 / 20.0;
+                        mouse(6, from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+                    }
+                    std::thread::sleep(Duration::from_millis(400));
+                    if let Some(dir) = std::env::var_os("TEAR_OFF_SHOTS") {
+                        let _ = std::process::Command::new("screencapture").arg("-x").arg(std::path::Path::new(&dir).join(format!("{expected}.png"))).status();
+                    }
+                    if esc {
+                        for down in [true, false] {
+                            unsafe { CGEventPost(0, CGEventCreateKeyboardEvent(std::ptr::null(), 53, down)) };
+                            std::thread::sleep(Duration::from_millis(60));
+                        }
+                    }
+                    mouse(2, to.0, to.1);
+                    let got = answer.join().unwrap().unwrap();
+                    std::thread::sleep(Duration::from_millis(700));
+                    let seen = title();
+                    if n == 0 && !seen.starts_with("s1") {
+                        println!("the page saw no drag ({seen}): posted events do not reach it here");
+                        std::process::exit(2);
+                    }
+                    println!("{expected}: {got:?}, page {seen}");
+                    ok &= got.kind == expected && seen.starts_with(&format!("s{}", n + 1));
+                    if expected == "window" { ok &= got.label.as_deref() == Some("space-check"); }
+                    if expected == "outside" { ok &= (got.x + window_tear_off::GRAB.0 - to.0).abs() < 2.0 && (got.y + window_tear_off::GRAB.1 - to.1).abs() < 2.0; }
+                }
+                std::process::exit(if ok { 0 } else { 1 });
+            });
+            Ok(())
+        })
+        .run(context)
+        .expect("the check windows open");
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
