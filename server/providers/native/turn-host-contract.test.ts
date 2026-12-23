@@ -442,6 +442,9 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(retries[0]!.delayMs).toBeGreaterThanOrEqual(375);
     expect(retries[0]!.delayMs).toBeLessThanOrEqual(500);
     expect(retries[1]!.delayMs).toBeGreaterThanOrEqual(750);
+    // An overload is not the plan's limit: it is said as itself, and nobody reads the windows.
+    expect(ev.filter((e) => e.e === "refused").map((e) => e.reason)).toEqual(["API 529", "API 529"]);
+    expect(ev.map((e) => e.e)).not.toContain("plan_usage");
     expect(textOf2(ev)).toBe("after the retry");
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -1007,6 +1010,10 @@ describe("turn host pool protocol, a spent account", () => {
     const ev = await finishTurn(h);
     expect(sent("acct-minute")).toEqual([FIRST, FIRST]);
     expect(effects(ev).map((e) => e.e)).toEqual(["plan_usage", "retry"]);
+    // The refusal is said before the windows are read, and the windows still reach the server.
+    expect(ev.filter((e) => ["refused", "plan_usage", "retry"].includes(e.e as string)).map((e) => e.e)).toEqual(["refused", "plan_usage", "retry"]);
+    expect(ev.find((e) => e.e === "refused")!.reason).toBe("API 429");
+    expect((ev.find((e) => e.e === "plan_usage")!.u as { fiveHour: { utilization: number } }).fiveHour.utilization).toBe(60);
     const info = ev.find((e) => e.e === "retry")!.info as { delayMs: number; reason: string };
     expect(info.reason).toBe("API 429");
     expect(info.delayMs).toBeGreaterThanOrEqual(375);
@@ -1783,7 +1790,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     servers.push(server);
     return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
   };
-  const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
+  const waitEnv = { TOPICS_TURN_HOST_MCP_WAIT_MS: "15000" };
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
     const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
@@ -1882,7 +1889,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("the wait for a server that is down ends where the environment says", async () => {
-    const h = startHost({ fakeApi: fake, env: { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "400" } });
+    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "400" } });
     h.send(`t1\t${mcpSpec("mcp-gone", "http://127.0.0.1:1")}`);
     const ev = await finishTurn(h);
     expect(String(resultsOf(ev)[0]!.r)).toStartWith("server unreachable for MCP call: ");
