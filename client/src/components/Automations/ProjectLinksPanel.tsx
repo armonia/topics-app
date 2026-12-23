@@ -1,5 +1,5 @@
 /**
- * «Senza progetto»: the jobs and the channels that sit under no project. One
+ * The jobs and the channels that sit under no project. One
  * line says how many already name theirs; opened, it lists the proposals,
  * ticked, and below them the rest to place by hand. Nothing is written before
  * the button that says how many, and a toast takes it back.
