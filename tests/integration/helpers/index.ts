@@ -20,6 +20,7 @@ import * as fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { closeDatabase, getDatabase } from "../../../server/db";
+import { flushState } from "../../../server/routes/processes-persist";
 import type { AppContext } from "../../../server/types";
 import { trackTestTmpDir } from "../../setup/test-tmp-dirs";
 import { testTmpBase } from "../../helpers/test-tmp-base";
@@ -153,6 +154,9 @@ export function setupTestDataDir(testDataDir: string): void {
  * anche se un test lo aveva gia' chiuso per conto suo.
  */
 export async function cleanupTestDataDir(dir: string): Promise<void> {
+  // A coalesced save of the script registry still pending would fire after
+  // DATA_DIR moves and open the live state dir.
+  flushState();
   closeDatabase();
   fs.rmSync(dir, { recursive: true, force: true });
   // Put back the DATA_DIR the setup found (see `setupTestDataDir`).
