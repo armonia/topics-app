@@ -54,6 +54,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PROJECT_ROOT, freePort, spawnedServerHostEnv, testTmpDir } from "./helpers";
+import { slackMs } from "../helpers/time-slack";
 import { gitEnv } from "../setup/bun-test-preload";
 import { RESTART_INTERRUPTED_MARKER } from "../../server/lib/boot-partial-sweep";
 import { BOOT_TIMER_ENV } from "../../server/lib/boot-timer-delay";
@@ -400,7 +401,7 @@ describe("a started copy of the production DB", () => {
     const resumed = r.stubs.length > 0 || r.after > r.before || r.outbound.some((h) => PROVIDER_HOSTS.some((p) => h.includes(p)));
     if (!resumed) console.log(tail(r));
     expect(resumed).toBe(true);
-  }, 90_000);
+  }, slackMs(90_000));
 
   test("a) TOPICS_QUIET=1: nothing goes out, the DB and the cards are untouched", async () => {
     const r = await scenario("quiet", { TOPICS_QUIET: "1", [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, { watchMs: QUIET_WATCH_MS, outside: true });
@@ -421,7 +422,7 @@ describe("a started copy of the production DB", () => {
     expect(o.after.deliveryRef).toBe(true);
     expect(o.after.carryRef).toBe(true);
     expect(o.after.offloadRound).toBe(true);
-  }, 90_000);
+  }, slackMs(90_000));
 
   test("d) CONTROL: without quiet the same cleanups remove what a) keeps", async () => {
     // Auto-dispatch off keeps d about the GC: the dispatcher would otherwise start the seeded cards.
@@ -437,7 +438,7 @@ describe("a started copy of the production DB", () => {
     expect(o.after.deliveryRef).toBe(false);
     expect(o.after.carryRef).toBe(false);
     expect(o.after.offloadRound).toBe(false);
-  }, 90_000);
+  }, slackMs(90_000));
 
   test("b) not quiet, lease configured but broken: not primary, no provider call", async () => {
     // A secondary rightly works the mirror cards its primary sends: auto-dispatch off keeps b about the resume alone.
@@ -458,5 +459,5 @@ describe("a started copy of the production DB", () => {
     expect(provider).toEqual([]);
     expect(cli).toEqual([]);
     expect(r.after).toBe(r.before);
-  }, 90_000);
+  }, slackMs(90_000));
 });
