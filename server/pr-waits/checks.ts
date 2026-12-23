@@ -70,6 +70,6 @@ export function judgeChecks(rollup: string | null, contexts: readonly CheckConte
   // A required status that never reported has no context: only the rollup knows it is still awaited.
   if (!seen.length || rollup === "PENDING" || rollup === "EXPECTED") return verdict(rollup);
   const required = seen.filter((c) => c.required);
-  const deciding = required.length ? required : seen;
-  return verdict(deciding.some((c) => c.outcome === "failed") ? "FAILURE" : deciding.some((c) => c.outcome === "cancelled") ? "CANCELLED" : "SUCCESS");
+  const pool = required.length ? required : seen;
+  return verdict(pool.some((c) => c.outcome === "failed") ? "FAILURE" : pool.some((c) => c.outcome === "cancelled") ? "CANCELLED" : "SUCCESS");
 }
