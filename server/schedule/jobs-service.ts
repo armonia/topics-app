@@ -6,6 +6,7 @@
  * changing or postponing a recurring job never changes its kind, and nothing
  * here archives a recurring job on its own. A job leaves only through `remove`.
  */
+import { isDeepStrictEqual } from "node:util";
 import { listWouldRun } from "./shadow";
 import type { Database } from "bun:sqlite";
 import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
@@ -39,7 +40,7 @@ export interface JobsServiceOptions {
   projectPath: (projectId: string) => string | null;
   /** `ask`: a job made without the person is born paused. `auto`: it starts as asked, with a delivery too (R26). Default `ask`. */
   agentJobMode?: () => "ask" | "auto";
-  /** Called once for a job made without the person that was put in pause, so they are told. */
+  /** Called once for a job made or rewritten without the person that was put in pause, so they are told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
   /** Ids an agent job may name (registry agents, known models); absent = any value is accepted. Unknown id = 400 with the name. */
   knownChoices?: KnownAgentChoices;
@@ -237,8 +238,20 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       return view(read(id)!);
     },
 
+    /** True when the change rewrites what an approved job runs, when, or where its result goes. */
+    changesApproved(id: string, input: UpdateInput): boolean {
+      const row = live(id);
+      if (row.awaiting_owner) return false;
+      const current = parseJob(row);
+      const differs = (next: unknown, was: unknown) => !isDeepStrictEqual(next, was);
+      return (input.schedule !== undefined && differs(parseSchedule(input.schedule, false), current.schedule))
+        || (input.action !== undefined && differs(parseAction(input.action), current.action))
+        || (input.projectId !== undefined && differs(projectOf(input.projectId), current.projectId))
+        || (input.deliver !== undefined && differs(deliverOf(input.deliver), row.deliver_json));
+    },
+
     /** A change never turns a recurring job into a one-time one or the other way, and never changes the kind of its action. */
-    update(id: string, input: UpdateInput): ScheduledJobView {
+    update(id: string, input: UpdateInput, { revokeApproval = false } = {}): ScheduledJobView {
       const row = live(id);
       const current = parseJob(row);
       const name = input.name === undefined ? current.name : parseName(input.name);
@@ -253,7 +266,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       }
       const projectId = input.projectId === undefined ? current.projectId : projectOf(input.projectId);
       checkWhere(projectId, action);
-      const enabled = input.enabled === undefined ? current.enabled : input.enabled;
+      const enabled = revokeApproval ? false : input.enabled === undefined ? current.enabled : input.enabled;
       if (typeof enabled !== "boolean") throw new JobsError("enabled must be true or false.");
       const policy = input.policy === undefined ? current.policy : policyOf(input.policy);
       const at = now();
@@ -267,11 +280,12 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         next = firstOccurrence(schedule, at, resolveLocal)?.toISOString() ?? null;
         nextZone = next ? zoneUsedBy(schedule, resolveLocal) : null;
       }
+      if (revokeApproval) next = nextZone = null;
       const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
       // Turned on (by the person, or by an agent once the setting is `auto`): nothing is waited for any more (R26).
-      const awaitingOwner = enabled ? 0 : row.awaiting_owner;
+      const awaitingOwner = revokeApproval ? 1 : enabled ? 0 : row.awaiting_owner;
       const shadow = shadowOf(input.shadow, current.shadow);
       // Leaving shadow turns the job on at the next tick, so it is a declared handover: a named actor and a reason, both recorded.
       const handover = current.shadow && !shadow;
@@ -288,6 +302,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, id);
       if (handover) db.prepare("INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)").run(id, at.toISOString(), handoverActor, handoverReason);
       if (current.enabled && !enabled) turnedOff(current);
+      if (revokeApproval) options.onPausedByAgent?.({ id, name });
       return view(read(id)!);
     },
 

@@ -143,6 +143,45 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     expect(waiting(asked.id)).toBe(0);
   });
 
+  const OTHER = { kind: "command", argv: ["echo", "other"], cwd: "/work/dir" };
+  const onDisk = (id: string) => db.query("SELECT enabled, awaiting_owner, next_run_at, action_json FROM scheduled_jobs WHERE id = ?").get(id) as { enabled: number; awaiting_owner: number; next_run_at: string | null; action_json: string };
+
+  test("with ask, an unsigned change of what an approved job runs, when or where takes the approval away", async () => {
+    const changes = [{ action: OTHER }, { schedule: { kind: "cron", expr: "*/5 * * * *", tz: "UTC" } }, { deliver: { to: "owner" } }];
+    for (const change of changes) {
+      const job = await create(true);
+      told = [];
+      expect((await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: change, headers: DAEMON_TOKEN })).status).toBe(200);
+      expect(onDisk(job.id)).toMatchObject({ enabled: 0, awaiting_owner: 1, next_run_at: null });
+      expect(told).toEqual([job.id]);
+      expect((await enter(router, "POST", `/api/scheduled-jobs/${job.id}/run`, { headers: DAEMON_TOKEN })).status).not.toBe(202);
+    }
+  });
+
+  test("the approval stays for a signed change, a rename, the same content sent again, and with auto", async () => {
+    const job = await create(true);
+    const patch = (body: unknown) => enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body, headers: DAEMON_TOKEN });
+    expect((await patch({ ...NEW_JOB, name: "Renamed" })).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    // From the app: unsigned it is refused and nothing moves, so the app signs and sends it again.
+    const first = await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { action: OTHER } });
+    expect([first.status, ((await first.json()) as { code: string }).code]).toEqual([403, "person_only"]);
+    expect(onDisk(job.id).action_json).not.toContain("other");
+    expect((await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { action: OTHER }, signed: true })).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    mode = "auto";
+    expect((await patch({ action: NEW_JOB.action })).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+  });
+
+  test("with ask, a one-time job created off is not run by an unsigned request", async () => {
+    const job = await create(false, { enabled: false, schedule: { kind: "at", at: "2026-01-02T09:00:00.000Z" } });
+    const run = (signed: boolean) => enter(router, "POST", `/api/scheduled-jobs/${job.id}/run`, { signed, headers: signed ? INTERFACE_MARK : DAEMON_TOKEN });
+    expect((await run(false)).status).toBe(403);
+    expect(db.query("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE job_id = ?").get(job.id)).toEqual({ n: 0 });
+    expect((await run(true)).status).toBe(202);
+  });
+
   test("the body cannot declare itself signed", async () => {
     expect((await create(false, { signed: true, caller: { signed: true } })).enabled).toBe(false);
   });

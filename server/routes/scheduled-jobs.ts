@@ -19,7 +19,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
 import { ConvertError, convertAgentJobToCard } from "../schedule/convert-agent-job";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -66,20 +66,31 @@ export function createScheduledJobsRouter(
         return json(state());
       }
       const id = decodeURIComponent(parts[0]);
+      // What the person decides stays theirs unless they let agents do it (`agentJobs: "auto"`). A scheduled card is in
+      // the same table but that setting does not cover it: it needs the signature, as on its board.
+      const reserved = () => jobs.agentJobMode() === "ask" || jobs.get(id).action.kind === "card";
       if (parts.length === 1) {
         if (method === "GET") return json(jobs.get(id));
         if (method === "PATCH") {
           const input = await body(req);
-          // Switching a job ON is the person's, unless they let agents do it (`agentJobs: "auto"`). A scheduled card is
-          // in the same table but that setting does not cover it: here too it needs the signature, as on its board.
-          const reserved = () => jobs.agentJobMode() === "ask" || jobs.get(id).action.kind === "card";
-          if (input.enabled === true && reserved() && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("switching a scheduled job on"), 403);
-          await checkModel(input); return json(jobs.update(id, input));
+          // Every await comes before the gates: what they read is what the update writes over.
+          await checkModel(input);
+          const signed = await isVerifiedPerson(req, ctx.db);
+          if (input.enabled === true && !signed && reserved()) return json(personOnlyBody("switching a scheduled job on"), 403);
+          const revokeApproval = !signed && reserved() && jobs.changesApproved(id, input);
+          // The app signs on a `person_only` refusal, so the person's own edit keeps the approval. The mark grants
+          // nothing: an agent that forges it is only refused.
+          if (revokeApproval && isPersonByInterface(req, ctx.db)) return json(personOnlyBody("changing an approved scheduled job"), 403);
+          return json(jobs.update(id, input, { revokeApproval }));
         }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }
         return null;
       }
-      if (parts.length === 2 && method === "POST" && parts[1] === "run") return json(jobs.runNow(id), 202);
+      if (parts.length === 2 && method === "POST" && parts[1] === "run") {
+        // Running a job that is off is switching it on for one run.
+        if (!jobs.get(id).enabled && reserved() && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("running a job that is switched off"), 403);
+        return json(jobs.runNow(id), 202);
+      }
       if (parts.length === 2 && method === "POST" && parts[1] === "postpone") return json(jobs.postpone(id, await body(req)));
       if (parts.length === 2 && method === "POST" && parts[1] === "convert-to-card") {
         // The destination board is a person's confirmation, never an agent's guess.
