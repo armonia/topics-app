@@ -44,9 +44,10 @@ const lookupOnGithub: MergedPrLookup = async (repoPath, branch) => {
 /** NUL-separated paths of `git diff`, or `null` when git failed (never an empty "no difference"). */
 async function diffNames(run: GitRunner, repoPath: string, range: string[], paths: string[] = []): Promise<string[] | null> {
   // `core.precomposeunicode=false`: on macOS an NFD path passed back as a pathspec would match nothing.
+  // `top` and `diff.relative=false`: the names are from the repository root, `repoPath` may be below it.
   const r = await run(repoPath, [
-    "-c", "core.precomposeunicode=false", "diff", "--name-only", "-z", "--no-renames", ...range,
-    "--", ...paths.map((p) => `:(literal)${p}`),
+    "-c", "core.precomposeunicode=false", "-c", "diff.relative=false", "diff", "--name-only", "-z", "--no-renames", ...range,
+    "--", ...paths.map((p) => `:(top,literal)${p}`),
   ]);
   return r.code === 0 ? r.stdout.split("\0").filter((p) => p.length > 0) : null;
 }
