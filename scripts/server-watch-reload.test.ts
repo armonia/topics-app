@@ -18,6 +18,9 @@
  * watcher's windows are shrunk through its own environment (the server cap, the
  * exit margin, the ask cadence), never by editing the script.
  *
+ * The fakes that loop end on their own once the rig folder is gone or whoever
+ * started them is dead: the cleanup cannot be counted on in an interrupted run.
+ *
  * @covers RGATE-05, RGATE-06, RGATE-09
  */
 import { afterEach, describe, expect, it } from "bun:test";
@@ -52,6 +55,10 @@ interface Rig {
   termReceived: () => boolean;
   serverAlive: () => boolean;
   fswatchArgs: () => string[];
+  watcherPid: number;
+  watchToolPid: () => number;
+  /** Delete the whole rig folder, as the cleanup does. */
+  remove: () => void;
   /** Emit one fswatch batch. */
   event: () => void;
   /** Write a source file relative to the app dir, optionally dating it. */
@@ -85,6 +92,15 @@ async function until(check: () => boolean, what: () => string, windowMs = 8_000)
     await Bun.sleep(50);
   }
   throw new Error(what());
+}
+
+function childrenOf(parent: number): number[] {
+  const table = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="]).stdout.toString();
+  return table
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([, ppid]) => ppid === parent)
+    .map(([pid]) => pid!);
 }
 
 function script(path: string, body: string): void {
@@ -140,11 +156,15 @@ async function startRig(opts: {
 
   const trigger = join(root, "event");
   const argsFile = join(root, "fswatch-args");
+  const watchToolPidFile = join(root, "fswatch-pid");
   const callsFile = join(root, "curl-calls");
   const openFile = join(root, "curl-open");
   const termFile = join(root, "server-term");
-  script(join(bin, "fswatch"), `printf '%s\\n' "$@" > "${argsFile}"
-while :; do
+  script(join(bin, "fswatch"), `echo $$ > "${watchToolPidFile}"
+printf '%s\\n' "$@" > "${argsFile}"
+# The runner is checked too: the watcher has a process group of its own, so a
+# Ctrl-C on the run does not reach it.
+while [ -d "${root}" ] && kill -0 "$PPID" 2>/dev/null && kill -0 ${process.pid} 2>/dev/null; do
   if [ -f "${trigger}" ]; then rm -f "${trigger}"; echo 1; fi
   sleep 0.05
 done
@@ -158,7 +178,7 @@ if [ -f "${openFile}" ] || [ "$n" -gt ${opts.curlFailFirst ?? 0} ]; then printf 
   script(join(bin, "mount"), "exit 0\n");
   script(join(bin, "sample"), "exit 0\n");
 
-  const server = Bun.spawn(["bash", "-c", `trap 'echo TERM >> "${termFile}"; exit 0' TERM; while :; do sleep 0.1; done`]);
+  const server = Bun.spawn(["bash", "-c", `trap 'echo TERM >> "${termFile}"; exit 0' TERM; while [ -d "${root}" ] && kill -0 "$PPID" 2>/dev/null; do sleep 0.1; done`]);
   const pidPath = join(root, "server.pid");
   writeFileSync(pidPath, `${server.pid}\n`);
   utimesSync(pidPath, secondsAgo(120), secondsAgo(120));
@@ -181,12 +201,18 @@ if [ -f "${openFile}" ] || [ "$n" -gt ${opts.curlFailFirst ?? 0} ]; then printf 
     },
     stdout: logFd,
     stderr: logFd,
+    // A group of its own, so the cleanup can take the grandchildren with it.
+    detached: true,
   });
 
   cleanups.push(async () => {
     watcher.kill("SIGTERM");
     await Promise.race([watcher.exited, Bun.sleep(slackMs(5_000))]);
-    if (watcher.exitCode === null) watcher.kill("SIGKILL");
+    try {
+      process.kill(-watcher.pid, "SIGKILL");
+    } catch {
+      // The whole group already left.
+    }
     server.kill("SIGKILL");
     await server.exited;
     closeSync(logFd);
@@ -202,6 +228,9 @@ if [ -f "${openFile}" ] || [ "$n" -gt ${opts.curlFailFirst ?? 0} ]; then printf 
     termReceived: () => existsSync(termFile),
     serverAlive: () => isAlive(server.pid),
     fswatchArgs: () => read(argsFile).split("\n").filter(Boolean),
+    watcherPid: watcher.pid,
+    watchToolPid: () => Number(read(watchToolPidFile)),
+    remove: () => rmSync(root, { recursive: true, force: true }),
     event: () => writeFileSync(trigger, "1"),
     write: (rel, content, mtime) => {
       writeFileSync(join(app, rel), content);
@@ -354,5 +383,28 @@ describe("a land restarts at zero turns, a save does not (RGATE-09)", () => {
     await until(() => rig.log().includes("aspetto che il server"), () => `the save did not ask a restart:\n${rig.log()}`);
     expect(rig.curlUrls().at(-1)).toEndWith("/__daemon/restart-when-idle");
     expect(rig.log()).not.toContain("riavvio a zero turni");
+  }, slackMs(30_000));
+});
+
+describe("the rig leaves no fake program behind", () => {
+  // 23/12: nine fake fswatch on the production Mac, parent 1, up to 18 hours
+  // old, each spawning a `sleep` every 50 ms from a folder that no longer existed.
+  it("no fake fswatch outlives a watcher killed with SIGKILL whose folder is removed", async () => {
+    const rig = await startRig({});
+    const watchTool = rig.watchToolPid();
+    // The watcher's own watchdog subshell would reap fswatch for it. An orphan
+    // is what is left when that one dies too, so it goes first.
+    const others = () => childrenOf(rig.watcherPid).filter((pid) => pid !== watchTool);
+    await until(() => others().length > 0, () => `the watchdog never appeared:\n${rig.log()}`);
+    expect(isAlive(watchTool)).toBe(true);
+    for (const pid of others()) process.kill(pid, "SIGKILL");
+    process.kill(rig.watcherPid, "SIGKILL");
+    rig.remove();
+
+    try {
+      await until(() => !isAlive(watchTool), () => `the fake fswatch ${watchTool} is still alive`, 5_000);
+    } finally {
+      if (isAlive(watchTool)) process.kill(watchTool, "SIGKILL");
+    }
   }, slackMs(30_000));
 });
