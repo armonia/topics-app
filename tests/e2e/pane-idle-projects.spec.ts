@@ -226,8 +226,12 @@ test("a project with a chat left scrolled up stays mounted", async ({ page }) =>
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, -900);
     await expect.poll(() => distanceFromBottom(page)).toBeGreaterThan(300);
-    await page.waitForTimeout(500);
-    readingAt = await distanceFromBottom(page);
+    // The wheel is still being applied: take the position once two readings in a row agree.
+    await expect.poll(async () => {
+      const previous = readingAt;
+      readingAt = await distanceFromBottom(page);
+      return readingAt === previous;
+    }, { intervals: [250] }).toBe(true);
   });
   await letTenMinutesPass(page);
   await expect(shell(page, p3)).toHaveCount(0);
