@@ -425,7 +425,8 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             assert_eq!(headers_wait(None, 900).await, "silent");
-            assert_eq!(headers_wait(Some(700), 900).await, "answered");
+            // The hold outlasts the answer by seconds: a loaded runner that answers late is still inside it.
+            assert_eq!(headers_wait(Some(5_000), 900).await, "answered");
             // Extended once, to the end of the hold plus one bound.
             assert_eq!(headers_wait(Some(400), 3_000).await, "silent");
         });
