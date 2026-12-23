@@ -25,6 +25,9 @@ OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
 CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/cargo}
 TMP_ROOT=${NODE_DISK_TMP:-/tmp}
 SRV=${NODE_DISK_SRV:-/srv}
+TOPICS_HOME=${NODE_DISK_TOPICS_HOME:-/home/topics}
+CGROUP_ROOT=${NODE_DISK_CGROUP:-/sys/fs/cgroup}
+TMP_OWNER=${NODE_DISK_TMP_OWNER:-0}  # uid systemd creates the private /tmp folders with
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -36,36 +39,57 @@ free_gb() { df -BG --output=avail / | awk 'NR==2{print $1+0}'; }
 
 # cartelle con un processo vivo dentro (cwd o eseguibile): mai toccate
 BUSY=$(for p in /proc/[0-9]*; do readlink "$p/cwd"; readlink "$p/exe"; done 2>/dev/null | sort -u)
-busy() { printf '%s\n' "$BUSY" | grep -qF -- "$1/" || printf '%s\n' "$BUSY" | grep -qxF -- "$1"; }
+# A missing measure never deletes, anywhere below: a command that fails means "in use", not "nothing there".
+busy() { [ -n "$BUSY" ] || return 0; printf '%s\n' "$BUSY" | grep -qF -- "$1/" || printf '%s\n' "$BUSY" | grep -qxF -- "$1"; }
 FREED=0; declare -A BASIN
-drop() {  # bacino cartella
+drop() {  # bacino cartella [check...]: the check is run again after the measure, right before the removal
   local b=$1 d=$2 mb
+  shift 2
   [ -e "$d" ] || return 0
   busy "$d" && return 0
   mb=$(du -xsm "$d" 2>/dev/null | cut -f1); mb=${mb:-0}
+  if [ $# -gt 0 ]; then "$@" || return 0; fi  # du takes long: a job may have started meanwhile
   BASIN[$b]=$(( ${BASIN[$b]:-0} + mb )); FREED=$((FREED + mb))
   if [ -n "$DRY" ]; then log "toglierei $b ${mb}M $d"; else log "tolgo $b ${mb}M $d"; rm -rf --one-file-system "$d"; fi
 }
-idle_min() { [ -z "$(find "$1" -maxdepth "${3:-0}" -mmin -"$2" -print -quit 2>/dev/null)" ]; }
+idle_min() { local out; out=$(find "$1" -maxdepth "${3:-0}" -mmin -"$2" -print -quit 2>/dev/null) || return 1; [ -z "$out" ]; }
 # utente fermo: nessun suo processo oltre al Listener del runner (che vive sempre e non tocca le cache)
-user_idle() { ! ps -u "$(stat -c %U "$1")" -o args= 2>/dev/null | grep -vqE 'Runner\.Listener|run(svc|-helper)?\.sh|rootlesskit|dockerd|containerd|slirp4netns|^/proc/self/exe|^$'; }
+# ps lists every process, never `ps -u`: that one exits 1 both on a user with no process and on a failure.
+user_idle() {
+  local uid all theirs
+  uid=$(stat -c %u "$1" 2>/dev/null) || return 1
+  all=$(ps -e -o euid=,args= 2>/dev/null) || return 1
+  [ -n "$all" ] || return 1
+  theirs=$(printf '%s\n' "$all" | awk -v u="$uid" '$1==u{sub(/^ *[0-9]+ */,""); print}') || return 1
+  printf '%s\n' "$theirs" | grep -vqE 'Runner\.Listener|run(svc|-helper)?\.sh|rootlesskit|dockerd|containerd|slirp4netns|^/proc/self/exe|^$'
+  [ $? -eq 1 ]  # 1: no other process. 0: busy. 2: grep failed
+}
 # runner fermo: nessun Worker (il job) vivo nella sua cartella
-runner_idle() { ! pgrep -f "^$1/bin/Runner.Worker" >/dev/null 2>&1 && ! pgrep -f "$1/bin.*/Runner.Worker" >/dev/null 2>&1; }
+# pgrep: 1 is "no match". Anything else is a match or a failure.
+no_match() { pgrep "$@" >/dev/null 2>&1; [ $? -eq 1 ]; }
+runner_idle() { no_match -f "^$1/bin/Runner.Worker" && no_match -f "$1/bin.*/Runner.Worker"; }
 ok_now() { [ -z "$DRY" ] && [ -z "${NODE_DISK_FREE_PCT:-}" ] && [ "$(free_pct)" -ge "$TARGET" ]; }
 
+not_newer() {  # file days: not written in the last N days (a copy without the file counts as old)
+  local out
+  [ -e "$1" ] || return 0
+  out=$(find "$1" -mtime -"$2" 2>/dev/null) || return 1
+  [ -z "$out" ]
+}
 offload_copies() {  # giorni per le condivise
   for d in "$OFF"/w/*/; do d=${d%/}; [ -d "$d" ] || continue
     case "$d" in
       *_r[0-9]*) idle_min "$d" 180 && drop offload-private "$d" ;;
-      *) [ -z "$(find "$d/.offload-manifest" -mtime -"$1" 2>/dev/null)" ] && idle_min "$d" 180 && drop offload-copie "$d" ;;
+      *) not_newer "$d/.offload-manifest" "$1" && idle_min "$d" 180 && drop offload-copie "$d" ;;
     esac
   done
 }
 preview_copies() {  # giorni
   for f in "$OFF"/dr/*.last; do [ -e "$f" ] || continue; k=${f%.last}
-    [ -n "$(find "$f" -mtime -"$1" 2>/dev/null)" ] && continue
-    s=$(cat "$k.sid" 2>/dev/null); [ -n "$s" ] && pgrep -s "$s" >/dev/null 2>&1 && continue
-    drop anteprime "$k"; [ -z "$DRY" ] && rm -f "$k.sid" "$k.install.log" "$f"
+    not_newer "$f" "$1" || continue
+    s=""; if [ -e "$k.sid" ]; then s=$(cat "$k.sid" 2>/dev/null) || continue; fi
+    [ -z "$s" ] || no_match -s "$s" || continue
+    drop anteprime "$k"; [ -z "$DRY" ] && [ ! -e "$k" ] && rm -f "$k.sid" "$k.install.log" "$f"
   done
 }
 runner_dirs() { ls -d "$SRV"/*runner* "$SRV"/runner-* 2>/dev/null | sort -u; }
@@ -89,7 +113,7 @@ PY
 }
 playwright_old() {  # tiene l'ultima versione di ogni browser per cartella, e ogni revisione ancora chiesta da un pacchetto
   for pw in /srv/*/.cache/ms-playwright /home/*/.cache/ms-playwright /root/.cache/ms-playwright; do [ -d "$pw" ] || continue
-    local used; used=$(playwright_used "$pw")
+    local used; used=$(playwright_used "$pw") || continue
     for fam in $(ls "$pw" | sed -n 's/-[0-9]*$//p' | sort -u); do
       while read -r d; do printf '%s\n' "$used" | grep -qxF -- "$d" || drop playwright "$d"; done < <(ls -d "$pw/$fam"-[0-9]* 2>/dev/null | sort -V | head -n -1)
     done
@@ -105,6 +129,11 @@ playwright_old() {  # tiene l'ultima versione di ogni browser per cartella, e og
 # before the CI caches: those rebuild in seconds, then come back and keep the disk on the threshold (the churn the
 # rate alarm kept reporting as a new basin).
 # Only with no process inside the copy and nothing written in target/ for 30 minutes; the next build recreates it.
+under_cap() {  # folder GB: true also when the size cannot be read
+  local out
+  out=$(du -xsm "$1" 2>/dev/null) || return 0
+  [ "${out%%[!0-9]*}" -lt $(( $2 * 1024 )) ]
+}
 cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
   local t c
   for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$CARGO_SHARED"/*; do
@@ -113,7 +142,7 @@ cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any
     busy "$c" && continue
     idle_min "$t" 30 3 || continue
     if ! idle_min "$t" "$2" 3; then
-      [ "$1" -gt 0 ] && [ "$(du -xsm "$t" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
+      [ "$1" -gt 0 ] && under_cap "$t" "$1" && continue
     fi
     drop cargo-target "$t"
   done
@@ -135,11 +164,11 @@ test_scratch() {
 # the archive's old dates, so on 23/12 that rule emptied the bun, uv and pnpm stores of a busy user and left installs
 # that exit 0 with broken packages.
 caches() {  # tetto in GB (0 = tutte)
-  for h in /srv/*-rh-* /srv/rh-* /srv/offload /home/topics; do [ -d "$h" ] && user_idle "$h" || continue
+  for h in "$SRV"/*-rh-* "$SRV"/rh-* "$OFF" "$TOPICS_HOME"; do [ -d "$h" ] && user_idle "$h" || continue
     for c in "$h"/.bun/install/cache "$h"/.npm/_cacache "$h"/.local/share/pnpm "$h"/.cache/*next-cache* "$h"/setup-pnpm; do
       [ -d "$c" ] || continue
-      [ "$1" -gt 0 ] && [ "$(du -xsm "$c" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
-      drop cache "$c"
+      [ "$1" -gt 0 ] && under_cap "$c" "$1" && continue
+      drop cache "$c" user_idle "$h"
     done
   done
 }
@@ -217,22 +246,86 @@ job_stale() {  # entry
   recent=$(find "$1" -xdev \( -mmin -"$idle" -o -cmin -"$idle" \) -print -quit 2>/dev/null) || return 1
   [ -z "$recent" ]
 }
+# Age says nothing about what is read: a running job, or a process left in the unit, may hold an old folder. The
+# processes see that /tmp as their own /tmp, so busy() cannot match them: ask the unit's cgroup.
+job_cgroup() {  # private tmp folder -> cgroup folder of its unit
+  local unit=${1%/tmp} cg
+  unit=${unit##*/}; unit=${unit#systemd-private-*-}; unit=${unit%-*}
+  cg=$(systemctl show -p ControlGroup --value "$unit" 2>/dev/null) || return 1
+  [ -n "$cg" ] && echo "$CGROUP_ROOT$cg"
+}
+# Prints what the unit's processes hold (cwd, executable, open files). Fails when a job runs in it (Runner.Worker),
+# and when the cgroup or a live process cannot be read, or lists no process at all.
+job_held() {  # cgroup folder
+  local pids pid argv out
+  [ -r "$1/cgroup.procs" ] || return 1
+  pids=$(find "$1" -name cgroup.procs -exec cat {} + 2>/dev/null) || return 1
+  [ -n "$pids" ] || return 1
+  for pid in $pids; do
+    argv=()
+    if ! { mapfile -d '' argv < "/proc/$pid/cmdline"; } 2>/dev/null; then [ -d "/proc/$pid" ] && return 1; continue; fi
+    [ ${#argv[@]} -gt 0 ] || continue  # a zombie holds nothing
+    case "${argv[*]}" in *Runner.Worker*) return 1 ;; esac
+    out=$(find "/proc/$pid/cwd" "/proc/$pid/exe" "/proc/$pid/fd" -ignore_readdir_race -maxdepth 1 -type l -printf '%l\n' 2>/dev/null) ||
+      { [ -d "/proc/$pid" ] && return 1; continue; }
+    printf '%s\n' "$out"
+  done
+}
+job_holds() {  # held entry: a path under the entry, as the guard or as the unit sees it
+  local p
+  while IFS= read -r p; do
+    case "$p" in "$2"|"$2"/*|"/tmp/${2##*/}"|"/tmp/${2##*/}"/*) return 0 ;; esac
+  done <<<"$1"
+  return 1
+}
+# systemd creates both folders as root. /tmp is world writable: anyone can make a folder with such a name, and point
+# its `tmp` somewhere else.
+job_private() {  # private tmp folder
+  local p
+  for p in "${1%/tmp}" "$1"; do
+    [ ! -L "$p" ] && [ -d "$p" ] && [ "$(stat -c %u "$p" 2>/dev/null)" = "$TMP_OWNER" ] || return 1
+  done
+}
 # One line per unit, not per entry: there are thousands.
 job_tmp() {
-  local u d mb
+  local u d mb cg held
   for u in "$TMP_ROOT"/systemd-private-*runner@*/tmp; do
-    [ -d "$u" ] || continue
+    job_private "$u" || continue
+    cg=$(job_cgroup "$u") && held=$(job_held "$cg") || continue
     local old=()
-    for d in "$u"/*; do job_stale "$d" && old+=("$d"); done
+    for d in "$u"/*; do job_stale "$d" && ! job_holds "$held" "$d" && old+=("$d"); done
     [ ${#old[@]} -gt 0 ] || continue
     mb=$(printf '%s\0' "${old[@]}" | du -xscm --files0-from=- 2>/dev/null | tail -1 | cut -f1); mb=${mb:-0}
     BASIN[job-tmp]=$(( ${BASIN[job-tmp]:-0} + mb )); FREED=$((FREED + mb))
     if [ -n "$DRY" ]; then log "toglierei job-tmp ${mb}M $u (${#old[@]} voci)"
     else log "tolgo job-tmp ${mb}M $u (${#old[@]} voci)"
-      for d in "${old[@]}"; do job_stale "$d" && rm -rf --one-file-system "$d"; done
+      for d in "${old[@]}"; do
+        job_stale "$d" || continue
+        held=$(job_held "$cg") || break  # a job started since the listing
+        job_holds "$held" "$d" || rm -rf --one-file-system "$d"
+      done
     fi
   done
 }
+
+# _temp and checkouts of the runners with no job
+runner_temp() {
+  local r t
+  for r in $(runner_dirs); do runner_idle "$r" || continue
+    for t in "$r"/_work/_temp/*; do [ -e "$t" ] && idle_min "$t" 120 && drop runner-temp "$t" runner_idle "$r"; done
+  done
+}
+runner_work() {
+  local r w
+  for r in $(runner_dirs); do
+    for w in "$r"/_work/*/; do w=${w%/}; case "$w" in */_temp|*/_actions|*/_tool) continue ;; esac
+      runner_idle "$r" && drop runner-work "$w" runner_idle "$r"
+    done
+  done
+}
+
+# The test sources the functions above and runs them on a fake tree.
+[ -n "${NODE_DISK_LIB:-}" ] && return 0 2>/dev/null
 
 BEFORE=$(free_pct)
 # --- sempre ---
@@ -240,8 +333,7 @@ docker_basin
 offload_copies 7
 preview_copies 7
 for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mtime +1)" ] && drop cestino "$d"; done
-for r in $(runner_dirs); do runner_idle "$r" || continue
-  for t in "$r"/_work/_temp/*; do [ -e "$t" ] && idle_min "$t" 120 && drop runner-temp "$t"; done; done
+runner_temp
 playwright_old
 caches "${CACHE_CAP_GB:-4}"
 cargo_targets "${TARGET_CAP_GB:-10}" $(( ${TARGET_IDLE_H:-24} * 60 ))
@@ -260,9 +352,8 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
   ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
   ok_now || caches 0
-  ok_now || for w in /home/topics/.topics/worktrees/*/*/node_modules; do [ -d "$w" ] && idle_min "$(dirname "$w")" 10080 1 && drop worktree-moduli "$w"; done
-  ok_now || for r in $(runner_dirs); do for w in "$r"/_work/*/; do w=${w%/}; case "$w" in */_temp|*/_actions|*/_tool) continue ;; esac
-    runner_idle "$r" && drop runner-work "$w"; done; done
+  ok_now || for w in "$TOPICS_HOME"/.topics/worktrees/*/*/node_modules; do [ -d "$w" ] && idle_min "$(dirname "$w")" 10080 1 && drop worktree-moduli "$w"; done
+  ok_now || runner_work
 fi
 
 AFTER=$(free_pct)
