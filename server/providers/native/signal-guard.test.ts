@@ -7,7 +7,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executeTool } from "./tools";
@@ -28,6 +28,8 @@ const bash = (command: string) => executeTool("bash", { command }, { workspace }
 
 afterAll(() => {
   for (const c of spawned) try { c.kill("SIGKILL"); } catch {}
+  for (const pid of orphans) try { process.kill(pid, "SIGKILL"); } catch {}
+  for (const dir of testDirs) rmSync(dir, { recursive: true, force: true });
   rmSync(workspace, { recursive: true, force: true });
   rmSync(elsewhere, { recursive: true, force: true });
 });
@@ -92,5 +94,105 @@ describe("signal guard of the native bash", () => {
     const r = await bash(`sleep 300 & kill %1; wait; echo done`);
     expect(r.isError).toBeFalsy();
     expect(r.content).toContain("done");
+  });
+});
+
+// Fake watchers left behind by a test run: a script under its own `/tmp/topics-tt-*`.
+const orphans: number[] = [];
+const testDirs: string[] = [];
+const testDir = (prefix = "/tmp/topics-tt-sg-") => {
+  const dir = mkdtempSync(prefix);
+  testDirs.push(dir);
+  return dir;
+};
+
+/** A running script of `dir`: an orphan (parent 1) by default, or a child of this test. */
+async function fakeWatcher(dir: string, opts: { child?: boolean; args?: string[] } = {}): Promise<number> {
+  const path = join(dir, "fswatch");
+  const ready = join(elsewhere, `ready-${orphans.length}`);
+  writeFileSync(path, `#!/bin/bash\n: > '${ready}'\nwhile :; do sleep 0.2; done\n`);
+  chmodSync(path, 0o755);
+  const args = opts.args ?? [];
+  let pid: number;
+  if (opts.child) {
+    const c = spawn(path, args, { cwd: elsewhere, stdio: "ignore" });
+    spawned.push(c);
+    pid = c.pid!;
+  } else {
+    const r = Bun.spawnSync(["sh", "-c", `"$0" "$@" </dev/null >/dev/null 2>&1 & echo $!`, path, ...args], { cwd: elsewhere });
+    pid = Number(r.stdout.toString().trim());
+  }
+  orphans.push(pid);
+  for (let i = 0; i < 100 && !existsSync(ready); i++) await Bun.sleep(20);
+  expect(existsSync(ready)).toBe(true);
+  return pid;
+}
+
+// A dead orphan can stay a zombie until init reaps it: that counts as gone.
+const running = (pid: number) => {
+  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]).stdout.toString().trim();
+  return state !== "" && !state.startsWith("Z");
+};
+const gone = async (pid: number) => {
+  for (let i = 0; i < 50 && running(pid); i++) await Bun.sleep(20);
+  return !running(pid);
+};
+
+async function refused(command: string, pid: number, reason: string): Promise<void> {
+  const r = await bash(command);
+  expect(r.isError).toBe(true);
+  expect(r.content).toContain("topics signal guard: refused");
+  expect(r.content).toContain(`${pid}: ${reason}`);
+  expect(alive(pid)).toBe(true);
+}
+
+describe("signal guard: the orphan of a Topics test", () => {
+  test("TERM reaches an orphan whose test folder is gone", async () => {
+    const dir = testDir();
+    const pids = [await fakeWatcher(dir), await fakeWatcher(dir)];
+    rmSync(dir, { recursive: true, force: true });
+    const r = await bash(`kill ${pids.join(" ")}`);
+    expect(r.content).not.toContain("refused");
+    for (const pid of pids) expect(await gone(pid)).toBe(true);
+  });
+
+  test("TERM reaches an orphan whose test folder is left over from a dead process", async () => {
+    const dir = testDir();
+    const pid = await fakeWatcher(dir);
+    writeFileSync(join(dir, ".owner-pid"), String(Bun.spawnSync(["sh", "-c", "echo $$"]).stdout).trim());
+    expect((await bash(`kill -s TERM ${pid}`)).content).not.toContain("refused");
+    expect(await gone(pid)).toBe(true);
+  });
+
+  test("any other signal is refused", async () => {
+    const dir = testDir();
+    const pid = await fakeWatcher(dir);
+    rmSync(dir, { recursive: true, force: true });
+    for (const cmd of [`kill -9 ${pid}`, `kill -KILL ${pid}`, `kill -s HUP ${pid}`, `command kill --signal KILL ${pid}`, `echo ${pid} | xargs kill -9`, `pkill -9 -f ${dir}/fswatch`]) {
+      await refused(cmd, pid, "an orphan of a test takes TERM only");
+    }
+  });
+
+  test("a process whose parent is alive is refused", async () => {
+    const dir = testDir();
+    const pid = await fakeWatcher(dir, { child: true });
+    rmSync(dir, { recursive: true, force: true });
+    await refused(`kill ${pid}`, pid, "its parent is not 1");
+  });
+
+  test("an orphan that only names a test folder as an argument is refused", async () => {
+    const dir = testDir("/tmp/sg-not-a-test-");
+    const pid = await fakeWatcher(dir, { args: ["/tmp/topics-tt-sg-gone/fswatch"] });
+    await refused(`kill ${pid}`, pid, "its program or script is not under a topics-tt- temp folder");
+  });
+
+  test("an orphan whose folder a live test uses is refused", async () => {
+    const dir = testDir();
+    const pid = await fakeWatcher(dir);
+    // Marked by a live process, then unmarked while `bun test` is running.
+    writeFileSync(join(dir, ".owner-pid"), String(process.pid));
+    await refused(`kill ${pid}`, pid, `a live test uses ${dir}`);
+    rmSync(join(dir, ".owner-pid"));
+    await refused(`kill ${pid}`, pid, `a live test uses ${dir}`);
   });
 });
