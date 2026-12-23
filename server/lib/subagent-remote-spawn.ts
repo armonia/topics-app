@@ -28,6 +28,8 @@ export interface RemoteChildSpawnInput {
   /** `git remote get-url origin` of `cwd`, or null when the repo has none yet. */
   originUrl: string | null;
   nodes: readonly ChildNodeCandidate[];
+  /** Called once, with the node picked, while the run is still starting. */
+  holdSeat?: (machineId: string) => void;
   baseUrlOf: (machineId: string) => string | null;
   tokenOf: (machineId: string) => string | null;
   createRun: (input: { baseUrl: string; token: string; body: CreateRunBody }) => Promise<{ runId: string }>;
@@ -112,6 +114,8 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
   if (!input.originUrl) return null;
   const node = pickNodeForChild(input.nodes);
   if (!node) return null;
+  // Before the first await below: whoever picks next must see this seat taken (SUBAGENT-27).
+  input.holdSeat?.(node.machineId);
   const branch = `topics-child-${input.id}`;
   if (!isPlainBranchName(branch)) return null;
   const model = await modelForNode(input, node.machineId);
