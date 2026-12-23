@@ -11,10 +11,10 @@ import { realpathSync } from "node:fs";
 import { anyInsideDir, isInsideDir } from "../lib/path-containment";
 import { topicSessionKey } from "./agent-census";
 import { PROCESS_INSIDE_REASON } from "./worktree-gc";
-import type { ProcessCwd } from "../lib/process-cwds";
+import type { ProcessRead } from "../lib/process-cwds";
 import { canonicalPath } from "./worktree-root-gc";
 
-export type ReadProcesses = () => Promise<ProcessCwd[] | null>;
+export type ReadProcesses = () => Promise<ProcessRead>;
 type OpenChat = { worktreeId: string | null; path: string | null };
 type Db = { prepare(sql: string): { all(...args: unknown[]): unknown[] } };
 
@@ -62,7 +62,7 @@ function namesOf(absPath: string): string[] {
 
 export function createFolderHolders(src: HolderSources): FolderHolders {
   const { db, platform } = src;
-  let processes: ProcessCwd[] | null = null;
+  let processes: ProcessRead = { unread: "mai letti" };
   let chats: OpenChat[] | null = null;
 
   const readChats = (): OpenChat[] | null => {
@@ -74,7 +74,7 @@ export function createFolderHolders(src: HolderSources): FolderHolders {
     } catch { return null; }
   };
   const refresh = async (): Promise<void> => {
-    processes = await src.readProcesses().catch(() => null);
+    processes = await src.readProcesses().catch((err: Error) => ({ unread: err.message }));
     chats = readChats();
   };
   /** A chat topic bound to this row is mid-turn, or spoke in the last minutes. */
@@ -92,7 +92,7 @@ export function createFolderHolders(src: HolderSources): FolderHolders {
       || (rowId !== null && chatOnRow(rowId))
       || (src.externalActiveAt?.(absPath) ?? false);
   };
-  const processIn = (names: string[]) => processes?.find((p) => names.some((n) => isInsideDir(p.cwd, n, platform)));
+  const processIn = (names: string[]) => "unread" in processes ? undefined : processes.find((p) => names.some((n) => isInsideDir(p.cwd, n, platform)));
   const seen = (absPath: string, rowId: string | null): string | null => {
     if (busy(absPath, rowId)) return "sessione viva nella cartella";
     const names = namesOf(absPath);
@@ -104,12 +104,12 @@ export function createFolderHolders(src: HolderSources): FolderHolders {
   };
   const held = (absPath: string, rowId: string | null): string | null =>
     seen(absPath, rowId)
-    ?? (processes === null ? "processi non leggibili: nel dubbio resta" : chats === null ? "chat non leggibili: nel dubbio resta" : null);
+    ?? ("unread" in processes ? `processi non leggibili (${processes.unread}): nel dubbio resta` : chats === null ? "chat non leggibili: nel dubbio resta" : null);
   return {
     busy, refresh, seen, held,
     processNow: async (absPath) => {
       await refresh();
-      return processes === null ? platform !== "win32" : processIn(namesOf(absPath)) !== undefined;
+      return "unread" in processes ? platform !== "win32" : processIn(namesOf(absPath)) !== undefined;
     },
     heldNow: async (absPath, rowId) => {
       const known = held(absPath, rowId);

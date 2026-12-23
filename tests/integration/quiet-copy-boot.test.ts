@@ -432,6 +432,7 @@ describe("a started copy of the production DB", () => {
     const o = r.outside!;
     expect(o.before.worktreeRow).not.toBeNull();
     expect(o.before.deliveryRef && o.before.carryRef && o.before.offloadRound).toBe(true);
+    if (o.after.worktreeFolder) console.log(r.log.split("\n").filter((l) => /\[(worktree-gc|process-cwds)/.test(l)).join("\n"));
     expect(o.after.worktreeFolder).toBe(false);
     expect(o.after.worktreeRow).toBeNull();
     expect(o.after.scratch).toEqual([{ folder: false, registered: false }, { folder: false, registered: false }]);

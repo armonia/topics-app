@@ -353,7 +353,7 @@ server down with it.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
-- **THEN** the folder SHALL stay with `processi non leggibili: nel dubbio resta`
+- **THEN** the folder SHALL stay with `processi non leggibili (<who>: <error>): nel dubbio resta`, and the log SHALL name that process
 
 #### Scenario: an ignored file only the folder has
 - **GIVEN** a closed card, or no card, and a clean folder with a `.env` that the main checkout lacks or has with other contents

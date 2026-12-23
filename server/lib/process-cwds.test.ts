@@ -28,11 +28,11 @@ describe("macOS", () => {
     }
   });
   test("failed, timed out, empty, or one of ours missing: null", async () => {
-    expect(await mac(null)).toBeNull();
-    expect(await mac({ text: LSOF, exitCode: 2 })).toBeNull();
-    expect(await mac({ text: "", exitCode: 1 })).toBeNull();
-    expect(await mac({ text: LSOF, exitCode: 0 }, [`${PS}14 501 S\n`])).toBeNull();
-    expect(await mac({ text: LSOF, exitCode: 0 }, [""])).toBeNull();
+    expect(await mac(null)).toHaveProperty("unread");
+    expect(await mac({ text: LSOF, exitCode: 2 })).toHaveProperty("unread");
+    expect(await mac({ text: "", exitCode: 1 })).toHaveProperty("unread");
+    expect(await mac({ text: LSOF, exitCode: 0 }, [`${PS}14 501 S\n`])).toHaveProperty("unread");
+    expect(await mac({ text: LSOF, exitCode: 0 }, [""])).toHaveProperty("unread");
   });
   test("a process born or ended during the read does not make it partial", async () => {
     expect(await mac({ text: LSOF, exitCode: 0 }, [`${PS}14 501 S\n`, `${PS}15 501 S\n`])).toHaveLength(2);
@@ -44,7 +44,7 @@ test("lsof names: escaped bytes and backslashes come back as they are on disk", 
 });
 
 test("Windows cannot say", async () => {
-  expect(await readProcessCwds({ platform: "win32" })).toBeNull();
+  expect(await readProcessCwds({ platform: "win32" })).toHaveProperty("unread");
 });
 
 test.skipIf(process.platform === "win32")("Linux: reads /proc; an ended process is skipped, one of ours that cannot be read makes it null", async () => {
@@ -62,14 +62,15 @@ test.skipIf(process.platform === "win32")("Linux: reads /proc; an ended process 
     // Not a link: the read fails with something other than "it is gone".
     mkdirSync(join(proc, "12"));
     writeFileSync(join(proc, "12", "cwd"), "");
-    expect(await readProcessCwds({ platform: "linux", proc, uid })).toBeNull();
+    expect(await readProcessCwds({ platform: "linux", proc, uid })).toHaveProperty("unread");
     // The same entry owned by somebody else is the system's limit, not a hole.
     expect(await readProcessCwds({ platform: "linux", proc, uid: uid + 1 })).toHaveLength(1);
-    expect(await readProcessCwds({ platform: "linux", proc: join(proc, "none"), uid })).toBeNull();
+    expect(await readProcessCwds({ platform: "linux", proc: join(proc, "none"), uid })).toHaveProperty("unread");
   } finally { rmSync(proc, { recursive: true, force: true }); }
 });
 
 test.skipIf(process.platform === "win32")("the real machine: this very process is in the list", async () => {
   const all = await readProcessCwds();
-  expect(all?.some((p) => p.cwd === realpathSync(process.cwd()))).toBe(true);
+  if ("unread" in all) throw new Error(`${all.unread}: ${all.detail}`);
+  expect(all.some((p) => p.cwd === realpathSync(process.cwd()))).toBe(true);
 }, 60_000);
