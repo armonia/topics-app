@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBrowserBridgeRouter } from "./routes/browser-bridge";
+import { callBrowserBridge } from "./mcp/browser-pane-tools";
 import type { AppContext } from "./types";
 import { nativeDelegateRegistry, createNativeDelegateRegistry } from "./browser-native-delegate";
 import { dispatchBrowserToolCallByContext } from "./browser-tool-dispatcher";
@@ -189,4 +190,17 @@ describe("a dropped native pane, through the bridge route", () => {
     await Bun.sleep(20);
     expect(back.ran).toEqual([]);
   });
+});
+
+test("the native engine's Stop drops the browser request itself", async () => {
+  const stop = new AbortController();
+  let sent: AbortSignal | undefined;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    sent = init.signal ?? undefined;
+    return new Response("{}");
+  }) as unknown as typeof fetch;
+  const args = { baseUrl: "http://topics.test", sessionKey: "topic:s", turnSignal: stop.signal };
+  await callBrowserBridge(args as Parameters<typeof callBrowserBridge>[0], {}, "act", fetchImpl);
+  stop.abort();
+  expect(sent?.aborted).toBe(true);
 });

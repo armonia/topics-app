@@ -6,7 +6,8 @@ next browser tool call on that context, also when it names it with an explicit
 `contextId`, SHALL wait for it to register again (35 seconds by default, under
 the 45 seconds of the calling request) and SHALL then run on it. Every call that
 waited SHALL carry a `pane_note` that says so. A stopped request SHALL end its
-wait and SHALL NOT send anything to the returned pane. A read-only call that was
+wait and SHALL NOT send anything to the returned pane: the engine's Stop SHALL
+abort the browser request itself. A read-only call that was
 in flight when the pane dropped SHALL be run again on the returned pane. A call
 that acts on the page SHALL NOT be run again: its error SHALL say that the action
 may or may not have happened. When the pane does not come back in time, an action
