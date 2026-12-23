@@ -37,7 +37,7 @@ export function PlanApprovalBar({ onApprove, onReject, busy }: {
         data-testid="plan-reject"
         className="flex-shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-mini font-medium text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:opacity-40 transition-colors"
       >
-        <X size={12} /> Rifiuta
+        <X size={12} /> {tr('surface.plan.reject')}
       </button>
       <button
         type="button"

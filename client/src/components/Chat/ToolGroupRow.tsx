@@ -188,7 +188,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               }}
               className="flex-shrink-0 inline-flex items-center gap-0.5 text-mini tabular-nums text-red-500 rounded px-0.5 -mx-0.5 hover:bg-red-500/10 hover:underline"
             >
-              <X size={11} /> {summary.errors} {summary.errors === 1 ? 'fallita' : 'fallite'}
+              <X size={11} /> {tr(summary.errors === 1 ? 'surface.tools.failedOne' : 'surface.tools.failedMany', { n: summary.errors })}
             </button>
           )}
           <span className="min-w-0 flex-1 text-mini text-app-text-muted truncate">

@@ -1,3 +1,4 @@
+import { useT } from '../../hooks/useT';
 import { useState, useCallback, useImperativeHandle, forwardRef, memo } from 'react';
 import { Check, X, FileCode, Undo2, AlertTriangle } from 'lucide-react';
 import { filesApi } from '../../lib/api';
@@ -15,6 +16,7 @@ interface DiffBlockProps {
 type ApplyState = 'pending' | 'applying' | 'applied' | 'undoing' | 'rejected' | 'error';
 
 export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(function DiffBlock({ edit }, ref) {
+  const tr = useT();
   const [state, setState] = useState<ApplyState>('pending');
   const [errorMsg, setErrorMsg] = useState('');
   const [contentAtApply, setContentAtApply] = useState<string | null>(null);
@@ -35,12 +37,12 @@ export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(functi
         return true;
       } else {
         setState('error');
-        setErrorMsg(result.error || 'Failed to apply edit');
+        setErrorMsg(result.error || tr('surface.diff.applyFailed'));
         return false;
       }
     } catch (err) {
       setState('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Network error');
+      setErrorMsg(err instanceof Error ? err.message : tr('surface.networkError'));
       return false;
     }
   }, [edit]);
@@ -52,7 +54,7 @@ export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(functi
         const currentContent = await filesApi.content(edit.filePath);
         if (currentContent !== contentAtApply) {
           setState('error');
-          setErrorMsg('File has been modified since apply. Undo may revert wrong changes.');
+          setErrorMsg(tr('surface.diff.changedSince'));
           return;
         }
       } catch {
@@ -68,11 +70,11 @@ export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(functi
         setContentAtApply(null);
       } else {
         setState('error');
-        setErrorMsg(result.error || 'Failed to undo');
+        setErrorMsg(result.error || tr('surface.diff.undoFailed'));
       }
     } catch (err) {
       setState('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Network error');
+      setErrorMsg(err instanceof Error ? err.message : tr('surface.networkError'));
     }
   }, [edit.filePath, contentAtApply]);
 
@@ -126,7 +128,7 @@ export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(functi
                 onClick={handleUndo}
                 className="flex items-center gap-1 px-2 py-0.5 rounded text-mini font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition-colors ml-1"
               >
-                <Undo2 size={12} /> Undo
+                <Undo2 size={12} /> {tr('surface.undo')}
               </button>
             </>
           )}
@@ -134,7 +136,7 @@ export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(functi
             <span className="text-mini text-gray-500">Undoing...</span>
           )}
           {state === 'rejected' && (
-            <span className="text-mini text-gray-400">Dismissed</span>
+            <span className="text-mini text-gray-400">{tr('surface.diff.dismissed')}</span>
           )}
           {state === 'error' && (
             <div className="flex items-center gap-2">
@@ -144,7 +146,7 @@ export const DiffBlock = memo(forwardRef<DiffBlockHandle, DiffBlockProps>(functi
                 onClick={() => { setState('pending'); setErrorMsg(''); setContentAtApply(null); }}
                 className="text-mini text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 underline"
               >
-                Retry
+                {tr('surface.retry')}
               </button>
             </div>
           )}

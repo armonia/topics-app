@@ -30,8 +30,11 @@ export interface ComputeMenuPositionOpts {
    * SUBMENU: beside the trigger with its top on the trigger's top, flipping to
    * the left edge when the right one would clip. `align` is a 'bottom' concept
    * and is ignored on 'right'.
+   * 'top' is the dropdown of a control at the foot of its pane (the composer):
+   * above whenever there is a usable height there (`maxHeight` is its ceiling,
+   * and the panel scrolls), otherwise the same choice 'bottom' makes.
    */
-  side?: 'bottom' | 'right';
+  side?: 'bottom' | 'right' | 'top';
   /** Gap in px between the trigger and the menu (default 4). */
   gap?: number;
   /** Viewport inset the menu must stay within (default 8). */
@@ -99,7 +102,7 @@ export function computeMenuPosition(
   const spaceBelow = vh - margin - (anchor.bottom + gap);
   const spaceAbove = anchor.top - gap - margin;
   const fitsBelow = menu.height <= spaceBelow;
-  const below = fitsBelow || (menu.height > spaceAbove && spaceBelow > spaceAbove);
+  const below = side === 'top' && (menu.height <= spaceAbove || spaceAbove >= minHeight) ? false : fitsBelow || (menu.height > spaceAbove && spaceBelow > spaceAbove);
   const top = below ? anchor.bottom + gap : Math.max(margin, anchor.top - Math.min(menu.height, spaceAbove) - gap);
 
   const space = below ? spaceBelow : spaceAbove;

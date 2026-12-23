@@ -293,7 +293,7 @@
   "tolerance_pct": 5,
   "max_lines": 800,
   "min_clone_lines": 20,
-  "duplicated_lines": 219,
+  "duplicated_lines": 193,
   "clone_groups": 9,
   "max_over_files": 159,
   "files": {

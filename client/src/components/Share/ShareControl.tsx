@@ -1,3 +1,4 @@
+import { Select } from '../Shared/Select';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { componiLink } from '../../../../shared/relay-crypto';
 import { Share2, X, UserPlus, Globe, Copy, Check, Link2 } from 'lucide-react';
@@ -99,7 +100,7 @@ interface Share {
 }
 
 const ETICHETTA: Record<Subject['subjectType'], string> = {
-  device: 'device', person: 'person', org: 'team',
+  device: 'surface.share.device', person: 'surface.share.person', org: 'surface.share.team',
 };
 
 /** Il titolo dice COSA si sta condividendo. «Condividi con un ospite» su una
@@ -367,7 +368,7 @@ export function ShareControl({ resourceType, resourceId, deepLink }: {
                         Il nome da solo non lo dice, e la revoca è la stessa
                         riga per due significati diversi. */}
                     <span className="ml-1 text-mini text-app-text-muted">
-                      {ETICHETTA[s.subjectType]}
+                      {t(ETICHETTA[s.subjectType])}
                     </span>
                   </span>
                   {/* The effective level, chosen right here — this is the
@@ -388,17 +389,15 @@ export function ShareControl({ resourceType, resourceId, deepLink }: {
                       simply vanish from the "add" list below, and there would
                       be no way to give them `edit` on a single card. */}
                   {canChooseLevel ? (
-                    <select
-                      aria-label={t('share.levelFor', { name: s.name })}
+                    <Select
+                      ariaLabel={t('share.levelFor', { name: s.name })}
                       value={s.level}
                       disabled={inCorso}
-                      onChange={(e) => void changeLevel(s, e.target.value as GrantLevel)}
-                      className="flex-shrink-0 rounded border border-app-border bg-app-bg px-1 py-0.5 text-mini text-app-text disabled:opacity-50"
-                    >
-                      {LEVELS.map((l) => (
-                        <option key={l} value={l}>{t(KEY_LEVEL[l])}</option>
-                      ))}
-                    </select>
+                      onChange={(level) => void changeLevel(s, level)}
+                      align="right"
+                      className="flex-shrink-0"
+                      options={LEVELS.map((l) => ({ value: l, label: t(KEY_LEVEL[l]) }))}
+                    />
                   ) : (
                     <span
                       data-testid="share-level-fixed"
@@ -535,7 +534,7 @@ export function ShareControl({ resourceType, resourceId, deepLink }: {
                           Armonia» senza un numero non fa capire con quanti. */}
                       {o.subjectType !== 'device' && (
                         <span className="ml-auto flex-shrink-0 text-mini text-app-text-muted">
-                          {ETICHETTA[o.subjectType]}{o.devices > 1 ? ` · ${o.devices}` : ''}
+                          {t(ETICHETTA[o.subjectType])}{o.devices > 1 ? ` · ${o.devices}` : ''}
                         </span>
                       )}
                     </button>

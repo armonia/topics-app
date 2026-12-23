@@ -85,7 +85,7 @@ test.describe("Layout & Navigation", () => {
     // …e la chiusura ha davvero prodotto qualcosa: con l'ultima pane chiusa lo
     // spazio di lavoro mostra il vuoto. Senza questa riga il click qui sopra
     // poteva non fare nulla e il test restava verde.
-    await expect(page.getByText("Welcome to Topics")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("Benvenuto in Topics")).toBeVisible({ timeout: 5000 });
   });
 
   test("LAYOUT-02: connection status indicator shows connected state", async ({

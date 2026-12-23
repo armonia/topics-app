@@ -198,3 +198,20 @@ describe('fits on neither side: one side for placement, top and ceiling (AC-10)'
     expect(p.top + Math.min(600, p.maxHeight)).toBeLessThanOrEqual(420);
   });
 });
+
+describe("side 'top': the dropdown of a control at the foot of its pane", () => {
+  const at = (top: number) => ({ top, bottom: top + 28, left: 100, right: 180, width: 80, height: 28 });
+  const view = { side: 'top', viewportWidth: 1440, viewportHeight: 900 } as const;
+
+  test('opens above although there is room below', () => {
+    expect(computeMenuPosition(at(480), { width: 320, height: 200 }, view)).toMatchObject({ placement: 'above', top: 276 });
+  });
+
+  test('taller than the room above, it stays above and the room is its ceiling', () => {
+    expect(computeMenuPosition(at(404), { width: 359, height: 450 }, view)).toMatchObject({ placement: 'above', top: 8, maxHeight: 392 });
+  });
+
+  test('with no usable height above it opens below', () => {
+    expect(computeMenuPosition(at(60), { width: 320, height: 200 }, view).placement).toBe('below');
+  });
+});

@@ -1,10 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { ShieldCheck, ShieldOff, ClipboardList, Check } from 'lucide-react';
-import { useDismissable } from '@/hooks/useDismissable';
-import { POPOVER_PANEL, POPOVER_MARGIN, Z_POPOVER } from '@/lib/popoverStyles';
-import { useExitGhost } from '@/lib/exitGhost';
-import { toFixed } from '@/lib/fixedFrame';
+import { Menu } from '../Shared/Menu';
 import type { AutonomyLevel } from '../../types';
 
 /**
@@ -55,10 +51,6 @@ const LEVELS: { value: AutonomyLevel; label: string; short: string; desc: string
   },
 ];
 
-/** Larghezza del pannello: serve a tenerlo dentro lo schermo quando il
- *  composer è vicino al bordo destro. */
-const PANEL_W = 268;
-
 export function AutonomyPicker({ value, onChange, openRef }: {
   value: AutonomyLevel | null | undefined;
   onChange: (level: AutonomyLevel) => void;
@@ -66,41 +58,18 @@ export function AutonomyPicker({ value, onChange, openRef }: {
   openRef?: React.RefObject<(() => void) | null>;
 }) {
   const [open, setOpen] = useState(false);
-  // Il pannello va in PORTAL sul body, come ogni altro popover di questa
-  // superficie: aperto in flusso finiva sotto il contenitore dei messaggi, che
-  // intercetta i click — visibile e non cliccabile, che è il modo peggiore di
-  // esistere. Si apre verso l'ALTO perché il composer sta in fondo alla pane.
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  useDismissable({ open, onClose: () => setOpen(false), refs: [panelRef, triggerRef] });
-  // The panel exists once it is placed (`pos`), and that is when the exit arms.
-  useExitGhost(panelRef, open && pos !== null);
 
   // Un topic senza scelta AGISCE — è l'invariante che la migration 081 ha
   // rimesso in piedi; qui si limita a mostrarla per quello che è.
   const current = LEVELS.find((l) => l.value === value) ?? LEVELS[0];
   const Icon = current.icon;
 
-  const place = () => {
-    const r = triggerRef.current?.getBoundingClientRect();
-    if (r) {
-      setPos(toFixed({
-        top: Math.max(POPOVER_MARGIN, r.top - 8),
-        left: Math.max(POPOVER_MARGIN, Math.min(r.left, window.innerWidth - PANEL_W - POPOVER_MARGIN)),
-      }));
-    }
-  };
   useEffect(() => {
     if (!openRef) return;
-    openRef.current = () => { place(); setOpen(true); };
+    openRef.current = () => setOpen(true);
     return () => { openRef.current = null; };
   });
-  // Opened by a typed command, the focus goes inside, on the current level.
-  useEffect(() => {
-    if (!open || !pos) return;
-    panelRef.current?.querySelector<HTMLButtonElement>(`[data-testid="composer-autonomy-${current.value}"]`)?.focus();
-  }, [open, pos, current.value]);
 
   return (
     <div className="relative">
@@ -109,10 +78,7 @@ export function AutonomyPicker({ value, onChange, openRef }: {
         type="button"
         data-testid="composer-autonomy"
         data-level={current.value}
-        onClick={() => {
-          place();
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
         title={`Autonomia: ${current.label} · ${current.desc}`}
         // Il nome accessibile diceva solo «Agisce»: fuori contesto non è il nome
         // di niente. Chi ascolta sente adesso di che cosa è il livello — ed è
@@ -131,21 +97,18 @@ export function AutonomyPicker({ value, onChange, openRef }: {
         <Icon size={13} className="flex-shrink-0" />
         <span>{current.short}</span>
       </button>
-      {open && pos && createPortal(
-        <div
-          ref={panelRef}
-          data-testid="composer-autonomy-panel"
-          className={`fixed ${POPOVER_PANEL} p-1`}
-          style={{
-            top: pos.top,
-            left: pos.left,
-            width: PANEL_W,
-            // Tutto il pannello sopra il grilletto, senza doverne misurare
-            // prima l'altezza.
-            transform: 'translateY(-100%)',
-            zIndex: Z_POPOVER,
-          }}
-        >
+      <Menu
+        open={open}
+        anchorRef={triggerRef}
+        onClose={() => setOpen(false)}
+        // The composer sits at the foot of the pane.
+        side="top"
+        width="list"
+        ariaLabel={`Autonomia: ${current.label}`}
+        initialFocus="checked"
+        testId="composer-autonomy-panel"
+        className="overflow-y-auto"
+      >
           {LEVELS.map((l) => {
             const LIcon = l.icon;
             const active = l.value === current.value;
@@ -153,9 +116,11 @@ export function AutonomyPicker({ value, onChange, openRef }: {
               <button
                 key={l.value}
                 type="button"
+                role="menuitemradio"
+                aria-checked={active}
                 data-testid={`composer-autonomy-${l.value}`}
                 onClick={() => { onChange(l.value); setOpen(false); }}
-                className={`w-full text-left rounded-md px-2 py-1.5 flex items-start gap-2 transition-colors ${
+                className={`w-full text-left px-3 py-1.5 coarse:py-3 flex items-start gap-2 transition-colors ${
                   active ? 'bg-app-hover' : 'hover:bg-app-hover'
                 }`}
               >
@@ -168,9 +133,7 @@ export function AutonomyPicker({ value, onChange, openRef }: {
               </button>
             );
           })}
-        </div>,
-        document.body,
-      )}
+      </Menu>
     </div>
   );
 }

@@ -356,6 +356,7 @@ export const markdownComponents: Components = {
 
 // Component to render diff blocks with "Apply All" button
 function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
+  const tr = useT();
   const diffRefs = useRef<Map<number, DiffBlockHandle>>(new Map());
   const [applyAllState, setApplyAllState] = useState<'idle' | 'applying' | 'done'>('idle');
   const [applyProgress, setApplyProgress] = useState({ applied: 0, total: 0, failed: 0 });
@@ -413,7 +414,7 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
               onClick={handleApplyAll}
               className="flex items-center gap-1.5 px-3 py-1 rounded text-compact font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
             >
-              <CheckCheck size={14} /> Apply All ({diffIndices.length} edits)
+              <CheckCheck size={14} /> {tr('surface.diff.applyAll', { n: diffIndices.length })}
             </button>
           )}
           {applyAllState === 'applying' && (

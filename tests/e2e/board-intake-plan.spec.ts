@@ -111,6 +111,22 @@ test.describe("Multi-project intake proposal", () => {
     await expect(page.getByTestId("intake-plan-row")).toHaveCount(2);
     expect(await boardTasks(request, PROJECT_ID, /relay|regression/)).toHaveLength(0);
 
+    // The project of a card is picked from the house's select, and picking one keeps the proposal open.
+    const project = page.getByTestId("intake-plan-project").first();
+    await expect(project).toContainText(PROJECT_NAME);
+    await project.click();
+    const list = page.getByRole("listbox", { name: "Progetto della card" });
+    await list.getByRole("option", { name: OTHER_NAME }).click();
+    await expect(project).toContainText(OTHER_NAME);
+    await project.click();
+    await list.getByRole("option", { name: PROJECT_NAME, exact: true }).click();
+    await expect(project).toContainText(PROJECT_NAME);
+    const relation = page.getByTestId("intake-plan-relation").first();
+    await relation.click();
+    await expect(page.getByRole("listbox", { name: "Posto rispetto a una card esistente" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(plan).toBeVisible();
+
     // Cancel leaves the board unchanged.
     await page.getByTestId("intake-plan-cancel").click();
     await expect(plan).toHaveCount(0);

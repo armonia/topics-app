@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu } from './Menu';
 // Import RELATIVO e non `@/lib/...`: l'alias lo risolve Vite, non `bun test`, e
@@ -45,6 +45,8 @@ export interface SelectOption<T extends string> {
   /** Seconda riga sotto l'etichetta, per le voci che hanno bisogno di una glossa. */
   hint?: string;
   disabled?: boolean;
+  /** Heading above the run of options that share it (the native `<optgroup>`). */
+  group?: string;
 }
 
 interface SelectProps<T extends string> {
@@ -64,6 +66,10 @@ interface SelectProps<T extends string> {
   className?: string;
   /** `data-testid` sul grilletto — è lui l'ancora del controllo per i test. */
   testId?: string;
+  /** The list is about to be read: load it now. */
+  onOpen?: () => void;
+  /** Takes the focus when it appears, in place of what the person just pressed. */
+  autoFocus?: boolean;
 }
 
 const TRIGGER_BASE =
@@ -82,6 +88,8 @@ export function Select<T extends string>({
   align = 'left',
   className = '',
   testId,
+  onOpen,
+  autoFocus = false,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -90,6 +98,10 @@ export function Select<T extends string>({
   // grilletto non si muove e una misura per render costerebbe un reflow ogni
   // volta che il valore cambia.
   const [anchorWidth, setAnchorWidth] = useState(0);
+
+  useEffect(() => {
+    if (autoFocus) anchorRef.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
 
   const selected = options.find((o) => o.value === value);
 
@@ -105,7 +117,10 @@ export function Select<T extends string>({
         disabled={disabled}
         data-testid={testId}
         onClick={() => {
-          if (!open) setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+          if (!open) {
+            setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+            onOpen?.();
+          }
           setOpen((v) => !v);
         }}
         className={`${TRIGGER_BASE} ${className}`}
@@ -122,9 +137,12 @@ export function Select<T extends string>({
         ariaLabel={ariaLabel}
         width={{ anchor: anchorWidth }}
       >
-        {options.map((o) => (
+        {options.map((o, i) => (
+          <Fragment key={o.value}>
+          {o.group && o.group !== options[i - 1]?.group && (
+            <div aria-hidden="true" className="px-3 pb-0.5 pt-2 text-mini font-medium text-app-text-tertiary">{o.group}</div>
+          )}
           <button
-            key={o.value}
             type="button"
             role="option"
             aria-selected={o.value === value}
@@ -149,6 +167,7 @@ export function Select<T extends string>({
               )}
             </span>
           </button>
+          </Fragment>
         ))}
       </Menu>
     </>

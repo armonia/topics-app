@@ -1,20 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
-import { POPOVER_PANEL, Z_POPOVER } from '@/lib/popoverStyles';
-import { computeMenuPosition } from '@/lib/popoverPosition';
-import { toFixed } from '@/lib/fixedFrame';
-import { useDismissable } from '@/hooks/useDismissable';
-import { useExitGhost } from '@/lib/exitGhost';
+import type { MenuWidth } from '@/lib/popoverStyles';
+import { useT } from '@/hooks/useT';
+import { Menu } from './Menu';
 import { Spinner } from './Spinner';
 
 /**
  * SuggestionMenu — the dropdown SHELL shared by every "type, see matches, pick
  * one" field: header (icon + label + optional live-query badge + a keyboard
- * hint), a scrollable listbox with loading/empty states, and the ONE dismissal
- * contract every custom menu in the app uses (`useDismissable`: outside
- * pointer + Escape close, the field itself left "inside" so typing in it never
- * closes the menu).
+ * hint) and a scrollable listbox with loading/empty states, on the app's `Menu`
+ * (placement, dismissal, exit). The field itself is left "inside", so typing in
+ * it never closes the menu, and on the phone it stays anchored: a sheet would
+ * cover the field that drives the list.
  *
  * Extracted from `FileMentionMenu` (the chat's @-file autocomplete), which had
  * this chrome soldered to file search. The MATCHING — what counts as an item,
@@ -46,28 +43,16 @@ export interface SuggestionMenuProps<T> {
   loading?: boolean;
   loadingLabel?: string;
   emptyLabel?: string;
-  /** 'above' (default — a chat textarea sits at the bottom of its pane) or
+  /** 'above' (default: a chat textarea sits at the bottom of its pane) or
    *  'below' (a filter field sits at the top of the board). */
   position?: 'above' | 'below';
-  className?: string;
+  /** A role of the scale. Absent = as wide as the anchor, the field it completes. */
+  width?: MenuWidth;
   /** Extra attributes spread on the root, e.g. `data-mention-menu` — the
    *  legacy hook ChatInput's textarea keydown handler queries by selector. */
   rootAttrs?: Record<string, string | boolean | undefined>;
-  /**
-   * When given, the panel is PORTALLED to <body> and positioned against this
-   * element instead of being absolutely positioned inside it.
-   *
-   * The board's filter bar needs it: the toolbar is `overflow-x-auto`, and per
-   * CSS Overflow 3 any value other than `visible` on one axis computes the
-   * OTHER axis to `auto` too - so the bar clips its own children vertically,
-   * with the scrollbar switched off. A panel hanging off a 24px shell inside that bar is
-   * cut down to nothing.
-   *
-   * Deliberately NOT `Menu`: under 768px `Menu` becomes a bottom sheet with a
-   * full-screen scrim, and the input that DRIVES this list stays up in the
-   * toolbar, under that scrim. Touching it to fix your query would close the
-   * list. A picker you type into cannot live in a sheet its field is not in.
-   */
+  /** What the panel hangs from. Absent = the positioned box this is rendered in
+   *  (the composer's form). */
   anchorRef?: React.RefObject<HTMLElement | null>;
   /** `id` of the inner listbox, so the caller's combobox can `aria-controls` it. */
   listboxId?: string;
@@ -97,84 +82,61 @@ export interface SuggestionMenuProps<T> {
 export function SuggestionMenu<T>({
   visible, items, getKey, selectedIndex, renderItem, onClose, inputRef,
   headerIcon, headerLabel, filterBadge, hint, loading, loadingLabel, emptyLabel,
-  position = 'above', className, rootAttrs,
+  position = 'above', width, rootAttrs,
   anchorRef, listboxId, listboxLabel, multiSelectable, maxHeightClass,
   groupOf, groupLabel, footer, testId, holdOpen = false,
 }: SuggestionMenuProps<T>) {
-  const menuRef = useRef<HTMLDivElement>(null);
+  const tr = useT();
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const anchor = anchorRef ?? boxRef;
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-
-  useDismissable({
-    open: visible && !holdOpen,
-    onClose: onClose ?? (() => {}),
-    refs: inputRef ? [inputRef, menuRef] : [menuRef],
-    restoreFocus: false,
-  });
-  // Closing leaves the DOM at once; an inert copy fades out (lib/exitGhost,
-  // MOTION-04), the same exit as the composer's slash menu next to it.
-  useExitGhost(menuRef, visible);
+  const [fieldWidth, setFieldWidth] = useState(0);
 
   useEffect(() => {
     itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex]);
 
-  // Placed BEFORE paint, and re-placed while open. No reset when it closes: the
-  // next open recomputes in the same layout pass, and `visibility` hides the
-  // one frame in which a stale position could show.
+  // As wide as the field, followed while it is open (the window or a divider moves).
   useLayoutEffect(() => {
-    if (!visible || !anchorRef) return;
-    const place = () => {
-      const a = anchorRef.current;
-      const panel = menuRef.current;
-      if (!a || !panel) return;
-      const next = computeMenuPosition(
-        a.getBoundingClientRect(),
-        { width: panel.offsetWidth, height: panel.offsetHeight },
-        { align: 'left' },
-      );
-      setPos(toFixed({ top: next.top, left: next.left }));
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [visible, anchorRef]);
+    const el = anchor.current;
+    if (!visible || width || !el) return;
+    const read = () => setFieldWidth(el.getBoundingClientRect().width);
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible, width, anchor]);
 
-  if (!visible) return null;
-
-  const posCls = position === 'above' ? 'bottom-full mb-1' : 'top-full mt-1';
-  const cap = maxHeightClass ?? 'max-h-64';
-
-  const panel = (
-    <div
-      ref={menuRef}
-      data-testid={testId}
-      {...rootAttrs}
-      // Anchored mode is a floating panel on <body>: it carries the same
-      // `data-popover` marker `Menu` carries, so whoever asks "is the focus in
-      // a popover or in a field of the page" gets the same answer here.
-      {...(anchorRef ? { 'data-popover': '' } : {})}
-      className={
-        anchorRef
-          ? `fixed ${POPOVER_PANEL} overflow-hidden ${cap} flex flex-col ${className ?? ''}`
-          : `absolute ${posCls} left-0 right-0 ${POPOVER_PANEL} z-50 overflow-hidden ${cap} flex flex-col ${className ?? ''}`
-      }
-      style={
-        anchorRef
-          ? { top: pos?.top ?? 0, left: pos?.left ?? 0, zIndex: Z_POPOVER, visibility: pos ? 'visible' : 'hidden' }
-          : undefined
-      }
-    >
+  return (
+    <>
+      {!anchorRef && <span ref={boxRef} aria-hidden="true" className="pointer-events-none absolute inset-0" />}
+      <Menu
+        open={visible}
+        anchorRef={anchor}
+        onClose={onClose ?? (() => {})}
+        dismissable={!holdOpen}
+        side={position === 'above' ? 'top' : 'bottom'}
+        role="group"
+        ariaLabel={headerLabel}
+        width={width ?? { field: fieldWidth }}
+        // The caret stays in the field: the list never takes the focus nor gives it back.
+        unmanagedFocus
+        restoreFocus={false}
+        extraRefs={inputRef ? [inputRef] : undefined}
+        sheet="none"
+        bare
+        testId={testId}
+        dataAttrs={rootAttrs}
+        className="flex flex-col overflow-hidden"
+      >
+        {/* Its own cap, inside the room `Menu` leaves the panel. */}
+        <div className={`flex min-h-0 flex-col ${maxHeightClass ?? 'max-h-64'}`}>
       <div className="px-3 py-1.5 border-b border-app-border flex items-center gap-2">
         {headerIcon ?? <Search size={12} className="text-app-text-secondary" />}
         <span className="text-mini text-app-text-muted font-medium">{headerLabel}</span>
         {filterBadge && <span className="text-mini text-primary font-mono">{filterBadge}</span>}
         <div className="flex-1" />
-        <span className="text-mini text-app-text-muted">{hint ?? '↑↓ navigate · Enter select · Esc close'}</span>
+        <span className="text-mini text-app-text-muted">{hint ?? tr('surface.suggest.hint')}</span>
       </div>
 
       <div
@@ -182,16 +144,16 @@ export function SuggestionMenu<T>({
         id={listboxId}
         aria-label={listboxLabel}
         aria-multiselectable={multiSelectable || undefined}
-        className="overflow-y-auto flex-1"
+        className="min-h-0 flex-1 overflow-y-auto"
       >
         {loading ? (
           <div className="px-3 py-4 text-center text-compact text-app-text-muted">
             <Spinner size="md" className="mx-auto mb-2" />
-            {loadingLabel ?? 'Loading…'}
+            {loadingLabel ?? tr('surface.loading')}
           </div>
         ) : items.length === 0 ? (
           <div className="px-3 py-4 text-center text-compact text-app-text-muted">
-            {emptyLabel ?? 'No matches'}
+            {emptyLabel ?? tr('surface.suggest.empty')}
           </div>
         ) : groupOf ? (
           groupSegments(items, groupOf).map((seg) => (
@@ -220,10 +182,10 @@ export function SuggestionMenu<T>({
         )}
       </div>
       {footer && <div className="px-3 py-1.5 border-t border-app-border text-mini text-app-text-muted">{footer}</div>}
-    </div>
+        </div>
+      </Menu>
+    </>
   );
-
-  return anchorRef ? createPortal(panel, document.body) : panel;
 }
 
 /** Consecutive runs of one group, each item with its index in the flat list. */

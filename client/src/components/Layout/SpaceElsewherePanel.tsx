@@ -54,7 +54,7 @@ export function SpaceElsewherePanel({ spaceId, windowLabel }: Props) {
           className="rounded-md border border-app-border px-3 py-1.5 text-compact text-app-text transition-colors hover:bg-app-hover"
           data-testid="space-elsewhere-focus"
         >
-          Portala davanti
+          {tr('surface.elsewhere.front')}
         </button>
         <button
           onClick={() => {
@@ -71,7 +71,7 @@ export function SpaceElsewherePanel({ spaceId, windowLabel }: Props) {
           data-testid="space-elsewhere-reattach"
         >
           <CornerDownLeft size={13} />
-          Riporta qui
+          {tr('surface.elsewhere.back')}
         </button>
       </div>
     </div>

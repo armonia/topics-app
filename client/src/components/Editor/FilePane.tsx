@@ -1,3 +1,4 @@
+import { useT } from '../../hooks/useT';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { GitBranch } from 'lucide-react';
 import { filesApi, gitApi } from '../../lib/api';
@@ -64,6 +65,7 @@ interface FilePaneProps {
 }
 
 export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }: FilePaneProps) {
+  const tr = useT();
   // ⌘F: the pane's id from its host (`PaneKeepAlive`), or the file's own.
   const findPaneId = useFindPaneId() ?? createPaneId('file', filePath);
   // THE SEED: the text of this file as it was the last time it was open, read
@@ -318,7 +320,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
             onClick={() => { setLoading(true); setError(null); filesApi.content(filePath).then(t => { setContent(t); setOriginalContent(t); setLoading(false); }).catch((e: unknown) => { setError(errorMessage(e)); setLoading(false); }); }}
             className="text-primary hover:underline"
           >
-            Retry
+            {tr('surface.retry')}
           </button>
         </div>
       </div>
@@ -402,12 +404,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
 
 /** The "Original (HEAD) | Modified (Working)" strip over a diff. */
 function DiffModeStrip() {
+  const tr = useT();
   return (
     <div className="flex items-center gap-2 px-3 py-1 border-b border-app-border bg-elevated flex-shrink-0 text-mini text-app-text-muted">
       <GitBranch size={12} className="text-amber-500 flex-shrink-0" />
-      <span>Original (HEAD)</span>
+      <span>{tr('surface.editor.original')}</span>
       <span>|</span>
-      <span>Modified (Working)</span>
+      <span>{tr('surface.editor.modified')}</span>
     </div>
   );
 }

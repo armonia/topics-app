@@ -391,7 +391,7 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     await openTabSheet(page, chatTab);
     const tabLevel = await openSheetLevel(page, "tab");
     await tabLevel.getByTestId("tab-sheet-rename").click();
-    const field = tabLevel.getByTestId("tab-sheet-rename-input");
+    const field = tabLevel.getByTestId("rename-field");
     await expect(field).toBeFocused();
     await field.fill(name);
     await field.press("Enter");

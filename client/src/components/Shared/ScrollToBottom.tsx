@@ -1,3 +1,4 @@
+import { useT } from '../../hooks/useT';
 import { ArrowDown } from 'lucide-react';
 
 interface ScrollToBottomProps {
@@ -56,6 +57,7 @@ interface NewMessageBannerProps {
 }
 
 export function NewMessageBanner({ show, onClick }: NewMessageBannerProps) {
+  const tr = useT();
   if (!show) return null;
 
   return (
@@ -63,7 +65,7 @@ export function NewMessageBanner({ show, onClick }: NewMessageBannerProps) {
       onClick={onClick}
       className="absolute top-2 left-1/2 -translate-x-1/2 z-10 bg-primary text-white text-mini font-medium px-3 py-1 rounded-full shadow-md hover:bg-primary-hover transition-all duration-instant animate-bounce-once"
     >
-      New messages ↓
+      {tr('surface.newMessages')} ↓
     </button>
   );
 }

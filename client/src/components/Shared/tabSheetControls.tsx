@@ -5,9 +5,9 @@
  * the session switches and the rename field. `buildTabSheetEntries`
  * places them, `TabSheetBody` draws the rest; loaded with the body.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  Check, Minus, Plus, MonitorSmartphone, Monitor, Smartphone, Tablet, Maximize, SlidersHorizontal,
+  Minus, Plus, MonitorSmartphone, Monitor, Smartphone, Tablet, Maximize, SlidersHorizontal,
   Puzzle, Boxes, MonitorPlay, Edit3, Proportions,
 } from 'lucide-react';
 import { ConsoleBadge } from '../Browser/BrowserDevControls';
@@ -21,6 +21,7 @@ import { getTerminalSessionFromPaneId } from '../../state/pane/adapters';
 import { renameTerminalSession } from '../../lib/terminalActions';
 import { menuRowClass } from '../Sidebar/menuRow';
 import type { TabSheetDoor } from '../../state/tabSheet';
+import { RenameField } from './RenameField';
 import type { TabSheetTarget } from './tabSheetTypes';
 import { DEVICE_LABEL_KEY } from './tabSheetEntries';
 
@@ -47,33 +48,20 @@ export function ControlRow({ id, controls }: { id: string; controls: ControlRend
   const [sizing, setSizing] = useState(false);
   const [cw, setCw] = useState('414');
   const [ch, setCh] = useState('896');
-  const [renameDraft, setRenameDraft] = useState<string | null>(null);
-  const renameRef = useRef<HTMLInputElement>(null);
-  const editing = renameDraft !== null;
-  // Focused and selected once, when the field appears: a new name is one
-  // keystroke away.
-  useEffect(() => {
-    if (!editing) return;
-    const timer = setTimeout(() => { renameRef.current?.focus(); renameRef.current?.select(); }, 0);
-    return () => clearTimeout(timer);
-  }, [editing]);
+  const [renaming, setRenaming] = useState(false);
 
   if (id === 'rename') {
-    const submit = () => {
-      const name = (renameDraft ?? '').replace(/\s+/g, ' ').trim();
-      if (name) {
-        const { pane, actions } = target;
-        const sid = getTerminalSessionFromPaneId(pane.id);
-        if (sid) renameTerminalSession(sid, name, toast, t);
-        else if (pane.type === 'chat' && pane.topicId) actions.onRenameChat?.(pane.topicId, name);
-        else if (pane.type === 'browser') actions.onRenameBrowser?.(pane.id, name);
-      }
-      onClose();
+    const save = (name: string) => {
+      const { pane, actions } = target;
+      const sid = getTerminalSessionFromPaneId(pane.id);
+      if (sid) renameTerminalSession(sid, name, toast, t);
+      else if (pane.type === 'chat' && pane.topicId) actions.onRenameChat?.(pane.topicId, name);
+      else if (pane.type === 'browser') actions.onRenameBrowser?.(pane.id, name);
     };
-    if (renameDraft === null) {
+    if (!renaming) {
       return (
         <button type="button" role="menuitem" data-testid="tab-sheet-rename" title={t('tab.rename')}
-          onClick={() => setRenameDraft(target.pane.title ?? target.label)} className={menuRowClass(controls.isMobile)}>
+          onClick={() => setRenaming(true)} className={menuRowClass(controls.isMobile)}>
           <Edit3 size={14} className="flex-shrink-0" />
           <span className="flex-1 text-left">{t('tab.menu.rename')}</span>
         </button>
@@ -82,21 +70,13 @@ export function ControlRow({ id, controls }: { id: string; controls: ControlRend
     return (
       <div className="flex items-center gap-2 px-3 py-1.5">
         <Edit3 size={14} className="shrink-0 text-app-text-muted" />
-        <input
-          ref={renameRef}
-          data-testid="tab-sheet-rename-input"
-          value={renameDraft}
-          onChange={(e) => setRenameDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-          placeholder={t('tab.newName')}
-          aria-label={t('tab.newName')}
-          maxLength={120}
-          className="flex-1 min-w-0 bg-app-input border border-app-border rounded px-2 py-1 text-prose md:text-compact text-app-text focus:outline-none focus:border-primary"
+        <RenameField
+          value={target.pane.title ?? target.label}
+          onSave={save}
+          onDone={onClose}
+          ariaLabel={t('tab.newName')}
+          className="flex-1 text-compact"
         />
-        <button type="button" onClick={submit} title={t('common.save')} aria-label={t('common.save')}
-          className="shrink-0 w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted hover:text-app-text transition-colors">
-          <Check size={14} />
-        </button>
       </div>
     );
   }

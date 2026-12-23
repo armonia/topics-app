@@ -9,6 +9,7 @@
  * transcript card is unaffected.
  */
 
+import { useT } from '../../hooks/useT';
 import { useState } from 'react';
 import { ListChecks, ChevronRight, CircleCheck, CircleDot, Circle } from 'lucide-react';
 import type { TodoSnapshot } from './selectLatestTodo';
@@ -19,6 +20,7 @@ import { useDisclosureToggle } from './transcriptDisclosure';
 export function TodoStrip({ snapshot }: { snapshot: TodoSnapshot }) {
   const [expanded, setExpanded] = useState(false);
   const disclose = useDisclosureToggle();
+  const tr = useT();
   const { items, done, total, active } = snapshot;
   const allDone = done === total;
 
@@ -68,7 +70,7 @@ export function TodoStrip({ snapshot }: { snapshot: TodoSnapshot }) {
           {done}/{total}
         </span>
         <span className="min-w-0 flex-1 truncate text-compact text-app-text-secondary">
-          {active ? (active.activeForm ?? active.content) : allDone ? 'Tutto completato' : 'Da fare'}
+          {active ? (active.activeForm ?? active.content) : allDone ? tr('surface.todo.allDone') : tr('surface.todo.toDo')}
         </span>
       </button>
     </div>

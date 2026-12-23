@@ -83,7 +83,7 @@ test.describe("Split inside a project: it survives the return", () => {
 
     // A project with no OPEN chat draws its empty state and no tree at all, so
     // the window gets one the way a person would: the button it offers.
-    const newChat = projectWindow.getByRole("button", { name: "New Chat" }).first();
+    const newChat = projectWindow.getByRole("button", { name: "Nuova chat" }).first();
     await newChat.waitFor({ state: "visible", timeout: 15000 });
     await newChat.click();
     await expect
@@ -101,7 +101,7 @@ test.describe("Split inside a project: it survives the return", () => {
     // What the old draft companion put on screen. A cell that says this holds
     // nothing at all, and it is how the defect announced itself.
     expect(
-      await projectWindow.getByText("Topic not found").count(),
+      await projectWindow.getByText("Chat non trovata").count(),
       "the companion cell holds a chat, not an error card",
     ).toBe(0);
 
