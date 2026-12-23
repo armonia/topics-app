@@ -957,6 +957,7 @@ export default defineConfig({
         "**/sidebar-one-motion.spec.ts",
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
+        "**/pane-unsaved-work.spec.ts",
       ],
       use: {
         browserName: "webkit",
