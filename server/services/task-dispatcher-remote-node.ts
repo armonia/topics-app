@@ -264,6 +264,8 @@ export function cloudPaceReleaseMs(): number {
   const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
   return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
 }
+/** How long a card waits on the cloud's brake before it is looked at again, and stays off the cloud when room ran out at the launch. */
+const PACE_HOLD_MS = 30 * 60_000;
 /** When each card was first seen held by the pace on its machine; gone as soon as the hold is. */
 const paceSince = new Map<string, number>();
 /** "22:25": when a breaker closes, as the card's notes say it. */
@@ -572,7 +574,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * card wherever it can run, and the attempt the claim spent is refunded.
    * `false` = the requeue itself failed, and the caller decides what that means.
    */
-  function requeueOffMachine(taskId: string, note: string, replaces?: string, skipMachineId?: string): boolean {
+  function requeueOffMachine(taskId: string, note: string, replaces?: string, skipMachineId?: string, skipMs: number = MODEL_SKIP_MS): boolean {
     // The ONLY machine that can run the card must not be skipped: the card would sit in the queue with
     // nowhere to go and no line in the log (os:linux with the cloud the one Linux machine). It stays
     // eligible there; the SECOND stall on it goes to review with the reason, a person decides.
@@ -587,7 +589,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // The skip names THAT machine for a while: the overflow does not send the card back there, any other seat is fair game.
     // Skips accumulate (one id per node, comma-joined in the one column): two nodes that both refuse must not trade the card forever.
     const skipped = skipMachineId ? [...new Set([...(svc.get(taskId)?.task?.overflowSkipMachines ?? []), skipMachineId])] : [];
-    const skip = skipMachineId ? { machineId: skipped.join(","), until: new Date(Date.now() + MODEL_SKIP_MS).toISOString() } : null;
+    // One `until` covers every skipped machine: a short exclusion leaves an earlier one alone, so a machine that
+    // really stalled keeps its hours (the brake keeps the cloud out meanwhile).
+    const keepEarlier = skipMs < MODEL_SKIP_MS && skipped.length > 1;
+    const skip = skipMachineId && !keepEarlier ? { machineId: skipped.join(","), until: new Date(Date.now() + skipMs).toISOString() } : null;
     try { emit(svc.update({ taskId, actor: "agent", by: "dispatcher", patch: { machineId: null, ...(skip ? { overflowSkip: skip } : {}) } })); }
     catch (err) { log(`nodo: la card ${taskId} non ha lasciato la macchina fissa`, err); }
     try { svc.addComment({ taskId, author: "system", kind: "service", content: note, ...(replaces ? { replaces } : {}) }); }
@@ -722,7 +727,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         return;
       }
       // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
-      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
+      deferForSilentNode(task, paceReason, Date.now() + PACE_HOLD_MS, paceReason);
       return;
     }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
@@ -1101,6 +1106,16 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
+      // Room gone between the brake and the launch. A card the system moved here goes back at once (the Mac
+      // may be free, and the brake now keeps the cloud out of the next pick); one pinned by hand waits for the
+      // cloud as under the brake, its wait counting from now.
+      if (reason === "cloud_wait") {
+        const why = err instanceof Error ? err.message : String(err);
+        if (task.overflowedAt && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
+        paceSince.set(task.id, paceSince.get(task.id) ?? Date.now());
+        deferForSilentNode(task, why, Date.now() + PACE_HOLD_MS, why);
+        return;
+      }
       if (reason === "cloud_quota") {
         // The account is out of allowance for now: the seats are already lowered, the card goes back to the queue.
         const why = err instanceof Error ? err.message : String(err);
