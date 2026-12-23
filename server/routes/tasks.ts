@@ -227,7 +227,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   };
   const intake = createTasksIntake(core);
   Object.assign(late, intake);
-  const { titoloInSottofondo, resolveBoardId, targetBoard } = intake;
+  const { titoloInSottofondo, resolveBoardId } = intake;
   // Il lato «risposta» dell'instradamento delle domande (board-ask-routing.ts).
   // Qui serve solo `deliver`: il commento con la domanda lo scrive l'altra
   // sponda, la gamba dell'attesa in routes/permission.ts.
@@ -264,7 +264,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   // The human board routes live in tasks-board.ts; same closure values, passed by name.
   const boardRoutes = createBoardRoutes({
     ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, scheduledCards: opts?.scheduledCards, askRouting, landings,
-    emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, targetBoard, sweepRemoteDelivery, captureDelivery, capturaConsegna,
+    emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, sweepRemoteDelivery, captureDelivery, capturaConsegna,
     triggerUrlProbe, cutLiveTurn, enqueueLand, enqueueLandOnDone, enterCiPhase, landDirect, proposeDeployIfConfigured, runDeploy,
     publishProject, filterMedia, acceptPreview, rejectDeliveryPatch, asTaskStatus, fail, checksRedGate,
     holdDoneForSilentCi, boardOfSession: (sessionKey) => resolveSession(sessionKey)?.projectId ?? null,
