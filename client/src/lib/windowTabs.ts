@@ -51,7 +51,7 @@ export function windowHolding(paneId: string, at: Whereabouts): string | null {
 }
 
 export const SHOW_PANE_EVENT = 'topics:show-pane';
-const TEAR_OFF_EVENT = 'topics:tear-off';
+export const TEAR_OFF_EVENT = 'topics:tear-off';
 /** A row clicked in this window for a tab that can be in any. */
 export const GO_TO_PANE_EVENT = 'topics:go-to-pane';
 
