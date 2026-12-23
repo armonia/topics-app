@@ -108,5 +108,15 @@
       "3440": "unsaved-3440.jpg"
     },
     "reference": "unsaved-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/CodeEditor.tsx",
+    "widths": {
+      "375": "unsaved-375.jpg",
+      "768": "unsaved-768.jpg",
+      "1440": "unsaved-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "unsaved-1440.jpg"
   }
 ]
