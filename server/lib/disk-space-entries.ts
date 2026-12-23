@@ -101,6 +101,13 @@ export function usableCacheDir(path: string, home: string = homeDir()): string |
 
 const only = (dir: string | null): string[] => (dir ? [dir] : []);
 
+/** An npx entry touched in the last hour may still be installing, with no process holding it yet. */
+function writtenLately(dir: string): boolean {
+  return [dir, join(dir, "node_modules")].some((path) => {
+    try { return Date.now() - statSync(path).mtimeMs < 60 * 60 * 1000; } catch { return false; }
+  });
+}
+
 export interface TopicsFolders {
   mediaDir: string;
   /** The throwaway folders the temp rule judges. */
@@ -124,7 +131,7 @@ export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): Sp
       clearPieces: async (paths, held) => {
         const keys = paths.flatMap((dir) => readdirSync(dir, { withFileTypes: true })
           .filter((e) => e.isDirectory() && /^[0-9a-f]{8,}$/.test(e.name))
-          .map((e) => ({ key: e.name, held: held(join(dir, e.name)) })));
+          .map((e) => ({ key: e.name, held: held(join(dir, e.name)) || writtenLately(join(dir, e.name)) })));
         const free = keys.filter((k) => !k.held).map((k) => k.key);
         // `npm cache npx rm` with no key removes EVERY entry, the ones in use included.
         const ok = free.length === 0 || (await run(["npm", "cache", "npx", "rm", ...free], { timeoutMs: CLEAR_TIMEOUT_MS })).ok;

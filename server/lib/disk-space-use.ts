@@ -8,6 +8,8 @@ import { spawnBounded } from "./bounded-spawn";
 export interface MachineUse {
   /** Every running command line. */
   commands: string[];
+  /** The command lines started less than an hour ago. */
+  startedLately: string[];
   /** Every path a process holds: open files, working folders, loaded programs. */
   heldPaths: string[];
 }
@@ -27,14 +29,23 @@ async function lines(argv: string[], timeoutMs: number): Promise<string[] | null
 /** One reading of the whole machine, or null when either half is missing. */
 export async function readMachineUse(): Promise<MachineUse | null> {
   if (process.platform === "win32") return null;
-  const [commands, held] = await Promise.all([
-    lines(["ps", "-Ao", "command="], 20_000),
+  const [processes, held] = await Promise.all([
+    lines(["ps", "-Ao", "etime=,command="], 20_000),
     lines(["lsof", "-nP", "-Fn"], 60_000),
   ]);
-  if (!commands || !held) return null;
+  if (!processes || !held) return null;
+  const rows = processes.flatMap((l) => {
+    const row = /^\s*(\S+)\s+(.*)$/.exec(l);
+    return row ? [{ age: row[1]!, command: row[2]!.trim() }] : [];
+  });
   const heldPaths = held.filter((l) => l.startsWith("n/")).map((l) => l.slice(1));
   // This server alone holds dozens of files: a list with none is a reading that failed.
-  return heldPaths.length === 0 ? null : { commands, heldPaths };
+  return heldPaths.length === 0 ? null : {
+    commands: rows.map((r) => r.command),
+    // `ps` writes the age as mm:ss, and adds the hours only from the first one on.
+    startedLately: rows.filter((r) => /^\d+:\d+$/.test(r.age)).map((r) => r.command),
+    heldPaths,
+  };
 }
 
 const inside = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
@@ -48,17 +59,29 @@ export function isHeld(dir: string, use: MachineUse): boolean {
 }
 
 /** The words with which each tool fills its cache: an install halfway reads files it has not opened yet. */
-const FILLING: Record<string, RegExp> = {
-  npm: /(^|[/\s])(npm|npx|npm-cli\.js|npx-cli\.js)\s+(.*\s)?(install|i|ci|add|update|exec)(\s|$)|(^|[/\s])npx(-cli\.js)?\s/,
-  pnpm: /(^|[/\s])(pnpm|pnpm\.c?js|pnpx)\s+(.*\s)?(install|i|add|update|up|dlx|fetch)(\s|$)/,
-  bun: /(^|[/\s])(bun\s+(.*\s)?(install|i|add|update|x|ci)|bunx)(\s|$)/,
-  uv: /(^|[/\s])(uv\s+(.*\s)?(sync|pip|add|run|tool|venv|build)|uvx)(\s|$)/,
+const INSTALLING: Record<string, RegExp> = {
+  npm: /(^|[/\s])(npm|npm-cli\.js)\s+(.*\s)?(install|i|ci|add|update)(\s|$)/,
+  pnpm: /(^|[/\s])(pnpm|pnpm\.c?js)\s+(.*\s)?(install|i|add|update|up|fetch)(\s|$)/,
+  bun: /(^|[/\s])bun\s+(.*\s)?(install|i|add|update|ci)(\s|$)/,
+  uv: /(^|[/\s])uv\s+(.*\s)?(sync|pip|add|venv|build)(\s|$)/,
   pip: /(^|[/\s])pip3?(\.\d+)?\s+(.*\s)?(install|download|wheel)(\s|$)/,
   "go-build": /(^|[/\s])go\s+(build|run|test|install|vet)(\s|$)/,
 };
 
-/** True when the tool of this entry is filling its cache right now. */
+/**
+ * The words that install a program and then stay alive as long as it runs. They
+ * count only in their first hour: a dev server started days ago with `npx`
+ * would otherwise keep the cache "in use" for ever.
+ */
+const LAUNCHING: Record<string, RegExp> = {
+  npm: /(^|[/\s])((npm|npm-cli\.js)\s+(.*\s)?(exec|x)|npx|npx-cli\.js)(\s|$)/,
+  pnpm: /(^|[/\s])((pnpm|pnpm\.c?js)\s+(.*\s)?dlx|pnpx)(\s|$)/,
+  bun: /(^|[/\s])(bun\s+(.*\s)?x|bunx)(\s|$)/,
+  uv: /(^|[/\s])(uv\s+(.*\s)?(run|tool)|uvx)(\s|$)/,
+};
+
+/** True when the tool of this entry may be filling its cache right now. */
 export function isFilling(id: string, use: MachineUse): boolean {
-  const pattern = FILLING[id];
-  return pattern !== undefined && use.commands.some((c) => pattern.test(c));
+  return use.commands.some((c) => INSTALLING[id]?.test(c) === true)
+    || use.startedLately.some((c) => LAUNCHING[id]?.test(c) === true);
 }

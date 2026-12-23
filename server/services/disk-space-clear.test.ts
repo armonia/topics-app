@@ -5,7 +5,7 @@
  * @covers SYSTEM-DISK-08
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spaceEntries, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const idle: MachineUse = { commands: ["/sbin/launchd"], heldPaths: ["/dev/null"] };
+const idle: MachineUse = { commands: ["/sbin/launchd"], startedLately: [], heldPaths: ["/dev/null"] };
 const DAY = 24 * 60 * 60 * 1000;
 let clock = 1_000_000_000_000;
 const entry = (over: Partial<SpaceEntry> = {}): SpaceEntry => ({
@@ -114,16 +114,25 @@ describe("never what is in use, and in doubt it stays", () => {
   });
 
   test("npx: the entry a process runs from stays, the others go, and all in use runs no command", async () => {
-    for (const key of ["aaaaaaaa11111111", "bbbbbbbb22222222"]) mkdirSync(join(cache, key));
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    for (const key of ["aaaaaaaa11111111", "bbbbbbbb22222222"]) { mkdirSync(join(cache, key)); utimesSync(join(cache, key), old, old); }
     const run: RunTool = async (argv) => { calls.push(argv); return { ok: true, stdout: "" }; };
-    const npx = { ...spaceEntries({ mediaDir: root, tempFolders: () => [] }, run).find((e) => e.id === "npx")!, locate: async () => [cache] };
+    const onDemand = { ...spaceEntries({ mediaDir: root, tempFolders: () => [] }, run).find((e) => e.id === "npx")!, locate: async () => [cache] };
     const live = join(cache, "aaaaaaaa11111111", "node_modules", "x");
-    const space = service([npx], { readUse: async () => held(live) });
+    const space = service([onDemand], { readUse: async () => held(live) });
     expect((await clearAndWait(space, "npx")).last).toMatchObject({ result: "cleared-in-part", keptInUse: 1 });
     expect(calls).toEqual([["npm", "cache", "npx", "rm", "bbbbbbbb22222222"]]);
     calls = [];
-    const allHeld = service([npx], { readUse: async () => ({ ...idle, heldPaths: [live, join(cache, "bbbbbbbb22222222", "y")] }) });
+    const allHeld = service([onDemand], { readUse: async () => ({ ...idle, heldPaths: [live, join(cache, "bbbbbbbb22222222", "y")] }) });
     expect((await clearAndWait(allHeld, "npx")).last).toMatchObject({ keptInUse: 2 });
+    expect(calls).toEqual([]);
+  });
+
+  test("npx: an entry written in the last hour may still be installing, so it stays", async () => {
+    mkdirSync(join(cache, "cccccccc33333333"));
+    const run: RunTool = async (argv) => { calls.push(argv); return { ok: true, stdout: "" }; };
+    const onDemand = { ...spaceEntries({ mediaDir: root, tempFolders: () => [] }, run).find((e) => e.id === "npx")!, locate: async () => [cache] };
+    expect((await clearAndWait(service([onDemand]), "npx")).last).toMatchObject({ result: "cleared-in-part", keptInUse: 1 });
     expect(calls).toEqual([]);
   });
 
@@ -162,6 +171,14 @@ describe("who is using what", () => {
     expect(isFilling("bun", { ...idle, commands: ["bun run server.ts"] })).toBe(false);
     expect(isFilling("bun", { ...idle, commands: ["/x/bun install --frozen-lockfile"] })).toBe(true);
     expect(isFilling("pnpm", { ...idle, commands: ["node /x/pnpm.cjs add left-pad"] })).toBe(true);
+  });
+
+  test("a program started through npx days ago has finished installing, one started just now may not have", () => {
+    const line = "npm exec vite --port 5317";
+    expect(isFilling("npm", { ...idle, commands: [line] })).toBe(false);
+    expect(isFilling("npm", { ...idle, commands: [line], startedLately: [line] })).toBe(true);
+    // A plain install counts whatever its age.
+    expect(isFilling("npm", { ...idle, commands: ["npm ci --no-audit"] })).toBe(true);
   });
 
   test("the real reading sees this process, and a file it holds", async () => {
