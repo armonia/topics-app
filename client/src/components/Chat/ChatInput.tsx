@@ -564,10 +564,10 @@ export function ChatInput({
       // esatto invecchia col nome — e queste stringhe non passano dall'i18n del
       // pannello, quindi nessun test le lega. Si dice DOVE si va, non come è
       // scritto sopra il bottone.
-      ? '\nOgni chiamata a un tool rilegge questi token: è il costo per chiamata, non un problema di capienza. Apri l’ispettore per il conto e per compattare.'
+      ? '\nOgni chiamata a un tool rilegge questi token: è il consumo per chiamata, non un problema di capienza. Apri l’ispettore per il conto e per compattare.'
       : realContext.level !== 'ok'
         ? '\nLa finestra si sta riempiendo: quando finisce, la conversazione viene compattata e si perde dettaglio. Apri l’ispettore per compattare adesso, quando costa meno.'
-        : '\nOgni chiamata a un tool rilegge questi token: il costo è contesto × chiamate. Apri l’ispettore per il conto.'
+        : '\nOgni chiamata a un tool rilegge questi token: il consumo è contesto × chiamate. Apri l’ispettore per il conto.'
     : '';
   const ringTitle = realContext
     ? `Contesto del modello: ${formatTokens(realContext.used)} / ${realContext.estimated ? '≈' : ''}${formatTokens(realContext.size)} (${realContext.percent}%)${realContext.model ? ` · ${realContext.model}` : ''}${ringCostHint}`

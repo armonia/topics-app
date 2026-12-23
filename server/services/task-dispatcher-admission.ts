@@ -15,7 +15,7 @@ import { createNoCheckReservationManager } from "./dispatch-no-check-reservation
 import { createCardPrices } from "./dispatch-card-price";
 import { createCardWeightMeter } from "./dispatch-card-weight";
 import { setMemoryWait } from "./dispatch-block-signal";
-import { createSpendBrake, taskSpendMessage } from "./task-dispatcher-spend-cap";
+import { createSpendBrake, quietly, taskSpendMessage } from "./task-dispatcher-spend-cap";
 import { isNodeSessionKey } from "./task-dispatcher-remote-node";
 import { buildDispatchAdmissionPreview } from "./dispatch-admission-preview";
 import { machineBudgetMessage, memoryClause } from "./dispatch-budget-message";
@@ -421,6 +421,8 @@ export function createAdmission(ctx: DispatcherCtx) {
     getSpendCaps: () => deps.svc.getSpendCaps(),
     spent24hCents: () => deps.svc.agentSpend().cents24h,
     clearsAtMs: (capCents) => deps.svc.agentSpendClearsAt(capCents),
+    tokens24h: () => deps.svc.agentTokens24h(),
+    pointsPerUsd: deps.quotaPointsPerUsd,
     log,
   });
 
@@ -430,7 +432,7 @@ export function createAdmission(ctx: DispatcherCtx) {
    * dissolve on its own, so the sentence also says what dissolves it.
    */
   function noteSpendHold(task: Task, capCents: number): void {
-    ctx.queue.noteHold(spendHeldNoted, task, taskSpendMessage(task.agentCostCents, capCents));
+    ctx.queue.noteHold(spendHeldNoted, task, taskSpendMessage(task.agentCostCents, capCents, { tokens: task.agentTokens, pointsPerUsd: quietly(deps.quotaPointsPerUsd) }));
   }
   /** limiti-consumo-progetto (USAGE-32, allow-italian: openspec change name): same discipline, for a project over its 24h quota limit. */
   function notePauseHold(task: Task): void {

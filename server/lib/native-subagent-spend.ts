@@ -18,7 +18,8 @@
 import type { Database } from "bun:sqlite";
 import type { StoredMessage } from "../types";
 import { isLimitUnit, normalizeLimitUnit, type LimitUnit } from "../usage/project-limit";
-import { sharedProjectQuota } from "../usage/project-quota";
+import { lastPointsPerUsd, sharedProjectQuota } from "../usage/project-quota";
+import { spendWords } from "../../shared/usage-amount";
 
 /**
  * THE UNIT. The ceilings are written in the unit the person chose (card af683036),
@@ -170,12 +171,23 @@ function chainRoot(db: Database, sessionKey: string): string {
 
 export interface CapVerdict { over: boolean; detail: string }
 
-const fmt = (unit: CapUnit, n: number): string => unit === "currency" ? `$${Number(n.toFixed(2))}` : `${Number(n.toFixed(1))}%`;
+const fmt = (n: number): string => `${Number(n.toFixed(1))}%`;
 
-/** The sentence the parent reads, in the unit of the ceiling: no dollars when the unit is percent. */
-function capDetail(unit: CapUnit, scope: string, used: number, cap: number): string {
-  if (unit === "currency") return `spend cap of ${fmt(unit, cap)} ${scope} reached (${fmt(unit, used)} spent). To go on, the parent chat can raise it: send_to_agent with raise_cap:true`;
-  return `sub-agent ceiling ${scope} reached: ${fmt(unit, used)} of the week (ceiling ${fmt(unit, cap)}). To go on, the parent chat can raise it: send_to_agent with raise_cap:true`;
+/** The tokens these sessions read fresh and produced: what is said when no rate can turn a currency ceiling into quota. */
+function tokensOf(db: Database, sessionKeys: string[], sinceMs = 0): number {
+  const r = db.query(`SELECT COALESCE(SUM(MAX(0, COALESCE(usage_prompt_tokens,0) - COALESCE(cache_read_tokens,0)) + COALESCE(usage_completion_tokens,0)), 0) n
+    FROM messages WHERE role = 'assistant' AND session_key IN (${sessionKeys.map(() => "?").join(",")}) AND timestamp >= ?`).get(...sessionKeys, new Date(sinceMs).toISOString()) as { n: number };
+  return r.n;
+}
+
+/** The sentence the parent reads: never money, whatever unit the ceiling is saved in. */
+function capDetail(db: Database, unit: CapUnit, scope: string, used: number, cap: number, sessionKeys: string[], sinceMs?: number): string {
+  let figures = `: ${fmt(used)} of the week (ceiling ${fmt(cap)})`;
+  if (unit === "currency") {
+    const w = spendWords({ spentCents: used * 100, capCents: cap * 100, tokens: tokensOf(db, sessionKeys, sinceMs), pointsPerUsd: lastPointsPerUsd(db) }, "en");
+    figures = w.spent && w.cap ? `: ${w.spent} (ceiling ${w.cap})` : "";
+  }
+  return `sub-agent ceiling ${scope} reached${figures}. To go on, the parent chat can raise it: send_to_agent with raise_cap:true`;
 }
 
 /** One unblock of a parent chat: its ceilings are multiplied by 1 + steps for the next 24 hours. Same gesture as "Continua" on a project. */
@@ -207,18 +219,22 @@ export function spendCapVerdict(db: Database, sessionKey: string, given?: SpendC
   const chat = chatAbove(db, sessionKey);
   const mult = 1 + raisedSteps(db, chat);
   if (caps.child > 0) {
-    const own = spent(db, unit, [sessionKey, ...descendants(db, sessionKey)]);
-    if (own > caps.child * mult) return { over: true, detail: capDetail(unit, "per sub-agent, grandchildren included", own, caps.child * mult) };
+    const keys = [sessionKey, ...descendants(db, sessionKey)];
+    const own = spent(db, unit, keys);
+    if (own > caps.child * mult) return { over: true, detail: capDetail(db, unit, "per sub-agent, grandchildren included", own, caps.child * mult, keys) };
   }
   if (caps.chain > 0) {
     const root = chainRoot(db, sessionKey);
-    const total = spent(db, unit, [root, ...descendants(db, root)]);
-    if (total > caps.chain * mult) return { over: true, detail: capDetail(unit, "per chain of sub-agents", total, caps.chain * mult) };
+    const keys = [root, ...descendants(db, root)];
+    const total = spent(db, unit, keys);
+    if (total > caps.chain * mult) return { over: true, detail: capDetail(db, unit, "per chain of sub-agents", total, caps.chain * mult, keys) };
   }
   const parentCap = caps.parent ?? 0;
   if (parentCap > 0 && chat) {
-    const total = spent(db, unit, descendants(db, chat), Date.now() - PARENT_WINDOW_MS);
-    if (total > parentCap * mult) return { over: true, detail: capDetail(unit, "per parent chat in 24 hours", total, parentCap * mult) };
+    const keys = descendants(db, chat);
+    const since = Date.now() - PARENT_WINDOW_MS;
+    const total = spent(db, unit, keys, since);
+    if (total > parentCap * mult) return { over: true, detail: capDetail(db, unit, "per parent chat in 24 hours", total, parentCap * mult, keys, since) };
   }
   return { over: false, detail: "" };
 }

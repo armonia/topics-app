@@ -238,6 +238,11 @@ export async function quotaPointsPerUsd(db: Database): Promise<number | null> {
   return (await sharedProjectQuotaAsync(db))?.data.rates?.pointsPerUsd ?? null;
 }
 
+/** The same rate from the last reading, for a sentence written now: it never waits, so `null` until the first reading. */
+export function lastPointsPerUsd(db: Database): number | null {
+  return sharedProjectQuota(db)?.data.rates?.pointsPerUsd ?? null;
+}
+
 /**
  * `{ quotaPct }` to spread on a message or on a frame, empty when it cannot be
  * told. From the last reading, without starting one: every history page and
