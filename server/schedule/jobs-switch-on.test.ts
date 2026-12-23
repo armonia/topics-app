@@ -36,11 +36,19 @@ describe("waitsForSwitchOn", () => {
     expect(make({ createdBy: "agent:s1", enabled: false }).waitsForSwitchOn).toBe(true);
   });
 
-  test("a job born off that was touched afterwards no longer waits", () => {
+  test("a job another scheduler's tool made off waits, also after it was edited", () => {
     const { clock, jobs, make } = service();
-    const job = make({ createdBy: "agent:s1", enabled: false });
+    const job = make({ createdBy: "external-cli", enabled: false });
     clock.now = new Date("2026-01-01T08:55:00.000Z");
-    expect(jobs.update(job.id, { enabled: false }).waitsForSwitchOn).toBe(false);
+    expect(jobs.update(job.id, { name: "Tenders and calls" }).waitsForSwitchOn).toBe(true);
+  });
+
+  test("a one-time job whose instant is gone cannot be switched on, so it does not wait", () => {
+    const { clock, jobs, make } = service();
+    const job = make({ createdBy: "external-cli", enabled: false, schedule: { kind: "at", at: "2026-01-01T09:00:00.000Z" } });
+    expect(job.waitsForSwitchOn).toBe(true);
+    clock.now = new Date("2026-01-01T09:30:00.000Z");
+    expect(jobs.get(job.id).waitsForSwitchOn).toBe(false);
   });
 
   test("a job the person or an importer made off is only paused, and a shadow job waits for nobody", () => {

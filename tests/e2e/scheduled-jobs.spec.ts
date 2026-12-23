@@ -137,12 +137,12 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     await expect(section.getByTestId("sj-empty")).toBeVisible();
   });
 
-  test("a job waiting to be switched on is listed first, and jobs are found by name", async ({ page }) => {
-    // Made as an agent makes them: over HTTP, without the interface's mark.
+  test("a job waiting to be switched on is listed first, and jobs are found by name", async ({ page }, testInfo) => {
+    // Made as an outside tool makes them: over HTTP, without the interface's mark.
     const make = (name: string, createdBy: string) => page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
       data: { name, createdBy, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: canonicalTmpRoot() } },
     });
-    for (const [name, by] of [["Copia notturna", "user"], ["Report settimanale", "user"], ["Bandi e albi", "agent:e2e"]] as const) {
+    for (const [name, by] of [["Copia notturna", "user"], ["Report settimanale", "user"], ["Bandi e albi", "external-cli"]] as const) {
       expect((await make(name, by)).ok()).toBe(true);
     }
 
@@ -155,6 +155,7 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     await expect(rows.first().getByTestId("sj-name")).toHaveText("Bandi e albi");
     await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
     await expect(section.getByTestId("sj-waits")).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath("scheduled-jobs-waiting-first.png") });
 
     const search = page.getByTestId("automations-search");
     await search.fill("report");
