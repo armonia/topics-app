@@ -13,13 +13,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { CompletionOptions } from "../types";
 
 const home = mkdtempSync(join(tmpdir(), "hosted-calls-"));
 const settings: Record<string, string | undefined> = {
-  TOPICS_AI_BRIDGE_SOCKET: join(tmpdir(), `hosted-calls-${process.pid}.sock`),
+  TOPICS_AI_BRIDGE_SOCKET: testBridgeSocket("hosted-calls"),
   TOPICS_DATA_DIR: home, HOME: home, TOPICS_HOME: join(home, "topics"), TOPICS_AI_BRIDGE: "1", TOPICS_CREDENTIALS_KEYCHAIN: "0",
   TOPICS_NATIVE_DETACHED: undefined, ANTHROPIC_BASE_URL: undefined, OAUTH_USAGE_URL_OVERRIDE: undefined, OAUTH_TOKEN_URL_OVERRIDE: undefined,
 };
@@ -94,7 +94,8 @@ async function sentBy(run: () => Promise<unknown>, inServer: boolean) {
   const headers: Record<string, string> = {};
   const raw = sent[0]!.rawHeaders;
   for (let i = 0; i < raw.length; i += 2) headers[raw[i]!.toLowerCase()] = raw[i + 1]!;
-  const own = ["anthropic-beta", "anthropic-version", "authorization", "content-type", "user-agent", "x-topics-cwd"];
+  // On Windows the server's loop looks for the CLI's version in the user's real profile, not in this test's HOME.
+  const own = ["anthropic-beta", "anthropic-version", "authorization", "content-type", ...(process.platform === "win32" ? [] : ["user-agent"]), "x-topics-cwd"];
   return { body: JSON.stringify(sent[0]!.body), headers: Object.fromEntries(own.map((k) => [k, headers[k]])) };
 }
 

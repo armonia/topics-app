@@ -612,7 +612,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
       const runs = resumedLocal ? [...resumedLocal] : await runReviewChecks(localChecks, {
         cwd: ref.cwd,
         // So a run frozen for load can say so in THIS card's thread.
-        taskId,
+        taskId, signal: lane.signal,
         commit: ref.commit,
         // No new command starts under the memory floor (see `MemoryFloor`).
         memoryFloor: opts?.checksMemoryFloor,
@@ -628,7 +628,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
             broadcastToAll({ type: "task:updated", projectId, task: t });
           } catch { /* una spia persa non ferma il gate */ }
         },
-      });
+      }); throwIfStopping(lane.signal);
       if (ciChecks.length && runs.length === localChecks.length && runs.every((r) => r.ok)) {
         // Waiting on GitHub holds no CPU: give the lane to the next card's run.
         lane.release();
@@ -662,7 +662,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // remeasure loop below: as a transient NOT MEASURED it is read again
         // on this head instead of closing the round.
         const readCi = () => ref.commit && opts?.ciEvidence
-          ? opts.ciEvidence({ cwd: ref.cwd, sha: ref.commit, taskId, checks: ciChecks, onCiWait })
+          ? opts.ciEvidence({ cwd: ref.cwd, sha: ref.commit, taskId, checks: ciChecks, onCiWait, signal: lane.signal })
             .then((rows) => rows.map((row) => {
               const check = ciChecks.find((c) => c.cmd === row.cmd);
               return check ? ciRowOfThisHead(row, check, ref.commit) : row;
@@ -679,14 +679,14 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // nothing for the agent to fix, and the 409 it got burnt one of its
         // rounds on the same commit it would deliver again.
         for (let again = 1; again <= CI_REMEASURES && ciRemeasurable(ciRuns); again++) {
-          throwIfStopping();
+          throwIfStopping(lane.signal);
           const why = ciRuns.find((r) => r.transient)?.tail.split("\n")[0] ?? "no verdict";
           console.warn(`[checks] ${taskId.slice(0, 8)}: CI senza verdetto (${why}), la rimisuro sulla stessa testa (${again}/${CI_REMEASURES})`);
           ciRuns = await readCi();
         }
         // One row per declared CI check, whatever the reader answered.
         runs.push(...ciChecks.map((c) => ciRuns.find((r) => r.cmd === c.cmd) ?? ciNotMeasured(c, "the CI evidence reader returned no row for it")));
-        throwIfStopping();
+        throwIfStopping(lane.signal);
       }
       // THE HEAVY LOCAL CHECK WAITS ITS TURN BEHIND THE CI VERDICT. Pushed
       // last and on its own, never inside `localChecks`: starting it before
@@ -734,7 +734,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
             } catch { /* a note missed does not stop the verdict */ }
           } else {
             const [touchedRun] = await runReviewChecks([touchedCheck], {
-              cwd: ref.cwd, taskId, commit: ref.commit, memoryFloor: opts?.checksMemoryFloor,
+              cwd: ref.cwd, taskId, commit: ref.commit, signal: lane.signal, memoryFloor: opts?.checksMemoryFloor,
               onProgress: () => {
                 try {
                   const t = svc.recordChecks({ taskId, state: "running", commit: ref.commit, runs: null, progress: { done: checks.length - 1, total: checks.length } });
@@ -743,7 +743,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
               },
             });
             if (touchedRun) runs.push(touchedRun);
-            throwIfStopping();
+            throwIfStopping(lane.signal);
           }
         }
       }
@@ -795,6 +795,6 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     });
   }
 
-  const checksRunning = () => checksGate.runningCount();
-  return { checksGate, checksRunning, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
+  const checksRunning = () => checksGate.runningCount(), cancelChecks = (taskId: string) => { roundCommit.delete(taskId); return checksGate.cancel(taskId); };
+  return { checksGate, checksRunning, cancelChecks, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

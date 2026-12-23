@@ -179,6 +179,22 @@ export function markSubagentRemote(db: Db, id: string, remote: { machineId: stri
 }
 
 /** Children whose run already sits on this node, right now: the seat `pickNodeForChild` fills next (SUBAGENT-27). */
+/** Children working on THIS machine: what the memory gate counts as our own work (SUBAGENT-15). */
+export function countRunningLocalChildren(db: Db): number {
+  return attempt(0, () => {
+    const r = db.query("SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id IS NULL AND state = 'running'").get() as { n: number } | null;
+    return r?.n ?? 0;
+  });
+}
+
+/** Local children of this parent whose row is younger than `since`, ended ones too. */
+export function countLocalChildrenBornSince(db: Db, parentSessionKey: string, since: string): number {
+  return attempt(0, () => {
+    const r = db.query("SELECT COUNT(*) AS n FROM subagents WHERE parent_session_key = ? AND remote_machine_id IS NULL AND created_at >= ?").get(parentSessionKey, since) as { n: number } | null;
+    return r?.n ?? 0;
+  });
+}
+
 export function countRunningRemoteChildren(db: Db, machineId: string): number {
   return attempt(0, () => {
     const r = db.query("SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id = ? AND state = 'running'").get(machineId) as { n: number } | null;
