@@ -71,8 +71,12 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   const { isTouch } = useMobile();
   const tabPress = useLongPress(openContextMenuAt, { enabled: isTouch });
-  const [tabs, setTabs] = useState<TabInfo[]>([]);
-  const [activeIndex, setActiveIndex] = useState(-1);
+  // Unsaved edits come back as tabs: the pane may have been dropped (another
+  // project, a reload) and the person would not know which file to reopen.
+  const [tabs, setTabs] = useState<TabInfo[]>(() => draftedFiles(projectPath).map(path => (
+    { path, name: path.slice(path.lastIndexOf('/') + 1), content: '', originalContent: '', loading: true, preview: false }
+  )));
+  const [activeIndex, setActiveIndex] = useState(() => (tabs.length ? 0 : -1));
   const [darkMode, setDarkMode] = useState(false);
   const [saveStatus, setSaveStatus] = useState<Record<string, 'saved' | 'error'>>({});
   const [wordWrap, setWordWrap] = useState(() => localStorage.getItem('editor-word-wrap') === '1');
@@ -81,13 +85,9 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const fetchAbortRef = useRef<AbortController | null>(null);
 
-  // Unsaved edits come back as tabs: the pane may have been dropped (another
-  // project, a reload) and the person would not know which file to reopen.
+  // The restored tabs still need what their files hold on disk.
   useEffect(() => {
     for (const path of draftedFiles(projectPath)) {
-      const name = path.slice(path.lastIndexOf('/') + 1);
-      setTabs(prev => prev.some(t => t.path === path) ? prev : [...prev, { path, name, content: '', originalContent: '', loading: true, preview: false }]);
-      setActiveIndex(i => Math.max(i, 0));
       filesApi.content(path)
         .then(disk => setTabs(prev => prev.map(t => t.path === path ? { ...t, ...loadedFile(path, disk) } : t)))
         .catch((err: unknown) => setTabs(prev => prev.map(t => t.path === path ? { ...t, loadError: err instanceof Error ? err.message : String(err), loading: false } : t)));
