@@ -65,24 +65,20 @@ describe('the frame rate', () => {
   });
 });
 
-describe('the Mac mark', () => {
+describe('the load of the whole Mac', () => {
   test('names the axis that set the number, and the scale', () => {
-    const m = macFigure(load(), tr, null);
+    const m = macFigure(load(), tr);
     expect(m.tone).toBe('busy');
     expect(m.axis).toBe('ram');
     expect(m.label).toBe('userBar.mac.busy(pct=72%,axis=userBar.mac.axisRam)\nuserBar.mac.scale');
   });
   test('CPU wins when it is the larger share', () => {
-    expect(macFigure(load({ livello: 0.9, machineCpuPct: 90, machineMemPct: 50 }), tr, null).axis).toBe('cpu');
+    expect(macFigure(load({ livello: 0.9, machineCpuPct: 90, machineMemPct: 50 }), tr).axis).toBe('cpu');
   });
   test('unmeasured says so, with no scale and no axis', () => {
-    const m = macFigure(load({ misurato: false, machineCpuPct: null, machineMemPct: null }), tr, null);
+    const m = macFigure(load({ misurato: false, machineCpuPct: null, machineMemPct: null }), tr);
     expect(m.tone).toBe('unknown');
     expect(m.axis).toBeNull();
     expect(m.label).toBe('userBar.mac.unknown');
-  });
-  test('an alarm is spelled out first', () => {
-    const m = macFigure(load(), tr, 'offline!');
-    expect(m.label.split('\n')[0]).toBe('offline!');
   });
 });
