@@ -18,7 +18,7 @@ describe('chat speaks one language', () => {
     const draw = (extra: object) => renderToStaticMarkup(createElement(MessageMetaFooter, { ...turn, ...extra }));
     const plan = draw({ provider: 'topics', quotaPct: 0.31 });
     expect(plan).toContain('4m 12s');
-    expect(plan).toContain('≈0,3% sett.');
+    expect(plan).toContain('≈0,31% sett.');
     expect(plan).not.toContain('$');
     expect(plan).not.toContain('·');
     // The turn duration says what it measures, so it cannot be read as the tools' sum.

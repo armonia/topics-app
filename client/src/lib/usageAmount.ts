@@ -22,13 +22,18 @@ const positive = (n: number | null | undefined): n is number => typeof n === 'nu
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-/** `precise` is for the detail: a share under a tenth of a point shows its figure instead of «less than». */
-export function usageAmount(f: UsageFigures, locale: string, tr: Translate, precise = false): { unit: UsageUnit; text: string } | null {
+/** A share of the week: two decimals under 1%, one from there up; under a hundredth it says so. */
+export function quotaShare(pct: number, locale: string): string {
+  const fixed = (n: number, digits: number) => n.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  if (pct < 0.01) return `<${fixed(0.01, 2)}%`;
+  // Rounded first: 0.996 is 1.0, not 1.00.
+  return `≈${fixed(pct, Math.round(pct * 100) >= 100 ? 1 : 2)}%`;
+}
+
+export function usageAmount(f: UsageFigures, locale: string, tr: Translate): { unit: UsageUnit; text: string } | null {
   if (f.metered && positive(f.costCents)) return { unit: 'currency', text: formatCostCents(f.costCents, locale) };
   if (!f.metered && typeof f.quotaPct === 'number' && Number.isFinite(f.quotaPct) && f.quotaPct >= 0) {
-    if (precise && f.quotaPct > 0 && f.quotaPct < 0.1) return { unit: 'quota', text: tr('usage.quota.week', { n: f.quotaPct.toLocaleString(locale, { maximumSignificantDigits: 1 }) }) };
-    if (f.quotaPct < 0.1) return { unit: 'quota', text: tr('usage.quota.under', { n: (0.1).toLocaleString(locale) }) };
-    return { unit: 'quota', text: tr('usage.quota.week', { n: f.quotaPct.toLocaleString(locale, { maximumFractionDigits: f.quotaPct < 10 ? 1 : 0 }) }) };
+    return { unit: 'quota', text: tr('usage.quota.week', { share: quotaShare(f.quotaPct, locale) }) };
   }
   return positive(f.tokens) ? { unit: 'tokens', text: tr('usage.tokens', { n: shortTokens(f.tokens, locale) }) } : null;
 }

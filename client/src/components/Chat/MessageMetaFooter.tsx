@@ -1,10 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, MoreHorizontal, Timer } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Timer } from 'lucide-react';
 import { contextTokens, partsFromMessage } from '../../../../shared/token-cost';
 import { modelMaker } from '../../../../shared/modelMaker';
 import { isMeteredProvider } from '../../../../shared/provider-labels';
+import { metaDetail } from './metaDetail';
 import { formatDurationMs } from './toolGrouping';
-import { safeNum, cacheBreakdown, costBreakdown } from '../../lib/cacheBreakdown';
+import { safeNum, cacheBreakdown } from '../../lib/cacheBreakdown';
 import { useT, useLocale } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { shortTokens } from '../../lib/formatTokens';
@@ -41,6 +42,7 @@ interface Props {
   provider?: string | null;
   /** The speed of the answer, only on the session's last turn. */
   rate?: ReactNode;
+  /** Only for a message with no action toolbar above it (a grouped one): elsewhere copy already lives there. */
   onCopy?: () => void;
   copied?: boolean;
   /** `inline`: the items of the row `MessageBubble` opens under a finished message. `block`: a row of its own, for a turn parked on a question. */
@@ -62,7 +64,6 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   const { hasHover } = useMobile();
   const [open, setOpen] = useState(false);
   const figuresRef = useRef<HTMLSpanElement>(null);
-  const num = (n: number) => n.toLocaleString(locale);
 
   const prompt = safeNum(promptTokens);
   const completion = safeNum(completionTokens);
@@ -76,22 +77,10 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
   const duration = latency > 0 ? formatDurationMs(latency, locale) : '';
   const modelName = model ? friendlyModelLabel(model) : '';
   const maker = model ? modelMaker(model, { name: provider ?? '' }).id : provider ?? '';
-  const cost = costBreakdown({ promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model });
-  const withShare = (n: number, cents: number) =>
-    cost.known && cents > 0 ? `${num(n)} (${tr('chat.meta.shareOfUsage', { n: Math.round((cents / safeNum(costCents)) * 100) })})` : num(n);
   const reveal = open ? 'opacity-100' : hoverRevealClass(hasHover, 'message');
   const toggle = () => setOpen((v) => !v);
 
-  const detail: Array<{ label: string; value: string; part?: boolean }> = [];
-  if (modelName) detail.push({ label: tr('chat.meta.model'), value: modelName });
-  if (duration) detail.push({ label: tr('chat.meta.duration'), value: duration });
-  if (prompt > 0) detail.push({ label: tr('chat.meta.readTotal'), value: num(prompt) });
-  if (bd.known && prompt > 0) {
-    detail.push({ label: tr('chat.meta.fresh'), value: num(bd.fresh), part: true });
-    detail.push({ label: tr('chat.meta.cacheRead'), value: withShare(bd.read, cost.cacheCents), part: true });
-    if (bd.write5m + bd.write1h > 0) detail.push({ label: tr('chat.meta.cacheWrite'), value: withShare(bd.write5m + bd.write1h, cost.writeCents), part: true });
-  }
-  if (completion > 0) detail.push({ label: tr('chat.meta.producedTotal'), value: num(completion) });
+  const detail = metaDetail({ promptTokens, completionTokens, costCents, cacheReadTokens, cacheCreationTokens, cacheCreation1hTokens, model }, duration, locale, tr);
 
   return (
     <div
@@ -128,25 +117,18 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
           {rate}
         </span>
       )}
-      {hasHover && (
-        <span data-testid="message-meta-actions" className={`flex flex-shrink-0 items-center gap-3 ${reveal}`}>
-          {onCopy && (
-            <Button variant="ghost" size="sm" testId="message-meta-copy" onClick={onCopy} title={tr('chat.message.copy')} className={FLAT}>
-              {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
-              <span className="sr-only">{tr('chat.message.copyAria')}</span>
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" testId="message-meta-more" onClick={toggle} expanded={open} title={tr('chat.meta.detail')} className={FLAT}>
-            <MoreHorizontal size={12} />
-            <span className="sr-only">{tr('chat.meta.detail')}</span>
-          </Button>
-        </span>
+      {onCopy && (
+        // On a phone there is no hover to reveal it, and nothing else copies this message.
+        <Button variant="ghost" size="sm" testId="message-meta-copy" onClick={onCopy} title={tr('chat.message.copy')} className={`${FLAT} ${hasHover ? reveal : ''}`}>
+          {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+          <span className="sr-only">{tr('chat.message.copyAria')}</span>
+        </Button>
       )}
       <Menu open={open} anchorRef={figuresRef} onClose={() => setOpen(false)} role="dialog" minWidth={280} maxWidth={320} ariaLabel={tr('chat.meta.detail')} testId="message-meta-detail">
         <div className="px-3 py-1.5 text-compact text-app-text">
           {amount && (
             <>
-              <UsageAmount {...figures} precise testId="message-detail-usage" className="text-prose font-medium" />
+              <UsageAmount {...figures} testId="message-detail-usage" className="text-prose font-medium" />
               <p className="mt-0.5 whitespace-normal text-mini text-app-text-secondary">{tr(`chat.meta.why.${amount.unit}`)}</p>
               <div className={POPOVER_DIVIDER} />
             </>

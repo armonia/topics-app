@@ -1,18 +1,20 @@
 /**
  * @covers USAGE-02
  *
- * The cost chip under a message splits the measured cost into "cache" and "the
- * rest" with the cache-read rate of THE MESSAGE'S MODEL: 0.05x on Opus 5.5, 0.1x
- * where the model is unknown. The bubble has to hand the model down on both of
- * its footers, the finished one and the one under a turn stopped on a question:
- * without it the waiting footer split at 0.1 while the finished footer of the
- * same turn split at 0.05.
+ * The detail under a message splits its consumption into "cache" and the rest
+ * with the cache-read rate of THE MESSAGE'S MODEL: 0.05x on Opus 5.5, 0.1x where
+ * the model is unknown. The bubble has to hand the model down to both of its
+ * rows, the finished one and the one under a turn stopped on a question: without
+ * it the waiting row split at 0.1 while the finished row of the same turn split
+ * at 0.05.
  *
- * `renderToStaticMarkup` (no DOM in this repo): the split is read off the chip's
- * title, which is what a person reads on hover.
+ * `renderToStaticMarkup` opens no popover: the bubble is read for the model it
+ * hands down, the split for the rows that model gives.
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { metaDetail } from './metaDetail';
+import { t } from '../../lib/i18n';
 import { MessageBubble } from './MessageBubble';
 import type { ChatMessage, Topic } from '../../types';
 
@@ -36,26 +38,27 @@ function markup(msg: Partial<ChatMessage>): string {
   );
 }
 
+const cacheRow = (model?: string) =>
+  metaDetail({ promptTokens: usage.usagePromptTokens, completionTokens: usage.usageCompletionTokens, costCents: usage.costCents, cacheReadTokens: usage.cacheReadTokens, cacheCreationTokens: 0, cacheCreation1hTokens: 0, model }, '4s', 'it', (k, v) => t(k, 'it', v))
+    .find((r) => r.label === 'Riletti dalla cache')?.value;
+
 describe('the cost split uses the message model', () => {
-  test('finished turn: Opus 5.5 reads at 0.05x', () => {
-    const html = markup(usage);
-    expect(html).toContain('×0,05');
-    expect(html).toContain('Modello: claude-opus-5-5');
+  test('Opus 5.5 reads at 0.05x: 900k reread are 30% of the turn', () => {
+    expect(cacheRow('claude-opus-5-5')).toBe('900.000 (30% del consumo)');
   });
 
-  test('a turn stopped on a question: the waiting footer splits at the same rate', () => {
-    const html = markup({
+  test('without a model the split falls back to 0.1x', () => {
+    expect(cacheRow()).toBe('900.000 (46% del consumo)');
+  });
+
+  test('the finished row and the one of a turn stopped on a question both know the model', () => {
+    expect(markup(usage)).toContain('title="Opus 5.5"');
+    const waiting = markup({
       ...usage,
       partial: true,
       toolCalls: [{ id: 'ask-1', name: 'AskUserQuestion', args: {}, status: 'waiting_for_input' }],
     } as Partial<ChatMessage>);
-    expect(html).toContain('lavorato');
-    expect(html).toContain('×0,05');
-    expect(html).toContain('Modello: claude-opus-5-5');
-  });
-
-  test('without a model the split falls back to 0.1x', () => {
-    const html = markup({ ...usage, model: undefined });
-    expect(html).toContain('×0,1)');
+    expect(waiting).toContain('lavorato');
+    expect(waiting).toContain('title="Opus 5.5"');
   });
 });
