@@ -106,6 +106,7 @@ export function rereadBellExtras(): Promise<void> {
 /** The hub went silent: nothing of what it said stays listed. */
 export function clearBellExtras(): void {
   automationsReadFor = null;
+  lastKey = null;
   queued = null;
   if (state !== NO_BELL_EXTRAS) publish(NO_BELL_EXTRAS);
 }
@@ -122,6 +123,8 @@ export function useBellExtras(answering: boolean, automationsKey: string | null)
   );
   useEffect(() => {
     if (!answering) { clearBellExtras(); return; }
+    // Counters lost while the hub answers on the rest are no news: nothing to read again.
+    if (automationsKey === null && lastKey !== null) return;
     void refreshBellExtras(automationsKey);
   }, [answering, automationsKey]);
   useEffect(() => {
