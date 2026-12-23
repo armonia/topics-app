@@ -8,7 +8,8 @@ warn anyone, and SHALL lose nothing.
 
 The text SHALL end only when it is saved or when the person throws it away. A file
 opened again SHALL show it, and say so. While an editor holds it, another window that
-opens the same file SHALL show the file and SHALL NOT take that text.
+opens the same file SHALL show the file and SHALL NOT take that text, however slow the
+window that holds it is to answer.
 
 A save SHALL say which text it started from. If the file on disk holds another one,
 nothing SHALL be overwritten: the person SHALL see that it changed, SHALL be able to
