@@ -55,7 +55,8 @@ export async function diskUsage(path: string): Promise<number | null> {
 }
 
 export function createDiskSpaceService(deps: DiskSpaceDeps) {
-  const file = join(deps.dataDir, "disk-space.json");
+  const { dataDir } = deps;
+  const file = join(dataDir, "disk-space.json");
   const now = deps.now ?? Date.now;
   const measureDir = deps.measureDir ?? diskUsage;
   const volume = deps.volume ?? (() => readVolume(homeDir()));
