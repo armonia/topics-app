@@ -37,6 +37,8 @@ import { pinnedModelMissing } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
+import { countRunningLocalChildren } from "../lib/subagent-store";
+import { countChildBirths } from "../lib/subagent-births";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
 import { createSwapHistory, macMemoryPressureFromSamples, macMemoryPressureVerdict, stagedMacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
@@ -259,8 +261,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const w = cardLiveWeights.get(taskId);
       return w ? { nowGB: w.memMB / MB_PER_GB, peakGB: w.peakMB / MB_PER_GB, samples: w.samples } : null;
     },
-    cardLastPeakGB: (taskId) => {
-      const mb = cardLiveWeights.lastPeakMB(taskId);
+    cardLastPeakGB: (taskId, minReadings) => {
+      const mb = cardLiveWeights.lastPeakMB(taskId, minReadings);
       return mb === null ? null : mb / MB_PER_GB;
     },
     cardCheckBurstGB: cardMemPeakGB,
@@ -387,6 +389,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // riga di SQLite già in cache.
     // `hold` is the dispatcher's: the price of one card, the memory kept for the
     // turns in flight, and whether any of our work is on the machine.
+    liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
+    recentSubagents: () => countChildBirths(),
     resourceBlock: createDispatchResourceBlockFromInputs({
       worktreesPath: () => ctx.worktreeManager.worktreesDir(),
       // The fullest volume among the node's worktree roots, not a bare statfs of the current root

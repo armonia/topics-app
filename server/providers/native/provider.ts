@@ -73,6 +73,7 @@ import { topicsHome } from "../../services/daemon-state";
 import { issueSessionTokenFile } from "../../lib/session-token";
 import {
   nativeDetachedEnabled,
+  nativeTurnsInServer,
   runDetachedTurn,
   reattachDetachedTurn,
   abortDetachedTurn,
@@ -89,7 +90,7 @@ import {
 import type { TurnSpec } from "./turn-spec";
 import { TurnHostStartError } from "./turn-host-binary";
 import { hostGuards } from "./host-guards";
-import { runChatReply } from "./chat-reply-turn";
+import { pingFromHost, runHostedCompletion } from "./hosted-calls";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -1050,7 +1051,7 @@ export class NativeProvider implements AIProvider {
       };
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
-      if (nativeDetachedEnabled()) {
+      if (!nativeTurnsInServer()) {
         const spec: TurnSpec = {
           v: 1,
           sessionKey,
@@ -1344,9 +1345,7 @@ export class NativeProvider implements AIProvider {
       priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
     };
     const workspace = this.config.defaultWorkspace ?? "";
-    // An answer to a person runs in the turn host; judges and titles stay here.
-    const inHost = options?.purpose === "chat-reply" && nativeDetachedEnabled();
-    const out = inHost ? await runChatReply({ history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
+    const out = !nativeTurnsInServer() ? await runHostedCompletion({ purpose: options?.purpose, history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
       {
         model,
         effort: options?.reasoningEffort,
@@ -1440,7 +1439,7 @@ export class NativeProvider implements AIProvider {
         const token = await getAccessToken();
         if (!token || !waiting() || expired()) return;
         const startedAt = Date.now();
-        const u = await pingPromptCache(opts, token, session.workspace);
+        const u = !nativeTurnsInServer() ? await pingFromHost(opts, session.workspace) : await pingPromptCache(opts, token, session.workspace);
         touchedAt = startedAt;
         pings++;
         console.log(

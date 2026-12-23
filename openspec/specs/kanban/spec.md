@@ -810,6 +810,18 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **WHEN** il rapporto viene verificato
 - **THEN** il rilievo dice che nessun simbolo dichiarato è mai stato scritto
 
+#### Scenario: un nome che git non traccia non è per forza un file mancante
+
+- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`),
+  un file degli agenti sotto `~/.claude` (`MEMORY.md`) o un file che il
+  `.gitignore` del repo nomina per intero (`CLAUDE.md`)
+- **WHEN** il rapporto viene verificato
+- **THEN** non viene prodotto nessun rilievo sul file
+- **AND** un file inventato resta segnalato, anche sotto una regola ignore con
+  caratteri jolly (`docs/*`), salvo due casi: il suo nome esiste gia' sotto
+  `~/.claude` (citato senza `~/` né `/` iniziale), oppure il `.gitignore` lo
+  nomina per intero e la cartella citata esiste
+
 #### Scenario: un rapporto senza rivendicazioni non passa in silenzio
 
 - **GIVEN** un rapporto che dice soltanto "Fatto, tutto verde"
@@ -4167,6 +4179,11 @@ MISURA: `bun test server/services/task-dispatcher-remote-node.test.ts` verde: 20
 minuti senza poll non seppelliscono nulla, 30 poll falliti seppelliscono UNA
 volta con una nota sola, il rapporto tardivo di una corsa sepolta è scartato, e
 la corsa nuova è preceduta dalla cancellazione della vecchia.
+
+#### Scenario: una sessione cloud che lavora senza commentare
+- **GIVEN** una corsa sul cloud che continua a mandare eventi ma non scrive commenti da oltre tre ore
+- **WHEN** la board la legge
+- **THEN** il rapporto porta l'ora dell'ultimo evento come segno di vita e la corsa non è chiusa per stallo
 
 #### Scenario: la macchina che dorme
 - **GIVEN** una corsa remota e venti minuti senza NESSUN poll

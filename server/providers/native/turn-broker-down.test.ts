@@ -13,14 +13,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 
 const home = mkdtempSync(join(tmpdir(), "broker-down-"));
 const settings: Record<string, string | undefined> = {
-  TOPICS_AI_BRIDGE_SOCKET: join(tmpdir(), `broker-down-${process.pid}.sock`),
+  TOPICS_AI_BRIDGE_SOCKET: testBridgeSocket("broker-down"),
   TOPICS_DATA_DIR: home, HOME: home, TOPICS_AI_BRIDGE: "1", TOPICS_CREDENTIALS_KEYCHAIN: "0",
   TOPICS_NATIVE_DETACHED: undefined, ANTHROPIC_BASE_URL: undefined,
   TOPICS_AI_BRIDGE_ACK_MS: "300", TOPICS_AI_BRIDGE_SPAWN_ACK_MS: "1500", TOPICS_AI_BRIDGE_MAX_ACK_MS: "1500",
@@ -85,7 +86,42 @@ describe("the process that hosts the turns is gone or stuck", () => {
     expect(await daemonPid()).not.toBe(first);
   }, 60_000);
 
-  test("stuck: the turn says so and names what to end; once ended, the same server answers", async () => {
+  test("something accepts on the broker's address and never answers: the turn says so, within the limit", async () => {
+    const own = process.env.TOPICS_AI_BRIDGE_SOCKET;
+    const mute = testBridgeSocket("broker-mute");
+    const server = createServer(() => { /* accepts, says nothing */ });
+    await new Promise<void>((r) => server.listen(mute, r));
+    process.env.TOPICS_AI_BRIDGE_SOCKET = mute;
+    __resetAiBridgeClientForTests();
+    try {
+      const end = await send();
+      expect(end).toStartWith("error: The turn could not start");
+      expect(end).toContain('"ai-bridge"');
+    } finally {
+      process.env.TOPICS_AI_BRIDGE_SOCKET = own;
+      __resetAiBridgeClientForTests();
+      server.close();
+    }
+  }, 60_000);
+
+  test("turned off with TOPICS_AI_BRIDGE=0: the turn and the side calls say so, and no broker is started", async () => {
+    process.env.TOPICS_AI_BRIDGE = "0";
+    __resetAiBridgeClientForTests();
+    const asked = fake.requests.length;
+    try {
+      expect(await send()).toContain("TOPICS_AI_BRIDGE=0");
+      await expect(provider.complete([{ role: "user", content: "SCEN:ok title" }], { purpose: "card-title" })).rejects.toThrow("TOPICS_AI_BRIDGE=0");
+      await expect(getAiBridgeClient().list()).rejects.toThrow("TOPICS_AI_BRIDGE=0");
+    } finally {
+      process.env.TOPICS_AI_BRIDGE = "1";
+      __resetAiBridgeClientForTests();
+    }
+    expect(fake.requests.length).toBe(asked);
+  }, 30_000);
+
+  // Windows cannot freeze a process from outside with a signal: the mute broker above stands for it there.
+  test.skipIf(process.platform === "win32")("stuck: the turn says so and names what to end; once ended, the same server answers", async () => {
+    expect(await send()).toBe("done");
     frozen = await daemonPid();
     process.kill(frozen, "SIGSTOP");
     const end = await send();

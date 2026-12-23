@@ -729,7 +729,8 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(doc.claudeAiOauth.expiresAt).toBeGreaterThanOrEqual(t0 + 28_800_000);
     expect(doc.claudeAiOauth.expiresAt).toBeLessThan(Date.now() + 28_800_000 + 1_000);
     expect(doc.otherApp).toEqual({ keep: true });
-    expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
+    // Windows has no mode bits: the folder of the profile is what keeps it private.
+    if (process.platform !== "win32") expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
     expect(existsSync(`${credentialPath(h.home)}.lock`)).toBe(false);
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -1493,8 +1494,10 @@ describe("turn host pool protocol, bash", () => {
     h.send(`t1\t${fullSpec("topic:bash03", "bash-cwd", ws)}`);
     const ev = await finishTurn(h);
     const r = resultsOf(ev);
-    expect(r[0]!.r).toBe(join(ws, "sub"));
-    expect(r[1]!.r).toBe(ws);
+    // Git Bash spells the folder its own way (`/tmp/...`): there the last names are compared.
+    const place = (p: unknown) => (process.platform === "win32" ? String(p).split(/[\\/]/).slice(String(p).endsWith("sub") ? -2 : -1).join("/") : p);
+    expect(place(r[0]!.r)).toBe(place(join(ws, "sub")));
+    expect(place(r[1]!.r)).toBe(place(ws));
   }, 40_000);
 
   test("a cwd that does not exist is named and nothing runs; one outside the workspace is refused", async () => {
@@ -1960,7 +1963,8 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     const entries = hooks.map((hk) => {
       const file = join(dir, "scripts", hk.name);
       writeFileSync(file, `#!/bin/bash\n${hk.script}\n`, { mode: 0o755 });
-      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), cmd: file };
+      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), // The line goes through a shell: there a backslash is an escape.
+        cmd: file.replaceAll("\\", "/") };
     });
     writeFileSync(join(dir, "hooks.json"), JSON.stringify({ hooks: entries }));
   };
