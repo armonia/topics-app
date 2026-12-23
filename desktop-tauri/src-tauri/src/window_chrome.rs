@@ -1685,7 +1685,12 @@ pub(crate) async fn window_detach_space(
     let label_for_main = label.clone();
     let app_for_main = app.clone();
     let space_for_main = space.clone();
+    let order = std::sync::Arc::new(window_spaces::Order::default());
+    let order_for_main = order.clone();
     app.run_on_main_thread(move || {
+        if !order_for_main.start() {
+            return;
+        }
         let out = no_abort("window_detach_space", || {
             let label = label_for_main;
             let build = tauri::WebviewWindowBuilder::new(&app_for_main, &label, tauri::WebviewUrl::App(url.into()))
@@ -1787,7 +1792,13 @@ pub(crate) async fn window_detach_space(
     // Attesa con tetto: se il main thread è bloccato, meglio un errore che un
     // comando appeso per sempre (e la mappa ripulita, o il gruppo resterebbe
     // "già aperto" su una finestra che non esiste).
-    match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+    // An error sends the tab back to its place, so past the limit the window is
+    // not built any more; one already being built is waited for.
+    let answer = match rx.recv_timeout(std::time::Duration::from_secs(15)) {
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !order.give_up() => rx.recv().map_err(|e| e.to_string()),
+        other => other.map_err(|e| e.to_string()),
+    };
+    match answer {
         Ok(res) => {
             match &res {
                 Ok(l) => eprintln!("[space] finestra creata: {l}"),

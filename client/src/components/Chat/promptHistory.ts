@@ -12,6 +12,8 @@
  *    multi-line entry the arrows still move the caret, like the shell;
  *  - the moment the entry is edited it is text being written, not history.
  */
+import { parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
+import { readableAnswers } from '../../../../shared/open-questions';
 export interface PromptHistoryState {
   /** Index into `entries` (0 = oldest); null = not browsing. */
   index: number | null;
@@ -63,7 +65,8 @@ export function typedText(content: string): string {
   s = s.replace(/^\[Context files\][\s\S]*?\[\/Context files\]\s*/, '');
   s = s.replace(/^(?:\[Attached file: [^\]\n]*\]\n?)+/, '');
   s = s.replace(/^(?:> .*\n)+\n/, '');
-  return s.trim();
+  // The answer to an open question: what was typed is the answer alone.
+  return parseOpenQuestionAnswer(s)?.answer ?? readableAnswers(s.trim());
 }
 
 /** The entries from the person's prompts, oldest first, consecutive repeats

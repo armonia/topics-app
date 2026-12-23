@@ -184,23 +184,27 @@ export function createCardPrices(deps: {
   }
 
   /**
-   * What the local turns in flight have reserved, each at the price of its own
-   * board and for the whole life of the turn (`reservedCost` says why).
-   */
-  /**
    * A check that stays here unmeasured: the median of the check peaks this
    * machine recorded (a measure), and only with none recorded the card's price.
+   * A board that declares no local check, in a worktree or not, gives the server
+   * no check to launch for its card, so those peaks (other boards', or older
+   * than the move of the checks to CI) say nothing about it: the agent alone.
+   * The dearer price of a card not read yet is `priceFor`'s, and stays.
    */
   function unknownBurstGB(taskId: string): number {
     let task: CardPriceTask | null | undefined = null;
     try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
-    // The board's own measured card weight beats the machine-wide median: a
-    // board whose cards peak at 0,7 GB must not be charged the 4 GB floor. A
-    // card flagged heavy keeps the full price (an 11 GB shard stays held).
-    if (task?.projectId && task.dispatchWeight !== "heavy") {
-      let measured: number | null = null;
-      try { measured = deps.measured?.(task.projectId) ?? null; } catch { /* unmeasured */ }
-      if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
+    // A card flagged heavy keeps the full price (an 11 GB shard stays held).
+    if (task && task.dispatchWeight !== "heavy") {
+      // The board's own measured card weight beats the machine-wide median: a
+      // board whose cards peak at 0,7 GB must not be charged the 4 GB floor.
+      if (task.projectId) {
+        let measured: number | null = null;
+        try { measured = deps.measured?.(task.projectId) ?? null; } catch { /* unmeasured */ }
+        if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
+      }
+      const board = safeBoard(task.projectId);
+      if (board && boardHasNoLocalChecks(board.reviewChecks)) return reservationForRuntime(deps.isCliRuntime());
     }
     const peaks = safePeaks().filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
     // Never under the 4 GB floor: a bare median of a few light rounds would reserve less than main did.
@@ -208,7 +212,10 @@ export function createCardPrices(deps: {
     return priceFor(task?.projectId, task?.dispatchWeight);
   }
 
-  /** What each local turn in flight reserves, in GB, card by card. */
+  /**
+   * What each local turn in flight reserves, in GB, card by card, for the whole
+   * life of the turn (`reservedCost` says why).
+   */
   function reservationPerCard(launches: readonly (readonly [taskId: string, at: number])[], now: number): [taskId: string, gb: number][] {
     // Per card: a card whose session was read reserves its headroom to its own
     // peak, no price involved. A card not read yet (the first beat after its

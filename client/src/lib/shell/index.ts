@@ -76,11 +76,9 @@ export const isDesktop = shellKind !== 'web';
  * still present one: both are read because WebView2 exposes both, and relying on
  * a single one means being wrong on one of the two versions.
  */
-export const isTauriWindows =
-  isTauri &&
-  typeof navigator !== 'undefined' &&
-  /Win/i.test(
-    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
-      navigator.platform ||
-      '',
-  );
+const shellPlatform = isTauri && typeof navigator !== 'undefined'
+  ? (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || ''
+  : '';
+export const isTauriWindows = /Win/i.test(shellPlatform);
+/** The desktop shell on a Mac: the one that can follow a tab out of its window. */
+export const isTauriMac = /Mac/i.test(shellPlatform);

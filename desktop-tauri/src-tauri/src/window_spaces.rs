@@ -134,9 +134,40 @@ pub(crate) fn window_show_pane(app: tauri::AppHandle, label: String, pane: Strin
     .unwrap_or(false)
 }
 
+/// Work handed to a main thread that can be busy for longer than the caller
+/// waits: either it starts or the caller gives up, never both. Without this the
+/// tab went back to its place and an empty window opened later.
+#[derive(Default)]
+pub(crate) struct Order(std::sync::atomic::AtomicU8);
+
+impl Order {
+    fn take(&self, as_what: u8) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.0.compare_exchange(0, as_what, SeqCst, SeqCst).is_ok()
+    }
+    /// `false`: nobody waits for it any more, do nothing.
+    pub(crate) fn start(&self) -> bool {
+        self.take(1)
+    }
+    /// `false`: it has started, its answer will come.
+    pub(crate) fn give_up(&self) -> bool {
+        self.take(2)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_nobody_waits_for_is_not_built_and_a_started_one_is_waited_for() {
+        let late = Order::default();
+        assert!(late.give_up());
+        assert!(!late.start(), "the tab is back in its place: no empty window");
+        let begun = Order::default();
+        assert!(begun.start());
+        assert!(!begun.give_up(), "the window is coming: the tab goes there");
+    }
 
     #[test]
     fn a_damaged_list_reopens_nothing() {

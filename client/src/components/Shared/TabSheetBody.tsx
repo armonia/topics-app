@@ -68,7 +68,7 @@ import { requestEqualize, requestSplit } from '../../lib/splitCommands';
 import { Spinner } from './Spinner';
 import { currentWindowLabel } from '../../lib/shell/tauri';
 import { reattachTopicToMain } from '../../lib/popOutTopic';
-import { isTauri } from '../../lib/shell/index';
+import { isTauriMac } from '../../lib/shell/index';
 import { isWindowSpace, reattachPane } from '../../lib/windowTabs';
 import { spaceWindowId } from '../../lib/windowRole';
 
@@ -597,7 +597,7 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
         moveToGroup,
         detach: a.onDetach ? () => a.onDetach?.(id) : undefined,
         reattach: a.onReattach ? () => a.onReattach?.(id) : undefined,
-        popOut: (pane.type === 'chat' || (isTauri && !isDetachedWindow())) && !isDraftPaneId(id) && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
+        popOut: (pane.type === 'chat' || (isTauriMac && !isDetachedWindow())) && !isDraftPaneId(id) && a.onPopOut ? () => a.onPopOut?.(id) : undefined,
         popIn: isWindowSpace(spaceWindowId()) && usePaneStore.getState().panes[id]
           ? () => reattachPane(id)
           : pane.type === 'chat' && (currentWindowLabel() ?? '').startsWith('detach-')

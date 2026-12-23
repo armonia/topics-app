@@ -2,6 +2,49 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.163 — 2026-12-23
+
+### Novità
+- Chat: nuova testata dei messaggi, con comandi, ragionamento e sotto-agenti (#4394)
+- Barra laterale: spazi uguali fra le righe e tastini allineati (#4926)
+- Per confermare una mail o una modifica su Google basta un clic, senza firma (#5166)
+- Su Mac e Linux il motore delle chat di Topics è ora scritto in Rust (#5142)
+
+### Correzioni
+- Il server non si ferma più mentre conta la spesa dei sotto-agenti (#5170)
+- «Segna tutte come lette» non salta più le chat a riposo (#5236)
+- Meno falsi allarmi sui file mancanti quando una card consegna il lavoro (#5183)
+
+### Prestazioni
+- L'elenco dei file di un progetto non si ricarica se non è cambiato niente, né mentre la finestra è nascosta (#5136)
+- Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente (#5148)
+- Un riavvio del server manda molti meno messaggi alla finestra (#5236)
+
+### Sotto il cofano
+- Move the launch-orphan case out of the remote-node test (#5137)
+- Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)
+- board: topics/wooly-muse (card 9fc2f5fd) (#5145)
+- board: claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)
+- Fix delivery-check false alarms and card weight without an idle baseline (#5183)
+- perf: one topic change stops copying the topic list per open question
+- perf: tell a path that is nobody's agent without copying it
+- perf: keep the index by session key from one topic change to the next
+- fix(attention): a start says only what changed
+- test: each piece of the topic-change cure has a test that fails without it
+- fix(attention): the whole snapshot keeps the unread of chats at rest
+- Tests: a spawned server keeps the test's temp folder
+- Tests: a spawned server keeps the test's temp folder
+- board: topics/pure-cairn (card b554cdb1) (#4982)
+- Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)
+- board: topics/winter-marsh (card 62adf7a0) (#5091)
+- CI: the sidecar smoke uses macOS only after the merge (#5143)
+- board: topics/bronze-basket (card 899b3856) (#5156)
+- board: topics/flickering-desert (card 7c11a7b6) (#5144)
+- Desktop release: resolve a short commit before checkout (#5129)
+- CI dynamic server: keep the paid hour on an empty queue, create at once on a deep queue (#5150)
+- Tests: time the tool command throttle with the test's own clock (#5173)
+- Tests: a pending script-registry save no longer fails the unit shard (#5167)
+
 ## 2.5.160 — 2026-12-22
 
 ### Novità

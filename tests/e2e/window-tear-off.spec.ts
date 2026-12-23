@@ -11,7 +11,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
-import { calls, closeAsked, dragRow, openAsked, openWindow, rowOf, shot, tabOf } from "./helpers/two-windows";
+import { MAC, WINDOWS, calls, closeAsked, dragRow, openAsked, openWindow, rowOf, shot, tabOf } from "./helpers/two-windows";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
@@ -42,8 +42,8 @@ test.afterEach(async ({ request }) => {
 });
 test.afterAll(() => removeTmpDir(ROOT));
 
-async function openMain(context: BrowserContext): Promise<Page> {
-  const main = await openWindow(context, "main");
+async function openMain(context: BrowserContext, system = MAC): Promise<Page> {
+  const main = await openWindow(context, "main", {}, system);
   await goToApp(main);
   await expect(rowOf(main, CHAT)).toBeVisible({ timeout: 15_000 });
   return main;
@@ -208,4 +208,13 @@ test("a group whose window did not come back returns to the main window", async 
   const again = await openWindow(context, "main");
   await goToApp(again);
   await expect(tabOf(again, chatId)).toBeAttached({ timeout: 30_000 });
+});
+
+test("on Windows the menu opens the pop-out it always did, and no drag is followed", async ({ context }) => {
+  const main = await openMain(context, WINDOWS);
+  await rowOf(main, CHAT).click({ button: "right" });
+  await main.getByRole("menuitem", { name: "Apri in nuova finestra" }).click();
+  await expect.poll(async () => (await calls(main, "window_detach")).length).toBe(1);
+  expect(await calls(main, "window_detach_space")).toEqual([]);
+  expect(await calls(main, "window_drag_track")).toEqual([]);
 });

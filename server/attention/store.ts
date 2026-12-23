@@ -31,10 +31,6 @@
  */
 import { agedFinished } from "./aging";
 import type { Database } from "bun:sqlite";
-import { getDatabase } from "../db";
-import { recordNotificationRow } from "../notification-registry";
-import { markGroupNotificationsSeen } from "../db/notification-log";
-import { sendPushToAll, type OutgoingPushPayload } from "../push-service";
 import { buildAnnouncement, type AnnounceFact } from "../push-triggers";
 import type { NotificationRecordInput, NotificationRow } from "../../shared/notification-log";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -43,7 +39,6 @@ import {
   terminalIdOfSubject,
   topicIdOfSubject,
   isExternalWaitKind,
-  SEEN_DWELL_MS,
   type AttentionAnnounce,
   type AttentionOutcome,
   type AttentionReason,
@@ -66,85 +61,9 @@ import {
   type AttentionLastTurn,
 } from "./compose";
 import type { TaskChange } from "./background-tasks";
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Dependencies, injected at bootstrap (`createAppContext`) like the push
-// triggers and the notification registry: the module stays testable with two
-// fake functions.
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** What the store needs to word an announce, read where it lives. */
-export interface SubjectDescription {
-  /** The chat's or the card's name. */
-  name?: string | null;
-  /** Muted topic or project (MUTE-01, MUTE-03): the row is written, the announce is not. */
-  silenced?: boolean;
-  projectId?: string | null;
-  /** A card in review: its pending question, and whether the agent's last word asks something. */
-  question?: unknown;
-  isAsk?: boolean | null;
-  /** A parked card: `failed`, `blocked` or `waited_out`. */
-  parkState?: string | null;
-}
-
-export interface AttentionStoreDeps {
-  /** The database, or null for a store held in memory only (unit tests). */
-  db: () => Database | null;
-  /** To every socket of the person: `broadcastToAll` already keeps `attention:*` off guests. */
-  broadcast: (frame: OutboundMessage) => void;
-  now: () => number;
-  /** The chat's unread counter. */
-  unreadOf: (topicId: string) => number;
-  /** The chats with unread messages, in one read; null = ask `unreadOf` chat by chat. */
-  unreadTopics: () => ReadonlySet<string> | null;
-  /** The chat seen: its unread goes to zero (same write as `markTopicSeen`). */
-  resetUnread: (topicId: string) => void;
-  /** Writes one history row; `null` when it was not written (dedup, archived topic). */
-  recordRow: (input: NotificationRecordInput) => NotificationRow | null;
-  /** The subject's rows seen, those written before `before` when given. */
-  markRowsSeen: (subject: string, before?: string | null) => number;
-  sendPush: (payload: OutgoingPushPayload) => void;
-  describe: (subject: string) => SubjectDescription | null;
-  /** How long a background that just emptied waits for the wake's turn (T7). */
-  graceMs: number;
-  /** A chat's server right now (BGVIS-09, `isChatServerTask`): never in its map, whoever writes it. */
-  isServerTask: (subject: string, taskId: string) => boolean;
-  /** Is this subject a sub-agent (a row in `subagents`)? Its attention stays quiet until the person opens it. */
-  isSubagent: (subject: string) => boolean;
-  /** Write down that a person engaged with this sub-agent: it survives a restart. */
-  engageSubagent: (subject: string) => void;
-  /** A person engaged with this sub-agent before (on record, any process). */
-  subagentEngaged: (subject: string) => boolean;
-  /** How long a sub-agent stays in front before the focus counts as engaged: the seen's dwell. */
-  engageDwellMs: number;
-}
-
-function defaultDb(): Database | null {
-  try {
-    return getDatabase();
-  } catch {
-    return null;
-  }
-}
-
-const DEFAULT_DEPS: AttentionStoreDeps = {
-  db: defaultDb,
-  broadcast: () => {},
-  now: () => Date.now(),
-  unreadOf: () => 0,
-  unreadTopics: () => null,
-  resetUnread: () => {},
-  recordRow: (input) => recordNotificationRow(input),
-  markRowsSeen: (subject, before) => markGroupNotificationsSeen(subject, before),
-  sendPush: (payload) => { sendPushToAll(payload).catch((err) => console.warn("[attention] push failed:", err?.message || err)); },
-  describe: () => null,
-  graceMs: 5_000,
-  isServerTask: () => false,
-  isSubagent: () => false,
-  engageSubagent: () => {},
-  subagentEngaged: () => false,
-  engageDwellMs: SEEN_DWELL_MS,
-};
+import { DEFAULT_DEPS, type AttentionStoreDeps, type SubjectDescription } from "./deps";
+import { carriedOf, rowKey, type Entry, type LiveInputs, type SavedRow } from "./entry";
+import { lostWithProcess, survivorsOfProcessEnd, type ProcessEndCause } from "./process-end";
 
 let deps: AttentionStoreDeps = { ...DEFAULT_DEPS };
 
@@ -160,84 +79,6 @@ export function configureAttentionStore(partial: Partial<AttentionStoreDeps>, op
 // ─────────────────────────────────────────────────────────────────────────────
 // State
 // ─────────────────────────────────────────────────────────────────────────────
-
-/** The saved part of a subject: one row of `subject_attention`. */
-interface SavedRow {
-  subject: string;
-  state: AttentionState;
-  reason: AttentionReason | null;
-  outcome: AttentionOutcome | null;
-  detail: string | null;
-  since: string;
-  epoch: number;
-  epochCause: string | null;
-  seenEpoch: number;
-  lastTurn: AttentionLastTurn | null;
-  seenAt: string | null;
-  background: AttentionTaskMap;
-  updatedAt: string;
-}
-
-/** The re-read part: gone at a restart, read again from where it lives. */
-interface LiveInputs {
-  archived?: boolean;
-  deleted?: boolean;
-  closed?: boolean;
-  dispatched?: boolean;
-  holds: Record<string, AttentionHold>;
-  /** The card's state, and the words of its announce, which the task service knows. */
-  card?: (AttentionCard & { words?: SubjectDescription; projectId?: string | null; title?: string | null }) | null;
-  turnOpen?: boolean;
-  backgroundGrace?: boolean;
-}
-
-interface Entry {
-  row: SavedRow;
-  live: LiveInputs;
-  graceTimer: ReturnType<typeof setTimeout> | null;
-  /** What the last frame said, so an unchanged recomposition stays silent. */
-  sentKey: string | null;
-  /** The row as the table holds it (`rowKey`), so an unchanged one is not written again; null = write it. */
-  savedKey?: string | null;
-  /**
-   * Read from the table after a restart: the wait that was open when the
-   * server stopped, by kind. The bridge of a child that outlived the restart
-   * says it again with an id of the new process; it is the same wait.
-   */
-  carriedHolds?: Partial<Record<AttentionHold["kind"], string>>;
-  /** The words of the wait carried across the restart: what tells it from a different question asked after it. */
-  carriedText?: string | null;
-  /** Causes that are the current epoch's too: the wait open at the restart, and what its end left. */
-  sameEpochCauses?: Set<string>;
-  /**
-   * The last turn closed live under this process, or a task in flight across the restart
-   * (`restored`) that held the turn left live, its end read or a cron fired by a prompt: the end
-   * of that work is a live fact, even when a reattach's catch-up is what removes the task that
-   * held it last.
-   * Memory only: what the table holds at a start closed before it. The start's recomposition keeps it, as it
-   * keeps the rest this process said: it runs after the surviving turns are adopted,
-   * with hooks already arriving.
-   */
-  lastTurnLive?: boolean;
-  /**
-   * The person opened this sub-agent (its seen door): from then on it is a chat
-   * like any other. Memory only: after a restart it is quiet again until reopened.
-   */
-  engaged?: boolean;
-  /**
-   * The last `FINISHED_KEEP` ids of tasks whose end was read (`finishBackgroundTasks`), and whether a late read
-   * read it, even once: then it ended before the restart. Memory only, kept through the start's reread: a hook
-   * still on its way must not put the task back. Over the cap the late ones leave first.
-   */
-  finishedTasks?: Map<string, boolean>;
-  /**
-   * The ids of the tasks the row held when this process loaded it: the ones in flight across the
-   * restart, whichever turn launched them. A late read marks its turn only once none is left
-   * (`finishBackgroundTasks`). Memory only, kept through the start's reread, which would also see
-   * the tasks this process watched being launched.
-   */
-  restored?: Set<string>;
-}
 
 const entries = new Map<string, Entry>();
 /** The table, for a store held in memory: what survives a simulated restart. */
@@ -327,24 +168,6 @@ function ensureLoaded(): void {
     for (const r of memoryTable.values()) rows.push(structuredClone(r));
   }
   for (const row of rows) entries.set(row.subject, { row, live: { holds: {} }, graceTimer: null, sentKey: null, savedKey: renamed.has(row.subject) ? null : rowKey(row), restored: new Set(Object.keys(row.background)), ...carriedOf(row) });
-}
-
-/**
- * The wait a saved row was lit by when the server stopped: its cause is
- * `hold:<kind>:<id>` and its state still says it. A wait already answered
- * (the row moved on) carries nothing, so a new question is a new epoch.
- */
-function carriedOf(row: SavedRow): Pick<Entry, "carriedHolds" | "carriedText" | "sameEpochCauses"> {
-  const cause = row.epochCause;
-  if (!cause || row.state !== "needs-you" || !row.reason || !cause.startsWith(`hold:${row.reason}:`)) return {};
-  const id = cause.slice(`hold:${row.reason}:`.length);
-  if (!id) return {};
-  return { carriedHolds: { [row.reason as AttentionHold["kind"]]: id }, carriedText: row.detail, sameEpochCauses: new Set([cause]) };
-}
-
-/** What a row says, without the time it was written. */
-function rowKey(r: SavedRow): string {
-  return JSON.stringify([r.state, r.reason, r.outcome, r.detail, r.since, r.epoch, r.epochCause, r.seenEpoch, r.lastTurn, r.seenAt, r.background]);
 }
 
 /** Write the row, unless the table already says the same: at a start that is nearly all of them. */
@@ -1158,37 +981,6 @@ export function setClosed(subject: string, flags: { archived?: boolean; deleted?
   }
   return recompose(subject, { live: true });
 }
-export type ProcessEndCause = "session-end" | "pty-exit" | "cli-exit" | "reaper" | "lifetime-cap" | "crash" | "swap-kill" | "restart";
-
-/**
- * The tasks a process's end leaves in the map. A `run_command` of Topics is
- * not the CLI's: it runs on in Topics' process registry and its exit wakes the
- * chat again, so the CLI's end neither takes it nor counts it (design 5.5: the
- * reaper lights nothing). A restart keeps it only while the registry still
- * owes its wake (review 2 of notifications-redesign, B3).
- */
-function survivorsOfProcessEnd(background: AttentionTaskMap, end: { cause: ProcessEndCause; commandsOwed?: boolean; subagentsOwed?: boolean }): AttentionTaskMap {
-  const survivors: AttentionTaskMap = {};
-  if (end.cause !== "restart" || end.commandsOwed) for (const [id, t] of Object.entries(background)) if (t.kind === "command") survivors[id] = t;
-  // The sub-agents of a chat are chats of their own (BGVIS-10): the chat's CLI dying does not end them.
-  if (end.cause !== "restart" || end.subagentsOwed) if (background.subagent) survivors.subagent = background.subagent;
-  // The external waits (BGVIS-11) live in the database, not in the CLI: no end of a process takes them.
-  for (const [id, t] of Object.entries(background)) if (isExternalWaitKind(t.kind)) survivors[id] = t;
-  return survivors;
-}
-
-/**
- * How many counting tasks died with the process. A restart does not count a
- * saved `wake`: the reattach reads the CLI's own queue again, and a wake the
- * server remembers is no task that died.
- */
-function lostWithProcess(background: AttentionTaskMap, survivors: AttentionTaskMap, end: { cause: ProcessEndCause }): number {
-  const lost: AttentionTaskMap = {};
-  // A saved sub-agent task that no child backs any more ended while the server was down: nothing died with a process.
-  for (const [id, t] of Object.entries(background)) if (!(id in survivors) && !(end.cause === "restart" && (t.kind === "wake" || id === "subagent"))) lost[id] = t;
-  return countingTaskCount(lost);
-}
-
 /**
  * The process of a subject is gone (section 5.5, T16): its tasks go with it.
  * With a turn open or tasks that counted, and an end the person did not ask

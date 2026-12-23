@@ -38,12 +38,14 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
     try { setCards(await scheduledCardsApi.list(projectId)); }
     catch (cause) { setError((cause as Error).message); }
   }, [projectId]);
-  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
+  // Read with the menu closed too, and more slowly: the button says when a card waits for a signature.
   useEffect(() => {
-    if (!open) return;
-    const timer = window.setInterval(() => { void refresh(); }, 5000);
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, open ? 5000 : 60_000);
     return () => window.clearInterval(timer);
   }, [open, refresh]);
+  const waiting = cards.filter(card => card.awaitingOwner).length;
+  const buttonLabel = waiting ? tr('board.scheduled.titleWaiting', { n: waiting }) : tr('board.scheduled.title');
 
   const reset = () => {
     setEditing(null); setPreset('weekly'); setPresetTime('09:00');
@@ -85,13 +87,16 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
       <button
         ref={buttonRef}
         type="button"
-        aria-label={tr('board.scheduled.title')}
+        aria-label={buttonLabel}
         aria-expanded={open}
         onClick={() => setOpen(value => !value)}
-        title={tr('board.scheduled.title')}
+        title={buttonLabel}
         data-testid="scheduled-cards-open"
-        className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} place-items-center rounded ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
-      ><CalendarClock className="h-3.5 w-3.5" /></button>
+        className={`relative grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} place-items-center rounded ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+      >
+        <CalendarClock className="h-3.5 w-3.5" />
+        {waiting > 0 && <span aria-hidden="true" data-testid="scheduled-cards-waiting-dot" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500" />}
+      </button>
       <Menu open={open} anchorRef={buttonRef} onClose={() => setOpen(false)} align="right" minWidth={390} unmanagedFocus ariaLabel={tr('board.scheduled.title')} testId="scheduled-cards-menu">
         <div className="max-h-[min(75vh,640px)] overflow-y-auto p-3 text-compact">
           <div className="mb-3 flex items-center justify-between">
@@ -108,6 +113,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
                   <input aria-label={tr('board.scheduled.enabled', { text: card.text })} type="checkbox" checked={card.enabled} onChange={() => void toggle(card)} className="mt-1 accent-primary" />
                   <div className="min-w-0 flex-1">
                     <div className="break-words font-medium text-app-text">{card.text}</div>
+                    {card.awaitingOwner && <div data-testid="scheduled-card-waiting" className="text-amber-800 dark:text-amber-300">{tr('board.scheduled.waiting')}</div>}
                     <div className="text-app-text-muted">{card.cron} · {zoneLabel(card.timeZone)}</div>
                     <div className="text-app-text-secondary">{tr('board.scheduled.next', { date: new Date(card.nextRunAt).toLocaleString(locale, { timeZone: resolveZone(card.timeZone) }) })}</div>
                     <div className="text-app-text-secondary">{tr('board.scheduled.last', { result: card.lastResult ? tr(`board.scheduled.result.${card.lastResult}`) : tr('board.scheduled.noResult'), reason: card.lastReason ?? '' })}</div>
