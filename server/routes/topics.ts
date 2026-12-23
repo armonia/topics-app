@@ -32,6 +32,7 @@ import { resolveContextIdForTopic } from "../browser-tool-dispatcher";
 import { getTerminalSessionById, setSubAgentExitHandler } from "./terminal";
 import { getSessionContext } from "../db/session-context";
 import { noteUnreadChanged, setClosed } from "../attention/store";
+import { readableAnswers } from "../../shared/open-questions";
 import { topicSubject } from "../../shared/attention";
 import { classifyContext, windowForMeasure } from "../usage/context-window";
 import { contextUpdateFromUsage } from "../usage/usage-update";
@@ -1346,7 +1347,7 @@ export function createTopicsRouter(
       // made a 20-hit answer ~194 KB for nothing.
       const results = searchTranscripts(body.query, body.limit || 50).map((r) => ({
         ...r,
-        content: typeof r.content === "string" ? r.content.slice(0, 200) : r.content,
+        content: typeof r.content === "string" ? readableAnswers(r.content).slice(0, 200) : r.content,
       }));
       return json({ results });
     }

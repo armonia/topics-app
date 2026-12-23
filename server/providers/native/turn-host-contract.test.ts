@@ -1462,7 +1462,7 @@ describe("turn host pool protocol, bash", () => {
       ],
       "bash-term": [
         { tools: [bash("trap 'echo cleaned up; exit 0' TERM; echo ready; sleep 30 & wait", { timeout: 600 })] },
-        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while :; do sleep 0.2; done", { timeout: 600 })] },
+        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while [ -e pid.txt ] && kill -0 $PPID 2>/dev/null; do sleep 0.2; done", { timeout: 600 })] },
         { text: "ran" },
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],

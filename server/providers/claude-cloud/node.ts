@@ -10,7 +10,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
-import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { CloudQuotaError, CloudWaitError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { createAccountLoad } from "./account-load";
+import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
@@ -162,11 +164,16 @@ export interface CloudNodeDeps {
   bridge?: CloudBridge;
   /** All the vdm accounts, in priority order: a launch tries them in turn (`accounts.ts`). Absent = the one login. */
   rotation?: CloudAccountRotation;
+  /** Of these accounts, the ones this card may launch on now, best first (`usage/cloud-pace.ts`). Unset = as given. */
+  chooseAccounts?: (taskId: string, accounts: string[], loadOf: (account: string) => { live: number; young: number }) => string[];
+  /** Why no account may take a card of this repository now, as the queue's brake says it. */
+  waitReason?: (slug: string | null) => string | null;
 }
 
 interface CloudRun extends PushWatch {
   taskId: string;
   account?: string;
+  startedAt?: number;
   originUrl: string;
   branch: string;
   cursor?: string;
@@ -195,32 +202,7 @@ interface CloudRun extends PushWatch {
 }
 
 /** `account`: the login folder that created the session; every later call goes through it. */
-interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string }
-
-function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSection = ""): string {
-  return [
-    ...(bridgeSection ? [bridgeSection, "", "---", ""] : []),
-    body.text,
-    body.description?.trim() ? `\n${body.description.trim()}` : "",
-    "",
-    "---",
-    `Lavora su un ramo nuovo \`${branch}\`, creato da \`${revision}\`. Committa il lavoro e fai push di quel ramo su origin.`,
-    // The cloud harness may force its own name or a suffix on a session's branch (ff0bb951): that one
-    // wins. What counts is that it reaches origin, because work left only in the VM is lost (b5ab4b4c).
-    "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.",
-    "Non aprire pull request e non toccare altri rami.",
-    // The cloud box has no settings file of ours, so the attribution is switched off by instruction: a trailer
-    // would be copied into the squash message on main (the repo copies commit messages).
-    "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.", // allow-italian: prompt text the cloud agent reads
-    ...(body.gitIdentity?.name || body.gitIdentity?.email
-      ? [
-          // Passed by the origin from its own git configuration: nothing is written in this code.
-          `Prima di committare imposta l'identità git: \`git config user.name ${JSON.stringify(body.gitIdentity.name)}\` e \`git config user.email ${JSON.stringify(body.gitIdentity.email)}\` (oppure GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME e GIT_COMMITTER_EMAIL con gli stessi valori). Ogni commit deve avere quell'autore, mai un altro.`, // allow-italian: prompt text the cloud agent reads
-        ]
-      : []),
-    "Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.",
-  ].join("\n");
-}
+interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 const ORIGIN_RETRIES = 10;
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
@@ -250,6 +232,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     const all = loadPersisted();
     if (sid in all) { delete all[sid]; savePersisted(all); }
   }
+
+  const load = createAccountLoad({ now, persisted: loadPersisted, runs });
 
   function newRun(p: PersistedRun): CloudRun {
     return { ...p, reported: false, done: false, failed: false, resultText: "", pushCalls: new Set(), pushDenied: false, pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
@@ -500,6 +484,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
   const client = {
+    loadOf: load.of,
+    /** Until when this account does not reach the repository, or null: the brake counts it out, as the launch does. */
+    repoRefusedUntil: (account: string, slug: string): number | null => repoRefusals.live(account, slug),
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -559,7 +546,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const bridged = deps.bridge?.launch(body) ?? { section: "", notes: [] };
       const session = (environment: string) => ({
         title: body.text.slice(0, 60),
-        prompt: prompt(body, branch, revision, bridged.section),
+        prompt: sessionPrompt(body, branch, revision, bridged.section),
         source: { repo: slug ?? body.originUrl, revision },
         extraSources: companionSources(`${body.text}\n${body.description ?? ""}`, slug),
         deliveryBranch: branch,
@@ -567,19 +554,28 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         effort: body.effort ?? undefined,
         environmentId: environment,
       });
-      // Several accounts: the best one with quota, linked to GitHub and not just refused; each refusal
-      // moves to the next. Only when every account refused does the card see an error.
+      // Several accounts: chosen at every launch among those with quota, linked to GitHub and not just refused;
+      // each refusal moves to the next. Only when every account refused does the card see an error.
       const candidates = deps.rotation?.order() ?? [];
       if (candidates.length > 0) {
+        await deps.rotation!.refresh?.();
+        const open = deps.rotation!.order(); // after the fresh readings: a spent account is out
         let last: unknown = null;
         // An account that already refused this repository is not asked again until its refusal expires.
-        const skipped = slug ? candidates.filter((a) => repoRefusals.live(a, slug) !== null) : [];
-        for (const account of candidates) {
-          if (skipped.includes(account)) continue;
+        const skipped = slug ? open.filter((a) => repoRefusals.live(a, slug) !== null) : [];
+        const tried = new Set<string>();
+        // Chosen over ALL the accounts, as the brake does (the spent ones price a session too), then narrowed.
+        const ranked = () => deps.chooseAccounts?.(body.originTaskId, deps.rotation!.rows(() => 0).map((r) => r.account), load.of) ?? open;
+        for (;;) {
+          // Chosen and reserved with no await in between: two launches never both take an account's last room.
+          const account = ranked().find((a) => open.includes(a) && !skipped.includes(a) && !tried.has(a));
+          if (!account) break;
+          tried.add(account);
+          const release = load.reserve(account);
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);
-            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account };
+            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account, startedAt: now() };
             const fresh = newRun(p);
             fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${id}-${i}`, content));
             runs.set(id, fresh);
@@ -595,17 +591,22 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             } else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
+          } finally {
+            release();
           }
         }
-        if (last === null && slug && skipped.length > 0) {
+        // Accounts nobody asked are held, not refused: the card waits for them instead of leaving the cloud.
+        const waits = open.length === 0 || open.some((a) => !skipped.includes(a) && !tried.has(a));
+        if (!waits && last === null && slug && skipped.length > 0) {
           // Every account is known to refuse this repository: the same answer as a fresh refusal, without asking.
           throw Object.assign(new Error(repoRefusedMessage(slug, skipped.join(", "))), { reason: "cloud_repo" });
         }
         if (last instanceof CloudRepoAccessError && slug) {
           const words = repoRefusedMessage(slug, last.account);
           announce(`repo:${last.account ?? "?"}:${slug}`, "Il cloud di Claude non raggiunge un repository", words);
-          throw Object.assign(new Error(words), { reason: last.reason });
+          if (!waits) throw Object.assign(new Error(words), { reason: last.reason });
         }
+        if (waits) throw new CloudWaitError(deps.waitReason?.(slug) ?? "nessun account cloud può prendere questa card adesso"); // allow-italian: the text a person reads
         if (isQuotaRefusal(last) || last instanceof CloudRepoAccessError || last instanceof CloudSetupError) {
           const why = last instanceof Error ? last.message : String(last);
           if (isQuotaRefusal(last)) cloudSlots.quotaRefused(why);

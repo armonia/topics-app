@@ -675,6 +675,13 @@ export const SECTION_ISLAND = 'rounded-xl overflow-hidden mx-1.5 my-[3px]';
 export function sectionIsland(open: boolean): string {
   return open ? `${SECTION_ISLAND} edge-lit ${RESTING_FILL}` : SECTION_ISLAND;
 }
+
+/**
+ * The card of an OPEN project in the Topics sidebar. Same ground and inset as
+ * {@link sectionIsland}, but a ROW's corner (`rounded-lg`, 8px): the project is
+ * a row when closed, and opening it must not change its radius (card 61f9d054).
+ */
+export const PROJECT_ISLAND = `rounded-lg overflow-hidden mx-1.5 my-[3px] edge-lit ${RESTING_FILL}`;
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 

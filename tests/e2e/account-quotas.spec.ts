@@ -6,9 +6,8 @@
  * proxy with their commands, Codex and Muse read-only with the hub's unlock,
  * the reserve keys, the proxy's rotation and caps, the brake. Every command reaches the fake service it belongs to
  * (the proxy for the accounts, the hub for the unlock and the background stop)
- * and the view shows what it reads back. The card with your name carries the
- * hottest quota (92% of the week in the fixture), and so does the profile
- * door of the phone's bottom row («92%»); the row and the view's
+ * and the view shows what it reads back. The row that opens it carries the
+ * hottest quota (92% of the week in the fixture); the row and the view's
  * header count the same accounts (the proxy has one the hub's pace has not).
  * Past the bars, as the hub's page had them: the proxy's probes and queue in
  * the header, under each window its slices through the proxy or outside it,
@@ -249,8 +248,6 @@ test.describe("accounts and quotas", () => {
     await goToApp(page);
     await openMainChat(page, scene!);
 
-    // The card with your name carries the hottest quota of a plan in use.
-    await expect(page.getByTestId("identity-hot-quota")).toHaveText("Claude 92%", { timeout: 20_000 });
     await openProfileMenu(page);
     const tail = page.getByTestId("menu-account-quotas-tail");
     // Four proxy accounts (one off, absent from the hub's pace) plus Codex and Muse.
@@ -519,15 +516,6 @@ test.describe("accounts and quotas", () => {
     try {
       await page.goto("/");
       await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
-      // The profile door carries the hottest quota, as the desktop card does:
-      // the figure alone in the chip, the window and the account in its name.
-      const door = page.getByTestId("mobile-chrome-profile");
-      const chip = door.getByTestId("mobile-chrome-hot-quota");
-      await expect(chip).toHaveText("92%", { timeout: 20_000 });
-      await expect(door).toHaveAttribute("aria-label", /Quota più calda: Claude lavoro@example\.com, settimana 92%$/);
-      const [doorBox, chipBox] = await Promise.all([door.boundingBox(), chip.boundingBox()]);
-      expect(chipBox!.x).toBeGreaterThanOrEqual(doorBox!.x);
-      expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(doorBox!.x + doorBox!.width);
       // The menu with your name, the row and its tail, on the phone.
       await openProfileMenu(page);
       await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });
@@ -588,7 +576,7 @@ test.describe("accounts and quotas", () => {
     }
   });
 
-  test("hub gone: the bars stay under the band; after a reload no row, no quota on the card", async ({ page, request }, testInfo) => {
+  test("hub gone: the bars stay under the band; after a reload no row", async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await openMainChat(page, scene!);
@@ -605,7 +593,6 @@ test.describe("accounts and quotas", () => {
 
     await page.reload();
     await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("identity-hot-quota")).toHaveCount(0);
     await openProfileMenu(page);
     await expect(page.getByTestId("menu-account-quotas")).toHaveCount(0);
   });
