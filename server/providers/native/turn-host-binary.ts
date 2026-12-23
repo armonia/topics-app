@@ -43,7 +43,8 @@ export function turnHostBinary(env: Record<string, string | undefined> = process
   if (env.TOPICS_NATIVE_HOST_BIN) return env.TOPICS_NATIVE_HOST_BIN;
   const name = (lookup.platform ?? process.platform) === "win32" ? "turn-host.exe" : "turn-host";
   const beside = join(dirname(lookup.execPath ?? process.execPath), name);
-  if ((lookup.exists ?? existsSync)(beside)) return beside;
+  // An install has no sources to look in: a missing file is named where it should be.
+  if ((lookup.exists ?? existsSync)(beside) || !existsSync(join(TREE, "scripts/ensure-turn-host.sh"))) return beside;
   return join(TREE, "native/turn-host/target/release", name);
 }
 
@@ -54,6 +55,8 @@ export class TurnHostStartError extends Error {
     this.name = "TurnHostStartError";
   }
 }
+
+export const BROKER_OFF_MESSAGE = "The turn could not start: this server runs with TOPICS_AI_BRIDGE=0, which turns off the process that hosts the turns. Remove it and restart the server.";
 
 export function missingHostMessage(bin: string, tree = TREE): string {
   return `The turn could not start: the turn host binary is missing at ${bin}. To fix it, ${howToFix(tree)}.`;

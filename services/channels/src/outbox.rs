@@ -664,6 +664,7 @@ impl Outbox {
             crate::turn::invite_from_text(&self.db, turn, m.text);
             crate::launch::note_announced_eta(&self.db, turn, m.text, (self.now)());
         }
+        crate::launch::note_delivery_time(&self.db, &m, (self.now)());
         if let Some(u) = m.chat.strip_prefix("user:") {
             crate::store::invite(&self.db, m.channel, u);
         }
