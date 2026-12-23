@@ -11,7 +11,7 @@
  * @covers KANBAN-75
  * @covers MACHINE-36
  */
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -329,6 +329,33 @@ describe("the saved ledger at its edges (MACHINE-36)", () => {
     const saved: string[] = [];
     return { saved, store: { load: () => text, save: (next: string) => { saved.push(next); } } };
   };
+
+  it("saves into a folder that does not exist yet: nothing else creates <app data>/data", () => {
+    const dir = mkdtempSync(join(tmpdir(), "card-weights-"));
+    try {
+      const store = fileCardWeightStore(join(dir, "data", "card-weights.json"));
+      store.save('{"a":[]}');
+      expect(store.load()).toBe('{"a":[]}');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a refused save is said in the log, and the votes still price from memory", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const m = createCardWeightMeter({ store: { load: () => null, save: () => { throw new Error("ENOSPC"); } } });
+      m.sample(0.8, []);
+      for (const id of ["a", "b", "c"]) {
+        m.sample(1.8, [{ taskId: id, projectId: B }]);
+        m.finish(id);
+      }
+      expect(m.measuredGB(B)).toBe(1);
+      expect(warn.mock.calls[0]![0]).toBe("[card-weight] votes not saved");
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   it("a missing file loads as null, and the text comes back as written", () => {
     const dir = mkdtempSync(join(tmpdir(), "card-weights-"));

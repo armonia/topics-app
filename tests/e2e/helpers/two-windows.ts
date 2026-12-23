@@ -9,12 +9,15 @@ import { fakeTauriShell } from "./fake-tauri-shell";
 interface Call { cmd: string; args: Record<string, unknown> }
 type Shell = Window & { __calls: Call[]; __endDrag?: (outcome: unknown) => void };
 
-export async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}): Promise<Page> {
+export const MAC = { platform: "MacIntel", brand: "macOS" };
+export const WINDOWS = { platform: "Win32", brand: "Windows" };
+
+export async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}, system = MAC): Promise<Page> {
   const page = await context.newPage();
-  await fakeTauriShell(page, (value) => {
-    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+  await fakeTauriShell(page, ({ value, system }) => {
+    Object.defineProperty(navigator, "platform", { get: () => system.platform });
     // The browser can run on the Windows PC, and says so in both places.
-    Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }) });
+    Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: system.brand }) });
     const w = window as unknown as Shell;
     w.__calls = [];
     return (cmd: string, args?: unknown) => {
@@ -25,7 +28,7 @@ export async function openWindow(context: BrowserContext, label: string, saved: 
       if (cmd === "window_spaces_saved") return value;
       return null;
     };
-  }, saved, label);
+  }, { value: saved, system }, label);
   return page;
 }
 

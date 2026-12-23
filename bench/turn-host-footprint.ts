@@ -8,7 +8,7 @@
  * Rust host runs for real) and only then streams its long answer, so the host
  * has loaded the tool loop before it is sampled.
  *
- * The real broker with its pool share (`TOPICS_NATIVE_HOST_POOL_MAX`), a scripted
+ * The real broker with its pool share (`TOPICS_TURN_HOST_POOL_MAX`), a scripted
  * API, the release binary of the Rust host. Sums the memory of
  * the distinct host processes (Linux: PSS from /proc, shared pages counted once;
  * macOS: phys_footprint from `footprint -p`, RSS only if that fails, and then
@@ -35,7 +35,8 @@ process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
 delete process.env.ANTHROPIC_BASE_URL;
 
 const { startFakeAnthropic, installFakeAnthropic } = await import("../tests/e2e/helpers/fake-anthropic-api");
-const { runDetachedTurn, brokerIdFor, turnHostBinary } = await import("../server/providers/native/detached-turn");
+const { runDetachedTurn, brokerIdFor } = await import("../server/providers/native/detached-turn");
+const { turnHostBinary } = await import("../server/providers/native/turn-host-binary");
 const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../server/lib/ai-bridge-client");
 const { stopOwnAiBridges } = await import("../scripts/stray-ai-bridges");
 
@@ -102,7 +103,7 @@ function processName(pid: number): string {
 }
 
 async function measure(): Promise<{ hosts: number; mb: number; cpuS: number; kinds: string; alive: number; served: number }> {
-  delete process.env.TOPICS_NATIVE_HOST_POOL;
+  delete process.env.TOPICS_TURN_HOST_POOL;
   const keys = Array.from({ length: N }, (_, i) => `topic:bench${String(i).padStart(3, "0")}`);
   const noop = { onTextDelta() {}, onToolStart() {}, onToolResult() {}, onDone() {}, onError() {}, onAborted() {} };
   let settled = 0;
@@ -128,11 +129,14 @@ try {
   const r = await measure();
   console.log(`agents alive: ${N}${WITH_TOOLS ? " (each ran a tool round first)" : ""}`);
   console.log(`rust: ${r.hosts} hosts (${r.kinds}), ${r.mb.toFixed(1)} MB total [${memoryLabel}], ${(r.mb / r.hosts).toFixed(1)} MB each, ${r.cpuS.toFixed(2)} s CPU, ${r.alive}/${N} turns still streaming, ${r.served} API requests`);
+} catch (err) {
+  console.error(err);
+  process.exitCode = 1;
 } finally {
   undo();
   await fake.close();
   __resetAiBridgeClientForTests();
   await stopOwnAiBridges();
   for (const d of [dataDir, home, workspace]) { try { rmSync(d, { recursive: true, force: true }); } catch { /* gone */ } }
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 }

@@ -27,6 +27,18 @@ window cannot be opened, the tab SHALL go back to where it was.
 - **WHEN** its `dragend` reports 0,0
 - **THEN** the tab SHALL NOT leave the window and SHALL NOT close
 
+#### Scenario: the app is too busy to open the window
+- **GIVEN** a tab released on the desktop while the app does not answer for more than 15 seconds
+- **THEN** either the window SHALL open with the tab or the tab SHALL go back to its place, and an empty window SHALL NOT open
+
+#### Scenario: the shell comes to the drag after its release
+- **GIVEN** an app so busy that the tab was released before the shell followed it, and the pointer has moved since
+- **THEN** the tab SHALL stay where it was, since the place of the release is not known
+
+#### Scenario: Windows and Linux
+- **GIVEN** the desktop app on Windows or on Linux
+- **THEN** no tab SHALL be dragged out, and the menu entry SHALL open the same pop-out as before
+
 #### Scenario: the app is busy during the drag
 - **GIVEN** a drag during which the app does not answer the shell
 - **WHEN** the user releases the tab on another Topics window or on the desktop
