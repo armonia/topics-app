@@ -66,14 +66,24 @@ pub(crate) fn load_settings() {
     MODE.store(saved.as_deref().map_or(Mode::Auto, parse) as u8, Ordering::Relaxed);
 }
 
-/// The chosen mode, or `None` where this shell cannot change the rate.
+/// Is the setting worth showing? At 60 Hz or below it would do nothing.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn offered(supported: bool, display_hz: isize) -> bool {
+    supported && display_hz > 60
+}
+
+/// The chosen mode, or `None` where changing it does nothing: a WebKit without
+/// the feature, or the asking window on a display that stops at 60 Hz.
 #[tauri::command]
-pub(crate) fn refresh_rate_get() -> Option<Mode> {
+pub(crate) fn refresh_rate_get(webview: tauri::Webview) -> Option<Mode> {
     #[cfg(target_os = "macos")]
-    let supported = native::supported();
+    let shown = native::offered_to(&webview);
     #[cfg(not(target_os = "macos"))]
-    let supported = false;
-    supported.then(mode)
+    let shown = {
+        let _ = webview;
+        false
+    };
+    shown.then(mode)
 }
 
 #[tauri::command]
@@ -170,8 +180,15 @@ mod native {
         Ok(true)
     }
 
-    pub(super) fn supported() -> bool {
-        unsafe { feature(class!(WKPreferences)) != nil }
+    /// `with_webview` runs on the main thread, where WebKit and the screen must be read.
+    pub(super) fn offered_to(webview: &tauri::Webview) -> bool {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = webview.with_webview(move |platform| unsafe {
+            let screen: id = msg_send![platform.ns_window() as id, screen];
+            let hz: isize = if screen == nil { 0 } else { msg_send![screen, maximumFramesPerSecond] };
+            let _ = tx.send(super::offered(feature(class!(WKPreferences)) != nil, hz));
+        });
+        asked.is_ok() && rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
     }
 
     fn on_battery() -> bool {
@@ -273,7 +290,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{holds_sixty, parse, Mode};
+    use super::{holds_sixty, offered, parse, Mode};
 
     #[test]
     fn automatic_draws_at_full_rate_only_on_the_adapter() {
@@ -288,6 +305,14 @@ mod tests {
             assert!(holds_sixty(Mode::Sixty, battery, low_power));
             assert!(!holds_sixty(Mode::Max, battery, low_power));
         }
+    }
+
+    #[test]
+    fn a_display_that_stops_at_sixty_is_offered_nothing() {
+        assert!(offered(true, 120));
+        assert!(!offered(true, 60));
+        assert!(!offered(true, 0));
+        assert!(!offered(false, 120));
     }
 
     #[test]

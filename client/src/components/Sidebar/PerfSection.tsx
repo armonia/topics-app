@@ -18,6 +18,7 @@ import { setNativeFileTreeEnabled, useNativeFileTreeEnabled } from '@/state/nati
 import { SwitchRow } from './PreferenceRow';
 import { BrowserStoreReapRows } from './BrowserStoreReapRows';
 import { InteractionRows } from './InteractionRows';
+import { RefreshRateRow } from './RefreshRateRow';
 import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '@/lib/settings';
 
 /**
@@ -324,6 +325,7 @@ export function PerfSection() {
         <FpsSparkline data={history} sampling={tr('perf.sampling')} />
       </div>
 
+      <RefreshRateRow />
       <InteractionRows />
 
       {/* 2 · QUANTO COSTA? UN numero, non cinque tessere.

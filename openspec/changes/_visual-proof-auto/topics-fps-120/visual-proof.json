@@ -1,22 +1,22 @@
 [
   {
-    "component": "client/src/components/Settings/ProviderDetail.tsx",
+    "component": "client/src/components/Sidebar/PerfSection.tsx",
     "widths": {
-      "375": "setting-375.jpg",
-      "768": "setting-768.jpg",
-      "1440": "setting-1440.jpg",
-      "3440": "setting-3440.jpg"
+      "375": "performance-light-375.jpg",
+      "768": "performance-light-768.jpg",
+      "1440": "performance-light-1440.jpg",
+      "3440": "performance-light-3440.jpg"
     },
-    "reference": "setting-1440.jpg"
+    "reference": "performance-dark-1440.jpg"
   },
   {
-    "component": "client/src/components/Settings/RefreshRateChoice.tsx",
+    "component": "client/src/components/Sidebar/RefreshRateRow.tsx",
     "widths": {
-      "375": "setting-375.jpg",
-      "768": "setting-768.jpg",
-      "1440": "setting-1440.jpg",
-      "3440": "setting-3440.jpg"
+      "375": "performance-light-375.jpg",
+      "768": "performance-light-768.jpg",
+      "1440": "performance-light-1440.jpg",
+      "3440": "performance-light-3440.jpg"
     },
-    "reference": "setting-1440.jpg"
+    "reference": "performance-dark-1440.jpg"
   }
 ]
