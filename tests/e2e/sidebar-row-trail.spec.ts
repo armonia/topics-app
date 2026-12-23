@@ -1,0 +1,80 @@
+/**
+ * What sits at the two ends of a sidebar row, measured in the live DOM (card 417e8c5e).
+ *
+ * @covers LAYOUT-USAB-08
+ * @covers LAYOUT-45
+ */
+import { expect, test } from "@playwright/test";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTopic, openBaselineChats, resetPaneStore, seedTopicIntoSidebar } from "./helpers/api-fixtures";
+import { attentionUpdated, stageAttention } from "./helpers/attention";
+import { E2E_BASE } from "./helpers/test-server";
+import { interceptWebSocket } from "./helpers/ws-helpers";
+import { hermetic } from "./fixtures/hermetic";
+
+hermetic(test);
+
+for (const view of [
+  { name: "1440", width: 1440, height: 900, touch: false },
+  { name: "375", width: 375, height: 812, touch: false },
+  { name: "375 touch", width: 375, height: 812, touch: true },
+]) {
+  test(`a row's time rides the title line, not the middle of the block (${view.name})`, async ({ browser, request }) => {
+    await openBaselineChats(request);
+    // One chat with a preview line (two lines) beside the ones with none.
+    const two = await createTopic(request, "Preventivo cucina");
+    await request.post(`${E2E_BASE}/api/topics/${two.id}/system-message`, { data: { content: "Il falegname conferma per lunedì" } });
+    const context = await browser.newContext({ viewport: { width: view.width, height: view.height }, hasTouch: view.touch, isMobile: view.touch });
+    const page = await context.newPage();
+    try {
+      await seedTopicIntoSidebar(request, two.id);
+      await goToApp(page);
+      await expect(page.locator(`[data-order-id="${two.id}"] [data-testid="topic-row-trail"]`)).toBeVisible();
+      await expect(async () => {
+        const offsets = await page.getByTestId("topic-row-trail").evaluateAll((trails) =>
+          trails
+            .filter((t) => t.getBoundingClientRect().height > 0)
+            .map((t) => {
+              const name = t.parentElement!.querySelector("[data-row-name]")!.getBoundingClientRect();
+              const trail = t.getBoundingClientRect();
+              return Math.abs(trail.top + trail.height / 2 - (name.top + name.height / 2));
+            }),
+        );
+        expect(offsets.length).toBeGreaterThan(1);
+        expect(Math.max(...offsets), JSON.stringify(offsets)).toBeLessThanOrEqual(1);
+      }).toPass({ timeout: 10_000 });
+      await page.screenshot({ path: test.info().outputPath("time-on-the-title-line.png") });
+    } finally {
+      await context.close();
+      await deleteTopic(request, two.id);
+    }
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the arrow of a waiting parent takes the ink of its name (${theme})`, async ({ page, request }) => {
+    const parent = await createTopic(request, "Viaggio d'estate");
+    const child = await createTopic(request, "Prenotare i voli");
+    try {
+      await resetPaneStore(request, [parent.id, child.id]);
+      await page.emulateMedia({ colorScheme: theme });
+      const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+      await goToApp(page);
+      const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
+      const arrow = row(parent.name).getByTestId("subagents-accordion");
+      const box = (await row(parent.name).boundingBox())!;
+      await row(child.name).dragTo(row(parent.name), { targetPosition: { x: box.width / 2, y: box.height / 2 } });
+      await expect(arrow).toBeVisible({ timeout: 10_000 });
+      for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
+      await expect(row(parent.name)).toHaveAttribute("data-attention-fill", "needs-you");
+      await expect(arrow).toHaveAttribute("data-needs-you", "true");
+      const ink = (el: Element) => getComputedStyle(el).color;
+      await expect.poll(async () => (await arrow.evaluate(ink)) === (await row(parent.name).locator("[data-row-name]").evaluate(ink)),
+        { message: "the arrow wears the wait tint on a row filled with it" }).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
+    } finally {
+      await deleteTopic(request, child.id);
+      await deleteTopic(request, parent.id);
+    }
+  });
+}
