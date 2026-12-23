@@ -320,4 +320,34 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(after).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
     expect(calls).toEqual(["requeueState(4959)", `enqueue(PR_4959, ${tip})`]);
   }, WITH_REAL_GIT);
+
+  test("(e) failed checks: a plain approval never re-arms, one forced over the red does, once", async () => {
+    const { dir } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    const calls: string[] = [];
+    const port = {
+      repo: async () => ({ ok: true as const, value: "o/r" }),
+      requeueState: async () => ({ ok: true as const, value: { id: "PR_4965", headRefOid: tip, mergeable: "MERGEABLE", requiredRed: [] } }),
+      enqueuePullRequest: async (_c: string, id: string, head: string) => { calls.push(`enqueue(${id}, ${head})`); return { ok: true as const, value: "enqueued" as const }; },
+    } as unknown as GithubPort;
+    const red: GithubJob = { id: 9301, name: "e2e (6)", status: "completed", conclusion: "failure",
+      steps: [{ name: "Run E2E tests (Playwright)", status: "completed", conclusion: "failure" }] };
+    const thrownOut = JSON.stringify({
+      mergeCommit: null, mergeQueueEntry: null, mergedAt: null, number: 4965, state: "OPEN", headRefOid: tip,
+      timelineItems: { nodes: [{ __typename: "AddedToMergeQueueEvent" }, { __typename: "RemovedFromMergeQueueEvent", reason: "failed_checks", createdAt: "2026-12-22T10:06:00Z" }] },
+    });
+    const board = (forcedAt: string | null) => landOn(dir, { cardPullRequest: github(thrownOut), githubPort: () => port, staticGates: async () => null,
+      approvedAt: () => "2999-01-01T00:00:00Z", forcedAt: () => forcedAt,
+      ejection: { repo: async () => ({ ok: true as const, value: "o/r" }), evidence: async (): Promise<{ ok: true; value: EjectionEvidence }> => ({ ok: true, value: {
+        run: { id: 1, html_url: "u" }, jobs: [red], log: async () => "", pullRequest: async () => ({ ok: true as const, value: { touched: [], green: false } }),
+      } }) } });
+
+    await board(null).tryMerge("t-demo", "Demo");
+    expect(calls).toEqual([]);
+    expect(await board("2999-01-01T00:00:00Z").tryMerge("t-demo", "Demo")).toMatchObject({ code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
+    expect(calls).toEqual([`enqueue(PR_4965, ${tip})`]);
+    // Forced BEFORE the removal: the removal stands.
+    await board("2000-01-01T00:00:00Z").tryMerge("t-demo", "Demo");
+    expect(calls).toHaveLength(1);
+  }, WITH_REAL_GIT);
 });

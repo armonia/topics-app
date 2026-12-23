@@ -1,7 +1,7 @@
 /**
  * The approval asks the merge queue first: a branch that already fell there, unchanged, is refused with
- * the spec names; skipped e2e on a client change is said, never blocking. The jobs, log lines and check
- * runs are the real ones of PR #4965 (card d9569283) and of run 50617962556 (PR #4837).
+ * the spec names; the content is compared, not the sha; skipped e2e on a client change is said, never blocking. The jobs, log lines and check
+ * runs and diffs are the real ones of PR #4965 (card d9569283) and of run 50617962556 (PR #4837).
  * @covers LAND-33
  */
 import { describe, expect, test } from "bun:test";
@@ -14,31 +14,36 @@ import type { ApprovalCiPorts } from "../services/approval-merge-group";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "../services/__fixtures__", name), "utf8");
 
-const HEAD = "1f738f22d59846a782ee72b86cbf017fd5840308";
-const NEW_HEAD = "b".repeat(40);
+/** The heads of #4965: the one the group tested, one with only scripts and tests changed, one without the preload. */
+const TESTED = "2425161974ceb7457c7f6c703f8384e50db95471";
+const REALIGNED = "25a81e5192704e0616d222f8269a2c8804db7f5c";
+const FIXED = "1ba619e7229afaf84a029d89882215758aa0322a";
 const BRANCH = "topics/novel-fugue";
-const GROUP = "gh-readonly-queue/main/pr-4965-6cf839f2aea4deb37714695b12633ebebe2cff06";
+const BASE = "6cf839f2aea4deb37714695b12633ebebe2cff06";
+const GROUP = `gh-readonly-queue/main/pr-4965-${BASE}`;
+const GROUP_HEAD = "78e93e001d".padEnd(40, "0");
 
 interface World {
   head: string;
-  pushedAt: string;
   /** The run whose jobs the merge group holds, and how it concluded. */
   run: { id: number; conclusion: string };
+  /** What the pull request's files API lists. */
   files: string[];
 }
 
 const FELL: World = {
-  head: HEAD,
-  pushedAt: "2026-12-21T18:51:48Z",
+  head: TESTED,
   run: { id: 50875652494, conclusion: "cancelled" },
-  files: ["client/src/components/PaneAddMenu.tsx"],
+  files: ["client/src/components/Shared/PaneAddMenu.tsx"],
 };
+
+const compared = (name: string) => fixture(`pr-4965-compare-${name}.json`);
 
 function fakeGithub(world: World): ApprovalCiPorts {
   const groupRuns = [
-    { id: world.run.id, html_url: `https://github.com/armonia/topics-app/actions/runs/${world.run.id}`, head_branch: GROUP, status: "completed", conclusion: world.run.conclusion, created_at: "2026-12-21T19:01:23Z" },
+    { id: world.run.id, html_url: `https://github.com/armonia/topics-app/actions/runs/${world.run.id}`, head_branch: GROUP, status: "completed", head_sha: GROUP_HEAD, conclusion: world.run.conclusion, created_at: "2026-12-21T19:01:23Z" },
     // The queue's housekeeping workflow runs on the same ref and is always green.
-    { id: 1, html_url: "u1", head_branch: GROUP, status: "completed", conclusion: "success", created_at: "2026-12-21T19:01:23Z" },
+    { id: 1, html_url: "u1", head_branch: GROUP, head_sha: GROUP_HEAD, status: "completed", conclusion: "success", created_at: "2026-12-21T19:01:23Z" },
   ];
   const ok = (value: unknown) => ({ code: 0, out: typeof value === "string" ? value : JSON.stringify(value), err: "" });
   return {
@@ -49,9 +54,10 @@ function fakeGithub(world: World): ApprovalCiPorts {
         return ok(id === "157035239191" || id === "157035239204" ? fixture(`merge-group-job-${id}.txt`) : "");
       }
       const url = argv[2]!;
-      if (url.includes("/pulls?")) return ok([{ number: 4965, head: { sha: world.head } }]);
+      if (url.includes("/pulls?")) return ok([{ number: 4965, created_at: "2026-12-21T00:35:06Z", base: { ref: "main" }, head: { sha: world.head } }]);
+      if (url.endsWith(`/compare/${BASE}...${GROUP_HEAD}`)) return ok(compared("group-78e93e001d"));
+      if (url.includes("/compare/main...")) return ok(compared(`head-${world.head.slice(0, 10)}`));
       if (url.includes("/compare/")) return ok({ status: "ahead" });
-      if (url.includes("head_sha=")) return ok({ workflow_runs: [{ created_at: world.pushedAt }] });
       if (url.includes("event=merge_group")) {
         const since = decodeURIComponent(/created=([^&]+)/.exec(url)![1]!).slice(2);
         return ok({ workflow_runs: groupRuns.filter((r) => r.created_at >= since) });
@@ -66,6 +72,7 @@ function fakeGithub(world: World): ApprovalCiPorts {
 
 async function reviewedCard(world: World, commit: string = world.head) {
   const db = setCiPhaseMode(freshDb(), "before");
+  db.run("CREATE TABLE activity_log (id TEXT PRIMARY KEY, timestamp TEXT, category TEXT, level TEXT, title TEXT, entity_type TEXT, entity_id TEXT)");
   const svc = createTaskService(db);
   const ctx = makeCtx(db, []);
   ctx.projectStore = { get: () => ({ path: "/tmp/topics-app" }) } as unknown as typeof ctx.projectStore;
@@ -81,7 +88,8 @@ async function reviewedCard(world: World, commit: string = world.head) {
   db.prepare("UPDATE tasks SET status = 'review', delivery_branch = ?, delivery_commit = ? WHERE id = ?").run(BRANCH, commit, t.id);
   const approve = async (extra: object = {}) => (await call(router, "POST", `/api/boards/pX/tasks/${t.id}/review`, { decision: "approve", ...extra }))!;
   const thread = () => svc.get(t.id)!.comments.map((c) => c.content).join("\n");
-  return { approve, thread, card: () => svc.get(t.id)!.task };
+  const marks = () => (db.query("SELECT title FROM activity_log WHERE category = 'landing-path' AND entity_id = ?").all(t.id) as { title: string }[]).map((m) => m.title);
+  return { approve, thread, marks, card: () => svc.get(t.id)!.task };
 }
 
 describe("approving a branch the merge queue already saw", () => {
@@ -100,20 +108,31 @@ describe("approving a branch the merge queue already saw", () => {
     expect(card().stage).not.toBe("ci");
   });
 
-  test("a new commit after the fall: 202", async () => {
-    const { approve } = await reviewedCard({ ...FELL, head: NEW_HEAD, pushedAt: "2026-12-21T20:33:52Z", files: [] });
+  test("a new head that only moved scripts and tests leaves the fault standing: still 409", async () => {
+    const { approve, marks } = await reviewedCard({ ...FELL, head: REALIGNED });
+    const res = await approve();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain("tests/e2e/browser-native-host-sync.spec.ts");
+    // A refused approval is no approval: it must not re-arm a removal from the queue.
+    expect(marks()).not.toContain("approved");
+  });
+
+  test("a new commit that changes the broken file: 202", async () => {
+    const { approve } = await reviewedCard({ ...FELL, head: FIXED, files: [] });
     expect((await approve()).status).toBe(202);
   });
 
-  test("force is the person overriding the red", async () => {
-    const { approve } = await reviewedCard(FELL);
-    // A forced approval skips the CI phase, as it does over the card's own red checks.
+  test("force overrides the refusal and still lands through the queue, marked for the re-arm", async () => {
+    const { approve, card, marks } = await reviewedCard(FELL);
     const res = await approve({ force: true });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
+    expect(card().status).toBe("review");
+    expect(card().stage).toBe("ci");
+    expect(marks()).toEqual(expect.arrayContaining(["approved", "approved_over_red"]));
   });
 
   test("client/src with the e2e skipped: 202, the warning in the answer and on the card", async () => {
-    const { approve, thread } = await reviewedCard({ ...FELL, pushedAt: "2026-12-22T04:18:33Z" });
+    const { approve, thread } = await reviewedCard({ ...FELL, head: FIXED });
     const res = await approve();
     expect(res.status).toBe(202);
     expect((await res.json()).approvalWarning).toContain("ha saltato gli e2e");
@@ -121,7 +140,7 @@ describe("approving a branch the merge queue already saw", () => {
   });
 
   test("no client file: nothing to say", async () => {
-    const { approve } = await reviewedCard({ ...FELL, pushedAt: "2026-12-22T04:18:33Z", files: ["server/routes/tasks.ts"] });
+    const { approve } = await reviewedCard({ ...FELL, head: FIXED, files: ["server/routes/tasks.ts"] });
     const res = await approve();
     expect((await res.json()).approvalWarning).toBeUndefined();
   });

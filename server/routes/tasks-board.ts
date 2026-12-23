@@ -732,10 +732,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           cur = guard.task;
           if (guard.refusal) return json(guard.refusal, 409);
         }
+        let force = body?.force;
         if (body?.superseded !== true) {
-          const queue = await approvalCi(bReview.projectId, bReview.taskId, body?.force);
+          const queue = await approvalCi(bReview.projectId, bReview.taskId, force);
           if (queue.response) return queue.response;
           approvalWarning = queue.warning;
+          // Overriding the queue's red is not skipping the land: unless the card's own checks are red
+          // too, the approval goes the normal road and reaches the queue.
+          if (queue.queueRedForced && !(await checksRedGate(bReview.projectId, bReview.taskId, false))) force = false;
         }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
@@ -771,13 +775,13 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
           return null;
         };
-        if (cur && cur.status === "review" && cur.deliveryBranch && body?.force === true
+        if (cur && cur.status === "review" && cur.deliveryBranch && force === true
           && body?.superseded !== true && !isPublishActionLabel(said)) {
           const held = holdForLand(cur);
           if (held) return held;
         }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
-          && !isPublishActionLabel(said) && body?.force !== true
+          && !isPublishActionLabel(said) && force !== true
           // `superseded` says "this branch will never land": the CI phase would land it (card 619e3a6d,
           // 15/11, a branch holding a part a verifier had rejected went to the merge queue).
           && body?.superseded !== true) {

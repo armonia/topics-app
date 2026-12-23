@@ -6,9 +6,10 @@
  * approved three times while the same specs broke four groups in a row.
  *
  * Two questions, asked of GitHub at approval time:
- *   - did a merge group run since the head was pushed go red on the code (`classifyEjection`)? The
- *     newest group with a verdict decides: green clears, the code's red blocks, a fall of the
- *     infrastructure says nothing and the one before it is read;
+ *   - did the newest merge group with a verdict go red on the code (`classifyEjection`), and does the
+ *     pull request still carry what that group tested? Green clears, a fall of the infrastructure says
+ *     nothing and the one before it is read. The CONTENT is compared, never the head sha: a realign or a
+ *     rebase changes the sha and fixes nothing (every head of #4965 was new, its broken file was not);
  *   - does the pull request touch `client/src` while its own CI skipped the e2e? Then say so.
  *
  * GitHub silent or unreadable never holds an approval: the queue still tests before main moves.
@@ -80,7 +81,7 @@ export function failedTestsOf(log: string): FailedTest[] {
   return found.size ? [...found.values()] : [...marked].map((file) => ({ file, title: null }));
 }
 
-type Run = { id: number; html_url: string; head_branch: string; status: string; conclusion: string | null };
+type Run = { id: number; html_url: string; head_sha: string; head_branch: string; status: string; conclusion: string | null };
 
 /** Pages of 100 merge_group runs read, newest first, before giving up. */
 const RUN_PAGES = 10;
@@ -108,9 +109,13 @@ async function redOf(ports: ApprovalCiPorts, cwd: string, repo: string, pr: numb
   return { pr, url: run.html_url, job: job.name, step, tests: [...tests.values()] };
 }
 
-/** The newest merge group of `pr` since `since` that says something about the code. */
-async function mergeGroupRed(ports: ApprovalCiPorts, cwd: string, repo: string, pr: number, since: string): Promise<MergeGroupRed | null> {
-  const mine = new RegExp(`^gh-readonly-queue/.+/pr-${pr}-[0-9a-f]+$`);
+/** What the newest merge group with a verdict tested, and why it fell. */
+interface FallenGroup { red: MergeGroupRed; base: string; head: string }
+
+/** The newest merge group of `pr` since `since` that says something about the code; `null` = nothing red. */
+async function mergeGroupRed(ports: ApprovalCiPorts, cwd: string, repo: string, pr: number, since: string): Promise<FallenGroup | null> {
+  // The queue names the ref after the commit the group was built on.
+  const mine = new RegExp(`^gh-readonly-queue/.+/pr-${pr}-([0-9a-f]+)$`);
   let carried: Run[] = [];
   for (let page = 1; page <= RUN_PAGES; page++) {
     const { workflow_runs: all = [] } = await json<{ workflow_runs?: Run[] }>(ports, cwd,
@@ -128,7 +133,7 @@ async function mergeGroupRed(ports: ApprovalCiPorts, cwd: string, repo: string, 
       for (const run of runs.filter((r) => r.conclusion !== "success")) {
         const { jobs = [] } = await json<{ jobs?: GithubJob[] }>(ports, cwd, `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`);
         const red = await redOf(ports, cwd, repo, pr, run, jobs);
-        if (red) return red;
+        if (red) return { red, base: mine.exec(run.head_branch)![1]!, head: run.head_sha };
       }
     }
     if (last) return null;
@@ -136,14 +141,48 @@ async function mergeGroupRed(ports: ApprovalCiPorts, cwd: string, repo: string, 
   return null;
 }
 
-/** When GitHub first saw `head`: its first pull_request run, or the commit's own date without one. */
-async function pushedAt(ports: ApprovalCiPorts, cwd: string, repo: string, head: string): Promise<string> {
-  const { workflow_runs: runs = [] } = await json<{ workflow_runs?: { created_at: string }[] }>(ports, cwd,
-    `repos/${repo}/actions/runs?head_sha=${head}&event=pull_request&per_page=100`);
-  const first = runs.map((r) => r.created_at).sort()[0];
-  if (first) return first;
-  const commit = await json<{ commit: { committer: { date: string } } }>(ports, cwd, `repos/${repo}/commits/${head}`);
-  return commit.commit.committer.date;
+type ComparedFile = { filename: string; previous_filename?: string; status: string; sha: string; patch?: string };
+
+/** The compare API lists at most this many files: at the cap the content cannot be compared. */
+const COMPARE_FILE_CAP = 300;
+
+/**
+ * Can a change of `path` turn the red green? A red that names tests is not cured by documents, by other
+ * tests or by the gate scripts; a red that names none (a gate) may be cured by any of them.
+ */
+function canCure(path: string, tests: readonly FailedTest[]): boolean {
+  if (tests.some((t) => t.file === path)) return true;
+  // Rewritten by every branch that touches the workflows, as main moves.
+  if (path === ".github/ci-queue-changes.txt") return false;
+  if (!tests.length) return true;
+  if (/\.md$|^(?:docs|openspec)\/|\.(?:test|spec)\.[cm]?[tj]sx?$/.test(path)) return false;
+  return !path.startsWith("scripts/") || tests.some((t) => t.file.startsWith("scripts/"));
+}
+
+/**
+ * What `base...head` changes, among the files that can cure the red. Only the added and removed lines
+ * count: hunk headers and context move when main does. A file GitHub sends no patch for (binary, huge)
+ * counts by its blob.
+ */
+async function contentOf(ports: ApprovalCiPorts, cwd: string, repo: string, base: string, head: string, tests: readonly FailedTest[]): Promise<string> {
+  const { files = [] } = await json<{ files?: ComparedFile[] }>(ports, cwd, `repos/${repo}/compare/${base}...${head}`);
+  if (files.length >= COMPARE_FILE_CAP) throw new Error(`${base}...${head} touches ${COMPARE_FILE_CAP} files or more`);
+  return JSON.stringify(files
+    .filter((f) => canCure(f.filename, tests) || (f.previous_filename && canCure(f.previous_filename, tests)))
+    .map((f) => [f.filename, f.previous_filename ?? "", f.status,
+      f.patch === undefined ? f.sha : f.patch.split("\n").filter((l) => l.startsWith("+") || l.startsWith("-"))])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+}
+
+/** The red of the newest group, when the pull request has not changed in anything that could cure it. */
+async function standingRed(ports: ApprovalCiPorts, cwd: string, repo: string, pr: { number: number; created_at: string; base: { ref: string }; head: { sha: string } }): Promise<MergeGroupRed | null> {
+  const fallen = await mergeGroupRed(ports, cwd, repo, pr.number, pr.created_at);
+  if (!fallen) return null;
+  const [tested, now] = await Promise.all([
+    contentOf(ports, cwd, repo, fallen.base, fallen.head, fallen.red.tests),
+    contentOf(ports, cwd, repo, pr.base.ref, pr.head.sha, fallen.red.tests),
+  ]);
+  return tested === now ? fallen.red : null;
 }
 
 async function skippedE2eOnClient(ports: ApprovalCiPorts, cwd: string, repo: string, pr: number, head: string): Promise<boolean> {
@@ -174,7 +213,7 @@ export async function readApprovalCi(ports: ApprovalCiPorts, input: { cwd: strin
   if (!slug?.ok) return facts;
   const repo = slug.value;
   const owner = repo.split("/")[0]!;
-  const open = await attempt("the pull request", () => json<{ number: number; head: { sha: string } }[]>(ports, cwd,
+  const open = await attempt("the pull request", () => json<{ number: number; created_at: string; base: { ref: string }; head: { sha: string } }[]>(ports, cwd,
     `repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=1`));
   const pr = open?.[0];
   if (!pr) return facts;
@@ -183,7 +222,7 @@ export async function readApprovalCi(ports: ApprovalCiPorts, input: { cwd: strin
     const compared = await attempt("the delivered commit", () => json<{ status: string }>(ports, cwd, `repos/${repo}/compare/${commit}...${head}`));
     if (compared?.status !== "ahead" && compared?.status !== "identical") return facts;
   }
-  facts.red = await attempt("the merge groups", async () => mergeGroupRed(ports, cwd, repo, pr.number, await pushedAt(ports, cwd, repo, head)));
+  facts.red = await attempt("the merge groups", () => standingRed(ports, cwd, repo, pr));
   if (await attempt("the pull request checks", () => skippedE2eOnClient(ports, cwd, repo, pr.number, head))) facts.e2eSkippedPr = pr.number;
   return facts;
 }
