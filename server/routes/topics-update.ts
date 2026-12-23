@@ -111,7 +111,14 @@ export function createTopicUpdateRoutes(
         }
         // typeof guard: a non-string name here would set topic.name to garbage
         // and then 500 inside slugify() (.toLowerCase()), after the mutation.
-        if (typeof body.name === "string" && body.name) { topic.name = body.name; topic.slug = slugify(body.name); }
+        // A name is the person's unless the window says it is the provisional
+        // one, and a provisional name never lands on one the person wrote.
+        const provisional = body.nameSource === "auto";
+        if (typeof body.name === "string" && body.name && !(provisional && topic.nameSource !== "auto")) {
+          topic.name = body.name;
+          topic.slug = slugify(body.name);
+          topic.nameSource = provisional ? "auto" : "user";
+        }
         if (body.color !== undefined) topic.color = body.color;
         if (body.icon !== undefined) topic.icon = body.icon;
         if (body.parentId !== undefined) {
