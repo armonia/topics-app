@@ -10,7 +10,7 @@
  *
  * @covers LEAK-02
  */
-import { writeFileSync } from "fs";
+import { mkdirSync, writeFileSync } from "fs";
 import { expect, test, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, seedPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
@@ -39,6 +39,7 @@ test.beforeAll(async ({ request }) => {
   for (let p = 1; p <= PROJECTS; p++) {
     const name = `unsaved-proj${p}`;
     const dir = canonicalTmpDir(`${name}-`);
+    mkdirSync(dir, { recursive: true });
     writeFileSync(`${dir}/notes.txt`, "first line\n");
     const topic = await createTopic(request, `Unsaved ${p} ${stamp}`, { projectPath: dir });
     projects.push({ name, dir, paneId: "", topicId: topic.id });

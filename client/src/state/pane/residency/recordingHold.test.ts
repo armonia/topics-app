@@ -33,6 +33,7 @@ function put(name: string, value: unknown) {
 beforeEach(() => {
   __resetResidency();
   put('MediaRecorder', FakeRecorder);
+  put('window', new EventTarget()); // the speech hook reads it on mount
   put('navigator', { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) }, language: 'en' });
   put('fetch', async () => Response.json({ available: true, provider: 'fake', model: 'fake', realtime: false }));
 });
