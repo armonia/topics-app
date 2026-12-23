@@ -8,7 +8,7 @@
 import { describe, test, it, expect, beforeEach, afterEach } from "bun:test";
 import { branchStatusFromRepo } from "./branch-status";
 import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
-import { squashRepo, type SquashRepo } from "./merged-pr.testkit";
+import { squashRepo, type SquashRepo } from "./merged-pr.harness";
 import { decideGhostRow, decidePostLandReap, decideWorktreeReap, normalizeKeepReason, REVIEW_ON_MAIN_REASON, shouldSlimOnKeep, sweepWorktrees, type GcWorktree, type WorktreeGcDeps } from "./worktree-gc";
 
 describe("decideWorktreeReap — safety contract", () => {

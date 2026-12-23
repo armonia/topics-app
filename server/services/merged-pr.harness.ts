@@ -13,7 +13,7 @@ export function squashRepo() {
   const repo = join(dir, "repo");
   mkdirSync(repo);
   const git = (...args: string[]) => {
-    const r = spawnSync("git", args, { cwd: repo, env: gitEnv(), encoding: "utf8" });
+    const r = spawnSync("git", args, { cwd: repo, env: gitEnv(), encoding: "utf8", timeout: 30_000 });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
