@@ -104,10 +104,11 @@ export const filesApi = {
     return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
   },
 
-  async reveal(path: string): Promise<{ ok: boolean }> {
+  /** `open` shows what a folder contains; the default selects the item in its parent. */
+  async reveal(path: string, action: 'reveal' | 'open' = 'reveal'): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/reveal', {
       method: 'POST',
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, action }),
     });
   },
 
