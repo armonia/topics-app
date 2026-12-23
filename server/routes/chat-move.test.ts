@@ -43,6 +43,7 @@ function deps(): ChatMoveDeps {
   return {
     db: getDatabase(),
     getTopicById: (id) => topics.get(id) ?? null,
+    topicIdsInProject: (path) => [...topics.values()].filter((t) => t.projectPath === path).map((t) => t.id),
     getTopicBySessionKey: byKey,
     saveTopic: (t) => { topics.set(t.id, t); saved.push(t); },
     announce: () => {},
@@ -274,6 +275,14 @@ describe("an adopted chat", () => {
     mkdirSync(join(root, "p3"), { recursive: true });
     expect(moveChat(deps(), { kind: "person", label: "human" }, "shelved", { projectPath: join(root, "p3") }).ok).toBe(true);
     expect(topics.get("shelved")?.archived).toBe(true);
+  });
+
+  test("a chat moved into a project with no other chat is listed there", () => {
+    topic("lone");
+    const project = join(root, "p4");
+    mkdirSync(project, { recursive: true });
+    expect(moveChat(deps(), { kind: "person", label: "human" }, "lone", { projectPath: project }).ok).toBe(true);
+    expect(topics.get("lone")).toMatchObject({ projectPath: project, listed: true });
   });
 
   test("into another project: it leaves its parent and shows there; the undo restores both", async () => {

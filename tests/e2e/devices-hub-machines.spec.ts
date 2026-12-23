@@ -1,8 +1,9 @@
 /**
  * MACHINE-04: the PC and the Hetzner server among the devices, as the hub
- * sees them. The hub is stubbed (`/api/hub/machines`, `/api/hub/hetzner/spegni`)
- * so the run never touches the real hub nor Hetzner. `HUB_MACHINES_FILE` swaps
- * the stub for a saved hub answer, and `HUB_SHOT` saves the open level as a
+ * sees them. The hub is the fake one (helpers/fake-hub.ts), up for real because
+ * a hub known to be down is not asked (HUBBR-04); the command that would switch
+ * Hetzner off is stopped in the browser. So the run never touches the real hub
+ * nor Hetzner. `HUB_MACHINES_FILE` swaps the machines for a saved hub answer, and `HUB_SHOT` saves the open level as a
  * PNG: that is how the proof screenshot is taken without a real browser window.
  *
  * @covers MACHINE-04
@@ -11,6 +12,8 @@ import fs from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
+import { startFakeHub } from "./helpers/fake-hub";
+import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
 
@@ -36,29 +39,35 @@ async function openDevices(page: Page) {
   return level;
 }
 
-test("il PC e il server Hetzner stanno tra i dispositivi, e «Spegni tutti» chiede prima", async ({ page }) => {
+test("il PC e il server Hetzner stanno tra i dispositivi, e «Spegni tutti» chiede prima", async ({ page, request }) => {
   const body = process.env.HUB_MACHINES_FILE ? fs.readFileSync(process.env.HUB_MACHINES_FILE, "utf8") : JSON.stringify(fixture);
   let posts = 0;
-  await page.route("**/api/hub/machines", (r) => r.fulfill({ status: 200, contentType: "application/json", body }));
-  await page.route("**/api/hub/hetzner/spegni", (r) => { posts++; return r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"spenti":["offload-1"]}' }); });
-  const level = await openDevices(page);
-  const rows = level.getByTestId("hub-machine-row");
-  await expect(rows.first()).toBeVisible({ timeout: 10_000 });
-  if (process.env.HUB_SHOT) await level.screenshot({ path: process.env.HUB_SHOT });
-  if (process.env.HUB_MACHINES_FILE) return;
+  const hub = await startFakeHub([], { quiet: true });
+  hub.answersOverride = { machines: JSON.parse(body) };
+  try {
+    await expect.poll(async () => (await (await request.get(`${E2E_BASE}/api/hub-live`)).json()).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
+    await page.route("**/api/hub/hetzner/spegni", (r) => { posts++; return r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"spenti":["offload-1"]}' }); });
+    const level = await openDevices(page);
+    const rows = level.getByTestId("hub-machine-row");
+    await expect(rows.first()).toBeVisible({ timeout: 10_000 });
+    if (process.env.HUB_SHOT) await level.screenshot({ path: process.env.HUB_SHOT });
+    if (process.env.HUB_MACHINES_FILE) return;
 
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText("PC");
-  await expect(rows.nth(1)).toContainText("3,83 € su 20 € questo mese");
-  // the first press only asks
-  await rows.nth(1).getByTestId("hub-machine-action").click();
-  await expect(level.getByTestId("hub-machine-confirm-text")).toContainText("Cancellare il server acceso?");
-  expect(posts).toBe(0);
-  await level.getByTestId("hub-machine-cancel").click();
-  expect(posts).toBe(0);
-  await rows.nth(1).getByTestId("hub-machine-action").click();
-  await level.getByTestId("hub-machine-confirm").click();
-  await expect.poll(() => posts).toBe(1);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("PC");
+    await expect(rows.nth(1)).toContainText("3,83 € su 20 € questo mese");
+    // the first press only asks
+    await rows.nth(1).getByTestId("hub-machine-action").click();
+    await expect(level.getByTestId("hub-machine-confirm-text")).toContainText("Cancellare il server acceso?");
+    expect(posts).toBe(0);
+    await level.getByTestId("hub-machine-cancel").click();
+    expect(posts).toBe(0);
+    await rows.nth(1).getByTestId("hub-machine-action").click();
+    await level.getByTestId("hub-machine-confirm").click();
+    await expect.poll(() => posts).toBe(1);
+  } finally {
+    await hub.close();
+  }
 });
 
 test("un hub che non risponde non lascia righe né errori", async ({ page }) => {
