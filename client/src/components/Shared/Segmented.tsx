@@ -31,6 +31,8 @@ export interface SegmentedProps<T extends string> {
   className?: string;
   /** The value is not known (still being read, or the read failed): no choice is marked, none is claimed. */
   unset?: boolean;
+  /** Wraps after this many choices, for a list too long for a phone's width; one row by default. */
+  perRow?: number;
 }
 
 /**
@@ -48,6 +50,7 @@ export function SegmentedControl<T extends string>({
   disabled = false,
   className = '',
   unset = false,
+  perRow,
   optionAttributes = tipOnData,
 }: SegmentedProps<T> & {
   /** What an option's radio carries beyond its role: where its tooltip text lives. */
@@ -56,6 +59,8 @@ export function SegmentedControl<T extends string>({
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const count = options.length;
+  const columns = Math.min(count, perRow ?? count);
+  const rows = Math.ceil(count / columns);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const next = segmentTarget(e.key, index, count);
@@ -76,12 +81,12 @@ export function SegmentedControl<T extends string>({
       data-testid={testId}
       onKeyDown={onKeyDown}
       className={`relative grid flex-shrink-0 rounded-md bg-black/5 p-0.5 dark:bg-white/10 ${disabled ? 'opacity-40' : ''} ${className}`}
-      style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoRows: '1fr' }}
     >
       {!unset && <span
         aria-hidden="true"
-        className="control-slide pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 rounded bg-app-bg shadow-sm ring-1 ring-black/5 dark:bg-white/15 dark:ring-white/10"
-        style={{ width: `calc((100% - 4px) / ${count})`, transform: `translateX(${index * 100}%)` }}
+        className="control-slide pointer-events-none absolute left-0.5 top-0.5 rounded bg-app-bg shadow-sm ring-1 ring-black/5 dark:bg-white/15 dark:ring-white/10"
+        style={{ width: `calc((100% - 4px) / ${columns})`, height: `calc((100% - 4px) / ${rows})`, transform: `translate(${(index % columns) * 100}%, ${Math.floor(index / columns) * 100}%)` }}
       />}
       {options.map((o, i) => {
         const checked = !unset && i === index;

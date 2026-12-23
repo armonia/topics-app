@@ -12,7 +12,7 @@ const SPEND_EN: Dict = {
   'board.spend.title': 'What the agents used',
   'board.spend.window': '{amount} in the last 24h',
   'board.spend.total': '{amount} in all',
-  'board.spend.unpriced': '{tokens} tokens with no price list: they are not in this figure.',
+  'board.spend.unpriced': '{tokens} tokens of models with no known quota: they are not in this figure.',
   'board.spend.capTask': 'Cap per card (% of the week)',
   'board.spend.capDay': 'Cap per machine, 24h (% of the week)',
   'board.spend.capNone': 'none',
@@ -22,8 +22,9 @@ const SPEND_EN: Dict = {
   'board.spend.noCaps': 'No cap: no brake, no warning. The number above shows anyway.',
   'board.spend.saveFailed': 'The cap was not saved: the previous one still applies. Try again.',
 
+  'cost.title': 'Usage · context × calls',
   'cost.agent': 'Board agent',
-  'cost.agentUnpriced': '(+{tokens} unpriced)',
+  'cost.agentUnpriced': '(+{tokens} without quota)',
 };
 
 export default SPEND_EN;

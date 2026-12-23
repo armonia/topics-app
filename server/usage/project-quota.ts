@@ -228,9 +228,14 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): Read
   return hit;
 }
 
-/** Points of an account's week per dollar of list price, from the last reading; `null` before the first one or without a history. */
-export function quotaPointsPerUsd(db: Database): number | null {
-  return sharedProjectQuota(db)?.data.rates?.pointsPerUsd ?? null;
+/**
+ * Points of an account's week per dollar of list price, from the last reading;
+ * `null` without a rise in the last 7 days. It waits for the first reading: the
+ * client asks again only after five minutes, so a `null` given at boot kept a
+ * new device on tokens for that long.
+ */
+export async function quotaPointsPerUsd(db: Database): Promise<number | null> {
+  return (await sharedProjectQuotaAsync(db))?.data.rates?.pointsPerUsd ?? null;
 }
 
 /**

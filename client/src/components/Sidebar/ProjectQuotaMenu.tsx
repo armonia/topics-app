@@ -9,6 +9,7 @@
  * discipline as the hub's own selector, so a refused write never looks saved.
  */
 import { useEffect, useState } from 'react';
+import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { refreshProjectQuota } from '../../hooks/useProjectQuota';
 import { apiFetch } from '../../lib/shell/net';
@@ -32,6 +33,7 @@ function withCurrent(steps: ReadonlyArray<number | null>, current: number | null
 export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   const tr = useT();
   const quotaOf = useQuotaShare();
+  const { isMobile } = useMobile();
   // `undefined` = not known: still reading, or the read failed. Never the default
   // in disguise: a menu that shows 10 while the server said nothing lies.
   const [limit, setLimit] = useState<number | null | undefined>(undefined);
@@ -104,6 +106,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         onChange={(v) => { void write(v === 'none' ? null : Number(v)); }}
         ariaLabel={tr('projectQuota.limit')}
         testId="project-quota-limit"
+        perRow={isMobile ? 5 : undefined}
         disabled={busy}
       />
       {proposal !== null && (

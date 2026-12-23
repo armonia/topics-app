@@ -491,7 +491,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await routeSpendStop(page);
     await page.goto("/");
     await openBoard(page);
-    await expect(word(page)).toHaveText("fermo: tetto di spesa");
+    await expect(word(page)).toHaveText("fermo: tetto di consumo");
     await expect(word(page)).not.toHaveText("a budget");
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
 

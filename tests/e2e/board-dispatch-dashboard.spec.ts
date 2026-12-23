@@ -294,7 +294,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     await expect(dash.getByTestId("dispatch-dashboard-start-error")).toHaveCount(0);
     refuse = true;
     await button.click();
-    await expect(rows.first().getByTestId("dispatch-dashboard-start-error")).toHaveText("Non è partita: il Mac non la regge adesso (disco, spesa o CPU)");
+    await expect(rows.first().getByTestId("dispatch-dashboard-start-error")).toHaveText("Non è partita: il Mac non la regge adesso (disco, consumo o CPU)");
     await expect(dash).not.toContainText("task cannot be started");
   });
 
