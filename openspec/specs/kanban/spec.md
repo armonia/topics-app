@@ -4180,6 +4180,11 @@ minuti senza poll non seppelliscono nulla, 30 poll falliti seppelliscono UNA
 volta con una nota sola, il rapporto tardivo di una corsa sepolta è scartato, e
 la corsa nuova è preceduta dalla cancellazione della vecchia.
 
+#### Scenario: una sessione cloud che lavora senza commentare
+- **GIVEN** una corsa sul cloud che continua a mandare eventi ma non scrive commenti da oltre tre ore
+- **WHEN** la board la legge
+- **THEN** il rapporto porta l'ora dell'ultimo evento come segno di vita e la corsa non è chiusa per stallo
+
 #### Scenario: la macchina che dorme
 - **GIVEN** una corsa remota e venti minuti senza NESSUN poll
 - **THEN** nessuna corsa SHALL essere sepolta

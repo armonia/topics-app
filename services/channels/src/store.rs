@@ -155,8 +155,12 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // The lost jobs the code before the self-relaunch already handled (told, or closed in silence: `notified` other than 1)
     // must not get the new one line: with no round in their past it would read a false «non sono riuscito a rilanciarlo».
     // A lost job still waiting for its round (`notified = 1`) gets the new flow like any later loss.
-    if c.execute("INSERT OR IGNORE INTO once_done (name, t) VALUES ('lost_told_backfill', ?1)", [now_ms()]).unwrap_or(0) == 1 {
-        let _ = c.execute("INSERT OR IGNORE INTO bg_notes (job_id, mark) SELECT id, 'lost_told' FROM bg_jobs WHERE state = 'lost' AND COALESCE(notified, 0) <> 1", []);
+    // Marker and fix in one transaction: a fix that fails or is cut short leaves no marker, and the next start runs it.
+    if let Ok(tx) = c.unchecked_transaction() {
+        let first = tx.execute("INSERT OR IGNORE INTO once_done (name, t) VALUES ('lost_told_backfill', ?1)", [now_ms()]).unwrap_or(0) == 1;
+        if first && tx.execute("INSERT OR IGNORE INTO bg_notes (job_id, mark) SELECT id, 'lost_told' FROM bg_jobs WHERE state = 'lost' AND COALESCE(notified, 0) <> 1", []).is_ok() {
+            let _ = tx.commit();
+        }
     }
     // i thread aperti per un discorso nuovo (threads.rs, 09/11)
     crate::threads::init(&c);
