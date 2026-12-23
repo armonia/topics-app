@@ -41,6 +41,7 @@ export const API_ROUTER_ORDER = [
   "liveTerminalsRouter",
   "checkpointsRouter",
   "goalsRouter",
+  "closeStateRouter",
   "openRouter",
   "contextPreviewRouter",
   "authRouter",
