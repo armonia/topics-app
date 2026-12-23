@@ -227,7 +227,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
 
     // Open, the card shows what the choice was made from: the pick ticked, the
     // other one dimmed and without a tick.
-    await header.click();
+    await header.click({ position: { x: 12, y: 8 } });
     const card = page.getByTestId(`question-answer-card-${toolCallId}`);
     await expect(card).toBeVisible();
     // Open, the card is the one place that says it: the closed line goes.

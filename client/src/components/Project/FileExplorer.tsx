@@ -1303,6 +1303,24 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     setNewItemType('dir');
   }, [setDirExpanded]);
 
+  // «Go to folder» of a file path in the chat (CHAT-USAB-03): open the
+  // folders above the file and select it.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const path = (e as CustomEvent<{ path?: string }>).detail?.path;
+      if (!path || !path.startsWith(projectPath + '/')) return;
+      let dir = path.slice(0, path.lastIndexOf('/'));
+      while (dir.length > projectPath.length) {
+        setDirExpanded(dir, true);
+        dir = dir.slice(0, dir.lastIndexOf('/'));
+      }
+      setSelectedPaths(new Set([path]));
+      setFocusedPath(path);
+    };
+    window.addEventListener('reveal-in-explorer', handler);
+    return () => window.removeEventListener('reveal-in-explorer', handler);
+  }, [projectPath, setDirExpanded]);
+
   // Imperative handle for parent components (e.g. ProjectSidebar toolbar)
   useImperativeHandle(ref, () => ({
     newFile: () => handleHoverNewFile(projectPath),

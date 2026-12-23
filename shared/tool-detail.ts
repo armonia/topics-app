@@ -478,6 +478,7 @@ export function deriveToolDetail(
       type: "sub_agent",
       ...(s(a.subagent_type) ? { subAgentType: s(a.subagent_type)! } : {}),
       ...(s(a.description) ? { description: s(a.description)! } : {}),
+      ...(s(a.model) ? { model: s(a.model)! } : {}),
       actions: [],
       ...(result ? { result } : {}),
     };

@@ -166,8 +166,8 @@ const KINDS: Kind[] = [
     }],
     click: (tag) => `msg:Answer ${tag}|[data-testid="turn-work-fold"] [data-testid="task-work-summary"]`,
     fold: (tag) => `msg:Answer ${tag}|[data-testid="turn-work-fold"]`,
-    // Three calls make a group inside the fold (CHAT-TOOL-02).
-    opened: (page, tag) => page.locator(`[data-group-id="${tag}-w1"]`),
+    // Inside the fold the calls are one flat list, no nested group (CHAT-USAB-13).
+    opened: (page, tag) => page.locator(`[data-testid="tool-call-row-${tag}-w1"]`),
   },
   {
     name: "reasoning",
