@@ -116,6 +116,60 @@ async fn send_bounded(client: &reqwest::Client, req: reqwest::RequestBuilder, da
     }
 }
 
+/// The line the keep-alive puts after the history. Nobody answers it: the request is dropped at `message_start`.
+const KEEP_ALIVE_PROMPT: &str = "(prompt cache keep-alive, no answer needed)";
+/// How long a keep-alive may take: it is a refresh, never worth a stuck socket.
+const KEEP_ALIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The request of one body, with the headers every call to the API carries.
+fn request(client: &reqwest::Client, spec: &Value, base: &str, token: &str, body: &Value, long_window: bool) -> reqwest::RequestBuilder {
+    let req = client
+        .post(format!("{base}/v1/messages"))
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"))
+        .header("anthropic-version", API_VERSION)
+        .header("anthropic-beta", if long_window { format!("{BETA_OAUTH},{BETA_1M}") } else { BETA_OAUTH.to_string() })
+        .header("user-agent", auth::user_agent(&auth::home()))
+        .body(body.to_string());
+    match auth::cwd_header(spec["workspace"].as_str().unwrap_or(""), base) {
+        Some(v) => req.header("x-topics-cwd", v),
+        None => req,
+    }
+}
+
+/// `pingPromptCache`: the turn's own prefix sent again with one short user line
+/// after it, so the API reads it from the cache and its lifetime starts over.
+/// The breakpoint stays on the history's last message. The stream is dropped at
+/// `message_start`, which carries the usage: the model writes nothing.
+pub async fn keep_alive(client: &reqwest::Client, spec: &Value, token: &str) -> Result<crate::sse::Usage, String> {
+    let mut history: Vec<Value> = spec["history"].as_array().cloned().unwrap_or_default();
+    crate::cache::mark_history(&mut history);
+    let (mut body, long_window) = build_body(spec, &history, 1);
+    if let Some(messages) = body["messages"].as_array_mut() {
+        messages.push(json!({"role":"user","content":KEEP_ALIVE_PROMPT}));
+    }
+    let base = auth::base_url(&auth::home());
+    let ping = async {
+        let res = request(client, spec, &base, token, &body, long_window).send().await.map_err(|e| format!("API unreachable at {base}: {e}"))?;
+        if !res.status().is_success() {
+            let status = res.status().as_u16();
+            let detail: String = res.text().await.unwrap_or_default().chars().take(300).collect();
+            return Err(format!("keep-alive answered {status} from {base}: {detail}"));
+        }
+        let (mut frames, mut round, mut stream) = (Frames::default(), Round::default(), res.bytes_stream());
+        while let Some(chunk) = stream.next().await {
+            for ev in frames.push(&chunk.map_err(|e| format!("stream dropped: {e}"))?) {
+                round.fold(&ev);
+                if ev["type"] == "message_start" {
+                    return Ok(round.usage);
+                }
+            }
+        }
+        Err("keep-alive stream ended before message_start".to_string())
+    };
+    tokio::time::timeout(KEEP_ALIVE_TIMEOUT, ping).await.unwrap_or_else(|_| Err(format!("keep-alive got no answer in {}s", KEEP_ALIVE_TIMEOUT.as_secs())))
+}
+
 /// One request and its stream. Everything the stream says goes out through `emit`.
 async fn stream_round(
     client: &reqwest::Client,
@@ -127,21 +181,10 @@ async fn stream_round(
     emit: Emit<'_>,
 ) -> Result<Round, RoundErr> {
     let aborted = |a: &watch::Receiver<Option<String>>| RoundErr::Aborted(a.borrow().clone().unwrap_or_default());
-    let home = auth::home();
-    let base = auth::base_url(&home);
+    let base = auth::base_url(&auth::home());
     let url = format!("{base}/v1/messages");
     let (body, long_window) = build_body(spec, history, max_tokens);
-    let mut req = client
-        .post(&url)
-        .header("content-type", "application/json")
-        .header("authorization", format!("Bearer {token}"))
-        .header("anthropic-version", API_VERSION)
-        .header("anthropic-beta", if long_window { format!("{BETA_OAUTH},{BETA_1M}") } else { BETA_OAUTH.to_string() })
-        .header("user-agent", auth::user_agent(&home))
-        .body(body.to_string());
-    if let Some(v) = auth::cwd_header(spec["workspace"].as_str().unwrap_or(""), &base) {
-        req = req.header("x-topics-cwd", v);
-    }
+    let req = request(client, spec, &base, token, &body, long_window);
     emit(json!({"e":"req","at":now_ms()}));
     let mut round = Round::default();
     let dashboard = crate::engine::dashboard(&base);

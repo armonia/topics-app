@@ -168,7 +168,7 @@ export interface DispatcherDeps {
   /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
   cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
   /** The highest session memory the card showed, even after its last reading expired, in GB. */
-  cardLastPeakGB?: (taskId: string) => number | null;
+  cardLastPeakGB?: (taskId: string, minReadings?: number) => number | null;
   /** Where the card weight votes survive a restart; absent = memory only. */
   cardWeightStore?: import("./dispatch-card-weight").CardWeightStore;
   /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
