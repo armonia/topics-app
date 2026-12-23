@@ -63,6 +63,8 @@ test.skipIf(process.platform === "win32")("Linux: reads /proc; an ended process 
     mkdirSync(join(proc, "12"));
     writeFileSync(join(proc, "12", "cwd"), "");
     expect(await readProcessCwds({ platform: "linux", proc, uid })).toBeNull();
+    // The same entry owned by somebody else is the system's limit, not a hole.
+    expect(await readProcessCwds({ platform: "linux", proc, uid: uid + 1 })).toHaveLength(1);
     expect(await readProcessCwds({ platform: "linux", proc: join(proc, "none"), uid })).toBeNull();
   } finally { rmSync(proc, { recursive: true, force: true }); }
 });

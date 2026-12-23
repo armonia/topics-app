@@ -13,7 +13,7 @@
  * They are always there, so they cannot count as "partial" or nothing would
  * ever be freed.
  */
-import { readFile, readdir, readlink, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, readlink } from "node:fs/promises";
 import { captureWithDeadline } from "./bounded-capture";
 
 export interface ProcessCwd { command: string; cwd: string }
@@ -81,8 +81,9 @@ async function readProc(proc: string, uid: number): Promise<ProcessCwd[] | null>
       // ENOENT and ESRCH: it ended meanwhile, or it is a zombie.
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ENOENT" || code === "ESRCH") return null;
-      // The folder of a process that hides from its own user (`sd-pam`, `ssh-agent`) belongs to root: same limit as above.
-      const owner = await stat(`${proc}/${pid}`).then((s) => s.uid, () => null);
+      // A process that hides from its own user (`sd-pam`, `ssh-agent`) is always there: same limit as above.
+      // Its links belong to root, while `/proc/<pid>` itself keeps saying the user: ask the link.
+      const owner = await lstat(`${proc}/${pid}/cwd`).then((s) => s.uid, () => null);
       if (owner === uid || uid === 0) partial = true;
       return null;
     }
