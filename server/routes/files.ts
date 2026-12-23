@@ -9,6 +9,7 @@ import { watchProjectFiles } from "../file-watcher";
 import { resolveStateDir } from "../lib/data-dir";
 import { BRANCH_FORMAT, parseBranchLines } from "../lib/git-branch-refs";
 import { STATUS_ARGS, gitRead, parsePorcelainZ, repoPrefixOf } from "../lib/git-porcelain";
+import { fileManagerCommand, fileManagerFailed } from "../lib/file-manager";
 import { moveToTrash } from "../lib/trash";
 import { isInsideDir } from "../lib/path-containment";
 import { realPathForNewEntry } from "../lib/real-path";
@@ -1211,12 +1212,15 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
     if (method === "POST" && pathname === "/api/files/reveal") {
       const parsed = await readPathBody(req);
       if (parsed instanceof Response) return parsed;
-      const { resolved: resolvedFile } = parsed;
+      const { body, resolved: resolvedFile } = parsed;
       if (!existsSync(resolvedFile)) return json({ error: "Path not found" }, 404);
+      // `open` is for folders only: on a file it would run whatever app owns it.
+      const action = body.action === "open" ? "open" : "reveal";
+      if (action === "open" && !statSync(resolvedFile).isDirectory()) return json({ error: "Not a folder" }, 400);
       try {
-        const proc = spawnBounded(["open", "-R", resolvedFile], { stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        const proc = spawnBounded(fileManagerCommand(action, resolvedFile, process.platform), { stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
         await proc.exited;
-        if (proc.exitCode !== 0) {
+        if (fileManagerFailed(proc.exitCode, process.platform)) {
           const stderr = await new Response(proc.stderr).text();
           return json({ error: "Failed to reveal: " + stderr }, 500);
         }
