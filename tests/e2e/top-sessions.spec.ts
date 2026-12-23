@@ -16,6 +16,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
+import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import type { TopSession, TopSessionsResult } from "../../shared/top-sessions";
 
 hermetic(test);
@@ -67,6 +68,23 @@ for (const width of [375, 1440]) {
     }
   });
 }
+
+test("«Open» goes to the chat that runs the session; a session living elsewhere offers its command instead", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const chat = await createTopic(request, "Landing page redesign");
+  try {
+    const [mine, other] = FIXTURE.sessions;
+    await page.route("**/api/usage/top-sessions", (route) => route.fulfill({ json: { ...FIXTURE, sessions: [{ ...mine, topicId: chat.id }, other] } }));
+    await openDashboard(page);
+    const rows = page.getByTestId("top-session-row");
+    await expect(rows.nth(1).getByTestId("top-session-open")).toHaveText("Copia comando", { timeout: 30_000 });
+    await expect(rows.first().getByTestId("top-session-open")).toHaveText("Apri");
+    await rows.first().getByTestId("top-session-open").getByRole("button").click();
+    await expect(page.locator(`[data-pane-id="${chat.id}"]`).first()).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await deleteTopic(request, chat.id).catch(() => {});
+  }
+});
 
 test("Write posts the message to the listed session", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
