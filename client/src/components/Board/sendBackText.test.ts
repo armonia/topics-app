@@ -46,7 +46,8 @@ describe('le saldature — chi chiama la regola, e chi non chiama più il gemell
     expect(/pendingText=\{\(\) => freeText\}/.test(card)).toBe(true);
     // E lo svuota dopo: un testo che resta nella casella dopo essere partito
     // sembra non essere partito, e al secondo click parte due volte.
-    expect(/const choiceDone = \(\) => \{[^}]*setFreeText\(''\)/.test(card)).toBe(true);
+    expect(/const clearReply = \(\) => \{\s*setFreeText\(''\)/.test(card)).toBe(true);
+    expect(/const choiceDone = \(\) => \{[^}]*clearReply\(\)/.test(card)).toBe(true);
   });
 
   // Drawer submission is exercised through the browser and persisted API
