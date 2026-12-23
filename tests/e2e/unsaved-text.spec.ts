@@ -77,6 +77,12 @@ async function showFile(page: Page, tab = FILE_TAB): Promise<void> {
   await expect(editorOf(page)).toContainText("Prima riga", { timeout: 15_000 });
 }
 
+/** Is this text kept, on this device, as not saved? */
+const isKept = (page: Page, text: string) =>
+  page.evaluate((t) => Object.values({ ...localStorage }).some((v) => v.includes(t)), text);
+/** Read, and past the question of who holds its unsaved text. */
+const ready = (page: Page) => expect(editorOf(page)).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
+
 /** Typed at the end of the file on show, once it can be written in. */
 async function type(page: Page, text: string): Promise<void> {
   await expect(editorOf(page)).toHaveAttribute("contenteditable", "true");
@@ -135,8 +141,7 @@ test("a save right after the last key leaves no old copy behind", async ({ conte
   await type(torn, "salvata subito");
   await torn.keyboard.press("Meta+s");
   await expect.poll(() => readFileSync(FILE, "utf8")).toContain("salvata subito");
-  // Any write still pending would land in this time.
-  await torn.waitForTimeout(500);
+  await expect.poll(() => torn.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("unsaved-text:")))).toEqual([]);
   writeFileSync(FILE, "Prima riga\nriscritta dall'agente\n");
   await closeAsked(main, torn, spaceId);
   await inProject(main, FILE_TAB).click({ timeout: 15_000 });
@@ -153,10 +158,10 @@ test("the same file open in two windows: neither takes the other's text", async 
   const { page: torn, spaceId } = await openAsked(context, main);
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
   await type(torn, "scritta di là");
-  await torn.waitForTimeout(300);
+  await expect.poll(() => isKept(torn, "scritta di là")).toBe(true);
   await inProject(main, TWIN_TAB).click();
   await expect(editorOf(main)).toContainText("Prima riga", { timeout: 15_000 });
-  await main.waitForTimeout(700);
+  await ready(main);
   await expect(editorOf(main)).not.toContainText("scritta di là");
   // That tab closes, and then the window.
   await main.keyboard.press("Meta+w");
@@ -247,7 +252,7 @@ test("two projects with a file of the same name: each keeps its own", async ({ c
   await type(main, "per il sito");
   await main.getByTestId("project-toggle-bottega").click();
   await showFile(main, SHOP_TAB);
-  await main.waitForTimeout(700);
+  await ready(main);
   await expect(editorOf(main)).not.toContainText("per il sito");
   await type(main, "per la bottega");
   await main.keyboard.press("Meta+s");
