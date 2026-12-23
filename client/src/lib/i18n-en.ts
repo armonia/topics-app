@@ -18,6 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
+import DIALOGS_EN from './i18n-dialogs-en';
 import FIND_EN from './i18n-find-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
@@ -30,6 +31,7 @@ const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
+  ...DIALOGS_EN,
   ...FIND_EN,
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,

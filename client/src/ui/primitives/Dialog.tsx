@@ -36,16 +36,29 @@ function ModalLayer({ onClose, children }: { onClose: () => void; children: Reac
   );
 }
 
-const CLOSE_BUTTON = clsx(
-  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
-  FOCUS_RING,
-);
+/** The close button of a dialog's header: the kit's and the shipped app's (`components/Shared/Dialog`). */
+export function DialogCloseButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      data-tip={label}
+      className={clsx(
+        'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text coarse:h-11 coarse:w-11 dark:hover:bg-white/[0.08]',
+        FOCUS_RING,
+      )}
+    >
+      <X size={15} aria-hidden="true" />
+    </button>
+  );
+}
 
 /**
  * A modal window: a title with a close button, a body that scrolls, an
  * optional footer for the actions. Escape and a click on the veil close it.
  * It takes focus when it opens, unless a control inside already did.
- * @knipignore the shipped app reaches this module through `ConfirmDialog` only; the screens use this one.
+ * @knipignore used by the ui kit and its gallery; the shipped app draws every dialog with `components/Shared/Dialog`.
  */
 export function Dialog({ title, children, footer, onClose, size = 'md', closeLabel }: {
   title: string;
@@ -61,9 +74,7 @@ export function Dialog({ title, children, footer, onClose, size = 'md', closeLab
       <div ref={focusSurface} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={clsx(PANEL, WIDTH[size])}>
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-app-border pl-4 pr-2.5">
           <h2 id={titleId} className="min-w-0 flex-1 truncate text-body-lg font-semibold text-app-text">{title}</h2>
-          <button type="button" onClick={onClose} aria-label={closeLabel} data-tip={closeLabel} className={CLOSE_BUTTON}>
-            <X size={15} aria-hidden="true" />
-          </button>
+          <DialogCloseButton label={closeLabel} onClick={onClose} />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-prose leading-6 text-app-text-secondary">{children}</div>
         {footer && (
@@ -88,6 +99,7 @@ const DIALOG_BUTTON = clsx(
  * A question before an action: a title, an optional sentence, the two
  * answers. The confirm button has focus when it opens, so Enter confirms and
  * Escape (or the veil) cancels. On a phone the answers stack full width.
+ * @knipignore used by the ui kit and its gallery, like `Dialog` above.
  */
 export function ConfirmDialog({ title, body, confirmLabel, cancelLabel, tone = 'primary', onConfirm, onCancel }: {
   title: string;

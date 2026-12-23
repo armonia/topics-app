@@ -19,10 +19,12 @@ let harness: Harness | null = null;
 // Escape on `window`: the least of both, put back after every case so the
 // next file in the same process meets what it found.
 const g = globalThis as unknown as Record<string, unknown>;
-const saved = { document: g.document, window: g.window };
+const saved = { document: g.document, window: g.window, getComputedStyle: g.getComputedStyle };
 beforeEach(() => {
-  g.document = { activeElement: null, body: {}, documentElement: { classList: { contains: () => false } } };
-  g.window = { addEventListener() {}, removeEventListener() {}, setTimeout };
+  g.document = { activeElement: null, body: { nodeType: 1 }, addEventListener() {}, removeEventListener() {}, documentElement: { classList: { contains: () => false } } };
+  // The shell asks the width (a card or a phone sheet) and the safe area.
+  g.window = { addEventListener() {}, removeEventListener() {}, setTimeout, innerWidth: 1440, innerHeight: 900 };
+  g.getComputedStyle = () => ({ getPropertyValue: () => '' });
 });
 afterEach(() => {
   harness?.unmount(); harness = null;

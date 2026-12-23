@@ -29,8 +29,9 @@ import {
 import { subscribeFrames } from '@/lib/wsFrameBus';
 import { useT } from '@/hooks/useT';
 import { Button } from '@/ui/primitives/Button';
-import { ConfirmDialog, Dialog } from '@/ui/primitives/Dialog';
 import { TextField } from '@/ui/primitives/Field';
+import { ConfirmDialog } from './Shared/ConfirmDialog';
+import { Dialog } from './Shared/Dialog';
 import { SidebarUpdateBanner } from './Shared/SidebarUpdateBanner';
 import { Spinner } from './Shared/Spinner';
 import { useToast } from './Shared/Toast';
@@ -64,7 +65,7 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
   const canRetry = step === 'phone_expired' || step === 'failed';
   return (
     <Dialog
-      size="sm"
+      width="ask"
       title={tr(`personKey.${step}.title`)}
       closeLabel={tr('personKey.action.close')}
       onClose={onClose}
@@ -165,7 +166,7 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
     return (
       <ConfirmDialog
         title={tr('personKey.approve.title')}
-        body={<>{tr('personKey.approve.body')}<Fingerprint value={request} label={tr('personKey.fingerprint.onMac')} testId="person-key-approve-fingerprint" /></>}
+        tone="default"
         confirmLabel={tr('personKey.approve.confirm')}
         cancelLabel={tr('personKey.approve.reject')}
         onConfirm={() => {
@@ -174,7 +175,10 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
         }}
         // Nothing to tell the server: without the approval the app's wait runs out by itself.
         onCancel={() => setRequest(null)}
-      />
+      >
+        {tr('personKey.approve.body')}
+        <Fingerprint value={request} label={tr('personKey.fingerprint.onMac')} testId="person-key-approve-fingerprint" />
+      </ConfirmDialog>
     );
   }
 
