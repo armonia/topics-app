@@ -74,23 +74,35 @@ test("MENU-02: a diagonal towards the level crosses other rows and does not lose
   const panel = (await level(page, "layout").boundingBox())!;
   const start = { x: from.x + from.width * 0.5, y: from.y + from.height / 2 };
   const end = { x: panel.x + 12, y: panel.y + panel.height - 14 };
-  await page.mouse.move(start.x, start.y);
   // The straight line really does run over the row below, slower than the 100 ms
   // after which that row would open its own level.
   const steps = 24;
-  let entered = 0;
   let over = 0;
-  for (let i = 1; i <= steps; i++) {
-    const x = start.x + ((end.x - start.x) * i) / steps;
-    const y = start.y + ((end.y - start.y) * i) / steps;
-    await page.mouse.move(x, y);
-    if (y > crossed.y && y < crossed.y + crossed.height && x < crossed.x + crossed.width) {
-      entered ||= Date.now();
-      over = Date.now() - entered;
+  // A pause of 300 ms on the way means «I stopped here» and the level goes,
+  // rightly. A loaded machine makes that pause by itself: such a walk is not the
+  // gesture under test, and it is walked again.
+  await expect(async () => {
+    await page.mouse.move(start.x, start.y);
+    await expect(level(page, "layout")).toBeVisible();
+    let entered = 0;
+    let last = Date.now();
+    let pause = 0;
+    over = 0;
+    for (let i = 1; i <= steps; i++) {
+      const x = start.x + ((end.x - start.x) * i) / steps;
+      const y = start.y + ((end.y - start.y) * i) / steps;
+      await page.mouse.move(x, y);
+      pause = Math.max(pause, Date.now() - last);
+      last = Date.now();
+      if (y > crossed.y && y < crossed.y + crossed.height && x < crossed.x + crossed.width) {
+        entered ||= last;
+        over = last - entered;
+      }
+      // A hand takes a few frames per step: without them the path is a teleport.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     }
-    // A hand takes a few frames per step: without them the path is a teleport.
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  }
+    expect(pause, "ms between two moves").toBeLessThan(200);
+  }).toPass({ timeout: 30_000 });
   expect(over, "the path crosses the row below for longer than its delay").toBeGreaterThan(100);
   await expect(level(page, "layout")).toBeVisible();
   await expect(level(page, "move")).toHaveCount(0);
@@ -301,10 +313,10 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 
   });
 }
 
-// Topics in the desktop shell, so the two Finder entries of the project menu are
-// in; the reads the menu makes on opening are held until `release`.
-async function openProjectMenuWithLateRows(page: Page) {
-  await fakeTauriShell(page, () => (cmd: string) => {
+// The reads the project menu makes on opening are held until `release`.
+// `finder`: Topics in the desktop shell, with the two Finder entries in.
+async function openProjectMenuWithLateRows(page: Page, { finder = true } = {}) {
+  if (finder) await fakeTauriShell(page, () => (cmd: string) => {
     if (cmd === "browser_devtools_open") return Promise.resolve(false);
     if (cmd.startsWith("browser_take_") || cmd === "browser_download_progress") return Promise.resolve([]);
     return Promise.resolve(null);
@@ -322,20 +334,31 @@ async function openProjectMenuWithLateRows(page: Page) {
   await projectRow(page, "acme-web").click({ button: "right" });
   const limit = page.getByTestId("project-quota-limit");
   await expect(limit).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("project-reveal")).toBeVisible();
+  await expect(page.getByTestId("project-reveal")).toHaveCount(finder ? 1 : 0);
   return { panel: page.locator(".glass-surface").filter({ has: limit }), release: () => release() };
 }
 
-for (const height of [900, 700]) {
-  test(`MENU-01d: rows that arrive late do not move the project menu, 1440x${height}`, async ({ page, request }) => {
+for (const [height, finder] of [[900, true], [900, false], [700, true], [700, false]] as const) {
+  test(`MENU-01d: rows that arrive late do not move the project menu, 1440x${height}${finder ? ", with the Finder entries" : ""}`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "MENU-01" });
     const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-late-${Date.now().toString(36)}`);
     try {
       await openSceneInSidebar(request, scene);
       await page.setViewportSize({ width: 1440, height });
-      const { panel, release } = await openProjectMenuWithLateRows(page);
+      const { panel, release } = await openProjectMenuWithLateRows(page, { finder });
+      // Opened again where it fits by 10 px: the late row is one too many there.
+      // Taller than the window, it stands on the top margin from the start.
+      const tall = (await panel.boundingBox())!.height;
+      const y = Math.max(8, Math.floor(height - 8 - tall - 10));
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await projectRow(page, "acme-web").evaluate((el, p) => {
+        el.dispatchEvent(new MouseEvent("contextmenu", { clientX: 40, clientY: p, bubbles: true, cancelable: true }));
+      }, y);
+      await expect(panel).toBeVisible();
       const at = () => panel.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left }; });
       const opened = await at();
+      expect(opened, "it opens at the pointer").toEqual({ top: y, left: 40 });
       const content = () => panel.evaluate((el) => el.scrollHeight);
       const before = await content();
       release();
