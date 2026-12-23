@@ -686,6 +686,11 @@ export interface DispatchAdmission {
   blockedBy: "cpu" | "memory" | "floor" | "drain" | "frozen" | "projectPause" | null; // projectPause: the asked board is over its quota limit
   /** The pass is owed only to nothing running yet. */
   firstAgentExempt: boolean;
+  /** Sub-agent door only: the memory reading is missing or its window is not full. */
+  memoryUnknown?: boolean;
+  /** Sub-agent door only: the line the reading was held against, and the reading, in GB. */
+  memoryNeedGB?: number;
+  memoryFreeGB?: number;
   /** What one more agent is priced at, in core-units (median of measured ones). */
   costCoreUnits: number;
   /** Core-units Topics holds as the gate counts them: measured plus reserved. */

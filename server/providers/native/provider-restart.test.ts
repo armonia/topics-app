@@ -7,18 +7,18 @@
  * @covers CCLI-04
  *
  * Real pieces: the AI broker daemon (isolated socket and store), the real
- * `turn-host.ts`, two `NativeProvider`s (the server before and after the
- * restart). Only the model is fake.
+ * turn host (the Rust binary), two `NativeProvider`s (the server before and
+ * after the restart). Only the model is fake.
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 
-const SOCK = join(tmpdir(), `native-restart-${process.pid}.sock`);
+const SOCK = testBridgeSocket("native-restart");
 const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const dataDir = mkdtempSync(join(tmpdir(), "native-restart-data-"));
@@ -40,7 +40,7 @@ const { brokerIdFor, runDetachedTurn } = await import("./detached-turn");
 const { readNativeUsage, resetNativeUsage } = await import("../native-usage-registry");
 const { apiCallCostUsd } = await import("../../usage/pricing");
 const { initDatabase } = await import("../../db");
-import type { TurnSpec } from "./turn-host";
+import type { TurnSpec } from "./turn-spec";
 
 let fake: FakeAnthropic;
 let undoFake: () => void;
@@ -58,6 +58,8 @@ beforeAll(async () => {
     "next-dead": [{ text: "ok" }],
     "next-usage": [{ text: "ok" }],
     long: [{ textPieces: 10, pieceMs: 150 }],
+    "host-missing": [{ text: "ran in the server" }],
+    "broker-away": [{ text: "ran in the server" }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
 });
@@ -207,24 +209,22 @@ describe("a turn found again by reattach", () => {
 describe("a turn found again by reattach that ended without a conversation", () => {
   test("keeps the session's history, starts no keep-alive and does not take the server down", async () => {
     const sk = "topic:pr000005";
-    // A spec that lost its history on the way: the host throws on it, and its
-    // `end` has no conversation to hand back (JSON drops an undefined field).
-    const spec = {
-      v: 1, sessionKey: sk, model: DEFAULT_MODEL, effort: null, maxTokens: 4096, system: "SYS",
-      tools: [], mcpTools: [], workspace: "", server: { baseUrl: "https://127.0.0.1:1" },
-    } as unknown as TurnSpec;
     const rejections: unknown[] = [];
     const onRejection = (reason: unknown) => { rejections.push(reason); };
     process.on("unhandledRejection", onRejection);
     try {
-      // Started and left alone, as a restart leaves it: nobody follows, so its
-      // `end` waits in the store for the reattach.
+      // A stand-in host whose `end` has no conversation to hand back, started
+      // and left alone as a restart leaves it: nobody follows, so its `end`
+      // waits in the store for the reattach.
+      const host = `
+        const w = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+        w({ e: "start", v: 1, pid: process.pid, at: Date.now(), model: "m" });
+        w({ e: "error", msg: "the spec had no history" });
+        w({ e: "end", warm: { model: "m" } });
+      `;
       const client = getAiBridgeClient();
       await client.ensureConnected();
-      const env: Record<string, string> = {};
-      for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
-      await client.spawn(brokerIdFor(sk), { cliPath: process.execPath, args: [join(import.meta.dir, "turn-host.ts")], cwd: ws, env });
-      client.write(brokerIdFor(sk), JSON.stringify(spec) + "\n");
+      await client.spawn(brokerIdFor(sk), { cliPath: process.execPath, args: ["-e", host], cwd: ws, env: { PATH: process.env.PATH ?? "" } });
       await until(async () => (await brokerSession(sk))?.alive === false);
       __resetAiBridgeClientForTests();
       const after = new NativeProvider({ type: "native" });
@@ -244,6 +244,52 @@ describe("a turn found again by reattach that ended without a conversation", () 
       process.off("unhandledRejection", onRejection);
     }
   }, 40_000);
+});
+
+describe("a turn whose host does not start", () => {
+  test("broker up, no host binary: the chat gets the error with the path and how to build it, the turn does not run in the server", async () => {
+    const sk = "topic:pr000006";
+    const missing = join(dataDir, "no-such-turn-host");
+    const prev = process.env.TOPICS_NATIVE_HOST_BIN;
+    process.env.TOPICS_NATIVE_HOST_BIN = missing;
+    const provider = new NativeProvider(cfg());
+    try {
+      const r = recorder();
+      await provider.sendChat(sk, "SCEN:host-missing", r.handler);
+      const errors = r.events.filter((e) => e.startsWith("error:"));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(missing);
+      expect(errors[0]).toContain("scripts/ensure-turn-host.sh");
+      expect(r.events).not.toContain("done");
+      expect(fake.requests.filter((q) => q.scen === "host-missing")).toHaveLength(0);
+    } finally {
+      provider.stop();
+      if (prev === undefined) delete process.env.TOPICS_NATIVE_HOST_BIN; else process.env.TOPICS_NATIVE_HOST_BIN = prev;
+    }
+  }, 30_000);
+
+  test("broker out of reach: the chat gets the error, the turn does not run in the server", async () => {
+    const sk = "topic:pr000007";
+    const client = getAiBridgeClient() as unknown as { ensureConnected: () => Promise<void> };
+    const orig = client.ensureConnected;
+    client.ensureConnected = async () => { throw new Error("connect ECONNREFUSED"); };
+    const provider = new NativeProvider(cfg());
+    try {
+      const r = recorder();
+      await provider.sendChat(sk, "SCEN:broker-away", r.handler);
+      const errors = r.events.filter((e) => e.startsWith("error:"));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain("The turn could not start");
+      expect(errors[0]).toContain("connect ECONNREFUSED");
+      // A stuck broker outlives the server: ending it is what helps, a server restart is not.
+      expect(errors[0]).toContain("ai-bridge");
+      expect(errors[0]).toContain("Restarting the server does not replace it");
+      expect(fake.requests.filter((q) => q.scen === "broker-away")).toHaveLength(0);
+    } finally {
+      client.ensureConnected = orig;
+      provider.stop();
+    }
+  }, 30_000);
 });
 
 describe("hasLiveSession: a dead store older than the open row is not its turn", () => {
