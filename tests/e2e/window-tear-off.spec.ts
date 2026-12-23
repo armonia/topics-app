@@ -279,7 +279,7 @@ test("a group whose window did not come back returns to the main window", async 
 test("on Windows the menu opens the pop-out it always did, and no drag is followed", async ({ context }) => {
   const main = await openMain(context, WINDOWS);
   await rowOf(main, CHAT).click({ button: "right" });
-  await main.getByRole("menuitem", { name: "Sposta in una nuova finestra" }).click();
+  await main.getByRole("menuitem", { name: "Apri in nuova finestra" }).click();
   await expect.poll(async () => (await calls(main, "window_detach")).length).toBe(1);
   expect(await calls(main, "window_detach_space")).toEqual([]);
   expect(await calls(main, "window_drag_track")).toEqual([]);
