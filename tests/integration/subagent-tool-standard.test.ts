@@ -547,15 +547,15 @@ describe("limits counted from the rows (SUBAGENT-15)", () => {
 describe("a burst of sub-agents is held by the memory it will take (SUBAGENT-15)", () => {
   const stopAll = () => ctx.db.run("UPDATE subagents SET state = 'stopped', ended_at = ? WHERE state = 'running'", [new Date().toISOString()]);
   async function forgetBirths(): Promise<void> {
-    // Absent before the cure, and these tests must run red there too.
-    try { (await import("../../server/lib/subagent-births"))._resetChildBirths(); } catch { /* no reservations yet */ }
+    const { _resetChildBirths } = await import("../../server/lib/subagent-births");
+    _resetChildBirths();
   }
 
   async function onMachine<T>(held: { measurable: boolean; heldGB: number | null }, run: () => Promise<T>): Promise<T> {
     const terminal = await import("../../server/routes/terminal");
     const { createDispatchResourceBlock } = await import("../../server/services/dispatch-resource-block");
     const { countRunningLocalChildren } = await import("../../server/lib/subagent-store");
-    const births = await import("../../server/lib/subagent-births").catch(() => null);
+    const { countChildBirths } = await import("../../server/lib/subagent-births");
     const { harness, shutdownDispatchers } = await import("../../server/services/dispatch-admission-parity-helpers");
     const heldMemory = () => ({ ...held, latestGB: held.heldGB, coveredMs: 120_000 });
     const { dispatcher } = harness({
@@ -563,7 +563,7 @@ describe("a burst of sub-agents is held by the memory it will take (SUBAGENT-15)
       isCliRuntime: () => false,
       resourceBlock: createDispatchResourceBlock({ worktreesPath: () => ROOT, readFreeGB: () => 500, heldMemory, isCliRuntime: () => false }),
       liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
-      recentSubagents: () => births?.countChildBirths() ?? 0,
+      recentSubagents: () => countChildBirths(),
     });
     stopAll();
     await forgetBirths();
