@@ -18,6 +18,7 @@
 
 import * as fs from "node:fs";
 import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { closeDatabase, getDatabase } from "../../../server/db";
 import { flushState } from "../../../server/routes/processes-persist";
@@ -286,13 +287,21 @@ export interface RealServer {
 }
 
 /**
- * The bind host for a server a test spawns. The server defaults to "::"
+ * What every server a test spawns must be told about its host. Its env is built
+ * from scratch, so whatever is missing here falls back to the machine's own.
+ *
+ * `TMPDIR`: the child's temp folder is the test file's private one. Without it a
+ * server that starts a `claude` run writes `topics-mcp/` in the real `/tmp`, and
+ * the unit runner fails the whole shard with no red test (three merge groups in
+ * a row on 23/12, only on runners that have a `claude` on PATH).
+ *
+ * `SERVER_HOST`: the bind host. The server defaults to "::"
  * (dual stack, every interface): a test child left on the default is
  * reachable from the LAN for as long as it runs, and these tests only ever
  * probe 127.0.0.1 anyway, so the child is always told to bind loopback only.
  */
 export function spawnedServerHostEnv(): Record<string, string> {
-  return { SERVER_HOST: "127.0.0.1" };
+  return { SERVER_HOST: "127.0.0.1", TMPDIR: tmpdir() };
 }
 
 /**
