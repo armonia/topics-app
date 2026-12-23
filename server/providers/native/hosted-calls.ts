@@ -49,6 +49,7 @@ async function call(
     { v: 1, tools: [], mcpTools: [], server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() }, hold: providerHold(), ...spec },
     {
       onToolStart: () => {}, onToolResult: () => {}, onDone: () => {}, onError: () => {}, ...heard,
+      onRefused: (reason) => { refused = reason; },
       onRetry: (info) => { refused = info.reason; },
       onTextDelta: (...text) => { refused = undefined; heard.onTextDelta?.(...text); },
     },

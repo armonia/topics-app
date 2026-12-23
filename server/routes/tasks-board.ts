@@ -33,6 +33,8 @@ import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
 import { stopCauseOf, STOP_CAUSE_HEADER, type StopCause } from "../lib/abort-cause";
 import { ScheduledCardsError, type ScheduledCardsService } from "../schedule/cards-service";
+import { recordSubjectNotice } from "../attention/owner-notices";
+import { jobSubject } from "../../shared/attention";
 import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
@@ -222,7 +224,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         try {
           const { text, status, labels, cron, timeZone } = await scheduledBody();
           const enabled = (await isVerifiedPerson(req, ctx.db)) ? undefined : false; // born off unless the person made it
-          return json(scheduledCards.create({ projectId, text, status, labels, cron, timeZone, enabled }), 201);
+          const card = scheduledCards.create({ projectId, text, status, labels, cron, timeZone, enabled });
+          // It stays reserved, but whoever expects it to run has to hear that it will not yet.
+          if (card.awaitingOwner) recordSubjectNotice({ subject: jobSubject(card.id), title: `The scheduled card "${card.text}" is waiting for your signature`, body: "It will not run until you switch it on.", dedupeKey: `scheduled-card:${card.id}`, lights: false });
+          return json(card, 201);
         } catch (error) { return error instanceof ScheduledCardsError ? json({ error: error.message }, error.status) : fail(error); }
       }
     }
@@ -1206,6 +1211,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // first human word, so a note left under an open question took its
           // buttons away. Card f5805e88.
           quiet: body?.quiet === true,
+          // An agent's words are a note between agents unless it says a person
+          // must read them (`forPerson`) or it asks with options.
+          agentNote: commentAuthor !== PERSON_SIGNER && body?.forPerson !== true,
         });
         const task = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task });

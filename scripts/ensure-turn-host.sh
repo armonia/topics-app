@@ -17,6 +17,7 @@
 #   TOPICS_TURN_HOST_TARGET_DIR  shared cargo target dir: the build goes there and the
 #                                binary is copied into the tree (release folders, so
 #                                each one does not compile the dependencies again)
+#   TOPICS_TURN_HOST_RETRY_MIN   minutes a failed build is not repeated (default: 10)
 #   TOPICS_TURN_HOST_INSTALL_CARGO=1  no cargo: install it with rustup first (the cloud
 #                                nodes, whose image has none)
 # Exit: 0 binary up to date or built · 1 not built (reason in the output).
@@ -26,8 +27,10 @@ tree="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 crate="$tree/native/turn-host"
 bin="$crate/target/release/turn-host"
 # A failed build leaves this behind: the same sources are not built again on every
-# crash relaunch of the server, only once one of them changes.
+# crash relaunch of the server. It holds for a while only, because what broke a
+# build may be gone later with no source touched (network, disk full).
 failed="$crate/target/.ensure-failed"
+retry_after_min="${TOPICS_TURN_HOST_RETRY_MIN:-10}"
 
 say() { echo "[turn-host] $*"; }
 # What the server is left with when there is no new build.
@@ -51,8 +54,9 @@ else
 fi
 
 # This script counts as a source of the marker: a fix to the build step retries.
-if [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ] && [ ! "${BASH_SOURCE[0]}" -nt "$failed" ]; then
-  say "NOT BUILT: the last build of these same sources failed (log: $failed). $(without) It is tried again when a source changes or the marker is removed."
+if [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ] && [ ! "${BASH_SOURCE[0]}" -nt "$failed" ] \
+  && [ -z "$(find "$failed" -mmin "+$retry_after_min" 2>/dev/null)" ]; then
+  say "NOT BUILT: the last build of these same sources failed (log: $failed). $(without) It is tried again when a source changes, after $retry_after_min minutes, or once the marker is removed."
   exit 1
 fi
 
@@ -88,7 +92,10 @@ if [ -n "${TOPICS_TURN_HOST_TARGET_DIR:-}" ]; then
   (cd "$crate" && CARGO_TARGET_DIR="$TOPICS_TURN_HOST_TARGET_DIR" /bin/bash -c "$cmd") >"$log" 2>&1
   code=$?
   if [ "$code" = 0 ]; then
-    mkdir -p "$(dirname "$bin")" && cp "$TOPICS_TURN_HOST_TARGET_DIR/release/turn-host" "$bin" || code=1
+    # Copied aside and renamed into place: a turn starting meanwhile gets the old
+    # binary or the new one, never half a file, and a running host keeps its own.
+    mkdir -p "$(dirname "$bin")" && cp "$TOPICS_TURN_HOST_TARGET_DIR/release/turn-host" "$bin.new.$$" \
+      && mv -f "$bin.new.$$" "$bin" || { rm -f "$bin.new.$$"; code=1; }
   fi
 else
   # Pinned to the crate: a CARGO_TARGET_DIR inherited from the environment would
