@@ -1,0 +1,122 @@
+[
+  {
+    "component": "client/src/components/Sidebar/BellRows.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/InboxPanel.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/IdentityBlock.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/UserBarFigures.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarStatusBar.tsx",
+    "widths": {
+      "375": "bell-375.jpg",
+      "768": "bell-768.jpg",
+      "1440": "bell-1440.jpg",
+      "3440": "bell-3440.jpg"
+    },
+    "reference": "bell-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentsJobsLevel.tsx",
+    "widths": {
+      "375": "jobs-375.jpg",
+      "768": "jobs-768.jpg",
+      "1440": "jobs-1440.jpg",
+      "3440": "jobs-3440.jpg"
+    },
+    "reference": "jobs-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Segmented.tsx",
+    "widths": {
+      "375": "jobs-375.jpg",
+      "768": "jobs-768.jpg",
+      "1440": "jobs-1440.jpg",
+      "3440": "jobs-3440.jpg"
+    },
+    "reference": "jobs-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarSystemMenu.tsx",
+    "widths": {
+      "375": "jobs-375.jpg",
+      "768": "jobs-768.jpg",
+      "1440": "jobs-1440.jpg",
+      "3440": "jobs-3440.jpg"
+    },
+    "reference": "jobs-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SystemMenuItem.tsx",
+    "widths": {
+      "375": "jobs-375.jpg",
+      "768": "jobs-768.jpg",
+      "1440": "jobs-1440.jpg",
+      "3440": "jobs-3440.jpg"
+    },
+    "reference": "jobs-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopSessionsSection.tsx",
+    "widths": {
+      "375": "usage-375.jpg",
+      "768": "usage-768.jpg",
+      "1440": "usage-1440.jpg",
+      "3440": "usage-3440.jpg"
+    },
+    "reference": "usage-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MobileChromeBar.tsx",
+    "widths": {
+      "375": "usage-375.jpg",
+      "768": "usage-768.jpg",
+      "1440": "usage-1440.jpg",
+      "3440": "usage-3440.jpg"
+    },
+    "reference": "usage-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicsLoadDot.tsx",
+    "widths": {
+      "375": "usage-375.jpg",
+      "768": "usage-768.jpg",
+      "1440": "usage-1440.jpg",
+      "3440": "usage-3440.jpg"
+    },
+    "reference": "usage-1440.jpg"
+  }
+]
