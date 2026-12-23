@@ -83,19 +83,25 @@ function adapterFromEnv(env: Record<string, string | undefined>): AdapterConfig 
   try { return adapterOf({ argv: JSON.parse(raw) }); } catch { return null; }
 }
 
+/** Two clocks and a time zone (absent = the device's). Null when any of them cannot be read. */
+export function parseQuietHours(raw: unknown): QuietHours | null {
+  const quiet = raw as Record<string, unknown> | null | undefined;
+  const zone = text(quiet?.tz);
+  if (!quiet || !CLOCK.test(text(quiet.from)) || !CLOCK.test(text(quiet.to)) || (zone && !zoneIsValid(zone))) return null;
+  return { from: text(quiet.from), to: text(quiet.to), tz: zone || null };
+}
+
 export function parseDeliverySettings(raw: string | null | undefined, env: Record<string, string | undefined> = process.env): DeliverySettings {
   let value: Record<string, unknown> = {};
   try { const parsed = raw ? JSON.parse(raw) : {}; if (parsed && typeof parsed === "object") value = parsed as Record<string, unknown>; } catch { /* unreadable = nothing set */ }
   const owner = value.owner as Record<string, unknown> | undefined;
-  const quiet = value.quietHours as Record<string, unknown> | undefined;
   const configured = adapterOf(value.adapter);
   const fromEnv = configured ? null : adapterFromEnv(env);
-  const zone = text(quiet?.tz);
   return {
     adapter: configured ?? fromEnv,
     // With no setting at all, the variable of the project alerts is the delivery to the owner too (R21).
     owner: owner && typeof owner === "object" ? { channel: text(owner.channel), chat: text(owner.chat), thread: text(owner.thread) } : fromEnv ? NO_DESTINATION : null,
-    quietHours: quiet && CLOCK.test(text(quiet.from)) && CLOCK.test(text(quiet.to)) && (!zone || zoneIsValid(zone)) ? { from: text(quiet.from), to: text(quiet.to), tz: zone || null } : null,
+    quietHours: parseQuietHours(value.quietHours),
     agentJobs: value.agentJobs === "auto" ? "auto" : "ask",
     digest: digestOf(value.digest),
   };

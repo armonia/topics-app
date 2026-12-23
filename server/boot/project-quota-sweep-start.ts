@@ -7,7 +7,7 @@
 import { recordSystemNotice } from "../attention/system-notices";
 import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
 import { announcePauseOpened } from "../services/project-pause-announce";
-import { sendPushToAll } from "../push-service";
+import { sendNotice } from "../push-service";
 import { sharedProjectQuota, sharedProjectQuotaAsync } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
@@ -55,7 +55,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             topChats: topChatsOf,
             recordNotice: recordSystemNotice,
             sendAlert: (text) => sendOwnerAlert(parseOwnerAlertCommand(), text),
-            sendPush: (p) => sendPushToAll(p as never),
+            sendPush: (p) => sendNotice("look", p as never),
             onUnreached: (text) => {
               const title = `${nameOf(projectId)}: project paused at its quota limit`;
               // The bell is where the pause was already recorded and nobody read it: the delivery adapter comes first, the bell is the last resort.

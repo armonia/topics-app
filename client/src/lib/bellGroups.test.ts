@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { BELL_GROUP_ORDER, NO_HUB, bellGroups, bellTimeLabel, bellTone, bellTotal, healthAsks, liveBellHub, urgentAccountEvents, type BellHub } from './bellGroups';
+import { NOTICE_TYPES } from '../../../shared/notice-routing';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
@@ -58,6 +59,8 @@ describe('HUBBR-06: the groups of the bell', () => {
     const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [topicsItem('topic:f', NOW, 'done')] }, hub, null, [],
       [{ id: 'tool-down:docs', type: 'tool-down', severity: 'error', sentence: 's', destination: { section: 'tools' } }]);
     expect(groups.map((g) => g.key)).toEqual([...BELL_GROUP_ORDER]);
+    // Every group but the one that only lists has its notice preference, in the same order.
+    expect(groups.map((g) => g.key).filter((k) => k !== 'system')).toEqual([...NOTICE_TYPES]);
     expect(groups.find((g) => g.key === 'broken')!.entries.map((e) => e.key)).toEqual(['job:gh:docs', 'service:docs']);
     // A project over budget is to look at; the pace of a provider is a quota; only the window at 90% or more enters.
     expect(groups.find((g) => g.key === 'quota')!.entries.map((e) => e.key)).toEqual(['quota:claude:a', 'alert:muse:pace']);
