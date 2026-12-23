@@ -115,6 +115,14 @@ describe("the backlog is not a parking lot", () => {
     expect(commentsOf(c.id).join()).toContain("Archiviata: 14 giorni");
   });
 
+  test("a card the owner asked for is never archived here, however silent (KANBAN-OWNER-ARCHIVE-01)", async () => {
+    const c = card("an idea the owner wrote down");
+    db.run("UPDATE tasks SET created_by = 'human' WHERE id = ?", [c.id]);
+    const report = await triageBoard(db, s, PID, { ask: stay([c.id]), now: () => T0 + 15 * DAY });
+    expect(report.archived).toBe(0);
+    expect(archivedOf(c.id)).toBe(0);
+  });
+
   test("a recent line in the thread keeps it, and the triage's own lines do not count", async () => {
     const fresh = card("an idea someone just wrote about");
     s.addComment({ taskId: fresh.id, author: "human", content: "still wanted", projectId: PID });

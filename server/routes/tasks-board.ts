@@ -21,6 +21,7 @@ import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isConfirmReply } from "../lib/outbound-gate";
 import { isLandActionLabel, isPublishActionLabel, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
+import { archiveGate, archiveNoteOf, cardTreeIds } from "../services/owner-request";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -159,20 +160,6 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch (error) {
       console.warn(`[processes] stop after card closure failed for ${cardId}:`, error);
     }
-  };
-
-  const cardTreeIds = (rootId: string): string[] => {
-    const ids: string[] = [];
-    const pending = [rootId];
-    const seen = new Set<string>();
-    while (pending.length) {
-      const taskId = pending.pop()!;
-      if (seen.has(taskId)) continue;
-      seen.add(taskId);
-      ids.push(taskId);
-      for (const child of svc.get(taskId)?.children ?? []) pending.push(child.id);
-    }
-    return ids;
   };
 
   // A card another machine's row owns AND that row answers at an address —
@@ -653,12 +640,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const into = typeof body?.intoTaskId === "string" ? body.intoTaskId : "";
       if (!into) return json({ error: "intoTaskId is required", code: "invalid_input" }, 400);
       try {
+        const gate = archiveGate(req, ctx.db, svc, { note: body?.note, signer });
+        gate.check(bMerge.taskId);
         const esito = svc.merge({
           taskId: bMerge.taskId,
           intoTaskId: into,
           projectId: bMerge.projectId,
           by: signer,
         });
+        gate.record(bMerge.taskId);
         requestCardProcessStop(bMerge.taskId);
         // The merged card is archived exactly like a DELETE, so its tabs go the
         // same way: without this they stayed alive until the next boot sweep.
@@ -878,7 +868,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: signer,
+              checksRedGate, json, by: signer, archiveGate: archiveGate(req, ctx.db, svc, { note: body?.note, signer }),
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1300,7 +1290,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: signer,
+              checksRedGate, json, by: signer, archiveGate: archiveGate(req, ctx.db, svc, { note: body?.note, signer }),
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1554,6 +1544,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             }
             throw e;
           }
+          const gate = archiveGate(req, ctx.db, svc, { note: await archiveNoteOf(req), signer, cause });
+          gate.check(taskId, { withChildren: takesChildrenDown });
           // Un task che sparisce dalla board si porta dietro il suo agente:
           // archiviare senza tagliare il turno lascia un agente che lavora per
           // nessuno (vedi `detachLiveAgent`). Prima di archiviare, quindi.
@@ -1582,8 +1574,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const detachedTaskIds = takesChildrenDown
             ? []
             : svc.detachOpenChildren({ taskId, projectId });
-          const archivedTaskIds = cardTreeIds(taskId);
+          const archivedTaskIds = cardTreeIds(svc, taskId);
           const task = svc.archive({ taskId, projectId });
+          gate.record(taskId);
           for (const archivedTaskId of archivedTaskIds) requestCardProcessStop(archivedTaskId);
           void opts?.teardownPreview?.(taskId).catch(() => {}); // reap preview on close
           // A card that leaves the board leaves its draft pull requests and its

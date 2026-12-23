@@ -1797,7 +1797,7 @@ sweepUnownedBacklog(): Task[] {
       return alerted;
     },
 
-resolveParkedChildren(this: TaskService, { taskId, decision, by }): { task: Task; children: Task[] } | null {
+resolveParkedChildren(this: TaskService, { taskId, decision, by, beforeArchive }): { task: Task; children: Task[] } | null {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // SI RISPONDE A UNA DOMANDA CHE È ANCORA SULLA CARD. Prima bastava trovare
@@ -1830,7 +1830,7 @@ resolveParkedChildren(this: TaskService, { taskId, decision, by }): { task: Task
       // half-archived and the parent stuck in `review` forever (review feedback,
       // 26/11, point 3a).
       if (decision === "archive") {
-        for (const c of parked) assertNoLiveDependents(c.id, archiveBatchIds);
+        for (const c of parked) { assertNoLiveDependents(c.id, archiveBatchIds); beforeArchive?.(c.id); }
       }
       for (const c of parked) {
         if (decision === "requeue") {
