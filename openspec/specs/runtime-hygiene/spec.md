@@ -785,6 +785,9 @@ Una pagina aperta SHALL arrivare al server UNA volta sola, anche in Safari: la
 risposta che il browser ha già ricevuto SHALL tornare alla pagina senza essere
 letta né copiata. Il guscio in cache SHALL essere chiesto a parte, senza far
 aspettare la pagina, e solo quando il bundle servito è cambiato o non è noto.
+La copia SHALL contenere la pagina e tutti gli script e gli stili che nomina, o
+restare quella di prima: una pagina senza i suoi file si apre bianca. Un rinvio
+di `/`, per esempio a una pagina di accesso, SHALL NOT diventare la copia.
 La prima copia SHALL essere presa all'installazione, così l'app si apre a server
 giù dopo una sola visita.
 
@@ -804,7 +807,12 @@ giù dopo una sola visita.
 #### Scenario: server giù dopo la prima visita
 - **GIVEN** l'app aperta una volta sola
 - **WHEN** il server resta giù e si apre un indirizzo di Topics
-- **THEN** SHALL essere servito il guscio in cache
+- **THEN** SHALL essere servito il guscio in cache, con i suoi script e stili
+
+#### Scenario: un file della versione nuova non arriva
+- **GIVEN** una copia offline completa della versione prima
+- **WHEN** si rinnova la copia e uno script della pagina nuova fallisce
+- **THEN** SHALL restare la copia di prima
 
 ### Requirement: RUNTIME-17 — La build PUBBLICATA per Windows regge il suo contratto sulla macchina vera
 

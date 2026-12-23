@@ -21,11 +21,11 @@ const WORKER = readFileSync(join(__dirname, '../../client/public/sw.js'), 'utf8'
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const ZIP = Buffer.alloc(3_000_000, 'topics');
 
-interface CountingServer { origin: string; seen: string[]; build: string; down: boolean; refused: number; finishSlow: () => void; stop: () => Promise<void> }
+interface CountingServer { origin: string; seen: string[]; build: string; scripted: boolean; down: boolean; refused: number; finishSlow: () => void; stop: () => Promise<void> }
 
 async function startServer(): Promise<CountingServer> {
   let slow: ServerResponse | undefined;
-  const state = { seen: [] as string[], build: 'first build', down: false, refused: 0 } as CountingServer;
+  const state = { seen: [] as string[], build: 'first build', scripted: false, down: false, refused: 0 } as CountingServer;
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (state.down) {
       state.refused += 1;
@@ -51,6 +51,9 @@ async function startServer(): Promise<CountingServer> {
       return;
     }
     if (/^\/(api|chat|ws)/.test(path)) return send('text/html', '<p>document</p>', { 'X-Kept': 'yes', 'Content-Security-Policy': 'sandbox allow-same-origin' });
+    // `no-store`: the browser has no copy of its own, so only the worker's can open the page.
+    if (path === '/app.js') return send('text/javascript', `document.getElementById('root').textContent = '${state.build}';`, { 'Cache-Control': 'no-store' });
+    if (state.scripted) return send('text/html', '<div id="root"></div><script src="/app.js"></script>', { 'X-Bundle-Rev': state.build });
     // The real server names the bundle of the page in this header (`appShellResponse`).
     send('text/html', `<div id="root">${state.build}</div>`, { 'X-Bundle-Rev': state.build });
   };
@@ -79,6 +82,10 @@ async function openWithWorker(page: Page): Promise<void> {
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
   expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).navigationPreload.getState()).enabled)).toBe(true);
 }
+
+/** The copy is taken after the page has its answer, so the page is no sign of it. */
+const offlineCopyHolds = (page: Page, build: string) =>
+  expect.poll(() => page.evaluate(async () => (await caches.match('/'))?.text())).toContain(build);
 
 test('every address opened in a tab reaches the server once', async ({ context, page }) => {
   await openWithWorker(page);
@@ -134,14 +141,16 @@ test('a server that restarts serves the new page, one that stays down the offlin
   server.down = false;
   await navigation;
   await expect(page.locator('#root')).toHaveText('second build');
+  await offlineCopyHolds(page, 'second build');
   server.down = true;
   await page.goto(`${server.origin}/task/any`);
   await expect(page.locator('#root')).toHaveText('second build');
 });
 
-test('after one visit only, the app opens with the server down', async ({ page }) => {
+test('after one visit only, the app opens with the server down, its script included', async ({ page }) => {
   // The navigation waits out the worker's retries, about 7 s.
   test.slow();
+  server.scripted = true;
   await visitOnce(page);
   server.down = true;
   await page.goto(`${server.origin}/task/any`);
@@ -154,7 +163,7 @@ test('a new build renews the offline copy, with one request of its own', async (
   server.seen.length = 0;
   await page.goto(`${server.origin}/tab/panel/board`);
   await expect(page.locator('#root')).toHaveText('second build');
-  await expect.poll(() => page.evaluate(async () => (await caches.match('/'))?.text())).toContain('second build');
+  await offlineCopyHolds(page, 'second build');
   await page.goto(`${server.origin}/task/any`);
   // The copy is a request for `/`: each address opened still arrives once.
   expect(server.seen).toEqual(['/tab/panel/board', '/', '/task/any']);

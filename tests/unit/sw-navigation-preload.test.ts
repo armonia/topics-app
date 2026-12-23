@@ -30,8 +30,18 @@ function loadWorker(network: (url: string) => Promise<Response>, options: {
     registration: { navigationPreload: options.navigationPreload },
   };
   const match = async (key: Request) => stored.get(key.url)?.clone();
+  // Like the real one: all the answers are good, or none is stored.
+  const addAll = async (paths: string[]) => {
+    const got = await Promise.all(paths.map(async (path) => {
+      const url = new URL(path, SHELL).href;
+      const response = await fetchFake({ url });
+      if (!response.ok) throw new TypeError(`${url} answered ${response.status}`);
+      return [url, response] as const;
+    }));
+    for (const [url, response] of got) stored.set(url, response);
+  };
   const caches = {
-    open: async () => ({ match, put: async (key: Request, response: Response) => { stored.set(key.url, response); } }),
+    open: async () => ({ match, addAll, put: async (key: Request, response: Response) => { stored.set(key.url, response); } }),
     match,
     keys: async () => [],
     delete: async () => true,
@@ -59,7 +69,8 @@ function loadWorker(network: (url: string) => Promise<Response>, options: {
     await Promise.all(pending);
   }
   const offlineCopy = async () => stored.get(SHELL)?.clone().text();
-  return { fetched, lifecycle, navigate, offlineCopy };
+  const storedPaths = () => [...stored.keys()].map((url) => new URL(url).pathname).sort();
+  return { fetched, lifecycle, navigate, offlineCopy, storedPaths };
 }
 
 const down = () => Promise.reject(new Error("connection refused"));
@@ -133,13 +144,56 @@ describe("service worker: navigations and preload", () => {
     expect(await offline.offlineCopy()).toBeUndefined();
   });
 
-  test("without preload the worker asks the network itself, and keeps that answer as the offline copy", async () => {
-    const { navigate, fetched, offlineCopy } = loadWorker(async () => pageOf("one"));
-    const { answer, background } = navigate(Promise.resolve(undefined));
-    expect(await (await answer).text()).toBe("page one");
+  // Twice the same file: `cache.addAll` refuses a list with a duplicate.
+  const APP = '<link href="/assets/a.css"><link href="/assets/a.js"><script src="/boot.js"></script><script src="/assets/a.js"></script><img src="/icons/i.png">';
+  const FILES = ["/assets/a.css", "/assets/a.js", "/boot.js"];
+
+  test("the offline copy holds every script and style of the page, or stays the one before", async () => {
+    const app = (broken?: string, how: () => Promise<Response> = down) => async (url: string) => {
+      if (url === SHELL) return pageOf("two", APP);
+      return new URL(url).pathname === broken ? how() : new Response("file");
+    };
+    const first = loadWorker(app());
+    await first.lifecycle("install");
+    expect(first.storedPaths()).toEqual(["/", ...FILES]);
+    expect(await first.offlineCopy()).toBe(APP);
+
+    for (const file of FILES) {
+      for (const how of [down, async () => new Response("gone", { status: 404 })]) {
+        const never = loadWorker(app(file, how));
+        await never.lifecycle("install");
+        expect(never.storedPaths()).toEqual([]);
+
+        const renewing = loadWorker(app(file, how), { kept: pageOf("one", "copy of one") });
+        const { answer, background } = renewing.navigate(Promise.resolve(pageOf("two")));
+        await answer;
+        await background;
+        expect(renewing.storedPaths()).toEqual(["/"]);
+        expect(await renewing.offlineCopy()).toBe("copy of one");
+      }
+    }
+  });
+
+  test("a redirect of `/`, a sign-in page on the same origin, is never the offline copy", async () => {
+    const signIn = async () => Object.defineProperty(pageOf(null, "sign in"), "redirected", { value: true });
+    const first = loadWorker(signIn);
+    await first.lifecycle("install");
+    expect(first.storedPaths()).toEqual([]);
+
+    const later = loadWorker(signIn, { kept: pageOf("one") });
+    const { answer, background } = later.navigate(Promise.resolve(pageOf("two")));
+    await answer;
     await background;
-    expect(fetched).toEqual([LINK]);
-    expect(await offlineCopy()).toBe("page one");
+    expect(await later.offlineCopy()).toBe("page one");
+  });
+
+  test("without preload the worker asks the network itself, and the offline copy is still taken whole", async () => {
+    const { navigate, fetched, storedPaths } = loadWorker(async (url) => (url === LINK || url === SHELL ? pageOf("one", APP) : new Response("file")));
+    const { answer, background } = navigate(Promise.resolve(undefined));
+    expect(await (await answer).text()).toBe(APP);
+    await background;
+    expect(fetched.slice(0, 2)).toEqual([LINK, SHELL]);
+    expect(storedPaths()).toEqual(["/", ...FILES]);
   });
 
   test("a failed preload is the first attempt: every wait still retries, then the offline copy", async () => {

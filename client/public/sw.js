@@ -71,7 +71,8 @@ async function fetchWithRetry(request, cacheKey, preload) {
       const preloaded = attempt === 0 && await preload;
       if (preloaded) return preloaded;
       const response = await fetch(request);
-      if (response.ok) {
+      // A page is kept by `refreshOfflineCopy` alone, together with its files.
+      if (response.ok && request.mode !== 'navigate') {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, clone));
       }
@@ -95,15 +96,22 @@ async function fetchWithRetry(request, cacheKey, preload) {
 // Every navigation is kept under this one key (see the `fetch` handler).
 const shellKey = () => new Request(new URL('/', self.location.origin).href);
 
-// The offline copy of a preloaded page, asked for on its own. `rev` is the bundle
-// of the page just opened: when the copy already holds that bundle there is nothing
-// to ask. Without a rev on either side nobody can tell, so the copy is renewed.
+// The offline copy, asked for on its own. `rev` is the bundle of the page just
+// opened: when the copy already holds that bundle there is nothing to ask. Without a
+// rev on either side nobody can tell, so the copy is renewed.
+// Whole or not at all: the scripts and styles the page names go in first, and one
+// that fails leaves the copy before. Kept alone, the page opens blank offline, which
+// is worse than the browser's own error. A redirect is a sign-in page, not the app.
 async function refreshOfflineCopy(rev) {
   const cache = await caches.open(CACHE_NAME);
   const kept = rev && await cache.match(shellKey());
   if (kept && kept.headers.get('X-Bundle-Rev') === rev) return;
   const fresh = await fetch(shellKey());
-  if (fresh.ok) await cache.put(shellKey(), fresh);
+  if (!fresh.ok || fresh.redirected) return;
+  const html = await fresh.clone().text();
+  const files = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(([, path]) => path);
+  await cache.addAll([...new Set(files)]);
+  await cache.put(shellKey(), fresh);
 }
 
 // Install: register the SW. We DO NOT call self.skipWaiting() — the
@@ -167,18 +175,19 @@ self.addEventListener('fetch', (event) => {
   // si riscrive quando cambia il bundle e vale da fallback offline per ogni rotta.
   const isNavigation = event.request.mode === 'navigate';
   const cacheKey = isNavigation ? shellKey() : event.request;
-  if (isNavigation && event.preloadResponse) {
-    event.waitUntil(event.preloadResponse
-      .then((page) => (page && page.ok ? refreshOfflineCopy(page.headers.get('X-Bundle-Rev')) : undefined))
-      .catch(() => {}));
-  }
 
   // Navigations take the retrying path (tells a server restart from offline).
   // The hashed chunks under `/assets/` are immutable, so waiting for them is
   // always right; and a chunk that fails reaches WebKit's module map as dead
   // for the life of the document. They take the same retry as navigations.
   if (isNavigation || url.pathname.startsWith('/assets/')) {
-    event.respondWith(fetchWithRetry(event.request, cacheKey, event.preloadResponse));
+    const answer = fetchWithRetry(event.request, cacheKey, event.preloadResponse);
+    event.respondWith(answer);
+    if (isNavigation) {
+      event.waitUntil(answer
+        .then((page) => (page.ok ? refreshOfflineCopy(page.headers.get('X-Bundle-Rev')) : undefined))
+        .catch(() => {}));
+    }
     return;
   }
 
