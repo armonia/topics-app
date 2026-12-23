@@ -56,3 +56,30 @@ reaches the server directly or through a server in front of it.
 - **GIVEN** a front server that forwards every request from loopback
 - **WHEN** an unpaired device on the local network asks for the topics
 - **THEN** the contract SHALL turn red
+
+### Requirement: RUSTSRV-03 - The access gate decides the same on both servers
+
+The access gate SHALL exist as a library without network, and it SHALL decide
+host, origin, identity, guest, screen and node as the gate of the Bun server
+does: the same verdict, refusal body, identity and side effects on every row of
+one truth table.
+
+The library SHALL NOT write the database. What the decision has to write SHALL be
+returned to its caller, so that each table keeps one writer.
+
+A guest SHALL NOT become a node by the name it gives itself.
+
+#### Scenario: a rule changes on one side
+- **GIVEN** a gate that answers one row of the truth table differently
+- **WHEN** the tests of the two sides run
+- **THEN** that side SHALL turn red
+
+#### Scenario: a guest that calls itself a Topics server
+- **GIVEN** a paired guest
+- **WHEN** it calls the run routes of a node with the user agent of a Topics server
+- **THEN** it SHALL stay a guest
+
+#### Scenario: a revocation while a socket is open
+- **GIVEN** a paired device holding an open socket
+- **WHEN** the device is revoked
+- **THEN** the socket SHALL be closed and the next request SHALL be refused
