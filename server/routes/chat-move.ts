@@ -19,6 +19,8 @@ import { resolveRequestSigner } from "../lib/request-signer";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { hasMoveGrant, moveChat, setMoveGrant, type ChatDestination, type ChatMoveDeps, type MoveActor } from "../lib/chat-move";
+import { reopenTopicFully } from "../services/archive-topic";
+import { reopenDepsFor } from "./topics-ui-state";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 
 export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
@@ -29,6 +31,7 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
     getTopicById: ctx.getTopicById,
     getTopicBySessionKey: ctx.getTopicBySessionKey,
     saveTopic: (topic: Topic) => ctx.saveSingleTopic(topic),
+    reopen: (topicId: string) => { reopenTopicFully(reopenDepsFor(ctx, ctx.broadcastToAll), topicId); },
     announce: (topicId: string) => {
       const topic = ctx.getTopicById(topicId);
       if (topic) ctx.broadcastToAll({ type: "topic:updated", topic });
