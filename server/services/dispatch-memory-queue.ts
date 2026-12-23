@@ -1,21 +1,20 @@
 import type { DispatchMemoryQueueCard, DispatchMemoryQueueSnapshot } from "../../shared/board";
 import { decodeMemoryQueueRef, encodeMemoryQueueRef, memoryQueueConsumerLabel, memoryQueueTitle } from "./dispatch-memory-reference";
 import type { Task, TaskService } from "./tasks";
+import type { QueueCard } from "./tasks-service-types";
 import type { DispatchMemoryHistoryPoint } from "./dispatch-memory-history";
 import type { HeldMemory } from "./mem-signal";
 
 export function createDispatchMemoryQueueSnapshot(deps: {
-  svc: Pick<TaskService, "get" | "list">;
+  svc: Pick<TaskService, "queueCards">;
   activeTaskIds(): string[];
   /**
    * The ids of the cards that can be waiting for memory, read narrow (a
-   * partial index, `TaskService.memoryWaiterIds`). With it the snapshot
-   * hydrates only those cards; without it, every todo root of every board,
-   * which is what held the loop for over a second after every tick under CPU
-   * contention (16/12/2026). `canWait` still decides on each card.
+   * partial index, `TaskService.memoryWaiterIds`). `canWait` still decides on
+   * each card.
    */
-  waiterIds?(): string[];
-  canWait(task: Task): boolean;
+  waiterIds(): string[];
+  canWait(task: QueueCard): boolean;
   boardOrder(projectIds: string[]): string[];
   memoryReading?(): { freeGB: number | null; at: number | null };
   heldMemory?(): HeldMemory | null;
@@ -27,21 +26,25 @@ export function createDispatchMemoryQueueSnapshot(deps: {
   return () => {
     const memory = (() => { try { return deps.memoryReading?.(); } catch { return undefined; } })();
     const held = (() => { try { return deps.heldMemory?.(); } catch { return null; } })();
-    const priceOf = (task: Task): number => { try { return deps.costGB(task); } catch { return deps.costGB(); } };
-    const active = deps.activeTaskIds().flatMap((taskId) => {
+    const priceOf = (task: QueueCard): number => { try { return deps.costGB(task); } catch { return deps.costGB(); } };
+    // One narrow read each: a full card hydrated here held the loop on every notice (22/12/2026).
+    const active = (() => {
       try {
-        const task = deps.svc.get(taskId)?.task;
-        return task ? [{ task, weightGB: priceOf(task) }] : [];
+        const ids = deps.activeTaskIds();
+        const byId = new Map(deps.svc.queueCards(ids).map((task) => [task.id, task]));
+        return ids.flatMap((id) => {
+          const task = byId.get(id);
+          return task ? [{ task, weightGB: priceOf(task) }] : [];
+        });
       } catch { return []; }
-    });
-    let waiting: Task[] = [];
+    })();
+    let waiting: QueueCard[] = [];
     try {
-      const ids = deps.waiterIds?.();
-      waiting = deps.svc.list({ scope: "all", status: "todo", rootsOnly: true, ...(ids ? { ids } : {}) })
-        .filter(deps.canWait)
+      waiting = deps.svc.queueCards(deps.waiterIds())
+        .filter((task) => task.queueable && deps.canWait(task))
         .sort((a, b) => b.priority - a.priority || a.createdAt.localeCompare(b.createdAt));
     } catch { /* An unavailable board feed is an empty queue snapshot. */ }
-    const waitingByBoard = new Map<string, Task[]>();
+    const waitingByBoard = new Map<string, QueueCard[]>();
     for (const task of waiting) waitingByBoard.set(task.projectId, [...(waitingByBoard.get(task.projectId) ?? []), task]);
     const orderedBoards = deps.boardOrder([...waitingByBoard.keys()]);
     waiting = orderedBoards.flatMap((projectId) => waitingByBoard.get(projectId) ?? []);
@@ -80,7 +83,8 @@ export function createDispatchMemoryQueueSnapshot(deps: {
 
 export function createDispatchMemoryQueuePublisher(deps: {
   snapshot(): DispatchMemoryQueueSnapshot;
-  getTask(taskId: string): Task | null | undefined;
+  /** The full cards to announce, read once for the whole batch. */
+  getTasks(taskIds: string[]): Task[];
   broadcast(task: Task): void;
 }) {
   const cards = new Map<string, DispatchMemoryQueueCard>();
@@ -108,12 +112,10 @@ export function createDispatchMemoryQueuePublisher(deps: {
       cards.clear();
       for (const [taskId, state] of next) cards.set(taskId, state);
       lastSignature = signature;
-      for (const taskId of changedIds) {
-        try {
-          const task = deps.getTask(taskId);
-          if (task) this.emit(task);
-        } catch { /* The task may have left the queue during this snapshot. */ }
-      }
+      if (changedIds.length === 0) return;
+      try {
+        for (const task of deps.getTasks(changedIds)) this.emit(task);
+      } catch { /* A card that cannot be read now is announced by its next change. */ }
     },
   };
 }

@@ -688,6 +688,15 @@ pub(crate) fn bundled_webrtc_bridge_bin() -> Option<std::path::PathBuf> {
     Some(bin)
 }
 
+/// The Rust turn host, bundled beside the app binary (`externalBin` in `tauri.conf.json`).
+pub(crate) fn bundled_turn_host_bin() -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+    let bin = std::env::current_exe().ok()?.parent()?.join("turn-host");
+    bin.exists().then_some(bin)
+}
+
 /// Boot decision: if a Topics server already answers on :3333 (external launchd /
 /// dev — try TLS first, then plain), defer to it. Otherwise spawn the bundled
 /// sidecar on a free plain-HTTP port with an isolated data dir, wait until it's
@@ -904,6 +913,10 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
                 None => {
                     c = c.env("TOPICS_DISABLE_WEBRTC_BRIDGE", "1");
                 }
+            }
+            // Every native turn runs in the bundled turn host: the server gets its path.
+            if let Some(bin) = bundled_turn_host_bin() {
+                c = c.env("TOPICS_NATIVE_HOST_BIN", bin.to_string_lossy().to_string());
             }
             c
         }

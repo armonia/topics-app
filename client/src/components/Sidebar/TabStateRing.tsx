@@ -17,13 +17,15 @@ import { Button } from '../../ui/primitives/Button';
  * under the keys `close-tab:<pane>` and `forget-closed:<pane>`, and while the
  * countdown runs the circle stays, because it is the undo.
  */
-export function TabStateRing({ paneId, name, onCloseTab, onForgetClosed, status: given }: {
+export function TabStateRing({ paneId, name, onCloseTab, onForgetClosed, status: given, glyphSize = ROW_ACTION_GLYPH }: {
   paneId: string;
   name: string;
   onCloseTab?: () => void;
   onForgetClosed?: () => void;
   /** The countdown, when the caller already reads it (TabStateRail). */
   status?: PendingActionStatus | null;
+  /** The circle's own size; the button around it keeps its full target. */
+  glyphSize?: number;
 }) {
   const tr = useT();
   const own = usePendingActionStatus(given === undefined ? tabStateKey(paneId, !!onCloseTab) : null);
@@ -35,7 +37,7 @@ export function TabStateRing({ paneId, name, onCloseTab, onForgetClosed, status:
   return (
     <PendingActionRing
       status={status}
-      size={ROW_ACTION_GLYPH}
+      size={glyphSize}
       boxClassName={ROW_ACTION_BOX}
       onIdleClick={onCloseTab ?? onForgetClosed}
       idleTitle={label}
@@ -81,6 +83,7 @@ export function tabStateKey(paneId: string, open: boolean): string {
  */
 export function TabStateRail({ className, ...ring }: {
   className: string;
+  glyphSize?: number;
   paneId: string;
   name: string;
   onCloseTab?: () => void;
