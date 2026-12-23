@@ -14,6 +14,7 @@ import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
 import { capReviewBounce } from "./review-bounce";
+import { createTaskTree } from "./task-tree";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
@@ -48,7 +49,6 @@ export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: Re
     hasFreshAgentComment,
     heavyInFlight,
     topicBrief,
-    isParentAlive,
     logStatus,
     markReopened,
     noteDuplicatePreview,
@@ -63,57 +63,7 @@ export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: Re
     settleReviewApproval,
     uuid,
   } = shared;
-
-/**
-   * True when `taskId` is one of the calling agent's own checklist steps. Two
-   * strade, e servono entrambe:
-   *
-   *  a) DISCENDENTE STRETTO di un task assegnato a `topicId` — copre gli step
-   *     che l'UMANO aggiunge sotto il task dell'agent (nessuna provenienza
-   *     d'agent, ma sono comunque la sua checklist);
-   *  b) TASK CON PADRE che `topicId` ha CREATO (`created_by_topic_id`, migration
-   *     093) — copre il caso in cui il legame vivo non c'è più.
-   *
-   * Perché (b): (a) da sola misura la proprietà su `assigned_topic_id`, che è
-   * stato di DISPATCH e vive quanto il dispatch, non quanto il turno. Il
-   * dispatcher lo azzera a ogni requeue/park (`release`) e lo riscrive su un
-   * ALTRO topic al ri-dispatch, mentre il turno dell'agent continua a girare:
-   * misurato l'11/08, l'agent ha chiuso due step e poi ha preso 409 su tutti gli
-   * altri, consegnando con la checklist aperta (e un task con figli aperti non è
-   * approvabile). La provenienza invece è un fatto storico: non cambia mai.
-   *
-   * STRETTA in entrambe le strade: il task assegnato non fa match in (a), e (b)
-   * richiede `parent_task_id IS NOT NULL` — l'agent non può chiudere né il
-   * proprio deliverable né un task di primo livello che ha creato lui.
-   */
-  function isOwnStep(taskId: string, topicId: string): boolean {
-    const own = db.prepare(
-      "SELECT 1 FROM tasks WHERE id = ? AND parent_task_id IS NOT NULL AND created_by_topic_id = ?",
-    ).get(taskId, topicId);
-    if (own) return true;
-    const r = db.prepare(
-      `WITH RECURSIVE anc(id, parent, topic) AS (
-         SELECT id, parent_task_id, assigned_topic_id FROM tasks WHERE id = ?
-         UNION ALL
-         SELECT t.id, t.parent_task_id, t.assigned_topic_id
-           FROM tasks t JOIN anc a ON t.id = a.parent
-       )
-       SELECT COUNT(*) AS c FROM anc WHERE topic = ? AND id != ?`,
-    ).get(taskId, topicId, taskId) as any;
-    return (r?.c ?? 0) > 0;
-  }
-
-  /** `taskId` and every card under it, any depth — what one `archive()` call takes down. */
-  function descendantIds(taskId: string): string[] {
-    return (db.prepare(
-      `WITH RECURSIVE subtree(id) AS (
-         SELECT id FROM tasks WHERE id = ?
-         UNION ALL
-         SELECT t.id FROM tasks t JOIN subtree s ON t.parent_task_id = s.id
-       )
-       SELECT id FROM subtree`,
-    ).all(taskId) as Array<{ id: string }>).map((r) => r.id);
-  }
+  const { isOwnStep, descendantIds, assertParentValid } = createTaskTree(db, shared);
 
 /**
    * I sottotask fermi: non li aspetta nessuno, vanno DETTI.
@@ -179,28 +129,6 @@ export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: Re
           `e questo task non si può chiudere con un sottotask aperto: a fine turno ti chiedo se rimetterlo in coda o archiviarlo.`,
       });
     } catch { /* un avviso non fa mai fallire lo spostamento di una card */ }
-  }
-
-// Re-parenting. At creation the walk is unnecessary (a fresh id can never be
-// an ancestor of an existing row); MOVING an existing task can close a loop —
-// nest A under its own child and the pair disappears from the board, because
-// `rootsOnly` shows neither and the detail tree recurses forever.
-function assertParentValid(taskId: string, parentId: string): void {
-    const self = getTaskRow(taskId);
-    const parent = getTaskRow(parentId);
-    if (!self) throw new TaskServiceError("not_found", `task ${taskId} not found`);
-    if (!parent || parent.project_id !== self.project_id || !isParentAlive(parent)) {
-      // Same not_found shape as the create-side guard: no cross-board probing.
-      throw new TaskServiceError("not_found", `parent task ${parentId} not found`);
-    }
-    if (parentId === taskId) {
-      throw new TaskServiceError("invalid_input", "a task cannot be its own parent");
-    }
-    let cur: string | null = parent.parent_task_id ?? null;
-    for (let hops = 0; cur && hops < 100; hops++) {
-      if (cur === taskId) throw new TaskServiceError("invalid_input", "parent chain would form a cycle");
-      cur = (getTaskRow(cur)?.parent_task_id ?? null) as string | null;
-    }
   }
 
 /**
