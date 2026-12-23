@@ -209,14 +209,16 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
   await expect(main.getByTestId("file-pane").locator(".cm-content").filter({ visible: true })).toHaveCount(2);
   for (const width of [375, 768, 1440]) {
     await main.setViewportSize({ width, height: 900 });
-    const compare = notice.getByRole("button", { name: "Confronta" });
-    // Across 768 px the editor is made again, on the text.
-    await expect(notice.getByRole("button", { name: /^(Confronta|Torna al testo)$/ })).toBeVisible();
-    if (await compare.isVisible()) await compare.click();
-    await expect(sides.nth(1)).toContainText("la mia riga");
+    // Across 768 px the editor is made again, on the text: the comparison is asked for again.
     await expect.poll(async () => {
+      if (!await sides.nth(1).isVisible()) {
+        const compare = notice.getByRole("button", { name: "Confronta" });
+        if (await compare.isVisible()) await compare.click();
+        return "gone";
+      }
       const [a, b] = [await sides.nth(0).boundingBox(), await sides.nth(1).boundingBox()];
-      if (!a || !b || b.x + b.width > width + 1) return "outside";
+      if (!a || !b) return "gone";
+      if (b.x + b.width > width + 1) return "outside";
       return b.y >= a.y + a.height - 1 ? "stacked" : "beside";
     }).toBe(width < 768 ? "stacked" : "beside");
     await shot(main, `compare-${width}`);

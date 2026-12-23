@@ -27,7 +27,7 @@ import { isTauri, isTauriMac } from './shell/index';
 import { currentWindowLabel, tauriInvoke } from './shell/tauri';
 import { spaceWindowId } from './windowRole';
 import {
-  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, createWindowSpaceId, isWindowSpace, showPaneInWindow, windowHolding,
+  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, showPaneInWindow, windowHolding,
   type ShowPaneDetail, type TearOffDetail,
 } from './windowTabs';
 
@@ -69,13 +69,6 @@ const FALLBACK_LABEL = 'main';
 
 /** A project names its inner chat `chat:<topic>`, everything else uses the topic. */
 const plainId = (paneId: string) => (paneId.startsWith('chat:') ? paneId.slice('chat:'.length) : paneId);
-
-/** The row just dragged or clicked keeps the keyboard focus, and with it its
- *  closing circle, which covers the "in another window" mark. The tab is gone
- *  from here, and so is the reason to hold the focus. */
-function letGoOfRow(): void {
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-}
 
 const membersOf = (spaceId: string): string[] => {
   const s = usePaneStore.getState();
