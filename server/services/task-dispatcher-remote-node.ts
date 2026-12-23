@@ -1101,10 +1101,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
-      // Room gone between the brake and the launch: the card waits for the cloud as the brake would hold it,
-      // on the machine it was given.
+      // Room gone between the brake and the launch. A card the system moved here goes back at once (the Mac
+      // may be free, and the brake now keeps the cloud out of the next pick); one pinned by hand waits for the
+      // cloud as under the brake, its wait counting from now.
       if (reason === "cloud_wait") {
         const why = err instanceof Error ? err.message : String(err);
+        if (task.overflowedAt && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId)) return;
+        paceSince.set(task.id, paceSince.get(task.id) ?? Date.now());
         deferForSilentNode(task, why, Date.now() + 30 * 60_000, why);
         return;
       }

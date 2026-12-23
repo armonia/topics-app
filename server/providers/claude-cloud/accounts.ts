@@ -12,7 +12,31 @@ export const SWITCHER_ACCOUNTS_DIR = () => join(homedir(), ".claude/account-swit
 /** The sessions API needs both scopes (an inference-only token gets 403). */
 const SESSION_SCOPES = ["user:profile", "user:sessions:claude_code"];
 
-export interface SwitcherAccount { name: string; label: string | null; priority: number }
+export interface SwitcherAccount { name: string; label: string | null; priority: number; billing?: boolean }
+
+const unreadableBilling = new Set<string>();
+
+/**
+ * `<name>.billing` is written by the account switcher's proxy when Anthropic refuses the account for
+ * payment (overdue or cancelled subscription) and removed when it answers again: while it holds a
+ * record the account takes no session. No file, or one that does not parse, is a normal account.
+ */
+function paymentBlocked(dir: string, name: string): boolean {
+  let why: string;
+  try {
+    const record: unknown = JSON.parse(readFileSync(join(dir, `${name}.billing`), "utf8"));
+    if (record && typeof record === "object" && !Array.isArray(record)) return true;
+    why = "not a record";
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    why = err instanceof Error ? err.message : String(err);
+  }
+  if (!unreadableBilling.has(name)) {
+    unreadableBilling.add(name);
+    console.warn(`[claude-cloud] ${name}.billing is unreadable, the account is treated as paid: ${why}`);
+  }
+  return false;
+}
 
 /** vdm accounts whose login can open cloud sessions, priority first (missing priority = 0), then name. */
 export function listSwitcherCloudAccounts(dir: string = SWITCHER_ACCOUNTS_DIR()): SwitcherAccount[] {
@@ -25,7 +49,7 @@ export function listSwitcherCloudAccounts(dir: string = SWITCHER_ACCOUNTS_DIR())
     try { const j = JSON.parse(read(`${name}.json`) ?? "{}"); scopes = j.claudeAiOauth?.scopes ?? j.scopes ?? []; } catch { continue; }
     if (!SESSION_SCOPES.every((s) => scopes.includes(s))) continue;
     const p = Number(read(`${name}.priority`));
-    out.push({ name, label: read(`${name}.label`), priority: Number.isFinite(p) ? p : 0 });
+    out.push({ name, label: read(`${name}.label`), priority: Number.isFinite(p) ? p : 0, billing: paymentBlocked(dir, name) });
   }
   return out.sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
 }
@@ -47,7 +71,7 @@ export interface CloudAccountRow {
   sevenDay: number | null;
   weekResetsAtMs: number | null;
   /** `ok`, or why it is skipped now. */
-  state: "ok" | CloudAccountBlock;
+  state: "ok" | CloudAccountBlock | "billing";
   reason: string | null;
   until: number | null;
 }
@@ -88,7 +112,16 @@ export function createCloudAccountRotation(deps: {
   const spent = (q: AccountQuota | null | undefined) =>
     !!q && ((q.fiveHour ?? 0) >= ACCOUNT_QUOTA_THRESHOLD || (q.sevenDay ?? 0) >= ACCOUNT_QUOTA_THRESHOLD);
   const quotaFor = (a: SwitcherAccount): AccountQuota | null => deps.quotaOf?.(a.name) ?? deps.readingOf?.(a) ?? null;
+  /** The last weekly renewal each account reported: a read answering 429 must not forget it. */
+  const renewals = new Map<string, number>();
+  const renewalOf = (a: SwitcherAccount): number | null => {
+    const read = quotaFor(a)?.weekResetsAtMs;
+    if (read) renewals.set(a.name, read);
+    const kept = renewals.get(a.name);
+    return kept !== undefined && kept > now() ? kept : null;
+  };
   const stateOf = (a: SwitcherAccount): { state: CloudAccountRow["state"]; reason: string | null; until: number | null } => {
+    if (a.billing) return { state: "billing", reason: "subscription unpaid or cancelled", until: null };
     const b = activeBlock(a.name);
     if (b) return { state: b.kind, reason: b.why, until: b.until };
     const q = quotaFor(a);
@@ -109,7 +142,7 @@ export function createCloudAccountRotation(deps: {
     },
     rows: (liveOf) => deps.accounts().map((a) => {
       const q = quotaFor(a);
-      return { account: a.name, label: a.label, priority: a.priority, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, weekResetsAtMs: q?.weekResetsAtMs ?? null, ...stateOf(a) };
+      return { account: a.name, label: a.label, priority: a.priority, liveSessions: liveOf(a.name), fiveHour: q?.fiveHour ?? null, sevenDay: q?.sevenDay ?? null, weekResetsAtMs: renewalOf(a), ...stateOf(a) };
     }),
   };
 }

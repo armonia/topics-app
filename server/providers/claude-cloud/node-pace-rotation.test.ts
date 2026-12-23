@@ -4,11 +4,14 @@
  * sessions alive and in flight, and never on one the pace holds. The queue's brake is the same
  * choice, so it waits only when no account may take a session.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudSeats } from "../../usage/cloud-pace";
 import type { QuotaHistorySample } from "../../usage/person-usage";
 import { CloudRepoAccessError, setCloudApiBase } from "./api";
-import { createCloudAccountRotation, type AccountQuota } from "./accounts";
+import { createCloudAccountRotation, listSwitcherCloudAccounts, type AccountQuota, type SwitcherAccount } from "./accounts";
 import { createCloudNodeClient } from "./node";
 
 beforeAll(() => setCloudApiBase("http://fake.test"));
@@ -38,6 +41,8 @@ interface Options {
   noResets?: boolean;
   /** Sessions alive on an account since before the test, too old to be young. */
   oldSessions?: Record<string, number>;
+  /** Where the rotation reads its accounts from; default: the names given, in order of priority. */
+  list?: () => SwitcherAccount[];
 }
 
 function setup(accounts: Record<string, Account>, opts: Options = {}) {
@@ -67,7 +72,7 @@ function setup(accounts: Record<string, Account>, opts: Options = {}) {
     },
   };
   const rotation = createCloudAccountRotation({
-    accounts: () => names.map((name, i) => ({ name, label: null, priority: 10 - i })),
+    accounts: opts.list ?? (() => names.map((name, i) => ({ name, label: null, priority: 10 - i }))),
     quotaOf: (name) => { const q = accounts[name]!.live; return q && { weekResetsAtMs: resetsAtMs, ...q }; },
     now: () => clock,
   });
@@ -248,5 +253,71 @@ describe("the brake and the launch see the same candidates", () => {
     expect(err.reason).toBe("cloud_wait");
     expect(err.message).toContain("a: quota di 5 ore esaurita");
     expect(err.message).toContain("b: sopra il ritmo");
+  });
+});
+
+/** A switcher directory as it is on disk: a login per account, and the `.billing` files given. */
+function switcherDir(names: string[], billing: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "switcher-"));
+  names.forEach((name, i) => {
+    writeFileSync(join(dir, `${name}.json`), JSON.stringify({ claudeAiOauth: { scopes: ["user:profile", "user:sessions:claude_code"] } }));
+    writeFileSync(join(dir, `${name}.priority`), String(10 - i));
+  });
+  for (const [name, content] of Object.entries(billing)) writeFileSync(join(dir, `${name}.billing`), content);
+  return dir;
+}
+
+/** The record the switcher's proxy writes (`status`, `invoiceUrl`, `since`, `checkedAt`). */
+const cancelled = JSON.stringify({ status: "canceled", invoiceUrl: "https://claude.ai/settings/billing/o?action=pay_overdue_invoice", since: NOW - 48 * HOUR, checkedAt: NOW });
+
+describe("an account with a payment block", () => {
+  const run = async (names: Record<string, Account>, billing: Record<string, string>, body: (t: ReturnType<typeof setup>) => Promise<void>) => {
+    const dir = switcherDir(Object.keys(names), billing);
+    try { await body(setup(names, { list: () => listSwitcherCloudAccounts(dir) })); } finally { rmSync(dir, { recursive: true }); }
+  };
+
+  test("with more room than anybody it is never chosen", async () => {
+    await run({ gone: flat(0), a: flat(50) }, { gone: cancelled }, async (t) => {
+      expect(t.hold()).toBeNull();
+      await t.launch();
+      await t.launch();
+      expect(t.launches).toEqual(["a", "a"]);
+    });
+  });
+
+  test("it does not open the brake, neither with its room nor with its renewal date", async () => {
+    const gone: Account = { history: [41, 41], live: { fiveHour: 0, sevenDay: 41, weekResetsAtMs: NOW + 2 * HOUR } };
+    await run({ gone, a: burning(40, 60) }, { gone: cancelled }, async (t) => {
+      expect(t.hold()).toContain("a: sopra il ritmo");
+      expect(t.hold()).toContain("gone: abbonamento non pagato o disdetto");
+      expect((await t.launch().catch((e) => e)).reason).toBe("cloud_wait");
+      expect(t.launches).toEqual([]);
+    });
+  });
+
+  test("a file that does not parse leaves a normal account, and says so once", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await run({ broken: flat(10), a: flat(50) }, { broken: "{not json" }, async (t) => {
+        await t.launch();
+        await t.launch();
+        expect(t.launches[0]).toBe("broken");
+        expect(warn.mock.calls.filter((c) => String(c[0]).includes("broken.billing"))).toHaveLength(1);
+      });
+    } finally { warn.mockRestore(); }
+  });
+});
+
+describe("a usage read that fails", () => {
+  test("keeps the last renewal read until it has passed", () => {
+    let clock = NOW;
+    let read: AccountQuota | null = { fiveHour: 10, sevenDay: 20, weekResetsAtMs: NOW + 20 * HOUR };
+    const rotation = createCloudAccountRotation({ accounts: () => [{ name: "a", label: null, priority: 0 }], quotaOf: () => read, now: () => clock });
+    const renewal = () => rotation.rows(() => 0)[0]!.weekResetsAtMs;
+    expect(renewal()).toBe(NOW + 20 * HOUR);
+    read = null;
+    expect(renewal()).toBe(NOW + 20 * HOUR);
+    clock = NOW + 21 * HOUR;
+    expect(renewal()).toBeNull();
   });
 });

@@ -119,7 +119,7 @@ export interface CloudSeat {
   /** The key its history readings carry. */
   account: string;
   /** Why it cannot open a session at all (spent window, refused, not linked), and until when. */
-  blocked: { why: string; untilMs: number | null; repo?: boolean } | null;
+  blocked: { why: string; untilMs: number | null; repo?: boolean; unpaid?: boolean } | null;
   /** Sessions alive on it, launches in flight included; `young` are those the burn rate cannot show yet. */
   live: number;
   young: number;
@@ -153,7 +153,7 @@ export function cloudSeats(
   return rows.map((r) => ({
     name: r.account,
     account: r.label ?? r.account,
-    blocked: r.state === "ok" ? repoBlock(r.account) : {
+    blocked: r.state === "ok" ? repoBlock(r.account) : r.state === "billing" ? { why: "abbonamento non pagato o disdetto", untilMs: null, unpaid: true } : { // allow-italian: text a person reads
       why: r.state === "github" ? "GitHub non collegato" // allow-italian: text a person reads
         : r.state === "refused" ? "avvio rifiutato" // allow-italian: text a person reads
           : (r.fiveHour ?? 0) >= ACCOUNT_QUOTA_THRESHOLD ? "quota di 5 ore esaurita" // allow-italian: text a person reads
@@ -174,6 +174,8 @@ function rowsWithReadResets(pace: CloudPace | null, seats: CloudSeat[], nowMs: n
   const resets = new Map<string, number>();
   for (const a of pace?.accounts ?? []) if (a.resetsAtMs !== null) resets.set(a.account, a.resetsAtMs);
   for (const s of seats) if (s.weekResetsAtMs !== null && s.weekResetsAtMs > nowMs) resets.set(s.account, s.weekResetsAtMs);
+  // An unpaid account renews nothing: its date must not shorten the others' horizon and open the brake.
+  for (const s of seats) if (s.blocked?.unpaid) resets.delete(s.account);
   return new Map((pace?.open ?? []).map((a) => {
     const others = [...resets].filter(([account]) => account !== a.account).map(([, at]) => at);
     return [a.account, { ...a, ...judgePace(a.usedPct, a.burn, resets.get(a.account) ?? null, others, nowMs) }];
@@ -221,7 +223,7 @@ export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], now
     over: shut.map((u) => u.seat.name),
     held: [
       ...shut.map((u) => ({ account: u.seat.account, why: u.why!, reopensAtMs: u.reopensAtMs })),
-      ...seats.filter((s) => s.blocked).map((s) => ({ account: s.account, why: s.blocked!.why, reopensAtMs: s.blocked!.untilMs ?? s.weekResetsAtMs })),
+      ...seats.filter((s) => s.blocked).map((s) => ({ account: s.account, why: s.blocked!.why, reopensAtMs: s.blocked!.unpaid ? null : s.blocked!.untilMs ?? s.weekResetsAtMs })),
     ],
   };
 }
@@ -240,7 +242,8 @@ export function cloudHoldReason(pace: CloudPace | null, seats: CloudSeat[], nowM
   // One login, no rotation: that account's pace alone.
   if (seats.length === 0) return pace?.over ? paceWaitReason(pace) : null;
   // Every account refuses this repository: waiting fixes nothing, the launch answers that and the card goes elsewhere.
-  if (seats.every((s) => s.blocked?.repo)) return null;
+  const usable = seats.filter((s) => !s.blocked?.unpaid);
+  if (usable.length > 0 && usable.every((s) => s.blocked?.repo)) return null;
   const c = chooseCloudSeats(pace, seats, nowMs);
   if (c.open.length > 0) return null;
   const times = c.held.flatMap((h) => (h.reopensAtMs && h.reopensAtMs > nowMs ? [h.reopensAtMs] : []));

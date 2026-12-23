@@ -74,4 +74,14 @@ describe("a cloud launch that finds no account after the brake let the card thro
     const row = h.db.query("SELECT dispatch_error AS err FROM tasks WHERE id = ?").get(TASK) as { err: string | null };
     expect(row.err).toBe("x: spent; y: over pace");
   });
+
+  it("sends a card the system moved there back to the queue at once", async () => {
+    const h = harness({ createRun: async () => { throw Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" }); } });
+    h.seed();
+    h.db.run("UPDATE tasks SET overflowed_at = ? WHERE id = ?", [new Date().toISOString(), TASK]);
+    await dispatch(h);
+    const t = h.task();
+    expect(t).toMatchObject({ status: "todo", machineId: null });
+    expect(t.overflowSkipMachines).toContain(MACHINE);
+  });
 });
