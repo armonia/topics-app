@@ -275,7 +275,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     const untouched = () => openedRef.current === opened && contentRef.current === opened.base;
     return unsaved.onFreed(() => {
       if (!untouched()) return;
-      void openLeft(unsaved, opened).then((left) => {
+      void openLeft(unsaved, opened, true).then((left) => {
         if (!left) return;
         if (untouched()) showOpened(left);
         else unsaved.letGo(filePath);
