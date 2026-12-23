@@ -4,7 +4,7 @@ import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { PaneAddMenu } from '../Shared/PaneAddMenu';
 import type { Pane, PaneType, PaneGroupType, AttentionTier } from '../../types';
-import { getPaneConfig, getTerminalSessionFromPaneId, isDraftPaneId, pinKeyForPane, sessionKeyForPaneId, type PaneScope } from '../../state/pane/adapters';
+import { getPaneConfig, getTerminalSessionFromPaneId, pinKeyForPane, sessionKeyForPaneId, type PaneScope } from '../../state/pane/adapters';
 import { isUtilityPanelId } from '../../state/pane/adapters/utilityPanelId';
 import { getProjectLabel } from '../../lib/buildSidebarItems';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
@@ -29,10 +29,15 @@ import { SwapIce } from '../Shared/SwapIce';
 import { pickSwapFreeze, useSwapFreezeViews } from '../../state/swapFreeze';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
-import { TabSlot, TabLabel, ProjectTabLead } from './TabSlot';
+import { TabSlot, TabLabel, TabRename, ProjectTabLead } from './TabSlot';
+import { GIVES_WAY, LEVELS_NEED_ROOM, ProjectChoices, TitleTrail } from './TitleTrail';
+import { Menu } from '../Shared/Menu';
+import { useToast } from '../Shared/Toast';
+import { useInlineRenameId } from '../../state/inlineRename';
+import { startPaneRename, tabRenameKey } from '../../lib/renamePane';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
-import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TITLE_WRAP } from '../../lib/selectionStyles';
+import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
 import { ensurePaneUsageFresh, formatPaneUsageLine, formatProjectUsageLine, subscribePaneUsage, getPaneUsageVersion } from '@/lib/paneUsage';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
@@ -82,19 +87,23 @@ const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanb
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
-/** The tab in front drawn as the window's title: as wide as the same tab when
- *  it is active on a strip (300 for a browser, 150 otherwise), never wider
- *  than the row (25/11, the owner: "the tab in the top bar should be bigger,
- *  now it is tiny"). */
+/** The tab in front drawn as the window's title: as wide as its name, up to all
+ *  the room the row has (LAYOUT-TITLE-01). A browser and a board keep the width
+ *  of their active tab: they carry an address and up to three numbers. */
 function titleTabStyle(type: string): React.CSSProperties {
-  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : isBoardTab(type) ? TAB_W_BOARD : TAB_W;
+  const width = type === 'browser' ? TAB_W_BROWSER_ACTIVE : isBoardTab(type) ? TAB_W_BOARD : 'max-content';
   // `width` and not `minWidth`: the width is the bar's content, so the bar
   // asks the row for it, and in a cell narrower than that the bar (min-w-0)
   // gets less, the 100% cap becomes definite and the tab shrinks and
   // truncates like a strip's tab. A floor would keep it wide inside a strip
   // that scrolls, with its close and its menu scrolled out of reach.
-  return { width: naturalPx, minWidth: 0, maxWidth: '100%', flexShrink: 1 };
+  return { width, minWidth: 0, maxWidth: '100%', flexShrink: 1 };
 }
+
+/** A level above the title never goes under its icon and its padding. */
+const CRUMB_MIN_W = 32;
+/** A name being renamed is never narrower than this, whatever the tab it is on. */
+const RENAME_MIN_W = 150;
 
 // Every pane type closes through the same soft-confirm path: hovering the X
 // reveals an empty "mark as done" circle, clicking it starts the 3 s L→R
@@ -383,14 +392,26 @@ interface PaneTabBarProps {
    * takes the selected tab's fill. A lit attention fill still shows.
    */
   asTitle?: boolean;
+  /** With `asTitle`: the bar draws a level ABOVE the title (the project of the
+   *  chat in front). Its tab keeps its menu and its drag, a click shows the
+   *  other projects, and it gives way before the title does. */
+  crumb?: boolean;
+  /** With `asTitle`: a `crumb` bar stands right before this one, and the row
+   *  that holds both says whether they are lit. */
+  underProject?: boolean;
+  /** With `asTitle`: every pane open beside the one in front, for its level's menu. */
+  peers?: readonly Pane[];
 }
 
-export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseImmediate, onAddPane, availableTypes, groupType: _groupType, groupId, onNewChat, onReorderPanes, onCrossGroupDrop, onEdgeSplitDrop, dndScope, className, onContextRingClick: _onContextRingClick, onCloseOthers, onDetach, onReattach, onSplitRight, onSplitDown, onToggleZoom, canZoom, isZoomed, onResetLayout, canMoveToSpace, onRenameChat, onRenameBrowser, onSettings, onPopOut, onPopOutGroup, onStopStreaming, onPinPane, onToggleFissato, isFissato, projectPinKey, tabNotifications, hasLeftOverlay, hasLeadingBlock, groupIsFocused = true, groupIsAppFocused, addMenuScope = 'project', nonClosablePaneIds, linkContext, onOpenPaneInProject, subordinate = false, asTitle = false }: PaneTabBarProps) {
+export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseImmediate, onAddPane, availableTypes, groupType: _groupType, groupId, onNewChat, onReorderPanes, onCrossGroupDrop, onEdgeSplitDrop, dndScope, className, onContextRingClick: _onContextRingClick, onCloseOthers, onDetach, onReattach, onSplitRight, onSplitDown, onToggleZoom, canZoom, isZoomed, onResetLayout, canMoveToSpace, onRenameChat, onRenameBrowser, onSettings, onPopOut, onPopOutGroup, onStopStreaming, onPinPane, onToggleFissato, isFissato, projectPinKey, tabNotifications, hasLeftOverlay, hasLeadingBlock, groupIsFocused = true, groupIsAppFocused, addMenuScope = 'project', nonClosablePaneIds, linkContext, onOpenPaneInProject, subordinate = false, asTitle = false, crumb = false, underProject = false, peers = panes }: PaneTabBarProps) {
   // Le voci del menu passano dal dizionario (`lib/i18n.ts`): sono fra le
   // stringhe più viste dell'app, ed erano gia' in italiano — quindi la
   // conversione non cambia una virgola di cio' che vedi in italiano, e in
   // inglese finalmente dice qualcosa.
   const tr = useT();
+  const toast = useToast();
+  const renameId = useInlineRenameId();
+  const [levelOpen, setLevelOpen] = useState(false);
   /** The sessions Topics is holding stopped: one list for the whole bar. */
   const swapFreezes = useSwapFreezeViews();
   // Ridisegna quando arriva uno snapshot di consumo nuovo. Senza, il title
@@ -487,23 +508,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const { isTouch } = useMobile();
   // «Un comando compare dove ha effetto» (no splits under 768px) is applied
   // by the tab sheet, which reads the same gate (`TabSheetBody`).
-
-  // Is the zoom command reachable from THIS tab?
-  //
-  // The structural half of the predicate — "more than one live cell", plus the
-  // 768px gate — is resolved by the host and arrives in `canZoom` (LAYOUT-34).
-  // Nothing is recomputed here: this adds the one rule that lives on a tab and
-  // nowhere else, that a draft is not zoomable.
-  //
-  // `isZoomed` is in the OR for a case the spec writes down, not as padding.
-  // A 'derived' zoom whose companion cell is closed stays OPEN, pruned to the
-  // single surviving cell (LAYOUT-40): live cells are down to one, so `canZoom`
-  // is false, and without the OR the double click and both menu entries would
-  // go dead on a zoom that is still on screen — while LAYOUT-40 requires the
-  // menu to offer "Riduci" the whole time the zoom is open. The tab sheet
-  // applies the same predicate to its Layout level.
-  const zoomAvailableFor = (paneId: string): boolean =>
-    !!onToggleZoom && (isZoomed || !!canZoom) && !isDraftPaneId(paneId);
 
   // The active tab is brought into view when it changes, and when the bar narrows: see `useActiveTabInView`.
   const tabBarRef = useRef<HTMLDivElement>(null);
@@ -975,12 +979,12 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     // fine — this brings the project-group default in line.
     <div
       ref={tabBarRef}
-      className={barClass}
+      className={crumb ? `${barClass} ${LEVELS_NEED_ROOM}` : barClass}
       {...(barClass.includes('app-drag-region') ? DRAG_REGION : {})}
-      data-testid={asTitle ? 'cell-title-tab' : 'panel-tab-bar'}
+      data-testid={crumb ? 'cell-title-crumb' : asTitle ? 'cell-title-tab' : 'panel-tab-bar'}
       data-group-id={groupId ?? ''}
       data-density={densityMode}
-      style={{ position: 'relative' }}
+      style={crumb ? { position: 'relative', flexShrink: GIVES_WAY, minWidth: CRUMB_MIN_W } : asTitle ? { position: 'relative', display: 'flex', alignItems: 'center' } : { position: 'relative' }}
       onClickCapture={(event) => {
         const target = event.target as HTMLElement;
         const close = target.closest('[data-testid="pane-tab-close"]');
@@ -993,6 +997,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         setFrozenDensity(null);
       }}
     >
+      {asTitle && !crumb && panes[0] && (
+        <TitleTrail pane={panes[0]} projectPath={panes[0].projectPath ?? (dndScope && dndScope !== STANDALONE_SCOPE ? dndScope : undefined)} label={etichettaTab(panes[0], panes[0].id)} underProject={underProject} peers={peers} labelOf={(p) => etichettaTab(p, p.id)} onActivate={onActivate} />
+      )}
+      {crumb && panes[0]?.projectPath && (
+        <Menu open={levelOpen} anchorRef={tabBarRef} onClose={() => setLevelOpen(false)} testId="breadcrumb-menu" ariaLabel={tr('breadcrumb.beside', { name: etichettaTab(panes[0], panes[0].id) })}>
+          {levelOpen && <ProjectChoices projectPath={panes[0].projectPath} close={() => setLevelOpen(false)} />}
+        </Menu>
+      )}
       {/* Scroll viewport. Its wrapper reserves the overlay controls outside the scrollport. */}
       <div
         // DOVE SI FERMA LA STRIP, ai due capi, con la stessa regola.
@@ -1304,8 +1316,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               ? 96
               : naturalTabs[paneIdx]!.naturalPx
           : 0;
-        const frozenTabWidth = Math.max(tabWidth, promotedMinWidth);
+        const inRename = renameId === tabRenameKey(pane.id);
+        const frozenTabWidth = Math.max(tabWidth, promotedMinWidth, inRename ? RENAME_MIN_W : 0);
         const isSquareInactive = panes.length > 1
+          && !inRename
           && !isSelected
           && (densityMode === 'square' || densityMode === 'scroll');
         // A squeezed tab has no slot: the lead face is swapped for the loader
@@ -1396,11 +1410,11 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // riga da 40, 6 di aria contro 2. `useMobile` lo dice già: le
             // affordance del dito seguono `isTouch`, quante-colonne-e-quanto-
             // alto seguono la larghezza.
-            className={`group ${ROW_CARD} edge-lit flex items-center ${isSquareInactive ? 'justify-center p-0' : compactInnerLayout ? 'gap-1 px-1' : `${ROW_GAP} ${ROW_PX}`} ${asTitle ? TAB_BUTTON_H : CARD_H} ${TAB_LABEL} transition-all motion-reduce:transition-none relative cursor-pointer select-none rounded-lg overflow-hidden app-no-drag ${
+            className={`group ${ROW_CARD} edge-lit flex items-center ${isSquareInactive ? 'justify-center p-0' : compactInnerLayout ? 'gap-1 px-1' : `${ROW_GAP} ${ROW_PX}`} ${asTitle ? TAB_BUTTON_H : CARD_H} ${crumb ? `${TAB_LABEL_TYPE} text-app-text-secondary` : underProject ? TAB_LABEL_TYPE : TAB_LABEL} transition-all motion-reduce:transition-none relative cursor-pointer select-none rounded-lg overflow-hidden app-no-drag ${
               attentionTier
                 ? attentionSurface(attentionTier)
                 : asTitle
-                  ? `${TAB_AS_TITLE_SURFACE} ${isFullyActive ? 'text-app-text' : 'text-app-text-secondary'}`
+                  ? `${TAB_AS_TITLE_SURFACE} ${crumb ? 'hover:text-app-text' : underProject ? '' : isFullyActive ? 'text-app-text' : 'text-app-text-secondary'}`
                   : isFullyActive
                   ? TAB_SELECTED_SURFACE
                   : isActiveDimmed
@@ -1453,30 +1467,23 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // No private clear here: the tab click only FOCUSES the pane, like a
             // click inside it, and the seen event of the focused pane clears its
             // marks on every surface (`useSeenFocusedPane`).
-            onClick={() => { if (tabLongPress.consumeClick()) return; onActivate(pane.id); }}
+            onClick={() => {
+              if (tabLongPress.consumeClick()) return;
+              if (crumb) setLevelOpen((was) => !was); else onActivate(pane.id);
+            }}
+            aria-haspopup={crumb ? 'menu' : undefined}
+            aria-expanded={crumb ? levelOpen : undefined}
             // Il doppio clic è il gesto con cui si dice «questa la tengo»: vale
             // anche per una chat nuova, che da quel momento non si richiude più
             // da sola (`state/draftPane.ts`). Vale ANCHE quando non c'è niente
             // da fissare: il gesto conta di per sé.
-            // LAYERED, and the order is the requirement (LAYOUT-34): the
-            // gesture pins first, and only on an already-pinned tab does it
-            // zoom. The meaning above does not change, it scales.
-            //
-            // The first gate is `pane.preview` and NOT the presence of
-            // `onPinPane`. That prop is optional and arrives undefined from
-            // some hosts, so gating on it would send a preview tab into the
-            // zoom branch depending on WHO mounted the bar. With `?.` the
-            // preview branch absorbs the gesture and returns either way: with
-            // no callback the double click on a preview stays the no-op it is
-            // today.
-            //
-            // Holding the modifier asks for the anchor's cell ALONE
-            // (LAYOUT-40). It names what the gesture asked for; which cells
-            // that buys is `resolveEntryScope`'s answer, upstream.
+            // It also opens the name for renaming, in place (LAYOUT-TITLE-03);
+            // the zoom has its button, its menu and its key (LAYOUT-34). With
+            // no `onPinPane` from the host a preview stays one.
             onDoubleClick={(e) => {
-              if (!fromThisTab(e)) return;
-              if (pane.preview) { onPinPane?.(pane.id); return; }
-              if (zoomAvailableFor(pane.id)) onToggleZoom?.(pane.id, e.altKey ? 'cell' : 'derived');
+              if (!fromThisTab(e) || crumb) return;
+              if (pane.preview) onPinPane?.(pane.id);
+              startPaneRename(pane, { onRenameChat, onRenameBrowser }, toast, tr);
             }}
             onContextMenu={handleContextMenu(pane.id)}
             data-testid={`pane-tab-${pane.id}`}
@@ -1495,7 +1502,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             onTouchCancel={(e) => { tabLongPress.handlers.onTouchCancel(e); setPressingPaneId(null); }}
             // Su touch il drag nativo HTML5 resta spento: il suo lift contende lo
             // stesso gesto del «tieni premuto».
-            draggable={!isTouch && !!onReorderPanes}
+            draggable={!isTouch && !!onReorderPanes && !inRename}
             onDragStart={handleTabDragStart(pane.id)}
             onDragOver={handleTabDragOver(paneIdx)}
             // A drag ends without a `pointerup`: its focus is let go here.
@@ -1577,8 +1584,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             {/* ZONE 2, THE LABEL: the only zone that flexes, never under 56px.
                 Usage and elapsed time ride in its tooltip (see TabLabel): the
                 container uses `aria-label` and not `title` on purpose. */}
-            <TabLabel
-              className={`${isSquareInactive ? 'hidden' : `${asTitle && !titleAddress ? TITLE_WRAP : 'truncate'} ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
+            <TabRename paneId={pane.id} name={label}><TabLabel
+              className={`${isSquareInactive ? 'hidden' : `truncate ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : crumb ? 'min-w-0' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
                 pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
               }`}
               sheetDoor={pane.type === 'browser'}
@@ -1605,7 +1612,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 pane.type === 'chat' ? sessionKeyForPaneId(pane.id, topics) : null,
                 pane.type === 'project',
               )}${pane.type === 'project' ? formatProjectUsageLine(pane.projectPath) : ''}`}
-            >{label}</TabLabel>
+            >{label}</TabLabel></TabRename>
             {/* The address beside the name on the title tab, which has the
                 room for it: the line the strip shows only on hover. */}
             {titleAddress && (
@@ -1630,7 +1637,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             {/* ZONE 3, THE SLOT: one signal at rest, one command under the
                 pointer (TABSLOT-02, CHROME-12). Also a PINNED tab closes: the
                 pin is a shortcut that stays in Fissati, not a lock. */}
-            {!isSquareInactive && (
+            {!isSquareInactive && !crumb && (
               <TabSlot
                 paneId={pane.id}
                 type={pane.type}

@@ -124,7 +124,7 @@ export interface ProjectWindowPaneProps {
    */
   chromeless?: boolean;
   titleSlot?: HTMLElement | null;
-  /** Where the browser in front puts its own tab on the title row, and the
+  /** Where the pane in front puts its own tab on the title row, and the
    *  call that tells the row (see `GroupLayout`'s `titleTabSlot`). */
   titleTabSlot?: HTMLElement | null;
   onTitleTab?: (taken: boolean) => void;
@@ -237,7 +237,7 @@ export function ProjectWindowPane({
     gateRefs: loaded.gateRefs,
     onBrowserNavigateUrl: (url, paneId) => setBrowserNavigate({ url, paneId }),
     // Without a bar of its own the surface in front can be the window's title:
-    // its close must not move it away mid-countdown (see `takesTheTitle`).
+    // its close must not move it away mid-countdown.
     frontOnlyOnTop: chromeless,
   });
   const { panes, groups, rows, rowHeights, focusedGroupId, sidebarCollapsed } = layout.state;

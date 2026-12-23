@@ -56,6 +56,7 @@ import {
 import { createSpaceId, isDetachedWindow, liveSpacesOrdered, movePaneToSpace, nextSpaceName } from '../Layout/spaceHelpers';
 import { getBrowserPaneUrl, isRealUrl } from '../../state/pane/browserPaneUrl';
 import { restartTerminalSession } from '../../lib/terminalReload';
+import { canRenamePane } from '../../lib/renamePane';
 import { menuRowClass } from '../Sidebar/menuRow';
 import { TopicColorDot } from './TopicColorDot';
 import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
@@ -513,9 +514,7 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
       }
     }
     const link = inWindow ? null : tabTargetForPane(pane, a.linkContext);
-    const canRename = !inWindow && (isTerminal
-      || (pane.type === 'chat' && !!pane.topicId && !!a.onRenameChat)
-      || (isBrowser && !!a.onRenameBrowser));
+    const canRename = !inWindow && canRenamePane(pane, a);
 
     // Layout: only where it has effect. Not on the phone (no splits are drawn
     // there) and not in the topic window (it has none). The title of a cell
