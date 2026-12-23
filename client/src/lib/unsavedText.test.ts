@@ -90,6 +90,16 @@ describe('text not saved yet', () => {
     expect(hasUnsavedText('/sito/a')).toBe(true);
   });
 
+  test('goes back to the surface it was typed in, when an editor already open asks', async () => {
+    const inFiles = createUnsavedText('files:/p');
+    const leave = inFiles.hold();
+    inFiles.typed(FILE, FILE, 'a', 'typed in File');
+    leave();
+    const tab = createUnsavedText();
+    expect(await tab.takeOver(FILE, FILE, true)).toBeNull();
+    expect(await createUnsavedText('files:/p').takeOver(FILE, FILE, true)).toMatchObject({ text: 'typed in File' });
+  });
+
   test('two links to one file are one file', async () => {
     createUnsavedText().typed(FILE, '/link/appunti.txt', 'a', 'through the link');
     const next = createUnsavedText();

@@ -3,7 +3,8 @@
 Text typed in a file and not saved SHALL be kept from the moment it is typed, in one
 place for every editor that can write a file: the file tab, the files open inside the
 "File" tab, a memory card. Closing or moving a tab, a project or a window, reloading,
-quitting and a crash SHALL NOT need to warn anyone, and SHALL lose nothing.
+quitting, a crash and a window made too narrow for the same layout SHALL NOT need to
+warn anyone, and SHALL lose nothing.
 
 The text SHALL end only when it is saved or when the person throws it away. A file
 opened again SHALL show it, and say so. While an editor holds it, another window that
@@ -38,3 +39,8 @@ person SHALL be told at once.
 - **GIVEN** a file written by an agent after the person began to type
 - **WHEN** the person saves
 - **THEN** the file SHALL stay as the agent left it until the person chooses
+
+#### Scenario: a window made narrow and wide again
+- **GIVEN** text not saved in a file
+- **WHEN** the window goes below 768 px and back
+- **THEN** the text SHALL be in the file at both widths

@@ -182,7 +182,7 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       for (const tab of tabsRef.current) {
         const { source, path } = tab;
         if (!source || tab.content !== source.base) continue;
-        void openLeft(unsaved, source).then((left) => {
+        void openLeft(unsaved, source, true).then((left) => {
           if (!left) return;
           const now = tabsRef.current.find(t => t.path === path);
           if (gone || now?.source !== source || now.content !== source.base) unsaved.letGo(path);

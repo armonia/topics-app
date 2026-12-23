@@ -45,10 +45,12 @@ export async function openFile(unsaved: UnsavedText, path: string, html = false)
   return (await openLeft(unsaved, source)) ?? { source, text, notice: null };
 }
 
-/** The unsaved text of this file whose editor is gone, if there is one. */
-export async function openLeft(unsaved: UnsavedText, source: FileSource): Promise<OpenedFile | null> {
+/** The unsaved text of this file whose editor is gone, if there is one. An editor
+ *  that is already open asks for its `ownPlace` only: text typed inside the
+ *  "File" tab goes back there, not to a tab of the same file nobody is looking at. */
+export async function openLeft(unsaved: UnsavedText, source: FileSource, ownPlace = false): Promise<OpenedFile | null> {
   const disk = source.base;
-  const left = await unsaved.takeOver(source.file, source.openAs);
+  const left = await unsaved.takeOver(source.file, source.openAs, ownPlace);
   if (!left) return null;
   // Saved while its window was closing, or written the same by someone else.
   if (left.text === disk) { unsaved.settle(source.openAs); return null; }

@@ -247,3 +247,15 @@ test("two projects with a file of the same name: each keeps its own", async ({ c
   await inProject(main, FILE_TAB).click({ timeout: 15_000 });
   await expect(editorOf(main)).toContainText("per il sito", { timeout: 15_000 });
 });
+
+test("a window made narrow, and wide again: the text is there at both widths", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await type(main, "scritta larga");
+  for (const width of [700, 1440]) {
+    await main.setViewportSize({ width, height: 900 });
+    await expect(editorOf(main)).toContainText("scritta larga", { timeout: 15_000 });
+    await shot(main, `narrow-${width}`);
+  }
+  expect(readFileSync(FILE, "utf8")).toBe(ON_DISK);
+});

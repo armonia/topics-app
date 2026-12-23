@@ -134,8 +134,9 @@ export interface UnsavedText {
   settle(openAs: string): void;
   /** The editor shows another file: this one is free for whoever opens it. */
   letGo(openAs: string): void;
-  /** What was left unsaved of this file and has no owner any more, now ours. */
-  takeOver(file: string, openAs: string): Promise<UnsavedEntry | null>;
+  /** What was left unsaved of this file and has no owner any more, now ours.
+   *  `ownPlace`: only what was typed in this same surface. */
+  takeOver(file: string, openAs: string, ownPlace?: boolean): Promise<UnsavedEntry | null>;
   /** The files left unsaved in this surface, by an editor that is gone. */
   leftHere(): Promise<UnsavedEntry[]>;
   /** Something may be free now: let go of, here or in another window, or left
@@ -198,11 +199,11 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       const entry = mine.get(openAs);
       if (entry) { free(entry); told(); }
     },
-    async takeOver(file, openAs) {
+    async takeOver(file, openAs, ownPlace = false) {
       const own = mine.get(openAs);
       if (own) return own;
       for (const found of allEntries()) {
-        if (found.file !== file || !(await canBeTaken(found))) continue;
+        if (found.file !== file || (ownPlace && found.place !== place) || !(await canBeTaken(found))) continue;
         // Read again: its owner may have written, or saved, while we asked.
         const entry = parse(localStorage.getItem(keyOf(found.owner, found.openAs)));
         if (!entry) continue;
