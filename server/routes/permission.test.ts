@@ -91,6 +91,7 @@ function makeHarness(row: Row = undefined, options: { rawGlobalSessions?: Iterab
     },
     broadcastToAll: (msg: { type: string } & Record<string, unknown>) => { broadcasts.push(msg); },
     getTopicBySessionKey: (key: string) => topicFor(key),
+    resolveTopicCwd: () => null,
     saveSingleTopic: (t: { id: string; sessionKey: string; autonomyLevel: string; permissionPolicy?: string | null }) => {
       topics.set(t.sessionKey, { id: t.id, sessionKey: t.sessionKey, autonomyLevel: t.autonomyLevel, permissionPolicy: t.permissionPolicy });
     },
