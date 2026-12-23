@@ -7,6 +7,7 @@ import type { ToolCall, ToolUserResponse } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
 import { runningShellOutput } from './runningShellTail';
+import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
 import { spawnRefusal } from './subagentResult';
@@ -34,7 +35,6 @@ import { isCommandCall } from '../../../../shared/agent-action';
 import { FindToolIdContext, useFindFocusTool } from '../../state/chatFindFocus';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
 import { startVisibleInterval } from '../../state/documentVisibility';
-import { FadedText } from './FadedText';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
 import { useCardNamedByTitle } from '../../lib/boardTasksStore';
 
@@ -515,11 +515,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </span>
           )}
           {display.summary && !isSubAgent && (
-            <span className="min-w-0 flex items-baseline text-mini text-app-text-secondary font-mono" title={display.tooltip}>
-              <span className="flex-shrink-0">(</span>
-              <span ref={summaryRef} className="truncate"><FadedText text={display.summary} live={!!toolCall.inputStreaming} /></span>
-              <span className="flex-shrink-0">)</span>
-            </span>
+            <RowSummary detail={detail} display={display} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
         </span>
         {/* The chevron is a hover/focus cue, hidden until the row is hovered or

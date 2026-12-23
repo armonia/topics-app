@@ -76,11 +76,32 @@ jobs:
       contents: write
     outputs:
       release_id: ${{ steps.mk.outputs.release_id }}
+      sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      # checkout fetches at depth 1 and cannot find an abbreviated SHA (a dispatch
+      # with a 9-character ref failed that way on 22/12), so every job gets the
+      # full commit SHA resolved here.
+      - name: Resolve the ref to a full commit SHA
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          if [ -n "$REF" ]; then
+            if ! sha="$(gh api "repos/$REPO/commits/$REF" --jq .sha)"; then
+              echo "::error::ref '$REF' does not resolve to a commit"
+              exit 1
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check release tag matches the selected build version
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ steps.resolve.outputs.sha }}
 
       - name: Reject a tag that does not match tauri.conf.json
         env:
@@ -102,8 +123,8 @@ jobs:
       # when the release is published. Publishing by hand later would then create a
       # NEW tag, and a tauri-v* tag push re-fires this workflow, which would make a
       # second draft. So the tag is made now, through git/refs with GITHUB_TOKEN,
-      # whose pushes never start another workflow. HEAD is the checked-out commit
-      # (inputs.ref may be a branch name, and git/refs needs a SHA).
+      # whose pushes never start another workflow. HEAD is the checked-out commit,
+      # the resolved SHA that git/refs needs.
       - name: Create the tag now (publish=false only)
         if: ${{ format('{0}', inputs.publish) == 'false' }}
         env:
@@ -133,7 +154,7 @@ jobs:
           # ref name on a tag push / dispatch. commitish: the exact commit to tag
           # (the bumped commit on workflow_call; the tag's own commit otherwise).
           TAG: ${{ inputs.tag || github.ref_name }}
-          COMMITISH: ${{ inputs.ref || github.sha }}
+          COMMITISH: ${{ steps.resolve.outputs.sha }}
         run: |
           set -euo pipefail
           id="$(gh api "repos/$REPO/releases" \
@@ -169,13 +190,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      # workflow_call passes the bumped commit SHA; a tag push resolves the tag;
-      # dispatch uses its (optional) input or the selected ref. inputs.* is the
-      # trusted output of auto-bump (git rev-parse) or a manual dispatch — never
-      # external/untrusted content, so it's safe in ref:.
+      # The commit create-release resolved: the bumped commit on workflow_call, the
+      # tag's commit on a tag push, the optional input or selected ref on dispatch.
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.create-release.outputs.sha }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -236,9 +255,6 @@ jobs:
       - name: Build PTY bridge sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-pty-bridge.sh macos
-      - name: Build turn host sidecar (macOS universal)
-        if: runner.os == 'macOS'
-        run: ./scripts/build-turn-host-sidecar.sh macos
       - name: Build PTY bridge sidecar (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -287,6 +303,23 @@ jobs:
       - name: Build WebRTC bridge sidecar (Linux)
         if: runner.os == 'Linux' && steps.webrtc-bridge-cache.outputs.cache-hit != 'true'
         run: ./scripts/build-webrtc-bridge.sh linux
+
+      # Build the Rust turn host sidecar (binaries/turn-host-<triple>). Native turns
+      # run only in this binary, and an installed app has no source tree to build it
+      # from: the compiled server finds it beside its own executable
+      # (turn-host-binary.ts turnHostBinary). WITHOUT it every native turn fails in the
+      # chat. See scripts/build-turn-host-sidecar.sh. Must run BEFORE tauri build so the
+      # externalBin (tauri.conf.json) resolves.
+      - name: Build turn host sidecar (macOS universal)
+        if: runner.os == 'macOS'
+        run: ./scripts/build-turn-host-sidecar.sh macos
+      - name: Build turn host sidecar (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./scripts/build-turn-host-sidecar.sh windows
+      - name: Build turn host sidecar (Linux)
+        if: runner.os == 'Linux'
+        run: ./scripts/build-turn-host-sidecar.sh linux
 
       - name: Build client (Vite → public/, the Tauri frontendDist)
         working-directory: client
@@ -505,7 +538,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.create-release.outputs.sha }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
