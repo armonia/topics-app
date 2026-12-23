@@ -1,5 +1,6 @@
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { prefersReducedMotion } from './reducedMotion';
+import { ROW_INSET } from './selectionStyles';
 
 /**
  * The hand on the sidebar's scrollbar (`ScrollThumb`), given to the strip that
@@ -49,6 +50,29 @@ function drag({ rail, scroller, thumb }: Bar, from: number): void {
   document.body.style.userSelect = 'none';
   window.addEventListener('mousemove', move);
   window.addEventListener('mouseup', stop);
+}
+
+/** A press on the thumb itself, reachable only beside a native page. */
+export function gripThumb(e: ReactMouseEvent<HTMLElement>): void {
+  const box = e.currentTarget.getBoundingClientRect();
+  const bar = e.button === 0 ? barAt(box.top + box.height / 2) : null;
+  if (!bar) return;
+  e.preventDefault();
+  drag(bar, e.clientY);
+}
+
+/**
+ * A native page is drawn over the DOM and takes the mouse: where one starts
+ * within the strip's outer half, that half cannot be pressed. The thumb then
+ * answers on the 6px inside the column too, so the whole grip stays 12px.
+ */
+export function markNativeBeside(rail: HTMLElement): void {
+  const edge = rail.closest('[data-sidebar]')?.getBoundingClientRect().right ?? 0;
+  const beside = Array.from(document.querySelectorAll('[data-native-browser-slot]')).some((slot) => {
+    const box = slot.getBoundingClientRect();
+    return box.width > 0 && box.left < edge + ROW_INSET && box.right > edge;
+  });
+  rail.toggleAttribute('data-native-beside', beside);
 }
 
 let pressed = { x: 0, y: 0 };

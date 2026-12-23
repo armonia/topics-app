@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { gripThumb, markNativeBeside } from '@/lib/scrollbarGrip';
 import { trackScrollEdges } from '@/lib/scrollEdges';
 
 /** How long the thumb stays after the last scroll, with the pointer away. */
@@ -50,9 +51,12 @@ export function ScrollThumb({ inner = false }: { inner?: boolean }) {
     const drawn = requestAnimationFrame(() => requestAnimationFrame(() => column?.removeAttribute('data-edges-new')));
     const stopTracking = trackScrollEdges(scroller, draw);
     scroller.addEventListener('scroll', onScroll, { passive: true });
+    const onEnter = () => markNativeBeside(rail);
+    scroller.addEventListener('mouseenter', onEnter);
     return () => {
       stopTracking();
       scroller.removeEventListener('scroll', onScroll);
+      scroller.removeEventListener('mouseenter', onEnter);
       clearTimeout(linger);
       cancelAnimationFrame(drawn);
       column?.removeAttribute('data-edges-new');
@@ -62,7 +66,7 @@ export function ScrollThumb({ inner = false }: { inner?: boolean }) {
   }, []);
   return (
     <div ref={railRef} aria-hidden="true" data-testid="scroll-rail" className={inner ? 'scroll-rail scroll-rail-inner' : 'scroll-rail'}>
-      <div data-testid="scroll-thumb" />
+      <div data-testid="scroll-thumb" onMouseDown={gripThumb} />
     </div>
   );
 }

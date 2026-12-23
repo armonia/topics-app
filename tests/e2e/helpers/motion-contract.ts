@@ -1,11 +1,12 @@
 /**
  * THE SHAPE AND MOTION CONTRACT, as measurements any surface can be held to.
  *
- * Six judgements, each on what is PAINTED, each taking locators and nothing
+ * Seven judgements, each on what is PAINTED, each taking locators and nothing
  * about the app that draws them:
  *  - expectStableShape   an element that changes state keeps its form;
  *  - expectOneMotion     everything a gesture moves starts and ends together,
  *                        and nothing jumps on the way;
+ *  - expectHeld          what the gesture is not about keeps one value throughout;
  *  - expectScrollbarClear a scroll indicator never covers the content;
  *  - expectEvenRhythm    neighbours are one step apart, all of them;
  *  - expectScrollbarGrips the thumb is wide enough to take and drags the content;
@@ -42,7 +43,7 @@ export async function expectStableShape(target: Locator, change: () => Promise<u
 }
 
 /** What to follow: a locator, and the number read from it on each frame. */
-export interface Follow { target: Locator; read: "top" | "bottom" | "height" | "opacity" | "groundOpacity" | "turn" }
+export interface Follow { target: Locator; read: "top" | "bottom" | "height" | "width" | "opacity" | "groundOpacity" | "turn" }
 
 type Sample = { t: number; v: Record<string, number | null> };
 
@@ -70,6 +71,7 @@ export async function sampleFrames(
         if (read === "top") return r.top;
         if (read === "bottom") return r.bottom;
         if (read === "height") return r.height;
+        if (read === "width") return r.width;
         if (read === "groundOpacity") return Number(getComputedStyle(el, "::before").opacity);
         if (read === "opacity") {
           let o = 1;
@@ -152,6 +154,13 @@ export function expectOneMotion(samples: Sample[], keys: string[], toleranceMs =
   expect(Math.max(...ends) - Math.min(...ends), `all end together: ${told}`).toBeLessThanOrEqual(slack);
 }
 
+/** Drawn in every frame, always at the same value. */
+export function expectHeld(samples: Sample[], key: string): void {
+  const values = [...new Set(samples.map((s) => { const v = s.v[key]; return v === null || v === undefined ? null : Math.round(v * 10) / 10; }))];
+  expect(values, `${key} keeps one value through ${samples.length} frames`).toHaveLength(1);
+  expect(values[0], `${key} is drawn`).not.toBeNull();
+}
+
 /** The indicator shares no pixel column with any card, and stays inside the container. */
 export async function expectScrollbarClear(thumb: Locator, cards: Locator, container: Locator): Promise<void> {
   const box = (await thumb.boundingBox())!;
@@ -190,12 +199,12 @@ export async function expectEvenRhythm(rows: Locator, step: number, what: string
 export const GRIP_PX = 12;
 
 /**
- * Taking the thumb anywhere across `GRIP_PX`, centred on `edgeX`, moves the
+ * Taking the thumb anywhere across `GRIP_PX`, centred on `centreX`, moves the
  * content with it, thumb and pointer together.
  */
-export async function expectScrollbarGrips(thumb: Locator, scroller: Locator, edgeX: number): Promise<void> {
+export async function expectScrollbarGrips(thumb: Locator, scroller: Locator, centreX: number): Promise<void> {
   const mouse = thumb.page().mouse;
-  for (const x of [edgeX - GRIP_PX / 2 + 1, edgeX + GRIP_PX / 2 - 1]) {
+  for (const x of [centreX - GRIP_PX / 2 + 1, centreX - 1, centreX + GRIP_PX / 2 - 1]) {
     await scroller.evaluate((el) => { el.scrollTop = 0; });
     const before = (await thumb.boundingBox())!;
     const y = before.y + before.height / 2;

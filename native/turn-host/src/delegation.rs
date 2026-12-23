@@ -3,7 +3,7 @@
 //! `delegation: { inline, next }`; the loop observes every tool round, a due
 //! nudge rides in the next user message after the results and before the
 //! reminder, and `end` hands the state back as `delegation`. A spec without it
-//! gets no counter, no nudge and no `delegation` in `end`, as on Bun.
+//! gets no counter, no nudge and no `delegation` in `end`.
 //!
 //! Thresholds, tool names and wording are copies of the TypeScript ones: the
 //! contract (`turn-host-contract.test.ts`) asserts the exact nudge text from

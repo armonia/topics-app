@@ -65,7 +65,7 @@ async function serverBase(): Promise<string | null> {
  * server unreachable, any error.
  *
  * It goes over HTTP even from inside the server, on purpose: a native turn runs
- * detached in `turn-host.ts` by default, and a broker built in that process would
+ * detached in the Rust turn host (`native/turn-host`), and a broker built in that process would
  * be a private line with its own three places, invisible to every other session
  * and to `GET /api/heavy-slot`. The place is tied to this process's pid (the
  * command's pid is not known before it starts): released when the command ends,

@@ -2,12 +2,13 @@
 # Builds the Rust turn host (native/turn-host) of a tree when its release binary
 # is missing or older than one of its sources (src/**, Cargo.toml, Cargo.lock).
 #
-# WHY. `hostChoice` (server/providers/native/detached-turn.ts) sends a turn to that
-# binary only when it exists. It is a build artefact, so a fresh checkout, a fallback
-# tree or a release folder is born without it, and a source change leaves the old one
-# behind. start-prod.sh calls this before every server launch, and a release folder
-# builds it at `bun install` (release-turn-host.ts). When the build cannot happen the
-# server starts anyway and its turns keep running on the Bun host.
+# WHY. Every native turn runs in that binary and nowhere else. It is a build
+# artefact, so a fresh checkout, a fallback tree or a release folder is born without
+# it, and a source change leaves the old one behind. start-prod.sh calls this before
+# every server launch, the server again at boot (turn-host-binary.ts), and a release
+# folder builds it at `bun install` (release-turn-host.ts). When the build cannot
+# happen the server starts anyway: an older binary, if there is one, keeps serving;
+# with none every native turn fails in its chat with the reason.
 #
 # Usage: scripts/ensure-turn-host.sh [<tree>]     (default: the tree this script is in)
 # Env:
@@ -16,6 +17,8 @@
 #   TOPICS_TURN_HOST_TARGET_DIR  shared cargo target dir: the build goes there and the
 #                                binary is copied into the tree (release folders, so
 #                                each one does not compile the dependencies again)
+#   TOPICS_TURN_HOST_INSTALL_CARGO=1  no cargo: install it with rustup first (the cloud
+#                                nodes, whose image has none)
 # Exit: 0 binary up to date or built · 1 not built (reason in the output).
 set -u
 
@@ -27,6 +30,10 @@ bin="$crate/target/release/turn-host"
 failed="$crate/target/.ensure-failed"
 
 say() { echo "[turn-host] $*"; }
+# What the server is left with when there is no new build.
+without() {
+  if [ -x "$bin" ]; then echo "The older binary keeps serving the turns."; else echo "NO BINARY: every native turn fails until it is built."; fi
+}
 
 [ -f "$crate/Cargo.toml" ] || { say "no native/turn-host in $tree: nothing to build"; exit 0; }
 
@@ -45,7 +52,7 @@ fi
 
 # This script counts as a source of the marker: a fix to the build step retries.
 if [ -f "$failed" ] && [ -z "$(newer_source "$failed")" ] && [ ! "${BASH_SOURCE[0]}" -nt "$failed" ]; then
-  say "NOT BUILT: the last build of these same sources failed (log: $failed). Turns stay on the Bun host until a source changes or the marker is removed."
+  say "NOT BUILT: the last build of these same sources failed (log: $failed). $(without) It is tried again when a source changes or the marker is removed."
   exit 1
 fi
 
@@ -54,8 +61,13 @@ if [ -z "$cmd" ]; then
   # launchd's PATH does not carry rustup's folder.
   cargo=$(command -v cargo 2>/dev/null || true)
   [ -z "$cargo" ] && [ -x "$HOME/.cargo/bin/cargo" ] && cargo="$HOME/.cargo/bin/cargo"
+  if [ -z "$cargo" ] && [ "${TOPICS_TURN_HOST_INSTALL_CARGO:-}" = 1 ]; then
+    say "cargo is not installed: installing it with rustup"
+    curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path >/dev/null 2>&1
+    [ -x "$HOME/.cargo/bin/cargo" ] && cargo="$HOME/.cargo/bin/cargo"
+  fi
   if [ -z "$cargo" ]; then
-    say "NOT BUILT: cargo is not installed (https://rustup.rs). The server starts anyway, turns stay on the Bun host."
+    say "NOT BUILT: cargo is not installed (https://rustup.rs). $(without)"
     exit 1
   fi
   cmd="\"$cargo\" build --release -j 4"
@@ -98,7 +110,7 @@ if [ "$code" = 0 ]; then
   say "built in $(( $(date +%s) - started ))s: $bin"
 else
   cp "$log" "$failed" 2>/dev/null
-  say "NOT BUILT (exit $code): the server starts anyway, turns stay on the Bun host. Last lines of the build:"
+  say "NOT BUILT (exit $code): $(without) Last lines of the build:"
   tail -20 "$log" | sed 's/^/[turn-host]   /'
 fi
 rm -f "$log"
