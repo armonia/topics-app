@@ -15,6 +15,7 @@ import type { AppContext, RouteHandler } from "../types";
 import { createChatMoveRoutes } from "./chat-move";
 import { createScheduledJobsRouter } from "./scheduled-jobs";
 import { createTasksRouter } from "./tasks";
+import { configureAttentionStore, resetAttentionStore } from "../attention/store";
 import { createJobsService } from "../schedule/jobs-service";
 import { createScheduledCardsService } from "../schedule/cards-service";
 import { buildEngine, fakeRunner, migratedDb } from "../schedule/command-test-support";
@@ -137,6 +138,31 @@ describe("PERSON-SIG-06: the board's reserved controls", () => {
     expect(off.enabled).toBe(false);
     expect(enabledOf(off.id)).toBe(0);
     expect((await scheduled(true)).enabled).toBe(true);
+  });
+
+  test("a scheduled card created without a signature is waiting and rings the bell; signing it ends the wait", async () => {
+    const rows: Array<{ title: string; groupKey?: string | null }> = [];
+    configureAttentionStore({ db: () => null, recordRow: (input) => { rows.push(input); return null; } }, { fresh: true });
+    try {
+      const waitingOf = async () => ((await (await enter(router, "GET", `/api/boards/${PID}/scheduled-cards`)).json()) as { schedules: Array<{ id: string; awaitingOwner: boolean }> }).schedules;
+      const off = await scheduled(false);
+      expect(await waitingOf()).toMatchObject([{ id: off.id, awaitingOwner: true }]);
+      expect(rows).toMatchObject([{ title: `The scheduled card "${CARD.text}" is waiting for your signature`, groupKey: `job:${off.id}` }]);
+      const patch = (body: unknown, signed = false) => enter(router, "PATCH", `/api/boards/${PID}/scheduled-cards/${off.id}`, { body, signed });
+      // An unsigned edit or switch-off does not end the wait.
+      await patch({ ...CARD, text: "Edited" });
+      await patch({ enabled: false });
+      expect(await waitingOf()).toMatchObject([{ awaitingOwner: true }]);
+      await patch({ enabled: true }, true);
+      expect(await waitingOf()).toMatchObject([{ awaitingOwner: false }]);
+      // Born signed: nothing waits and nothing is said.
+      const on = await scheduled(true);
+      expect((await waitingOf()).find((c) => c.id === on.id)?.awaitingOwner).toBe(false);
+      expect(rows).toHaveLength(1);
+    } finally {
+      resetAttentionStore();
+      configureAttentionStore({}, { fresh: true });
+    }
   });
 
   test("a scheduled card: enabled:true needs the signature, and an edit that omits `enabled` never switches it on", async () => {
