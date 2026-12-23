@@ -10,8 +10,8 @@ use std::process::{Command, Stdio};
 struct Rig {
     port: u16,
     fake: u16,
-    tmp: std::path::PathBuf,
     _procs: Vec<Proc>,
+    tmp: TmpDir,
 }
 
 fn rig(name: &str, keys: &str, secrets: &str) -> Rig {
@@ -47,12 +47,6 @@ impl Rig {
     fn calls_with_key(&self, prefix: &str) -> usize {
         let log: serde_json::Value = serde_json::from_str(&http(self.fake, "GET", "/_log", None, 5).unwrap().body).unwrap();
         log.as_array().unwrap().iter().filter(|e| e["headers"]["x-api-key"].as_str().is_some_and(|k| k.starts_with(prefix))).count()
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.tmp);
     }
 }
 
