@@ -189,6 +189,7 @@ beforeAll(async () => {
   const probe = openPathsProbe();
   const openPaths = probe ?? [join(busy, "sub", "held.log")];
   report = await runIdleSweep(listWorktrees(repo), {
+    listOnly: () => false,
     apply: true,
     now: NOW,
     policy: DEFAULT_IDLE_POLICY,
@@ -311,6 +312,7 @@ async function stubbedRound(entries: WorktreeEntry[], patch: Partial<SweepDeps> 
   const removed: string[] = [];
   const slimCalls: string[] = [];
   const r = await runIdleSweep(entries, {
+    listOnly: () => false,
     apply: true,
     now: NOW,
     policy: DEFAULT_IDLE_POLICY,

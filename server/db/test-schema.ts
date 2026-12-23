@@ -324,6 +324,7 @@ export const APP_SETTINGS_DDL = `CREATE TABLE IF NOT EXISTS app_settings (
   worktree_disk_floor_gb INTEGER,
   cargo_target_mode TEXT,
   gc_foreign TEXT,
+  worktree_gc_mode TEXT,
   worktree_abandon_days INTEGER,
   claude_worktree_hooks TEXT,
   worktree_quarantine_days INTEGER,
