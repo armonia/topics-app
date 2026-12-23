@@ -34,6 +34,7 @@
  * va, il branch resta, il lavoro è al sicuro dove è sempre stato.
  */
 
+import { namesOwnFile } from "../lib/own-ignored-file";
 import { MIN_REMOVAL_AGE_MS } from "./worktree-root-gc";
 
 export type WorktreeReapAction = "reap" | "archive-then-free" | "free-checkout" | "commit-residue" | "abandon" | "keep";
@@ -489,10 +490,11 @@ export interface WorktreeGcDeps {
    */
   freeCheckout?: (worktreeId: string) => Promise<boolean>;
   /**
-   * Why a review card's folder must stay for its own ignored files
-   * (`server/lib/own-ignored-file.ts`), or null. Absent = the review free-checkout never runs.
+   * Why a folder must stay for its own ignored files (`server/lib/own-ignored-file.ts`),
+   * or null. Asked before every removal, whatever the card says: git deletes
+   * ignored files without a word. Required, so no host can forget it.
    */
-  ownIgnored?: (wt: GcWorktree) => Promise<string | null>;
+  ownIgnored: (wt: GcWorktree) => Promise<string | null>;
   /**
    * Surface a refused reap on the task itself (a system comment). A branch kept
    * because its content never reached main is exactly the failure that went
@@ -613,6 +615,7 @@ export interface WorktreeGcSummary {
  * due azioni diverse.
  */
 export function normalizeKeepReason(reason: string): string {
+  if (namesOwnFile(reason)) return reason;
   return reason.replace(/\d+/g, "N").trim();
 }
 
@@ -699,6 +702,10 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     }
   }
 
+  /** Why the folder must stay for ignored files only it has; a failed read keeps it, a missing folder holds none. */
+  const ownFile = async (wt: GcWorktree): Promise<string | null> =>
+    deps.diskPresent(wt.absPath) ? deps.ownIgnored(wt).catch(() => "file ignorati illeggibili") : null;
+
   for (const wt of worktrees) {
     try {
       // Before everything else, before even asking whose it is: who is standing
@@ -724,6 +731,8 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       // nothing — the disk dir (if any) is a leftover, the row is dead weight.
       // Reap directly (the manager prunes the missing dir + deletes the row).
       if (wt.mode === "branch" && branch === "gone") {
+        const own = await ownFile(wt);
+        if (own) { keep(own); continue; }
         // …unless a task still claims to be working in it. Deleting the row
         // under a live binding leaves the task pointing at a cwd that no longer
         // resolves, and its next resume would run in the base repo. Slegarlo
@@ -809,6 +818,11 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
         abandonAfterDays: deps.abandonAfterDays,
       });
 
+      // Every action but `keep` ends with the folder gone: one question here covers
+      // them all, asked before anything is committed, archived or parked for it.
+      const own = decision.action === "keep" ? null : await ownFile(wt);
+      if (own) decision = { action: "keep", reason: own };
+
       // IL RESIDUO PRIMA DELLA RESA. La cartella è l'unica copia solo finché
       // nessuno ha copiato: si prova a farlo, e solo se non riesce si torna
       // alla vecchia risposta — che a quel punto è di nuovo quella giusta.
@@ -855,9 +869,6 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       if (decision.action === "free-checkout") {
         let note: string | undefined;
         if (decision.reason === REVIEW_ON_MAIN_REASON) {
-          // The card is still alive: its ignored files (.env, local settings, test DBs) may be the only copy.
-          const own = deps.ownIgnored ? await deps.ownIgnored(wt) : "nessun controllo dei file ignorati";
-          if (own) { keep(own); await slimKept(wt, taskStatus, taskArchived, present); continue; }
           note = `🧹 Cartella del worktree liberata: il ramo \`${wt.branchName}\` è già in origin/main, la cartella era una copia in più. ` +
             `Per ripartire: \`git switch ${wt.branchName}\` (il ramo è intatto).`;
         }

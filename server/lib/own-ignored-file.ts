@@ -1,20 +1,30 @@
 /**
- * The single check run before the GC removes a foreign worktree or frees the
- * folder of a review card: `git worktree remove` (and `--force`) silently
+ * The single check run before any pass of the GC removes a folder, whatever the
+ * card says and also with no card: `git worktree remove` (and `--force`) silently
  * deletes ignored files, and some of them are the only copy (`.env*`,
  * `.claude/settings.local.json`, `.claude-task-summary.md`, test databases).
  *
  * Kept in sync with the `wt-concluse` script of the maintainer tools (`REGEN`,
  * `ignored_own`): same regenerable list, same "identical copy in the main
  * checkout does not count" rule, same precious names (`PRECIOUS`). Change one, change the other.
+ * One difference on purpose: `wt-concluse` lists the Tauri sidecars as regenerable, here they
+ * must be a copy of the main checkout's (WORKTREE-19).
  */
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { worktreeHasNoGit, worktreeRegistrationLost } from "../services/worktree-registration";
 import { runBounded } from "./bounded-spawn";
 
-/** Ignored paths that rebuild themselves: losing them costs time, never work. */
+/**
+ * Ignored paths that rebuild themselves: losing them costs time, never work.
+ * The ones this repo names, each with the command that writes it:
+ *   openspec/coverage-map.json  `bun run lint:openspec` (check-spec-coverage.ts --json)
+ *   .build-client/              `bun run build:client` (staging of build-client.ts)
+ *   reports/mutation/           `bun run mutation` (stryker.config.mjs)
+ *   design-conformity.json      `bun run lint:design-system` (spec-flow)
+ */
 export const DISPOSABLE_IGNORED =
-  /(^|\/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated\/prisma|dist-[^/]+)(\/|$)|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$/;
+  /(^|\/)(node_modules|\.next|\.turbo|target|dist|build|out|coverage|test-results|playwright-report|\.venv|venv|__pycache__|\.pytest_cache|\.cache|\.parcel-cache|\.svelte-kit|\.astro|\.vercel|\.wrangler|\.open-next|generated\/prisma|dist-[^/]+|\.build-client|reports\/mutation)(\/|$)|(^|\/)openspec\/coverage-map\.json$|(^|\/)design-conformity\.json$|test-results\.json$|\.DS_Store$|\.tsbuildinfo$|\.log$|\.pyc$/;
 
 /**
  * Precious names: always the worktree's own work, even inside a regenerable
@@ -123,18 +133,35 @@ export async function firstOwnIgnored(paths: readonly string[], worktreePath: st
 export type OwnIgnoredResult = { ok: true; path: string | null } | { ok: false };
 
 /**
+ * How git is asked about this folder, or null when it cannot be. With the
+ * registration lost git exits 128 in there forever, which would keep the folder
+ * for good: the main checkout's git dir reads the same tree. With no `.git` at
+ * all git would climb to a parent repository and answer about that one.
+ */
+async function gitFor(worktreePath: string, mainPath: string | null): Promise<string[] | null> {
+  if (worktreeHasNoGit(worktreePath)) return null;
+  const base = ["git", "--no-optional-locks", "-C", worktreePath];
+  if (!worktreeRegistrationLost(worktreePath)) return base;
+  if (!mainPath) return null;
+  const common = await runBounded(["git", "-C", mainPath, "rev-parse", "--path-format=absolute", "--git-common-dir"], { stderr: "pipe", timeoutMs: 30_000 });
+  return common.exitCode === 0 ? [...base, `--git-dir=${common.stdout.trim()}`, `--work-tree=${worktreePath}`] : null;
+}
+
+/**
  * The worktree's own ignored file, if any. `ok: false` when git did not answer:
  * the caller must then keep the folder (unreadable is never "nothing inside").
  */
 export async function findOwnIgnoredFile(worktreePath: string, mainPath: string | null): Promise<OwnIgnoredResult> {
-  const r = await runBounded(["git", "--no-optional-locks", "-C", worktreePath, "status", "--porcelain", "--ignored=matching"], { stderr: "pipe", timeoutMs: 30_000 });
+  const git = await gitFor(worktreePath, mainPath);
+  if (!git) return { ok: false };
+  const r = await runBounded([...git, "status", "--porcelain", "--ignored=matching"], { stderr: "pipe", timeoutMs: 30_000 });
   if (r.exitCode !== 0) return { ok: false };
   const own = await firstOwnIgnored(ignoredPaths(r.stdout), worktreePath, mainPath);
   if (own) return { ok: true, path: own };
   // Second question, on precious names only: it enters the folders status sums up as `!! build/`.
   // Fail-closed: an error or the deadline keeps the folder.
   const p = await runBounded(
-    ["git", "-C", worktreePath, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--", ...PRECIOUS_PATHSPECS],
+    [...git, "ls-files", "-o", "-i", "--exclude-standard", "-z", "--", ...PRECIOUS_PATHSPECS],
     { stderr: "pipe", timeoutMs: 30_000 },
   );
   if (p.exitCode !== 0) return { ok: false };
@@ -146,10 +173,15 @@ export async function findOwnIgnoredFile(worktreePath: string, mainPath: string 
   return { ok: true, path: null };
 }
 
+const OWN_FILE_REASON = "file ignorato suo: ";
+
+/** A keep reason that names a file: shown as it is, digits included. */
+export const namesOwnFile = (reason: string): boolean => reason.startsWith(OWN_FILE_REASON);
+
 /** The reason the GC plan shows when a folder stays for this check. */
 export function ownIgnoredReason(r: OwnIgnoredResult): string | null {
   if (!r.ok) return "file ignorati illeggibili: git non ha risposto";
-  return r.path ? `file ignorato suo: ${r.path}` : null;
+  return r.path ? OWN_FILE_REASON + r.path : null;
 }
 
 /** `findOwnIgnoredFile` turned into the GC's keep reason, or null when the folder may go. */

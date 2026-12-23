@@ -12,14 +12,17 @@
  *       its lock lifted; also after three refused removals, once the rest is over;
  *   (b) the checkout of an open card stays where it is, lock included; so does
  *       the checkout of a done card with uncommitted files, untouched (nothing
- *       committed for it, nothing removed).
+ *       committed for it, nothing removed);
+ *   (c) an ignored file only the folder has keeps it, card or no card, with the
+ *       file named in the preview; a copy of the main checkout's, or output a
+ *       command rebuilds, does not.
  *
  * @covers WORKTREE-STD-03
  * @covers WORKTREE-09
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTaskService, type TaskService } from "./tasks";
@@ -197,4 +200,68 @@ describe("the node GC removes the checkout of a closed card", () => {
     expect(git(repo, "rev-parse", dirty.row.branchName).out).toBe(tip);
     expect(lockOf(dirty.row.absPath)).toBe("topics:done-dirty");
   }, 30_000);
+
+  describe("(c) ignored files of the folder's own", () => {
+    beforeEach(() => writeFileSync(join(repo, ".git", "info", "exclude"), ".env*\nopenspec/coverage-map.json\n.build-client/\nreports/mutation/\ndesign-conformity.json\n"));
+
+    const put = (dir: string, file: string, body: string) => {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), body);
+    };
+    async function expectKept(row: Row, file: string): Promise<void> {
+      const runner = createWorktreeGcRunner(deps());
+      const plan = await runner.planWorktreeGc();
+      expect(plan!.entries.find((e) => e.rowId === row.id)?.planned).toMatchObject({ action: "keep", reason: `file ignorato suo: ${file}` });
+      await runner.runWorktreeGc();
+      expect(existsSync(row.absPath)).toBe(true);
+      expect(rows.has(row.id)).toBe(true);
+    }
+    async function expectGone(row: Row): Promise<void> {
+      await createWorktreeGcRunner(deps()).runWorktreeGc();
+      expect(existsSync(row.absPath)).toBe(false);
+    }
+    /** The same checkout with no card on it. */
+    async function orphan(name: string): Promise<Row> {
+      const { row } = await card(name, "done");
+      db.run("UPDATE tasks SET assigned_topic_id = NULL");
+      return row;
+    }
+
+    test("a closed card with a .env of its own is kept, and the preview names the file", async () => {
+      const { row } = await card("own-env", "done");
+      put(repo, ".env.e2e", "A=1\n");
+      put(row.absPath, ".env.e2e", "A=2\n");
+      await expectKept(row, ".env.e2e");
+    }, 30_000);
+
+    test("no card, a .env the main checkout lacks: kept, whether its branch is off main, on main or gone", async () => {
+      const row = await orphan("orphan-env");
+      put(row.absPath, ".env", "A=2\n");
+      await expectKept(row, ".env");
+      git(repo, "merge", "-q", "--ff-only", row.branchName);
+      await expectKept(row, ".env");
+      git(row.absPath, "checkout", "-q", "--detach");
+      expect(git(repo, "branch", "-D", row.branchName).code).toBe(0);
+      await expectKept(row, ".env");
+    }, 30_000);
+
+    test("a .env identical to the main checkout's does not keep it", async () => {
+      const { row } = await card("same-env", "done");
+      for (const dir of [repo, row.absPath]) put(dir, ".env", "A=1\n");
+      await expectGone(row);
+    }, 30_000);
+
+    test("only output a repo command rebuilds: the folder goes", async () => {
+      const { row } = await card("only-output", "done");
+      for (const f of ["openspec/coverage-map.json", ".build-client/x/index.html", "reports/mutation/mutation.json", "design-conformity.json"]) put(row.absPath, f, "{}\n");
+      await expectGone(row);
+    }, 30_000);
+
+    test("an ignored file that cannot be read keeps it", async () => {
+      const { row } = await card("unreadable", "done");
+      put(repo, ".env", "A=1\n");
+      symlinkSync(join(root, "missing"), join(row.absPath, ".env"));
+      await expectKept(row, ".env");
+    }, 30_000);
+  });
 });

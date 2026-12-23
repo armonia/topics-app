@@ -108,6 +108,7 @@ describe("free-checkout su git vero", () => {
         trees.delete(id);
         return true;
       },
+      ownIgnored: async () => null,
       reap: async (id) => {
         const wt = trees.get(id)!;
         git(repo, "worktree", "remove", "--force", wt.absPath);

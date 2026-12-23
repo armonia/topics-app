@@ -27,6 +27,7 @@ function sweepDeps(rows: GcWorktree[], reaped: string[]): WorktreeGcDeps {
     diskPresent: () => true,
     realDirt: async () => ({ ok: true, paths: [] }),
     branchStatus: async () => "merged",
+    ownIgnored: async () => null,
     reap: async (id) => { reaped.push(id); return true; },
     log: () => {},
   } as WorktreeGcDeps;
