@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 struct Hub {
     proc: Proc,
     _fake: Proc,
-    dir: PathBuf,
+    dir: TmpDir,
     bin: PathBuf,
     proxy: u16,
     api: u16,
@@ -22,7 +22,7 @@ struct Hub {
 }
 
 impl Hub {
-    /// Il binario è una copia nella cartella del test: così il «binario nuovo» si mette al suo posto come dal vivo.
+    /// The binary sits in the test folder (a hard link, a copy across disks), so the «new binary» replaces it as it does live.
     fn start(name: &str) -> Hub {
         Hub::start_with(name, &[])
     }
@@ -34,7 +34,10 @@ impl Hub {
         write(&dir.join("state/active-credentials.json"), &creds("tok-a", Some("rt-a"), far_ms()));
         write(&dir.join("state/config.json"), r#"{"rotationStrategy":"sticky","usageCapHoldMin":0}"#);
         let bin = dir.join("hub-service");
-        std::fs::copy(env!("CARGO_BIN_EXE_hub-service"), &bin).unwrap();
+        let built = env!("CARGO_BIN_EXE_hub-service");
+        if std::fs::hard_link(built, &bin).is_err() {
+            std::fs::copy(built, &bin).unwrap();
+        }
         let (fake, fake_port) = fake_anthropic();
         let (proxy, api) = (free_port(), free_port());
         let proc = Proc(
