@@ -1,5 +1,6 @@
 /**
  * @covers KANBAN-76
+ * @covers KANBAN-77
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
 import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
+import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "../../services/node-run-stall";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
 
@@ -92,6 +94,22 @@ function fakeCloud() {
 const body = { originTaskId: "abcdef1234567890", text: "Aggiungi b.txt", description: "", model: "claude-code:sonnet", effort: "low" };
 
 describe("nodo cloud", () => {
+  test("a session that sends events but writes no comment is not stalled", async () => {
+    const cloud = fakeCloud();
+    let clock = Date.now();
+    const launchedAt = clock;
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, now: () => clock });
+    const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
+    const first = observeRun(undefined, await node.readRun({ runId }), { now: clock, launchedAt });
+
+    clock += NODE_STALL_MS + NODE_STALL_OBSERVE_MS;
+    cloud.events.push({ type: "assistant", uuid: "a1" });
+    const report = await node.readRun({ runId });
+
+    expect(report.aliveAt).toBe(clock);
+    expect(observeRun(first.watch, report, { now: clock, launchedAt }).stalled).toBe(false);
+  });
+
   test("card → sessione → ramo su origin → bundle piantato nel checkout", async () => {
     const cloud = fakeCloud();
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });

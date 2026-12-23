@@ -2,7 +2,7 @@ import { mkdirSync } from "fs";
 import { join } from "path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { resolveStateDir, stateDirTarget } from "../lib/data-dir";
-import { type PersistedScript, type ScriptProcess, recentScripts, runningScripts, setScriptsResponseCache } from "./processes-state";
+import { type PersistedScript, type ScriptProcess, forgottenEnds, recentScripts, runningScripts, setScriptsResponseCache } from "./processes-state";
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
@@ -78,6 +78,7 @@ function writeStateNow() {
     // restart the same way, and its metadata says whom to wake.
     running: Array.from(runningScripts.values()).filter(sp => !sp.source || sp.source === "script" || sp.cmd).map(persisted),
     recent: recentScripts.map(persisted),
+    ended: [...forgottenEnds.values()],
   };
   // tmp + rename: in place, a kill between truncate and write emptied the file
   // and the next boot lost every re-adoptable process and owed wake with it.

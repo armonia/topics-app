@@ -2,15 +2,17 @@
 import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { questionAsksHuman } from "../../shared/board-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
+import { archivedSentence } from "../../shared/card-merge-note";
 import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { createOutageClock, httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { ASK_RETRY_BACKOFF_MS, ASK_TRANSPORT_GRACE_MS, assertPicturesAttached } from "./human-prompt-tools";
+import { filterListedTasks, formatTaskList } from "./task-list-lines";
 import { sleep, type CommentResp, type CreateTaskResp, type GetTaskResp, type TaskRow, type TasksResp, type UpdateTaskResp } from "./bridge-shared";
 
 export async function callListTasks(
   args: ParsedArgs,
-  toolArgs: { status?: unknown; scope?: unknown },
+  toolArgs: { status?: unknown; scope?: unknown; query?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   const qs = new URLSearchParams();
@@ -21,17 +23,10 @@ export async function callListTasks(
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks${q}`;
   const body = await httpJson<TasksResp>(args, "GET", path, undefined, fetchImpl);
   const tasks = Array.isArray(body?.tasks) ? body.tasks : [];
-  if (!tasks.length) return "No tasks.";
-  // Uno STEP e' gia' in questa lista (la rotta non taglia le radici), ma finora
-  // usciva identico a una card: stesso formato, nessun padre. Un agente che
-  // rilegge la propria checklist dopo un cambio di sessione non poteva
-  // distinguere i propri passi dalle card del board, e li leggeva come lavoro
-  // di qualcun altro. Il padre e' l'unico dato che li separa: si stampa.
-  return tasks.map((t: TaskRow) => {
-    const parent = t.parentTaskId ?? t.parent_task_id ?? null;
-    const meta = `id=${t.id} project=${t.projectId ?? t.project_id ?? "?"}${parent ? ` step of=${parent}` : ""}`;
-    return `[${t.status}] ${t.text} (${meta})`;
-  }).join("\n");
+  const query = typeof toolArgs?.query === "string" ? toolArgs.query : "";
+  const matching = filterListedTasks(tasks, query);
+  if (!matching.length) return tasks.length ? `No tasks match '${query}'.` : "No tasks.";
+  return formatTaskList(matching, { allProjects: toolArgs?.scope === "all" });
 }
 
 export async function callUpdateTask(
@@ -158,7 +153,9 @@ export async function callUpdateTask(
       opts.onProgress?.(leg + 1);
       continue;
     }
-    return `task ${toolArgs.task_id} → ${body?.status ?? (typeof patch.status === "string" ? patch.status : "updated")}`;
+    // The title travels with the answer: the chat names the card by it, not by the id.
+    const title = body?.text ? ` «${body.text}»` : "";
+    return `task ${toolArgs.task_id} → ${body?.status ?? (typeof patch.status === "string" ? patch.status : "updated")}${title}`;
   }
   throw new Error(
     `update_task: i check pre-review girano da oltre ${Math.round((maxLegs * legMs) / 60_000)} minuti e non hanno ancora un esito. La consegna si completa DA SOLA quando finiscono: la card passa in review se sono verdi, resta in lavorazione con il rosso nel thread se no. Non richiamare update_task e non consegnare di nuovo: chiudi il turno.`,
@@ -244,7 +241,8 @@ export async function callGetTask(
   if (!t) return `Task ${toolArgs.task_id} not found.`;
   const who = t.assignedTo ?? t.assigned_to;
   const head = `[${t.status}] ${t.text} (id=${t.id}${who ? ` @${who}` : ""})`;
-  const parts = [head, ...(t.bar ? [acceptanceBarLine(t.bar)] : [])];
+  const gone = t.archived ? [`ARCHIVED: this card is off the board (${archivedSentence(res?.comments)}). Do not update it.`] : [];
+  const parts = [head, ...gone, ...(t.bar ? [acceptanceBarLine(t.bar)] : [])];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children) ? (res as { children?: TaskRow[] }).children! : [];
   if (children.length) {
     parts.push("subtasks:");
@@ -414,7 +412,8 @@ export async function callCommentTask(
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/comments`;
   const res = await httpJson<CommentResp>(args, "POST", path, reqBody, fetchImpl);
   const suffix = options.length > 0 ? ` with ${options.length} quick-reply options` : "";
-  return `commented on ${toolArgs.task_id}${res?.id ? ` (${res.id})` : ""}${suffix}`;
+  const title = res?.taskTitle ? ` «${res.taskTitle}»` : "";
+  return `commented on ${toolArgs.task_id}${title}${res?.id ? ` (${res.id})` : ""}${suffix}`;
 }
 
 function globalTasksCollectionPath(args: ParsedArgs): string {
@@ -470,6 +469,7 @@ export async function callGetGlobalTask(
   const who = task.assignedTo ?? task.assigned_to;
   const lines = [
     `[${task.status}] ${task.text} (id=${task.id}${who ? ` @${who}` : ""})`,
+    ...(task.archived ? [`ARCHIVED: this card is off the board (${archivedSentence(res?.comments)}). Do not update it.`] : []),
     ...(task.bar ? [acceptanceBarLine(task.bar)] : []),
   ];
   const children = Array.isArray((res as { children?: TaskRow[] })?.children)
