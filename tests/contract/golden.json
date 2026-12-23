@@ -1897,6 +1897,21 @@
    "text": "string"
   }
  },
+ "sweep GET /api/disk-space": {
+  "request": "GET /api/disk-space",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "entries",
+   "low",
+   "lowBelowBytes",
+   "measuring",
+   "volume"
+  ]
+ },
  "sweep GET /api/dispatch/brakes": {
   "request": "GET /api/dispatch/brakes",
   "status": 200,
