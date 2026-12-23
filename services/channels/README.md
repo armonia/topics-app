@@ -296,6 +296,48 @@ non sono coperte.
 - Conferma di Topics: la domanda girata in chat (`conferma:<id>`) si accoda senza chiave; un riavvio mentre il turno la
   aspetta la rimanda, e in chat compare due volte. Il «sì» arrivato nel mezzo non trova più la conferma in memoria.
 
+## Retrospettive dei lavori finiti
+
+Per ogni lavoro finito il servizio può far fare una retrospettiva su una **copia** (fork) della chat di Topics da cui è nato. L'originale viene solo letto; la copia si vede in Topics come una chat normale e a fine turno si archivia, senza cancellarla. Spenta di default: senza `retrospectives` in `config.json`, con `enabled: false` o con `chats` vuoto non si scrive, non si chiede e non si copia niente.
+
+```json
+"retrospectives": {
+  "enabled": true,
+  "chats": ["discord:<id chat>", "whatsapp:<jid>"],
+  "quietHours": 48,
+  "maxPerDay": 5,
+  "keepDays": 14,
+  "splitHour": 4,
+  "model": "",
+  "name": "Retrospettiva: {chat}, {date}",
+  "decisionMarker": "DA DECIDERE:"
+}
+```
+
+| Campo | Cosa fa | Default |
+|---|---|---|
+| `chats` | chat ammesse, `<chat>` o `<canale>:<chat>`; vuoto = nessuna, `*` = tutte | vuoto |
+| `quietHours` | ore senza messaggi prima di guardare un lavoro finito | 48 |
+| `maxPerDay` | retrospettive al giorno in tutto il servizio | 5 |
+| `keepDays` | giorni in cui restano le righe del diario (`job_diary`) | 14 |
+| `splitHour` | ora locale da cui la giornata prima viene divisa in lavori | 4 |
+| `model` | modello che divide la giornata; vuoto = quello di `engine.json`. La retrospettiva gira sul modello della chat | vuoto |
+| `name` | nome della copia, con `{chat}` e `{date}` | sopra |
+| `instruction` | cosa si chiede alla copia dopo l'elenco dei lavori; `{marker}` è `decisionMarker` | testo generico |
+| `decisionMarker` | una riga della risposta che comincia così chiede una decisione: la copia resta aperta. Vuoto = si archivia sempre | sopra |
+| `splitPrompt` | come si divide una giornata; la forma del JSON di risposta non si cambia | testo in `src/retro/config.rs` |
+
+La configurazione si legge all'avvio. I pezzi, in `src/retro/`:
+
+- **Diario** (`diary.rs`): le righe delle chat ammesse, perché i testi dei turni chiusi e degli invii riusciti si svuotano. Le risposte sono tagliate a 500 caratteri.
+- **Lavori**: un thread è un lavoro. Una chat senza thread viene divisa una volta al giorno (`split.rs`): una risposta con id inventati o messaggi non assegnati si richiede una volta, poi quella giornata resta senza lavori e il registro dice perché (`retro_divisione_scartata`).
+- **Quando** (`due.rs`): lavoro finito o abbandonato, nessun lavoro in background, nessuna promessa aperta, `quietHours` di silenzio. Un thread chiuso con ✅ salta solo l'attesa. Le chat senza thread ne hanno una al giorno per tutti i lavori pronti. Un lavoro che riprende torna aperto, e il giro dopo riceve l'esito di prima.
+- **Il giro** (`run.rs`): uno alla volta, ogni passo su disco prima del successivo (`retro_runs`, che tiene il `session_key` della copia per misurarne il consumo). Una chat al lavoro (409) si ritenta al giro dopo.
+
+**Il blocco degli invii** (`quiet.rs`): le sessioni in `quiet_sessions` possono usare solo i comandi di lettura di un elenco esplicito; tutto il resto esce 77, anche dai comandi compatibili e da quelli che verranno. Il controllo guarda `TOPICS_SESSION_KEY`, che solo il motore nativo di Topics mette nella shell dell'agente: le chat su altri motori non si copiano. **Non copre** ciò che non passa da questo programma con quella variabile: un agente lanciato dalla copia (ha una sessione sua), un comando che toglie la variabile o scrive da solo nel database, gli strumenti MCP e le API di altri servizi, un'altra macchina.
+
+**Restano fuori** i messaggi degli ospiti nel muro, che girano fuori da Topics: una riga per chat nel registro (`retro_ospite_escluso`).
+
 ## `send-to`: invio da un adattatore (lavori a orario di Topics)
 
 `jarvis-channels send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo]` (testo da stdin se manca).
