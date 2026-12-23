@@ -51,7 +51,7 @@ describe("the stop of a card's agent says who stopped it", () => {
   test("the same header from outside the server is ignored: the person archived it", async () => {
     const c = await workingCard("top-spoof");
     const url = new URL(`http://localhost/api/boards/pX/tasks/${c.id}`);
-    const resp = await c.r(new Request(url, { method: "DELETE", headers: { [STOP_CAUSE_HEADER]: "superseded" } }), url, url.pathname, "DELETE");
+    const resp = await c.r(new Request(url, { method: "DELETE", headers: { [STOP_CAUSE_HEADER]: "superseded", "X-Topics-Action-Origin": "interface" } }), url, url.pathname, "DELETE");
     expect(resp?.status).toBe(200);
     expect(c.causes).toEqual(["user"]);
   });

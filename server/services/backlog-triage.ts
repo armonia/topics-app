@@ -31,6 +31,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { TaskService } from "./tasks";
+import { ownerWordsOf } from "./owner-request";
 import { tryGetProvider } from "../providers";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { CompletionOptions } from "../providers/types";
@@ -303,7 +304,8 @@ export async function triageBoard(db: Database, svc: Svc, boardId: string, deps:
           action = "stay"; reason = p.looksDone;
         }
         if (action === "ask" && !v.question) { action = "stay"; reason = reason || p.noQuestion; }
-        if (action === "stay" && isParked(card, now)) {
+        // What the owner asked for is never dropped here: this service has no note that weighs their words (KANBAN-OWNER-ARCHIVE-01).
+        if (action === "stay" && isParked(card, now) && !ownerWordsOf(db, card.id).length) {
           archiveParked(svc, card, reason, p);
           report.archived++;
           continue;
