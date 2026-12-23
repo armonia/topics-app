@@ -342,7 +342,8 @@ export function __resetTopicPreviews(): void {
 
 // Whether the boot load of the previews has finished. A row with no preview reserves its subline until then
 // (so the name does not jump when the preview lands) and gives it back after (card 76c69af7).
-let previewsSettled = false;
+// A device that already keeps previews knows now: waiting for the server there moved those names at every reload.
+let previewsSettled = Object.keys(state).length > 0;
 const settledListeners = new Set<() => void>();
 function markPreviewsSettled(): void {
   if (previewsSettled) return;

@@ -1,0 +1,33 @@
+### Requirement: LAYOUT-45 — La colonna laterale tiene la forma, si muove una volta sola e scorre sotto testata e piede
+
+Dal 23/12, da 768 px in su. Un progetto della barra laterale SHALL avere lo stesso raggio,
+lo stesso rientro e la stessa larghezza da aperto e da chiuso. Aprirlo o chiuderlo SHALL
+essere un movimento solo: altezza e fondo della card, righe in entrata e in uscita, freccia e
+tutto ciò che sta sotto partono e arrivano entro due fotogrammi, con la stessa durata e la
+stessa curva; nessuna posizione salta, nemmeno premendo più volte di seguito, e con il
+movimento ridotto il cambio è istantaneo.
+
+La barra di scorrimento della colonna e della fascia di un progetto fissato SHALL stare nel
+margine destro di 6 px, mai sopra una card; a riposo non si vede e quando compare non sposta
+niente. Fra due righe vicine nello stesso contenitore SHALL esserci un passo solo, 6 px, anche
+fra una tessera fissata e le righe della sua fascia, sopra e sotto.
+
+La testata e il piede della colonna SHALL galleggiare sulle righe che ci passano sotto. Il loro
+fondo sfocato, ad angoli vivi, SHALL comparire solo quando sotto c'è una riga: a riposo non si
+nota. Una riga raggiunta da tastiera SHALL fermarsi fuori da testata e piede. Una chat senza
+anteprima SHALL avere il nome al centro della riga.
+
+#### Scenario: aprire e chiudere un progetto con altri sotto
+
+- **GIVEN** due progetti aperti e una chat sotto di loro
+- **WHEN** si chiude e si riapre il primo, campionando ogni fotogramma
+- **THEN** card, righe, freccia, secondo progetto e chat partono e arrivano insieme, entro due fotogrammi
+- **AND** raggio, rientro e larghezza della card sono gli stessi prima e dopo
+
+#### Scenario: una colonna che non ci sta in altezza
+
+- **GIVEN** più righe di quante ne entrano nella finestra
+- **WHEN** si scorre la colonna
+- **THEN** l'indicatore sta a destra di ogni card e le righe non cambiano posto né larghezza
+- **AND** il fondo della testata compare solo dopo che una riga le è passata sotto, quello del
+  piede sparisce quando la lista è finita

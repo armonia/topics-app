@@ -22,6 +22,7 @@ import {
   type PinnedDropTarget,
   type PinnedRow,
 } from './pinnedLayout';
+import { ScrollThumb } from './ScrollThumb';
 import { liveTranslate, useCellFlip } from './useCellFlip';
 import { fixedFrame } from '@/lib/fixedFrame';
 
@@ -42,7 +43,8 @@ const TILE_GAP = COLUMN_GAP;
 
 /** Quanto della sezione possono prendersi le fasce aperte. Il resto della
  *  sidebar deve restare raggiungibile: una tessera espansa non è una modale. */
-const EXPANDED_MAX_HEIGHT = '62%';
+// Of what is in sight: the column's foot floats over the scroller (`--sidebar-foot-h`, AppSidebar).
+const EXPANDED_MAX_HEIGHT = 'calc((100% - var(--sidebar-foot-h, 0px)) * 0.62)';
 
 /**
  * Il cursore del drop — e non è una scelta di parole.
@@ -1138,8 +1140,8 @@ export function PinnedTiles({
             {openHere.map(key => {
               const item = byId.get(key)!;
               return (
+                <div key={`band-${key}`} className="relative flex flex-1 min-h-0 flex-col -mb-[3px]">
                 <div
-                  key={`band-${key}`}
                   data-testid="pinned-expansion"
                   data-pinned-expansion={key}
                   // No painted box and no inset of its own (25/11): the box
@@ -1147,7 +1149,9 @@ export function PinnedTiles({
                   // as open and closing one changed nothing on screen. The
                   // rows carry their own state (open = fill, closed = none) and
                   // their own inset, the same as under a project in the tree.
-                  className="flex-1 min-h-0 overflow-y-auto sidebar-scroll"
+                  // The rows carry half a step each side, the tiles none: the other half is the padding above
+                  // and the wrapper's negative margin below, or the gap was 3 over the rows and 9 under them.
+                  className="flex-1 min-h-0 overflow-y-auto pt-[3px] sidebar-scroll"
                   onKeyDown={e => {
                     if (e.key !== 'Escape') return;
                     e.stopPropagation();
@@ -1159,6 +1163,8 @@ export function PinnedTiles({
                   }}
                 >
                   {renderExpanded(item)}
+                </div>
+                <ScrollThumb inner />
                 </div>
               );
             })}

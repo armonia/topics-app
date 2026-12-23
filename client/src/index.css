@@ -1178,24 +1178,59 @@ html {
 .dark.tauri-mac * { scrollbar-color: rgba(118, 132, 158, 0.36) transparent; }
 .dark.tauri-mac *:hover { scrollbar-color: rgba(140, 154, 180, 0.55) transparent; }
 
-/* Sidebar scroll — show scrollbar on container hover */
-.sidebar-scroll {
-  scrollbar-color: transparent transparent;
+/* THE SIDEBAR'S SCROLL POSITION LIVES IN THE COLUMN'S 6px MARGIN (23/12: "it bothers me that the scrollbar goes over
+ * the cards"). No native bar can: macOS lays its own over the rows, and a styled one takes its width from them. The
+ * native one is off from 768px up and `ScrollThumb` draws the position beside the rows. */
+.scroll-rail { display: none; }
+@media (min-width: 768px) {
+  .sidebar-scroll {
+    scrollbar-width: none;
+    /* A row reached with the keyboard stops clear of the header and the foot that float over the list. */
+    scroll-padding-block: calc(var(--sidebar-scroll-top, 0px) + 6px) calc(var(--sidebar-scroll-bottom, 0px) + 6px);
+  }
+  .sidebar-scroll::-webkit-scrollbar { display: none; }
+  .scroll-rail {
+    display: block;
+    position: absolute;
+    top: var(--sidebar-scroll-top, 0px);
+    bottom: calc(var(--sidebar-scroll-bottom, 0px) + 3px);
+    right: 1px;
+    width: 4px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--motion-fast);
+  }
+  .scroll-rail > * { border-radius: 9999px; background: rgb(120 130 150 / 0.45); }
+  .scroll-rail[data-overflows][data-scrolling],
+  .sidebar-scroll:hover + .scroll-rail[data-overflows] { opacity: 1; }
+  /* The strip of a pinned project scrolls inside the column, clear of its header and foot. */
+  .scroll-rail-inner { top: 3px; bottom: 6px; }
+  .sidebar-scroll .sidebar-scroll { scroll-padding-block: 6px; }
+
+  /* THE HEADER AND THE FOOT FLOAT OVER THE ROWS (23/12). At rest they have no ground: a square, blurred one comes in
+   * only while a row is under them (`data-at-top` / `data-at-bottom`, `ScrollThumb`). The blur sits on `::before` and
+   * not on the bar, which would become the backdrop root of the menus inside it. */
+  .sidebar-float { position: absolute; inset-inline: 0; z-index: 10; }
+  .sidebar-float::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--sidebar-veil);
+    @apply backdrop-blur-lg backdrop-saturate-150;
+    opacity: 0;
+    transition: opacity var(--motion-fast);
+    pointer-events: none;
+  }
+  [data-sidebar]:not([data-at-top]) > .sidebar-float-top::before,
+  [data-sidebar]:not([data-at-bottom]) > .sidebar-float-bottom::before { opacity: 1; }
 }
-.sidebar-scroll:hover {
-  scrollbar-color: rgba(156, 163, 175, 0.2) transparent;
-}
-.sidebar-scroll::-webkit-scrollbar-thumb {
-  background-color: transparent;
-}
-.sidebar-scroll:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.2);
-}
-.dark .sidebar-scroll:hover {
-  scrollbar-color: rgba(100, 116, 139, 0.2) transparent;
-}
-.dark .sidebar-scroll:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(100, 116, 139, 0.2);
+/* On the Mac the window already lays the chrome's tint under the column: the veil is that same translucent token.
+ * Declared on the column: `.dark` redefines the token further down the tree than `:root`. */
+[data-sidebar] { --sidebar-veil: color-mix(in srgb, var(--chrome-bg) 55%, transparent); }
+html.native-frost [data-sidebar] { --sidebar-veil: var(--chrome-bg); }
+@media (prefers-reduced-motion: reduce) {
+  .scroll-rail, .sidebar-float::before { transition: none; }
 }
 
 /* IL PRIMO ELEMENTO DELLA COLONNA NON PORTA IL SUO MEZZO PASSO.
@@ -2372,33 +2407,34 @@ input[type="range"]::-webkit-slider-thumb {
  * A row pays part of it with its own transparent edge (`--row-hair`, above and below), which is still the row's
  * target, and the rest with its margin. Every rule below is that one sum. With a finger the edge pays all of it: the
  * rows stack every 44px, all of it target. */
-[data-project-island] { --row-base: -16px; --row-base-end: 0px; --row-hair: 3px; padding-bottom: calc(var(--row-gap) - var(--row-hair)); }
-[data-project-island] .row-card { margin-top: 0; margin-bottom: 0; margin-right: 0; }
-[data-project-island] > :not(:first-child) .row-card,
-[data-project-island] > .row-card:not(:first-child),
-[data-project-island] .nested-card-row,
-[data-project-island] .archived-more-row { margin-block: calc(var(--row-gap) - 2 * var(--row-hair)) 0; }
-/* The header has no transparent edge: what follows it makes up for it, the list of rows or a lone Board row. */
-[data-project-island] > :first-child + * { margin-top: var(--row-hair); }
-[data-project-island] > :first-child + .row-card { margin-top: calc(var(--row-gap) - var(--row-hair)); }
-[data-project-island] > :not(:first-child) .row-card,
-[data-project-island] > .row-card:not(:first-child),
-[data-project-island] .nested-card-row > *,
-[data-project-island] .archived-more-row { border-block: var(--row-hair) solid transparent; background-clip: padding-box; }
+.project-rows { --row-base: -16px; --row-base-end: 0px; --row-hair: 3px; padding-block: var(--row-hair) calc(var(--row-gap) - var(--row-hair)); }
+.project-rows .row-card { margin-right: 0; }
+.project-rows .row-card,
+.project-rows .nested-card-row,
+.project-rows .archived-more-row { margin-block: calc(var(--row-gap) - 2 * var(--row-hair)) 0; }
+.project-rows .row-card,
+.project-rows .nested-card-row > *,
+.project-rows .archived-more-row { border-block: var(--row-hair) solid transparent; background-clip: padding-box; }
 /* «Show more» is a row of the first level: its words on the names' column. */
-[data-project-island] .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
+.project-rows .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
+
+/* FOLDED, the chat in front is a row of the column: as wide as the header, one gap under it, its name on the same
+ * column. The shell's own margin is the gap after it. */
+.project-front { --row-base: -16px; --row-base-end: 0px; }
+.project-front .row-card { margin-right: 0; }
+.project-front .row-card,
+.project-front .nested-card-row { margin-block: var(--row-gap) 0; }
 
 /* ON THE DESKTOP a row's box is 4px inside the card and lighter than the header: as wide and as grey as it, a chat
  * read as another project. The 4px come off the row's own padding, so the names stay on the project name's column.
  * Two lines of text need the 32px drawn here, so the transparent edge is 1px and the margin pays the rest. */
 @media (min-width: 768px) {
-  [data-project-island] { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; --row-hair: 1px; }
-  [data-project-island] > :not(:first-child) .row-card,
-  [data-project-island] > .row-card:not(:first-child) { margin-right: 4px; padding-inline: var(--row-px); }
-  [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.5); }
-  .dark [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.03); }
+  .project-rows { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; --row-hair: 1px; }
+  .project-rows .row-card { margin-right: 4px; padding-inline: var(--row-px); }
+  .project-rows .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.5); }
+  .dark .project-rows .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
-  [data-project-island] > :not(:first-child) .row-card > .row-actions { right: -2px; }
+  .project-rows .row-card > .row-actions { right: -2px; }
 }
 
 /* WITH A FINGER the commands are in the row's flow: the quiet signals go last, so «ora» keeps one right column

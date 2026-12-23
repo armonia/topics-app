@@ -1,7 +1,8 @@
-import { Bot, ChevronRight } from 'lucide-react';
+import { Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { ROW_CHEVRON, ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
+import { ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
+import { FoldChevron } from './FoldChevron';
 import { RowCountChip } from './RowCountChip';
 
 /** What the chevron of a row that launched sub-agents says and does. */
@@ -46,7 +47,7 @@ export function SubagentsToggle({ state }: { state: SubagentsToggleState }) {
         'pointer-coarse:w-11 pointer-coarse:-ml-4 pointer-coarse:-mr-5 relative z-10',
         'tap-expand-y h-full transition-colors', state.needsYou ? STATUS_INK.wait : state.agents > 0 && STATUS_INK.working)}
     >
-      <ChevronRight size={ROW_CHEVRON} className={cn('transition-transform duration-fast', state.open && 'rotate-90')} />
+      <FoldChevron open={state.open} />
     </button>
   );
 }
