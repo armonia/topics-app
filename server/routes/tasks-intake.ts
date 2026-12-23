@@ -97,17 +97,29 @@ export function createTasksIntake(core: TasksCore) {
   }
 
   /**
+   * Boards of the registered, not archived projects. The disk scan behind
+   * `namedBoards` also lists folders nobody made a project of: a word of a
+   * title must not send a card there.
+   */
+  function registeredBoards(): Set<string> {
+    try {
+      const rows = db.query("SELECT path FROM projects WHERE archived = 0").all() as Array<{ path: string }>;
+      return new Set(rows.map((r) => projectIdForPath(r.path.replace(/\/+$/, ""))));
+    } catch { return new Set(); /* no registry: the card stays where it was opened */ }
+  }
+
+  /**
    * The board a card belongs to by what its TITLE says: «Zeno: standard page»
-   * belongs to the project whose directory starts with `zeno`, wherever the
-   * person or the sync that opened it was standing. Exactly one project, or
+   * belongs to the registered project whose directory starts with `zeno`, wherever
+   * the person or the sync that opened it was standing. Exactly one project, or
    * null: a title that names nobody (or two) stays where it was opened.
    * Used for cards born from a reminder sync and from a chat, which would
    * otherwise inherit the board of whoever created them.
    */
   /** Boards whose project name appears as a whole word in the text. */
-  function boardsMentionedIn(haystack: string): Set<string> {
+  function boardsMentionedIn(haystack: string, boards = namedBoards()): Set<string> {
     const hits = new Set<string>();
-    for (const { boardId, name } of namedBoards()) {
+    for (const { boardId, name } of boards) {
       const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       if (new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(haystack)) hits.add(boardId);
     }
@@ -116,14 +128,16 @@ export function createTasksIntake(core: TasksCore) {
 
   function boardNamedInTitle(text: unknown): string | null {
     const title = typeof text === "string" ? text.toLowerCase() : "";
+    const registered = registeredBoards();
+    const boards = namedBoards().filter((b) => registered.has(b.boardId));
     const lead = title.split(":")[0]!.trim();
     if (title.includes(":") && lead.length >= 4 && lead.length <= 30) {
-      const hits = new Set(namedBoards().filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
+      const hits = new Set(boards.filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
       if (hits.size === 1) return [...hits][0]!;
     }
     // No usable prefix: a title that mentions exactly one project by its whole
     // name ("Connect Instagram @zenocms") belongs to that project too.
-    const words = boardsMentionedIn(title);
+    const words = boardsMentionedIn(title, boards);
     return words.size === 1 ? [...words][0]! : null;
   }
 

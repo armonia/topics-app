@@ -12,13 +12,18 @@ process.env.JARVIS_CHANNELS_DB = "/nonexistent/channels.sqlite";
 
 const PERSONAL = "/proj/personal";
 const OTHER_PATH = "/proj/zenocms";
+/** A folder found on disk that nobody registered as a project. */
+const LOOSE_FOLDER = "/proj/zenocms/vendor/rust";
 
 function setup() {
   const db = freshDb();
   db.run("INSERT INTO topics (id, name, session_key, provider) VALUES ('t1', 'chat', 'sk-t1', 'codex')");
+  for (const [id, path] of [["p1", PERSONAL], ["p2", OTHER_PATH]]) {
+    db.run("INSERT INTO projects (id, name, path) VALUES (?, ?, ?)", [id!, id!, path!]);
+  }
   const router = createTasksRouter(makeCtx(db, [], {
     sv: { projectPath: PERSONAL, name: "sv", topicId: "t1" },
-  }), undefined, { listProjectDirs: () => [PERSONAL, OTHER_PATH] });
+  }), undefined, { listProjectDirs: () => [PERSONAL, OTHER_PATH, LOOSE_FOLDER] });
   const post = async (path: string, body: unknown) => {
     const res = (await rawCall(router, "POST", path, body, withOwnSessionToken(path)))!;
     return { status: res.status, body: await res.json() };
@@ -53,6 +58,16 @@ describe("card board follows the project named in the title", () => {
     const res = await post("/api/sessions/sv/tasks", { text: "Zeno: forms for the Cards section" });
     expect(res.status).toBe(201);
     expect(res.body.projectId).toBe(projectIdForPath(OTHER_PATH));
+  });
+
+  test("a folder that is not a registered project never takes a card away, by word or by prefix", async () => {
+    const { post } = setup();
+    const personal = projectIdForPath(PERSONAL);
+    for (const text of ["Rewrite the parser in Rust", "Rust: rewrite the parser"]) {
+      const res = await post("/api/sessions/sv/tasks", { text, allow_duplicate: true });
+      expect(res.status).toBe(201);
+      expect(res.body.projectId).toBe(personal);
+    }
   });
 
   test("a step of a checklist stays on the board of its parent", async () => {
