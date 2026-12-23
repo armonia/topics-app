@@ -1,5 +1,237 @@
 [
   {
+    "version": "2.5.163",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [
+        {
+          "it": "Per confermare una mail o una modifica su Google basta un clic, senza firma",
+          "en": "Confirming an email or a Google change takes one click, no signature",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "«Segna tutte come lette» segna anche le chat a riposo",
+          "en": "\"Mark all as read\" now also covers idle chats",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Meno falsi allarmi sui file mancanti quando una card consegna il lavoro",
+          "en": "Fewer false alarms about missing files when a card delivers its work",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "La finestra spreca meno memoria ogni volta che cambia una chat",
+          "en": "The window wastes less memory each time a chat changes",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Al riavvio la finestra non riceve più un aggiornamento per ogni chat, solo ciò che è cambiato",
+          "en": "After a restart the window no longer gets one update per chat, only what changed",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "Move the launch-orphan case out of the remote-node test (#5137)",
+          "en": "Move the launch-orphan case out of the remote-node test (#5137)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)",
+          "en": "Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: topics/wooly-muse (card 9fc2f5fd) (#5145)",
+          "en": "board: topics/wooly-muse (card 9fc2f5fd) (#5145)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)",
+          "en": "board: claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Fix delivery-check false alarms and card weight without an idle baseline (#5183)",
+          "en": "Fix delivery-check false alarms and card weight without an idle baseline (#5183)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "perf: one topic change stops copying the topic list per open question",
+          "en": "perf: one topic change stops copying the topic list per open question",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "perf: tell a path that is nobody's agent without copying it",
+          "en": "perf: tell a path that is nobody's agent without copying it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "perf: keep the index by session key from one topic change to the next",
+          "en": "perf: keep the index by session key from one topic change to the next",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fix(attention): a start says only what changed",
+          "en": "fix(attention): a start says only what changed",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "test: each piece of the topic-change cure has a test that fails without it",
+          "en": "test: each piece of the topic-change cure has a test that fails without it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fix(attention): the whole snapshot keeps the unread of chats at rest",
+          "en": "fix(attention): the whole snapshot keeps the unread of chats at rest",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tests: a spawned server keeps the test's temp folder",
+          "en": "Tests: a spawned server keeps the test's temp folder",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tests: a spawned server keeps the test's temp folder",
+          "en": "Tests: a spawned server keeps the test's temp folder",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.162",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [
+        {
+          "it": "Barra laterale: spazi uguali fra le righe e tastini allineati",
+          "en": "Sidebar: even spacing between rows and aligned buttons",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Chat: nuova testata dei messaggi, con comandi, ragionamento e sotto-agenti",
+          "en": "Chat: a new message header with commands, reasoning and sub-agents",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "Il server non si ferma più mentre conta la spesa dei sotto-agenti",
+          "en": "The server no longer stalls while it adds up what sub-agents spent",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "La finestra usa meno memoria: file e stato di git che non cambiano non vengono ricaricati",
+          "en": "The window uses less memory: files and git status that have not changed are not reloaded",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente",
+          "en": "Sidebar, board counts and inbox are not recomputed when nothing has changed",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Su Mac e Linux ogni chat al lavoro usa meno memoria",
+          "en": "On Mac and Linux each working chat uses less memory",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "board: topics/pure-cairn (card b554cdb1) (#4982)",
+          "en": "board: topics/pure-cairn (card b554cdb1) (#4982)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)",
+          "en": "Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: topics/winter-marsh (card 62adf7a0) (#5091)",
+          "en": "board: topics/winter-marsh (card 62adf7a0) (#5091)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "CI: the sidecar smoke uses macOS only after the merge (#5143)",
+          "en": "CI: the sidecar smoke uses macOS only after the merge (#5143)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: topics/bronze-basket (card 899b3856) (#5156)",
+          "en": "board: topics/bronze-basket (card 899b3856) (#5156)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "board: topics/flickering-desert (card 7c11a7b6) (#5144)",
+          "en": "board: topics/flickering-desert (card 7c11a7b6) (#5144)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Desktop release: resolve a short commit before checkout (#5129)",
+          "en": "Desktop release: resolve a short commit before checkout (#5129)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "CI dynamic server: keep the paid hour on an empty queue, create at once on a deep queue (#5150)",
+          "en": "CI dynamic server: keep the paid hour on an empty queue, create at once on a deep queue (#5150)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tests: time the tool command throttle with the test's own clock (#5173)",
+          "en": "Tests: time the tool command throttle with the test's own clock (#5173)",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Tests: a pending script-registry save no longer fails the unit shard (#5167)",
+          "en": "Tests: a pending script-registry save no longer fails the unit shard (#5167)",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.160",
     "date": "2026-12-22",
     "sections": {
