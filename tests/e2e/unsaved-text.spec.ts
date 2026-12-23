@@ -189,9 +189,11 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
     await main.setViewportSize({ width, height: 900 });
     await expect(notice).toHaveAttribute("data-kind", "conflict", { timeout: 15_000 });
     for (const name of ["Confronta", "Scarta il mio testo", "Salva il mio testo"]) {
-      const box = (await notice.getByRole("button", { name }).boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      // Across 768 px the editor is made again: for a moment there is no button.
+      await expect.poll(async () => {
+        const box = await notice.getByRole("button", { name }).boundingBox();
+        return !!box && box.x >= 0 && box.x + box.width <= width;
+      }).toBe(true);
     }
     await shot(main, `conflict-${width}`);
   }
