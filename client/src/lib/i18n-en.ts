@@ -1209,6 +1209,8 @@ const EN = {
   'swapFreeze.thawed': 'Resumed: the Mac is out of swap',
   'board.card.liveToolTitle': 'Running {tool} for {since}',
   'board.task.deliveryBand': 'Delivery',
+  'board.task.deliveryDetails': 'Details',
+  'board.task.deliveryRisk': 'Risk',
   'board.action.unblock.namedTitle': 'It no longer waits for «{name}»: remove the link and send the task to Todo, so it can start.',
   'board.action.unlink': 'Remove the link',
   'board.action.unlink.title': 'Removes the wait, leaving the task where it is (it stays put until you move it).',

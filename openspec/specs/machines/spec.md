@@ -304,6 +304,10 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts server/se
 - **GIVEN** a card asking for a visual proof and a free node
 - **THEN** the card SHALL go to the cloud
 
+#### Scenario: a before/after that is not a picture
+- **GIVEN** a card whose bar says «before/after» with no image word or viewport width near it
+- **THEN** it SHALL NOT count as a visual proof; next to a screenshot, photo, visual or width (375, 390, 1440) it SHALL
+
 #### Scenario: Linux node before the Windows PC
 - **GIVEN** the Linux node and the Windows PC both online with room, in either store order
 - **THEN** the card SHALL go to the Linux node (order: Linux first, then most free seats, then id; never the heartbeat order)
