@@ -477,11 +477,11 @@ export const ROW_INSET = 6;
  * itself would move the scroller down, and nothing would ever pass behind.
  *
  * Two names, one number, and the number is only ever written here: the sidebar
- * declares the property, the scrolling column reads it. On a desktop the row is
- * back in the flow, where it has a ground and nothing passes behind it, and the
- * property is what the header's own air under its buttons leaves of
- * {@link COLUMN_GAP}: 0 with the tabs at the side (34 buttons in a 46 row,
- * already one step), half of it with the strip (34 in its 40 row).
+ * declares the property, the scrolling column reads it. On a desktop the header
+ * floats too (23/12, `.sidebar-float` in index.css), and the property is its
+ * height plus what its own air under its buttons leaves of {@link COLUMN_GAP}:
+ * 0 with the tabs at the side (34 buttons in a 46 row, already one step), half
+ * of it with the strip (34 in its 40 row).
  *
  * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
  * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
@@ -493,8 +493,8 @@ export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
  * either (`MobileChromeBar`), so a column that stops where the row begins shows
  * a row sliced in half and nothing ever travels behind the buttons. The room the
  * row needs is therefore a spacer INSIDE the scroller: the last tab clears the
- * buttons at rest, and everything above it passes underneath. `0px` on a
- * desktop, where there is no row.
+ * buttons at rest, and everything above it passes underneath. On a
+ * desktop it is the measured height of the column's foot, which floats as well.
  */
 export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
 /**
@@ -739,6 +739,16 @@ export const SECTION_ISLAND = 'rounded-xl overflow-hidden mx-1.5 my-[3px]';
 export function sectionIsland(open: boolean): string {
   return open ? `${SECTION_ISLAND} edge-lit ${RESTING_FILL}` : SECTION_ISLAND;
 }
+
+/**
+ * A PROJECT IN THE COLUMN, open or closed: one box that never changes shape
+ * (23/12: "open projects change their radius and should not"). A row's radius,
+ * inset and step, not {@link SECTION_ISLAND}'s panel corner. Only its ground
+ * comes and goes, on a layer under the rows, so it can fade with the fold.
+ */
+export const PROJECT_SHELL =
+  'edge-lit isolate flex flex-col flex-shrink-0 rounded-lg overflow-hidden mx-1.5 my-[3px] ' +
+  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] before:opacity-0 data-project-island:before:opacity-100';
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 

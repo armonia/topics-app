@@ -940,6 +940,9 @@ export default defineConfig({
         // a longer run. It runs in `chromium` too (its heap and listener ratios): the
         // gate picks one with `--project`, see scripts/check-session-growth.ts.
         "**/long-session-growth.spec.ts",
+        // Several animations on one clock, a scroll indicator and a blur that comes and goes: each is drawn by
+        // the engine, and the app's own is this one.
+        "**/sidebar-one-motion.spec.ts",
       ],
       use: {
         browserName: "webkit",

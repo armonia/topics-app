@@ -548,5 +548,75 @@
       "3440": "review-3440.jpg"
     },
     "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/app/AppSidebar.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
+  },
+  {
+    "component": "client/src/app/SidebarHeader.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTiles.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectShell.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/FoldChevron.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ScrollThumb.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/DisclosureBody.tsx",
+    "widths": {
+      "375": "sidebar-one-motion-375.jpg",
+      "768": "sidebar-one-motion-768.jpg",
+      "1440": "sidebar-one-motion-1440.jpg",
+      "3440": "sidebar-one-motion-3440.jpg"
+    },
+    "reference": "sidebar-one-motion-before-1440.jpg"
   }
 ]
