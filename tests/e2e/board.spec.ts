@@ -458,7 +458,7 @@ test.describe("Kanban board", () => {
    */
   test("BOARD-14: il tile Board mostra i conteggi dei task aperti, dentro il tile", async ({ page }) => {
     // Since LAYOUT-43 (card 0b363072) the per-project chips are gone from the
-    // Board row: each project's own Board sub-tab says whose tasks they are.
+    // Board row: the chip on each project's row says whose tasks they are.
     // What stays on the tile is the work in progress, and it must sit inside it.
     await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
     await resetPaneStore(page.request, []);
