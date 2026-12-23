@@ -55,11 +55,20 @@ const TEAR_OFF_EVENT = 'topics:tear-off';
 export interface ShowPaneDetail { paneId: string; adopt?: boolean }
 export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
 
+/** The row just dragged or clicked keeps the keyboard focus, and with it its
+ *  closing circle, which covers the "in another window" mark. The tab is gone
+ *  from here, and so is the reason to hold the focus. */
+export function letGoOfRow(): void {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 /** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
 export async function showPaneInWindow(label: string, paneId: string, adopt = false): Promise<boolean> {
   if (!isTauri || !label) return false;
   try {
-    return (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt })) === true;
+    const shown = (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt })) === true;
+    if (shown) letGoOfRow();
+    return shown;
   } catch {
     return false;
   }

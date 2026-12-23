@@ -21,7 +21,7 @@ import { isTauri, isTauriWindows } from '../lib/shell/index';
 import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
-  SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, onTearOffRequest, showPaneInWindow, windowHolding,
+  SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, windowHolding,
   type ShowPaneDetail,
 } from '../lib/windowTabs';
 import { useRefMirror } from './useRefMirror';
@@ -122,7 +122,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       if (store.panes[id]) movePaneToSpace(id, spaceId);
       else store.dispatch({ type: 'OPEN_PANE', payload: { id, type: 'chat' as PaneType, topicId: id, title: topicsRef.current[id]?.name, preview: false, groupId: 'group:default', spaceId } });
     }
-    if (await popOutSpace(spaceId, at)) return;
+    if (await popOutSpace(spaceId, at)) { letGoOfRow(); return; }
     // No window: every tab where it was.
     const back = usePaneStore.getState();
     for (const [id, space] of from) {
