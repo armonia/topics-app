@@ -1100,6 +1100,8 @@ const taskUsageLiveSchema = z.looseObject({
   taskId: z.string(),
   turnStartedAt: z.number(),
   baseMs: z.number(),
+  // The run is open but waits (a question, a permission, a freeze): the time stands still.
+  held: z.optional(z.boolean()),
   liveTokens: z.number(),
   model: z.nullable(z.string()),
   // «Sta ancora inquadrando il task»: primo turno, card ancora intatta. Facoltativo
