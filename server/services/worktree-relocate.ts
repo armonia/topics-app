@@ -35,7 +35,7 @@ import type { GitRunner } from "./own-commits";
 import type { RelocateAction, RelocateCheckPayload, RelocateRefusal, RelocateResultPayload, RelocateWarning } from "../../shared/worktree-plan";
 import { isInsideDir } from "../lib/path-containment";
 import { canonicalProjectFor } from "./project-path-resolver";
-import { canonicalPath, listRepoWorktrees, writeOwnerMarker, type ListedWorktree } from "./worktree-owner";
+import { canonicalPath, listRepoWorktrees, worktreeAdminDir, writeOwnerMarker, type ListedWorktree } from "./worktree-owner";
 import { indexListedWorktrees, nameForAdopted, quarantineGhostFolder, type KnownProject } from "./worktree-root-gc";
 import { findQuarantined, restoreQuarantined, slugAndName, surelyAbsent } from "./worktree-root-ledger";
 import { headStatusOfCheckout } from "./worktree-head-status";
@@ -75,8 +75,13 @@ const isLinkedCheckout = (absPath: string): boolean => {
   try { return lstatSync(join(absPath, ".git")).isFile(); } catch { return false; }
 };
 
-/** The submodules of a checkout that are initialised: git refuses to move or remove such a worktree. */
-async function hasInitializedSubmodules(git: GitRunner, absPath: string): Promise<boolean> {
+/**
+ * The submodules of a checkout that are initialised: git refuses to move or remove such a worktree.
+ * Their repositories live in the worktree's admin folder and outlast a switch to a branch without them.
+ */
+export async function hasInitializedSubmodules(git: GitRunner, absPath: string): Promise<boolean> {
+  const admin = worktreeAdminDir(absPath);
+  if (admin && existsSync(join(admin, "modules")) && readdirSync(join(admin, "modules")).length > 0) return true;
   if (!existsSync(join(absPath, ".gitmodules"))) return false;
   const r = await git(absPath, ["submodule", "status"]);
   if (r.code !== 0) return true; // cannot tell: treat as present, never move on a guess

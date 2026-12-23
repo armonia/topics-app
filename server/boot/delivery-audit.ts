@@ -20,6 +20,7 @@ import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesAcross } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
+import { resolveWorktreeGcMode } from "../services/app-settings";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
@@ -80,7 +81,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   });
   // A new chat may take over an idle, clean checkout instead of writing a new one (production-isolation.ts).
   setLiveNativeChatSource(() => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)].map((k) => scratchId(k)));
-  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
+  const cleanupListsOnly = () => resolveWorktreeGcMode() === "list";
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); if (!cleanupListsOnly()) void nativeChatSweep(); };
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
   const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
@@ -89,7 +91,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
   // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
   if (sweepWorktreesOn) startSessionWorktreeReap({
-    db: ctx.db, chatActive: (key) => activeStreams.has(key), log: (line) => console.log(line),
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), listOnly: cleanupListsOnly, log: (line) => console.log(line),
   }, bootTimerDelay(10 * 60_000));
 
 
