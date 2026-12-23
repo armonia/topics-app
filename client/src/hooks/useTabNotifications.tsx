@@ -22,6 +22,7 @@ import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
 import { useQuestionsToAnswer } from './useQuestionsToAnswer';
+import { ChatQuestionsContext, questionsByChat, type QuestionsByChat } from '../state/chatQuestions';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
@@ -139,6 +140,9 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
     const chat = Object.values(topics).find((t) => t.id === question.topicId && !t.archived);
     return chat ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
   }), [openQuestions, topics]));
+  // A string first: every attention frame rebuilds the count, and the rows wake only when a number changes.
+  const questionsKey = JSON.stringify([...questionsByChat(asked, attention, (id) => !!topics[id] && !topics[id].archived, boardTasks)]);
+  const questions = useMemo((): QuestionsByChat => new Map(JSON.parse(questionsKey)), [questionsKey]);
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
     const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked);
@@ -222,7 +226,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
 
   return (
     <TabNotificationContext.Provider value={value}>
-      {children}
+      <ChatQuestionsContext.Provider value={questions}>{children}</ChatQuestionsContext.Provider>
       <Suspense fallback={null}><BellHubSource /></Suspense>
     </TabNotificationContext.Provider>
   );

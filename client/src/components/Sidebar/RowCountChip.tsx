@@ -21,9 +21,12 @@ const CHIP_ON_FILL = '!text-inherit hover:!text-inherit opacity-70 bg-white/15 h
  * board). `label` is its name and its tooltip: the figures inside are drawn
  * for the eye and hidden from a screen reader.
  */
-export function RowChip({ label, onPress, expanded, onFill, testId, className, children }: {
+export function RowChip({ label, tip = label, onPress, expanded, onFill, testId, className, children }: {
   label: string;
-  onPress: () => void;
+  /** The tooltip, when it is not the whole label; empty = none. */
+  tip?: string;
+  /** Absent = a sign and not a command: the row around it already does what a press would. */
+  onPress?: () => void;
   /** Only for a chip that opens something under its row. */
   expanded?: boolean;
   onFill: boolean;
@@ -31,6 +34,14 @@ export function RowChip({ label, onPress, expanded, onFill, testId, className, c
   className?: string;
   children: ReactNode;
 }) {
+  const content = <>{children}<span className="sr-only">{label}</span></>;
+  if (!onPress) {
+    return (
+      <span data-testid={testId} data-tip={tip || undefined} className={cn('inline-flex shrink-0 items-center justify-center whitespace-nowrap text-mini text-app-text-secondary', CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}>
+        {content}
+      </span>
+    );
+  }
   return (
     // The span keeps the press on the chip: the row around it selects the tab
     // on a click and renames it on a double click.
@@ -40,12 +51,11 @@ export function RowChip({ label, onPress, expanded, onFill, testId, className, c
         size="sm"
         onClick={onPress}
         expanded={expanded}
-        title={label}
+        title={tip || undefined}
         testId={testId}
         className={cn(CHIP_BOX, onFill ? CHIP_ON_FILL : CHIP_QUIET, className)}
       >
-        {children}
-        <span className="sr-only">{label}</span>
+        {content}
       </Button>
     </span>
   );
@@ -60,23 +70,25 @@ export function RowChip({ label, onPress, expanded, onFill, testId, className, c
  * and closes them like the row's chevron. Drawn in the shape of the row's
  * other chip (`WorktreeChip`), on the design system's `Button`.
  */
-export function RowCountChip({ icon: Icon, count, label, ink, open, onToggle, onFill, testId, signal }: {
+export function RowCountChip({ icon: Icon, count, label, tip, ink, open, onToggle, onFill, testId, signal }: {
   icon: LucideIcon;
   count: number;
   /** The words for the count and its signal: the chip's name and tooltip. */
   label: string;
+  tip?: string;
   /** The glyph's ink off a fill (working, waiting); absent = the chip's own. */
   ink?: string;
-  open: boolean;
-  onToggle: () => void;
+  /** Only for a chip that opens something under its row. */
+  open?: boolean;
+  onToggle?: () => void;
   onFill: boolean;
   testId: string;
   signal?: string;
 }) {
   return (
-    <RowChip label={label} onPress={onToggle} expanded={open} onFill={onFill} testId={testId}>
+    <RowChip label={label} tip={tip} onPress={onToggle} expanded={open} onFill={onFill} testId={testId}>
       <Icon size={11} aria-hidden="true" className={cn('flex-shrink-0', !onFill && ink)} />
-      <span aria-hidden="true" data-count={count} data-signal={signal}>{count}</span>
+      <span aria-hidden="true" data-count={count} data-signal={signal}>{count > 99 ? '99+' : count}</span>
     </RowChip>
   );
 }

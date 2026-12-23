@@ -10,7 +10,7 @@ import { getProjectLabel } from '../../lib/buildSidebarItems';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
 import { attentionFillFor } from '../../state/signals';
 import { litTierOf, useAttentionRows } from '../../state/attention';
-import { projectAttention } from '../../state/attentionRollups';
+import { describeProjectAttention, projectAttention, projectAttentionChildren, projectChatIds } from '../../state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import { ClaudeIcon } from '../Shared/ClaudeIcon';
 import { TopicColorDot } from '../Shared/TopicColorDot';
@@ -29,6 +29,7 @@ import { SwapIce } from '../Shared/SwapIce';
 import { pickSwapFreeze, useSwapFreezeViews } from '../../state/swapFreeze';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
+import { NO_QUESTIONS, beyondQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { TabSlot, TabLabel, ProjectTabLead } from './TabSlot';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
@@ -440,6 +441,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // would break the rules-of-hooks). Each pane derives its fill from it
   // synchronously in the loop: the same rows every other surface reads.
   const attention = useAttentionRows();
+  const questions = useQuestionsByChat();
   // The bar arms no seen dwell of its own: the one dwell is the window's
   // focused pane (`useSeenFocusedPane`, App), whatever input focused it.
   const claudeCodeSessionIds = useMemo(() => {
@@ -1273,6 +1275,16 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // lasciato era muta.
         const suppressOnSelect = isFullyActive && pane.type !== 'project';
         const badgeCount = !suppressOnSelect && tabNotifications ? (tabNotifications.get(pane.id) || 0) : 0;
+        // The questions the slot draws as the chip of the rows: this chat's, or
+        // those of a project out of sight. The number beside it counts the rest.
+        const askingChats = pane.type === 'chat' && pane.topicId ? [pane.topicId]
+          : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
+        const asks = sumQuestions(questions, askingChats);
+        const otherChildren = pane.type === 'project' && asks.blocking > 0
+          ? projectAttentionChildren(attention, pane.projectPath!, topics, terminalSessions)
+            .filter((c) => beyondQuestions(c.attention.count, questions.get(c.id) ?? NO_QUESTIONS) > 0)
+          : null;
+        const slotCount = otherChildren ? otherChildren.length : beyondQuestions(badgeCount, asks);
         // A BROWSER TAB IS WIDER, and it is paying for the row it removed.
         //
         // 150px fits a topic name; it does not fit `localhost:5173/board/task`,
@@ -1362,6 +1374,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               label, tabFreeze && tr('swapFreeze.short'), stateTab,
               // The slot shows at most "99+": the exact count is said here.
               badgeCount > 0 && tr('tab.attentionCount', { n: String(badgeCount) }),
+              asks.chats.length > 0 && tr(asks.open + asks.blocking === 1 ? 'questionsChip.one' : 'questionsChip.many', { n: asks.open + asks.blocking }),
               detailProject,
               browserKind,
               pinned && tr('sidebar.pinned'),
@@ -1642,8 +1655,12 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                   ? (pane.projectPath ?? (dndScope && dndScope !== STANDALONE_SCOPE ? dndScope : undefined))
                   : undefined}
                 freeze={tabFreeze}
-                attention={badgeCount}
-                attentionTitle={pane.type === 'project' && pane.projectPath ? describeProjectBadge(pane.projectPath) || undefined : undefined}
+                attention={slotCount}
+                attentionTitle={pane.type !== 'project' || !pane.projectPath ? undefined
+                  : (otherChildren
+                    ? describeProjectAttention(otherChildren, { lookAt: (n) => tr('attention.project.lookAt', { n }), more: (n) => tr('attention.project.more', { n }) })
+                    : describeProjectBadge(pane.projectPath)) || undefined}
+                askingChats={askingChats}
                 onFill={onFill}
                 closable={!nonClosablePaneIds?.has(pane.id)}
                 onClose={handleTabClose}

@@ -25,6 +25,8 @@ import { readAgentsRoute, writeAgentsRoute, type AgentsRoute } from './agentsNav
 import { useAgentRegistry } from '../../state/agentRegistry';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForAction } from '../Layout/loaderState';
+import { openChatWithQuestions } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { usePendingReasonKey, useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
 import type { AgentAction } from '../../../../shared/agent-action';
 
@@ -46,10 +48,6 @@ function AgentStateGlyph({ state, action }: { state: AgentSessionState; action?:
 }
 const TEXT: Record<AgentSessionState, string> = { working: STATUS_INK.working, pending: STATUS_INK.pending, waiting: STATUS_INK.wait, idle: 'text-app-text-muted' };
 
-function openSession(id: string) {
-  window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: id, mode: 'permanent', reveal: true } }));
-}
-
 function openTerminal(id: string, name: string) {
   window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: id, name } }));
 }
@@ -67,7 +65,7 @@ function SessionRow({ s, depth, tr, ago, name }: { s: AgentSession; depth: numbe
         <button
           type="button"
           data-testid="agents-session"
-          onClick={() => openSession(s.topic.id)}
+          onClick={() => openChatWithQuestions(s.topic.id)}
           className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-app-hover"
           style={{ paddingLeft: 8 + depth * 18 }}
         >
@@ -75,6 +73,7 @@ function SessionRow({ s, depth, tr, ago, name }: { s: AgentSession; depth: numbe
             ? <TriangleAlert size={12} className={`flex-shrink-0 ${DANGER_TEXT}`} aria-hidden="true" />
             : <AgentStateGlyph state={s.state} action={action} />}
           <span className="min-w-0 flex-1 truncate text-prose text-app-text">{name(s.topic.name, s.topic.sessionKey)}</span>
+          <QuestionsChip topicIds={[s.topic.id]} />
           {s.error && <span data-testid="agents-session-error" className={`flex-shrink-0 text-mini ${DANGER_TEXT}`}>{tr('agents.error')}</span>}
           {s.state !== 'idle' && <span data-testid="agents-session-state" className={`flex-shrink-0 text-mini ${TEXT[s.state]}`}>{s.state === 'pending' ? <PendingReason topicId={s.topic.id} /> : tr(`agents.state.${s.state}`)}</span>}
           <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{ago(s.lastActivity)}</span>

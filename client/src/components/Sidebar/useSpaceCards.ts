@@ -17,7 +17,7 @@ import { usePaneStore } from '../../state/pane/store';
 import { resolvePaneSpace } from '../../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type SpaceMeta, type Pane } from '../../state/pane/types';
 import { useAttentionRows } from '../../state/attention';
-import { spaceAttention } from '../../state/attentionRollups';
+import { spaceAttention, spaceChatIds } from '../../state/attentionRollups';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { useSpaceWindows } from '../../state/windowPresence';
 import { focusSpaceWindow, claimSpaceLocally } from '../../lib/popOutSpace';
@@ -66,6 +66,8 @@ export interface SpaceCard {
   count: number;
   /** Il più forte segnale dei suoi pane, o null. */
   tier: AttentionTier | null;
+  /** The live chats of its panes: whose questions the closed card adds up. */
+  chatIds: string[];
   /** L'etichetta della finestra in cui vive, se è stato staccato. */
   detachedLabel?: string;
 }
@@ -126,6 +128,7 @@ export function useSpaceCards(): SpaceCard[] {
         active: r.id === activeSpaceId,
         count: countBySpace.get(r.id) ?? 0,
         tier: spaceAttentionTier(r.id, panes, spaces, attention, topics, terminalSessions),
+        chatIds: spaceChatIds(r.id, panes, spaces, topics),
         detachedLabel: spaceWindows.get(r.id),
       }))
       // UN GRUPPO SI DISEGNA FINCHÉ TIENE QUALCOSA. A zero tab la card diceva
