@@ -668,7 +668,7 @@ index as offset.
 
 `stop_agent` SHALL cancel the running turn through the chat's own Stop; the
 result SHALL be `stopped` by the parent, which wakes nobody, and the child's
-chat SHALL be archived. A person's Stop on the parent chat SHALL also stop
+chat SHALL be archived, unless it holds a project's row (TOPIC-LISTED-01). A person's Stop on the parent chat SHALL also stop
 its live children, without archiving their chats. Both stops SHALL reach the
 whole live tree, whatever the runtime of each node: children waiting on their
 own children, and those children, under a native child or under a CLI one.
@@ -751,6 +751,11 @@ path did (the status written with its name), not the row's `endReason`:
 - **WHEN** the parent calls `stop_agent`
 - **THEN** the result SHALL be `stopped`, `stoppedByParent`, with the half answer as partial text
 - **AND** the row SHALL be `stopped` and the child chat archived
+
+#### Scenario: stopped by the parent while holding a project
+- **GIVEN** a native child whose chat is listed in a project it created
+- **WHEN** the parent calls `stop_agent`
+- **THEN** the row SHALL be `stopped`, and the child chat SHALL stay unarchived
 
 #### Scenario: a person's Stop reaches the children
 - **GIVEN** a native child in the middle of its turn
@@ -1043,7 +1048,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open

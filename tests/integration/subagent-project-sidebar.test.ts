@@ -10,8 +10,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdirSync, rmSync } from "node:fs";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
 import { createTopicsRouter } from "../../server/routes/topics";
-import { archiveEndedChildChats, configureNativeSubagents, _resetNativeSubagents } from "../../server/lib/native-subagents";
-import { insertSubagent, setSubagentState } from "../../server/lib/subagent-store";
+import { archiveEndedChildChats, configureNativeSubagents, sendToNativeChild, stopNativeChild, _resetNativeSubagents } from "../../server/lib/native-subagents";
+import { getSubagent, insertSubagent, setSubagentState } from "../../server/lib/subagent-store";
 import { buildSidebarItems } from "../../client/src/lib/buildSidebarItems";
 import type { Topic as ClientTopic } from "../../client/src/types";
 
@@ -75,7 +75,14 @@ async function harness() {
     (await call("POST", `/api/sessions/${encodeURIComponent(sessionKey)}/create-project`, { name: `Scope${crypto.randomUUID().slice(0, 8)}` })).projectPath as string;
   const openProject = (sessionKey: string, ref: string) =>
     call("POST", `/api/sessions/${encodeURIComponent(sessionKey)}/open-project`, { ref });
-  return { ctx, call, chat, subagent, agentChat, endAndSweep, project, createProject, openProject };
+  const rowOf = (id: string) => getSubagent(ctx.db as never, id)!;
+  /** The child's turn is over. */
+  const finish = (id: string) => setSubagentState(ctx.db as never, id, "retired", new Date().toISOString());
+  /** `stop_agent`, as the terminal route calls it on a native child. */
+  const stopAgent = (id: string) => stopNativeChild(rowOf(id), { archive: true });
+  /** `send_to_agent`: the parent gives the child another turn. */
+  const sendToAgent = (id: string) => sendToNativeChild(rowOf(id), "go on");
+  return { ctx, call, chat, subagent, agentChat, endAndSweep, finish, stopAgent, sendToAgent, project, createProject, openProject };
 }
 
 describe("a project made by a sub-agent", () => {
@@ -92,6 +99,54 @@ describe("a project made by a sub-agent", () => {
 
       await h.call("POST", "/api/topics/bulk-archive", { projectPath, archived: true });
       expect(await h.project(projectPath)).toBeNull();
+    } finally {
+      rmSync(projectPath, { recursive: true, force: true });
+    }
+  });
+
+  test("stop_agent leaves the project in the sidebar, and a resume keeps it there", async () => {
+    const h = await harness();
+    const parent = await h.agentChat();
+    const child = await h.subagent(parent.sessionKey);
+    const projectPath = await h.createProject(child.sessionKey);
+    try {
+      h.finish(child.id);
+      await h.stopAgent(child.id);
+      expect(h.ctx.getTopicById(child.id)?.archived).toBe(false);
+      expect(await h.project(projectPath)).toEqual([child.id]);
+      await h.sendToAgent(child.id);
+      expect(await h.project(projectPath)).toEqual([child.id]);
+    } finally {
+      rmSync(projectPath, { recursive: true, force: true });
+    }
+  });
+
+  test("archived by the person, a resume by the parent does not put the project back", async () => {
+    const h = await harness();
+    const parent = await h.agentChat();
+    const child = await h.subagent(parent.sessionKey);
+    const projectPath = await h.createProject(child.sessionKey);
+    try {
+      h.finish(child.id);
+      await h.call("POST", "/api/topics/bulk-archive", { projectPath, archived: true });
+      await h.sendToAgent(child.id);
+      expect(h.ctx.getTopicById(child.id)?.archived).toBe(false);
+      expect(await h.project(projectPath)).toBeNull();
+    } finally {
+      rmSync(projectPath, { recursive: true, force: true });
+    }
+  });
+
+  test("two chats asked for one project: archiving the first leaves it to the second", async () => {
+    const h = await harness();
+    const parent = await h.agentChat();
+    const first = await h.subagent(parent.sessionKey);
+    const projectPath = await h.createProject(first.sessionKey);
+    try {
+      const second = await h.chat("second");
+      await h.openProject(second.sessionKey, projectPath.split("/").pop()!);
+      h.ctx.saveSingleTopic({ ...h.ctx.getTopicById(first.id)!, archived: true });
+      expect(await h.project(projectPath)).toEqual([second.id]);
     } finally {
       rmSync(projectPath, { recursive: true, force: true });
     }

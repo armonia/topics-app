@@ -29,7 +29,7 @@ function canHold(db: ProjectListingDeps["db"], t: Topic): boolean {
   return !t.archived && !t.standalone && !isCardSession(db, t.id);
 }
 
-/** The other chats of `topic`'s project that are not moved under another chat by hand. */
+/** The other chats of `topic`'s project that can hold it, moved-by-hand ones excluded. */
 function othersInProject(deps: ProjectListingDeps, topic: Topic, projectPath: string): Topic[] {
   return deps.topicIdsInProject(projectPath)
     .filter((id) => id !== topic.id)
@@ -53,14 +53,13 @@ export function listIfOnlyProjectChat(deps: ProjectListingDeps, topic: Topic): b
 
 /**
  * The chat asked for this project (`create_project`, `open_project`,
- * `/project`): it stays in the sidebar, whoever the chat's parent is. Marked
- * unless another chat of the project is already listed and so holds it. True
+ * `/project`): it stays in the sidebar, whoever the chat's parent is. Every
+ * such chat is marked, so archiving one leaves the project to the others. True
  * when the mark is new.
  */
 export function listForProjectGesture(deps: ProjectListingDeps, topic: Topic): boolean {
   const { projectPath } = topic;
   if (!projectPath || topic.listed || !canHold(deps.db, topic)) return false;
-  if (othersInProject(deps, topic, projectPath).some((other) => other.listed)) return false;
   topic.listed = true;
   return true;
 }

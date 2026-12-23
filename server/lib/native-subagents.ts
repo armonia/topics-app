@@ -424,7 +424,8 @@ export async function sendToNativeChild(row: SubagentRow, input: string): Promis
   // The unarchive's own door: the flag alone left the retirement fact, and the
   // next boot's reconcile archived the child again under its live turn.
   if (topic?.archived) {
-    // Archived while holding a project: removed on purpose, a resume does not put it back.
+    // No stop or sweep archives a chat holding a project, so this one was removed
+    // by the person: a resume does not put the project back.
     if (holdsProject(topic)) {
       topic.listed = false;
       deps.saveTopic(topic, false);
@@ -525,7 +526,8 @@ async function stopTree(tree: LiveTree): Promise<void> {
  * every Stop is, and its result goes out once, as `stopped` by the parent. A
  * stopped child yields no other result (SUBAGENT-11), and neither does the
  * tree below it. `archive` takes the chat out of view, as the CLI closed its
- * pane; `send_to_agent` reopens it.
+ * pane; `send_to_agent` reopens it. A chat holding a project stays: only the
+ * person takes a project out of the sidebar (TOPIC-LISTED-01).
  */
 export async function stopNativeChild(row: SubagentRow, opts: { archive: boolean }): Promise<void> {
   if (!deps || !row.sessionKey) return;
@@ -534,7 +536,7 @@ export async function stopNativeChild(row: SubagentRow, opts: { archive: boolean
   await stopTree(tree);
   if (opts.archive) {
     const topic = deps.getTopicBySessionKey(row.sessionKey);
-    if (topic && !topic.archived) {
+    if (topic && !topic.archived && !holdsProject(topic)) {
       if (deps.archive) deps.archive(topic);
       else deps.saveTopic({ ...topic, archived: true, updatedAt: new Date().toISOString() }, false);
     }
