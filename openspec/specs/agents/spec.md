@@ -1155,6 +1155,8 @@ One gesture, "Sposta", SHALL move a chat to one of three places, through one ser
 - **into another project**: its project changes and, unless a parent is named too, it leaves its parent, so it shows in that project;
 - **on its own**: its row goes, refused with 409 while it works a turn for its parent or a result of it is still owed.
 
+A child that leaves its parent, into a project or on its own, SHALL be from then on a person's chat: archived at the end of its last turn, it SHALL be open again after the move, it SHALL be listed in its project even with no tab holding it (`listed`), and no rule about sub-agents' chats SHALL archive it, an archive already waiting for a busy database included. A chat that was nobody's child and is archived SHALL stay archived when moved.
+
 A move SHALL never delete or rewrite a message, the chat's session key or a card pointing at it, and every answer SHALL carry the move that puts the chat back (`undo`). A person SHALL move any chat; a person is the signature `resolveRequestSigner` reads, so a request with no valid agent credential and no interface mark SHALL answer 403 (`person_only`) instead of moving as a person. An agent SHALL move only a chat that is its own (its session, or one below it) under a chat that is its own; anything else SHALL answer 403, unless a person granted that session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant`, accepted only with the person's signature from `resolveRequestSigner` and refused with 403 otherwise: to an agent credential and to a request with no credential and no interface mark). A chat SHALL never go under itself or under a chat below it (400), nor under an archived chat (409), and the global coordinator SHALL never be moved.
 
 #### Scenario: An agent moves a chat that is not its own
@@ -1171,6 +1173,11 @@ A move SHALL never delete or rewrite a message, the chat's session key or a card
 - **GIVEN** an adopted chat with its messages
 - **WHEN** it is detached, and the answer's `undo` is sent back
 - **THEN** it stood alone with every message, and is under the same parent again
+
+#### Scenario: A finished sub-agent is moved into a project
+- **GIVEN** a sub-agent whose turn ended, so its chat was archived
+- **WHEN** it is moved into a project
+- **THEN** its chat is open and listed in that project, and it stays open after a restart and after the sweep of ended sub-agents' chats
 
 ### Requirement: CHAT-MOVE-02 — "Sposta" is in the chat's menu and in the sidebar drag, with an undo
 
