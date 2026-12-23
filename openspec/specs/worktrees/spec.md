@@ -362,6 +362,16 @@ closes without merging anything — a fix was lost twice that way.
 After freeing, the card SHALL receive a note naming the branch and the commands
 to reach the work.
 
+A folder may sit on ANOTHER local branch than the one its row names. Its commits
+are safe with the repository, not only with the folder: the sweep SHALL pin that
+branch's tip under `refs/topics/archive/custody/` too, SHALL free the checkout and
+SHALL NOT delete that branch. A ref that cannot be written SHALL keep the folder. A
+DETACHED HEAD with commits not on `main` SHALL keep it as well: nothing else reaches
+them. A folder on another branch SHALL NOT read as landed because the stored branch
+is on `main` or because its tip is archived, and an open card (review, or idle past
+the abandonment threshold) SHALL keep it. The note SHALL name the branch the folder
+was on; a stored branch that no longer exists SHALL NOT be stamped.
+
 A free-checkout that fails SHALL fall back to keeping the worktree.
 
 #### Scenario: unmergeable, branch alive
@@ -369,6 +379,11 @@ A free-checkout that fails SHALL fall back to keeping the worktree.
 - **THEN** the directory SHALL be removed and the branch SHALL survive
 - **AND** the branch SHALL still resolve, and its files SHALL still be readable
   through git
+
+#### Scenario: the folder is on another branch
+- **GIVEN** a terminal task or no task, a clean folder on a local branch that is not the row's and not in `main`
+- **THEN** the folder SHALL go, that branch SHALL survive and an archive ref SHALL hold its tip
+- **AND** with a detached HEAD, unsaved files, a live session or an unwritable ref the folder SHALL stay
 
 #### Scenario: the stamp comes first
 - **GIVEN** a worktree about to be freed
@@ -394,7 +409,8 @@ The system SHALL REFUSE to commit — and say so, rather than falling through to
 reap — when the worktree is in the middle of a git operation (merge,
 cherry-pick, revert, rebase), when `HEAD` is detached, when the index carries a
 conflict even with no operation ref present (a failed `stash pop` looks exactly
-like that), or when the tree is clean (an empty commit is not a rescue).
+like that), when the folder sits on a branch that is not the row's own, or when the
+tree is clean (an empty commit is not a rescue).
 
 The detached check SHALL be asked with `symbolic-ref HEAD`: the alternative
 exits zero even on a path that does not exist, and was a check that checked

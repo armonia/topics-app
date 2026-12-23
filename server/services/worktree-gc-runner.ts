@@ -26,17 +26,17 @@ import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
 import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
-import { branchExistsInRepo, branchStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo } from "./branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
 import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
-import { alreadyArchived, archiveBranchRef } from "./worktree-archive";
+import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from "./worktree-gc-pin";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
 import { anyInsideDir, isInsideDir } from "../lib/path-containment";
 import { topicSessionKey } from "./agent-census";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
-import { headHoldsCommitsOffBranch, headStatusOfCheckout } from "./worktree-head-status";
+import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
 export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
@@ -421,6 +421,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         console.log(`[worktree-residue] ${wt.branchName ?? wt.id}: qualcosa gira dentro — residuo rimandato`);
         return false;
       }
+      // The commit lands on whatever HEAD names: another branch is not this row's to write on.
+      if (wt.branchName && !(await headIsOnBranch(wt.absPath, wt.branchName, git))) {
+        console.log(`[worktree-residue] ${wt.branchName}: the folder is not on this branch, nothing committed`);
+        return false;
+      }
       const res = await commitWorktreeResidue(wt.absPath);
       console.log(
         res.ok
@@ -486,23 +491,13 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     || (rowId !== null && chatOnRow(rowId))
     || (deps.externalActiveAt?.(absPath) ?? false);
 
-  /**
-   * Pins the branch tip under `refs/topics/archive/<task>` before a checkout is
-   * freed or abandoned (`wt-<id>` for a row with no task). False when the branch
-   * should resolve and the ref could not be written: the checkout then stays.
-   */
-  const pinBeforeFree = async (wt: { id: string; projectId: string; absPath: string; branchName: string | null; mode: string }): Promise<boolean> => {
-    if (wt.mode !== "branch" || !wt.branchName) return true;
-    const repoPath = deps.projectStore.get(wt.projectId)?.path;
-    if (!repoPath) return true;
-    // Freeing keeps the BRANCH: commits made on a HEAD that left it would go with the folder.
-    if (await headHoldsCommitsOffBranch(wt, repoPath, git)) return false;
-    if (!(await branchExistsInRepo(repoPath, wt.branchName))) return true;
-    // Already kept by an archive ref, ours or the hook's tag: nothing more to pin.
-    const tip = await git(repoPath, ["rev-parse", "--verify", `refs/heads/${wt.branchName}^{commit}`]).catch(() => null);
-    if (tip?.code === 0 && await alreadyArchived(repoPath, tip.stdout.trim(), git).catch(() => false)) return true;
-    const t = resolveTaskOf(wt.id);
-    return archiveBranchRef(repoPath, wt.branchName, t.taskId ?? `wt-${wt.id}`);
+  const repoOf = (wt: { projectId: string }): string | null => deps.projectStore.get(wt.projectId)?.path ?? null;
+
+  /** Pins what the folder and its branch hold (`worktree-gc-pin.ts`), named after the task or `wt-<id>`. False = the checkout stays. */
+  const pinRow = async (wt: { id: string; projectId: string; absPath: string; branchName: string | null; mode: string }): Promise<boolean> => {
+    const repoPath = repoOf(wt);
+    if (wt.mode !== "branch" || !repoPath) return true;
+    return pinBeforeFree(wt, repoPath, resolveTaskOf(wt.id).taskId ?? `wt-${wt.id}`, git);
   };
 
   /** Counts consecutive failed passes per row; a success clears the count. */
@@ -536,7 +531,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         const repoPath = deps.projectStore.get(w.projectId)?.path;
         if (!repoPath) return "gone" as const;
         const status = await branchStatusFromRepo(repoPath, w.branchName);
-        return status !== "unmerged" && await headHoldsCommitsOffBranch(w, repoPath, git) ? "unmerged" : status;
+        return status !== "unmerged" && await holdsWorkOffBranch(w, repoPath, git) ? "unmerged" : status;
       },
       headStatus: (w) => headStatusOfCheckout(w, deps.projectStore.get(w.projectId)?.path, git),
       abandonAfterDays: settings.abandonDays,
@@ -579,7 +574,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       },
       abandon: async (taskId, wt, reason) => {
         // The tip goes under the archive ref BEFORE the checkout can be lost.
-        if (!(await pinBeforeFree(wt))) return false;
+        // The card is still open and its notice speaks of its own branch only:
+        // a folder with work elsewhere is not abandoned.
+        const repo = repoOf(wt);
+        if (repo && wt.mode === "branch" && await holdsWorkOffBranch(wt, repo, git)) return false;
+        if (!(await pinRow(wt))) return false;
         // PRIMA SI GUARDA, POI SI SCRIVE. Questa riga è quella che l'umano legge
         // per decidere se ha perso lavoro: fino al 04/08 era una formula fissa che
         // giurava «il branch è INTATTO (nessun commit perso)» senza aver mai
@@ -616,17 +615,17 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       // Never a merge: see the archive branch in `sweepWorktrees`. Wired
       // whatever the board's auto-merge setting says: archiving is not landing.
       archiveBranch: async (taskId, wt) => {
-        const repoPath = deps.projectStore.get(wt.projectId)?.path;
-        if (!repoPath || !wt.branchName) return false;
-        return archiveBranchRef(repoPath, wt.branchName, taskId);
+        const repoPath = repoOf(wt);
+        return !!repoPath && archiveForCard(wt, repoPath, taskId, git);
       },
+      folderBranch: async (wt) => { const r = repoOf(wt); return r ? folderBranch(wt, r, git) : null; },
       // Solo la cartella. `deleteBranch: false` è tutta la differenza con `reap`
       // qui sotto: i commit restano raggiungibili dal ref, e il worktree smette di
       // occupare ~400 MB per una copia di lavoro che nessuno riaprirà.
       ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
       freeCheckout: async (worktreeId) => {
         const row = population.find((w) => w.id === worktreeId);
-        if (row && !(await pinBeforeFree(row))) return false;
+        if (row && !(await pinRow(row))) return false;
         await teardownPreviewOfWorktree(worktreeId);
         return deps.worktreeManager.delete(worktreeId, { deleteBranch: false });
       },
