@@ -119,6 +119,59 @@ pub fn realpath(p: &str) -> Option<String> {
     }
 }
 
+/// The path a word of a command names. Commands run in Git Bash on Windows, which
+/// has a tree of its own: `/c/x` is `C:/x` and `/tmp` the user's temp folder.
+/// Judged as written, neither was ever inside anything. Elsewhere a word is a path.
+pub fn from_bash(word: &str) -> String {
+    if cfg!(windows) {
+        return from_git_bash(word, &std::env::temp_dir().to_string_lossy());
+    }
+    word.to_string()
+}
+
+/// `..` folds first, as bash does before it looks. What lives elsewhere under
+/// `/` (the Git install, a mount) comes back as it is: a path with no drive,
+/// inside no folder of ours, so whoever judges it says no.
+fn from_git_bash(word: &str, temp: &str) -> String {
+    if !word.starts_with('/') || word.starts_with("//") {
+        return word.to_string();
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in word.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    match parts.split_first() {
+        Some((d, rest)) if d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic() => format!("{}:/{}", d.to_ascii_uppercase(), rest.join("/")),
+        Some((&"tmp", rest)) => format!("{}/{}", temp.replace('\\', "/").trim_end_matches('/'), rest.join("/")),
+        _ => format!("/{}", parts.join("/")),
+    }
+}
+
+/// `C:\x` as bash holds it, `/c/x`; anything else with its own separators.
+pub fn to_git_bash(p: &str) -> String {
+    let p = p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/");
+    match p.as_bytes() {
+        [d, b':', rest @ ..] if d.is_ascii_alphabetic() && rest.first().is_none_or(|c| *c == b'/') => format!("/{}{}", (*d as char).to_ascii_lowercase(), &p[2..]),
+        _ => p,
+    }
+}
+
+/// Is `p` something in the user's temp folder of Windows, where `/tmp` leads?
+pub fn in_windows_temp(p: &str) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let temp = std::env::temp_dir().to_string_lossy().into_owned();
+    // The variable can hold the short spelling (`C:\Users\ZORAH~1`).
+    [Some(temp.clone()), realpath(&temp)].into_iter().flatten().any(|t| inside(p, &t) && !relative(&t, p).is_empty())
+}
+
 /// `path.isAbsolute`: from the root, on Windows also from a drive.
 pub fn is_absolute(p: &str) -> bool {
     p.starts_with('/') || std::path::Path::new(p).is_absolute()
@@ -132,6 +185,23 @@ pub fn exists(p: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_of_git_bash_is_the_folder_bash_would_open() {
+        let at = |w: &str| from_git_bash(w, r"C:\Users\me\Temp\\");
+        assert_eq!(at("/c/work/repo"), "C:/work/repo");
+        assert_eq!(at("/C/work"), "C:/work");
+        assert_eq!(at("/d"), "D:/");
+        assert_eq!(at("/tmp/x/y"), "C:/Users/me/Temp/x/y");
+        assert_eq!(at("/tmp/../c/./work/a/../b"), "C:/work/b");
+        // Not a drive, not the temp folder: no guess.
+        for w in ["/usr/bin", "/cc/x", "/tmpx/y", "/", "//server/share", "rel/c/x", "D:/x"] {
+            assert_eq!(at(w), w);
+        }
+        assert_eq!(to_git_bash(r"C:\work\a b"), "/c/work/a b");
+        assert_eq!(to_git_bash(r"\\?\D:\x"), "/d/x");
+        assert_eq!(to_git_bash("/tmp/x"), "/tmp/x");
+    }
 
     #[cfg(windows)]
     #[test]
