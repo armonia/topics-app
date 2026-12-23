@@ -115,6 +115,13 @@ impl Ctl {
         self.abort_cause.clone()
     }
 
+    /// The controls of a turn nobody stops or steers.
+    #[cfg(test)]
+    pub fn idle() -> Ctl {
+        let (abort_tx, _) = watch::channel::<Option<String>>(None);
+        Ctl { rx: mpsc::unbounded_channel().1, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None }
+    }
+
     /// Runs `fut` while still listening to the pipe.
     pub async fn pumped<T>(&mut self, fut: impl Future<Output = T>) -> T {
         tokio::pin!(fut);
@@ -280,8 +287,10 @@ async fn agent_loop(
     }
     let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
     let home = auth::home();
-    // A `session-start` hook speaks once, on the first turn of a session.
-    if hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
+    // A `session-start` hook speaks once, on the first turn of a session. A call
+    // sent once is no session: a judge or a title would run it at every call,
+    // with the hook's words added to its prompt.
+    if !crate::cache::one_shot(spec) && hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
         let start = ctl.pumped(hooks::run(hooks::Event::SessionStart, spec["sessionKey"].as_str().unwrap_or(""), &workspace.to_string_lossy(), None)).await;
         if let Some(c) = start.additional_context {
             append_reminder(&mut history, &c);
@@ -585,6 +594,22 @@ pub async fn run(
             None
         }
     };
+
+    // A keep-alive is one request: no rounds, no history handed back.
+    if spec["keepAlive"] == true {
+        if let Some(token) = token {
+            match ctl.pumped(crate::round::keep_alive(client, &spec, &token)).await {
+                Ok(u) => {
+                    emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
+                    emit(json!({"e":"done"}));
+                }
+                Err(msg) => emit(json!({"e":"error","msg":msg})),
+            }
+        }
+        drop(listening);
+        emit(json!({"e":"end"}));
+        return;
+    }
 
     if let Some(token) = token {
         let ending = agent_loop(client, &mut spec, token, &mut ctl, &mut *emit).await;

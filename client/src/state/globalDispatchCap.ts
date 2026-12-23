@@ -27,7 +27,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { boardApi, budgetShare, capMode, checksMemFloorGB, clampGlobalCap, effectiveDispatchCap } from '../lib/board';
-import type { DispatchCapacity, DispatchCapMode, GlobalCapPatch, GlobalDispatchCap } from '../lib/board';
+import type { DispatchCapacity, DispatchCapMode, DispatchDefaults, GlobalCapPatch, GlobalDispatchCap } from '../lib/board';
 import { subscribeFrames } from '../lib/wsFrameBus';
 
 export interface GlobalDispatchCapState {
@@ -55,6 +55,8 @@ export interface GlobalDispatchCapState {
    * brake is disabled every time a window opens.
    */
   checksFloorGB: number | null;
+  /** The default engine and fallback order boards inherit. `null` = not read yet. */
+  defaults: DispatchDefaults | null;
 }
 
 /** What the server says about the spend: the two caps and the two ledger cuts. */
@@ -74,7 +76,7 @@ export interface SpendState {
  *  ora legge di qui invece di sondare per conto suo. */
 const CAPACITY_POLL_MS = 15000;
 
-const EMPTY: GlobalDispatchCapState = { cap: null, capacity: null, nodes: undefined, saving: false, spend: null, checksFloorGB: null };
+const EMPTY: GlobalDispatchCapState = { cap: null, capacity: null, nodes: undefined, saving: false, spend: null, checksFloorGB: null, defaults: null };
 
 /** L'IDENTITÀ conta: `useSyncExternalStore` richiama lo snapshot a ogni render e
  *  un oggetto nuovo ogni volta è un ciclo infinito. Si sostituisce solo quando
@@ -133,6 +135,34 @@ export function adoptChecksFloor(next: { checksMemFloorGB?: number }): void {
   const gb = checksMemFloorGB({ checksMemFloorGB: next.checksMemFloorGB });
   if (state.checksFloorGB === gb) return;
   publish({ ...state, checksFloorGB: gb });
+}
+
+/** The AUTHORITATIVE defaults. A frame that carries none keeps what is here. */
+export function adoptDispatchDefaults(next: { dispatchModel?: string; dispatchFallbackOrder?: string[] | null }): void {
+  if (next.dispatchModel === undefined && next.dispatchFallbackOrder === undefined) return;
+  const prev = state.defaults;
+  const defaults: DispatchDefaults = {
+    dispatchModel: next.dispatchModel ?? prev?.dispatchModel ?? 'auto',
+    dispatchFallbackOrder: next.dispatchFallbackOrder !== undefined ? next.dispatchFallbackOrder : prev?.dispatchFallbackOrder ?? null,
+  };
+  if (prev && prev.dispatchModel === defaults.dispatchModel
+    && String(prev.dispatchFallbackOrder) === String(defaults.dispatchFallbackOrder)) return;
+  publish({ ...state, defaults });
+}
+
+/** Writes a global default: optimistic, then authoritative. `false` = rolled back. */
+export async function saveDispatchDefaults(patch: Partial<DispatchDefaults>): Promise<boolean> {
+  const before = state.defaults;
+  if (before) publish({ ...state, saving: true, defaults: { ...before, ...patch } });
+  try {
+    const g = await boardApi.setDispatchDefaults(patch);
+    publish({ ...state, saving: false });
+    adoptDispatchDefaults(g);
+    return true;
+  } catch {
+    publish({ ...state, defaults: before, saving: false });
+    return false;
+  }
 }
 
 /**
@@ -278,6 +308,7 @@ async function refreshCap(): Promise<void> {
     adoptGlobalCap(g);
     adoptChecksFloor(g);
     adoptSpend(g);
+    adoptDispatchDefaults(g);
   } catch { /* si tiene l'ultimo */ }
 }
 
@@ -298,11 +329,13 @@ function start(): void {
         maxAgentsMode?: DispatchCapMode; budgetShare?: number;
         checksMemFloorGB?: number;
         agentCostCapCents?: number; agentCostCapCents24h?: number;
+        dispatchModel?: string; dispatchFallbackOrder?: string[] | null;
       } | null;
       if (!f || f.type !== 'board:global-cap') return;
       adoptGlobalCap(f);
       adoptChecksFloor(f);
       adoptSpend(f);
+      adoptDispatchDefaults(f);
     },
     { types: ['board:global-cap'] },
   );
