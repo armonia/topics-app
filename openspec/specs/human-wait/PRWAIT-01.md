@@ -6,7 +6,7 @@ Una chat dichiara `wait_for_pr(repo, number, until: merged|dequeued|checks_done,
 - **WHEN** la PR è in coda per cinque giri di controllo e poi risulta MERGED
 - **THEN** la chat riceve un solo messaggio di risveglio con l'esito, e prima non è partito nessun turno
 
-`checks_done` scatta solo quando nessun controllo del commit di testa è in coda o in corso. L'esito sui controlli è quello degli obbligatori (se non ce ne sono, di tutti), e il messaggio nomina i controlli non verdi distinguendo fallito da annullato e obbligatorio da non obbligatorio.
+`checks_done` scatta solo quando nessun controllo del commit di testa è in coda o in corso. L'esito sui controlli è quello degli obbligatori (se non ce ne sono, di tutti), e il messaggio nomina i controlli non verdi distinguendo fallito da annullato e obbligatorio da non obbligatorio. Se i controlli non si leggono, una PR unita o uscita dalla coda sveglia lo stesso (controlli UNKNOWN), mentre `checks_done` continua ad aspettare.
 
 #### Scenario: un controllo non obbligatorio è annullato e gli obbligatori sono verdi
 - **WHEN** tutti i controlli sono conclusi, l'obbligatorio è verde e un non obbligatorio è annullato
