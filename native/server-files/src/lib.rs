@@ -1,0 +1,184 @@
+//! Files and git of the Topics server, without a transport.
+//!
+//! `handle` answers the routes of `server/routes/files.ts` (all but the AI commit
+//! message, which needs a model provider) and the file-only ones of `media.ts`.
+//! It returns `None` for anything else, which the front hands to Bun.
+//!
+//! What stays with the host: the list of known project folders (read from tables
+//! other slices own), multipart parsing, the file watchers (`Response::watch`)
+//! and the rate gate of network git calls.
+
+// The refusal of a route IS its response: large as an error type, and returned once.
+#![allow(clippy::result_large_err)]
+
+pub mod exec;
+mod files;
+mod git;
+mod media;
+pub mod paths;
+mod scripts;
+mod trash;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub use files::invalidate_file_tree;
+pub use git::invalidate_status;
+use serde_json::{json, Value};
+
+pub trait Host: Sync {
+    /// Real paths of the project folders the server knows. `fresh` asks to read
+    /// them again, before a refusal that a stale list would cause.
+    fn project_dirs(&self, fresh: bool) -> Vec<PathBuf>;
+    /// Where undo backups are kept (`<state dir>/.backups`).
+    fn backups_dir(&self) -> PathBuf;
+    fn uploads_dir(&self) -> PathBuf;
+    fn app_data_dir(&self) -> PathBuf;
+    /// Folders `/api/media` serves besides the project folders.
+    fn media_dirs(&self) -> Vec<PathBuf>;
+    /// Waits for a slot before a call that reaches GitHub.
+    fn network_gate(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+pub struct FormPart {
+    pub name: String,
+    /// Set for a file part.
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+    pub data: Vec<u8>,
+}
+
+pub enum Body {
+    Bytes(Vec<u8>),
+    Form(Vec<FormPart>),
+}
+
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    /// Decoded, in the order of the URL.
+    pub query: Vec<(String, String)>,
+    /// Names in lower case.
+    pub headers: Vec<(String, String)>,
+    pub body: Body,
+}
+
+impl Request {
+    pub(crate) fn param(&self, name: &str) -> Option<&str> {
+        self.query.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+    /// A query parameter that is there and not empty.
+    pub(crate) fn filled(&self, name: &str) -> Option<&str> {
+        self.param(name).filter(|v| !v.is_empty())
+    }
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+    pub(crate) fn json(&self) -> Value {
+        match &self.body {
+            Body::Bytes(bytes) => serde_json::from_slice(bytes).unwrap_or(Value::Null),
+            Body::Form(_) => Value::Null,
+        }
+    }
+}
+
+/// What a route asks the host to start watching.
+#[derive(Debug, PartialEq)]
+pub enum Watch {
+    GitDir(PathBuf),
+    ProjectFiles(PathBuf),
+}
+
+pub struct Response {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
+    /// Instead of `body`: a slice of a file for the host to stream, so a large
+    /// video is never held in memory.
+    pub file: Option<FileSlice>,
+    pub watch: Option<Watch>,
+}
+
+pub struct FileSlice {
+    pub path: PathBuf,
+    pub offset: u64,
+    pub length: u64,
+}
+
+impl Response {
+    pub(crate) fn new(status: u16, headers: Vec<(&'static str, String)>, body: impl Into<Vec<u8>>) -> Self {
+        Response { status, headers, body: body.into(), file: None, watch: None }
+    }
+    pub(crate) fn text(body: impl Into<Vec<u8>>) -> Self {
+        Self::new(200, vec![("content-type", "text/plain; charset=utf-8".into())], body)
+    }
+}
+
+/// The JSON answer of `ctx.json`.
+pub(crate) fn json_status(status: u16, value: Value) -> Response {
+    Response::new(status, vec![("content-type", "application/json".into()), ("cache-control", "no-store".into())], value.to_string())
+}
+
+pub(crate) fn ok(value: Value) -> Response {
+    json_status(200, value)
+}
+
+pub(crate) fn fail(status: u16, message: impl Into<String>) -> Response {
+    json_status(status, json!({ "error": message.into() }))
+}
+
+/// `ctx.errorResponse`: the same body, without `cache-control`.
+pub(crate) fn invalid(message: &str) -> Response {
+    Response::new(400, vec![("content-type", "application/json".into())], json!({ "error": message }).to_string())
+}
+
+pub(crate) type Answer = Result<Response, Response>;
+
+/// `resolveProjectPath`: the resolved path when its REAL path is inside a known project.
+pub(crate) fn project_path(host: &dyn Host, input: &str) -> Option<PathBuf> {
+    if input.is_empty() {
+        return None;
+    }
+    let expanded = match input.strip_prefix('~') {
+        Some(rest) => {
+            let home = exec::home_dir();
+            if home.as_os_str().is_empty() {
+                return None;
+            }
+            format!("{}{rest}", paths::text(&home))
+        }
+        None => input.to_owned(),
+    };
+    let resolved = paths::resolve(&expanded);
+    if expanded.contains('\0') || paths::is_secret(&paths::text(&resolved)) {
+        return None;
+    }
+    let real = paths::real_for_new_entry(&resolved)?;
+    if paths::is_secret(&paths::text(&real)) {
+        return None;
+    }
+    let inside = |dirs: Vec<PathBuf>| dirs.iter().any(|dir| paths::is_inside(&real, dir));
+    (inside(host.project_dirs(false)) || inside(host.project_dirs(true))).then_some(resolved)
+}
+
+pub(crate) fn allowed_path(host: &dyn Host, input: &str) -> Result<PathBuf, Response> {
+    project_path(host, input).ok_or_else(|| invalid("Invalid path"))
+}
+
+/// Writers of the backup index take turns (one process owns it).
+pub(crate) static BACKUPS: Mutex<()> = Mutex::new(());
+
+/// A string field of the body, when it is there and not empty.
+pub(crate) fn field<'a>(body: &'a Value, name: &str) -> Option<&'a str> {
+    body.get(name).and_then(Value::as_str).filter(|v| !v.is_empty())
+}
+
+pub fn handle(host: &dyn Host, request: &Request) -> Option<Response> {
+    let route = (request.method.as_str(), request.path.as_str());
+    let answer = files::route(host, request, route)
+        .or_else(|| git::route(host, request, route))
+        .or_else(|| media::route(host, request, route))?;
+    Some(answer.unwrap_or_else(|refusal| refusal))
+}
