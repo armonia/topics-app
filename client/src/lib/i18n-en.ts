@@ -3343,7 +3343,7 @@ const EN = {
   'questionsDeck.next': "Next question",
   'questionsDeck.fold': 'Fold',
   'questionsDeck.unfold': 'Open',
-  'questionsDeck.inBox': "Answer in the box above",
+  'questionsDeck.inBox': "Answer in the box below",
   'openQuestion.title': 'Question for you',
   'openQuestion.other': 'Other',
   'openQuestion.otherPlaceholder': 'Other: write your own answer',

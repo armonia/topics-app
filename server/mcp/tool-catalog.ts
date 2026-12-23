@@ -588,7 +588,7 @@ export const TOOLS = [
   {
     name: "ask_user_question",
     description:
-      "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+      "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
     inputSchema: {
       type: "object",
       properties: {
@@ -598,7 +598,7 @@ export const TOOLS = [
           items: {
             type: "object",
             properties: {
-              question: { type: "string", description: "The question text shown to the human." },
+              question: { type: "string", description: "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel." },
               header: { type: "string", description: "Very short label/category (≤12 chars) shown above the question." },
               multiSelect: { type: "boolean", description: "Allow selecting more than one option (default false = single choice)." },
               images: QUESTION_IMAGES_PROPERTY,

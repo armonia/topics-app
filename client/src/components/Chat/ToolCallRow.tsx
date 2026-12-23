@@ -502,7 +502,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             data-testid="tool-call-name"
             className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? toolNameLabel(display.name, tr)}
+            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
           {display.summary && isSubAgent && (
             <span

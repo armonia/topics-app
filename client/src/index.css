@@ -2006,6 +2006,12 @@ input[type="range"]::-webkit-slider-thumb {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+.deck-enter {
+  animation: deckIn 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-enter { animation: none; }
+}
 
 /* Toast animation */
 @keyframes slideInRight {
@@ -3717,6 +3723,8 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 .anims-paused .swap-ice-glint,
 /* Live text (lib/streamFade.ts): a piece born while the window is away must be
    readable when it comes back, not pinned at opacity 0. */
+/* A question born while the window is away must be there when it is looked at. */
+.anims-paused .deck-enter,
 .anims-paused .stream-fade {
   animation: none !important;
 }

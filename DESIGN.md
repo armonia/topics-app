@@ -388,3 +388,9 @@ barra dei menu.
 - 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
   quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 23/12 «mi stai facendo la domanda ma non leggo bene.. [...] vedo solo ragionamento che in realtà avevo
+  chiesto no nfosse wrappato tipo tool, ma semplicemente grigio [...] puoi fare ricerca su come fare tutto
+  meglio e anche farmi capire meglio le cose» (f1f1a0ce) → il ragionamento è testo grigio senza
+  contenitore: niente testata, icona, filetto o altezza massima; a turno finito si piegano solo i comandi.
+  Una domanda si capisce da sola, senza rimandi a testo che in chat non c'è; la domanda usa il ruolo
+  `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile.

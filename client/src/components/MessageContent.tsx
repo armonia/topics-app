@@ -1099,16 +1099,11 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       <div data-testid="message-content-assistant">
         {ripreso && <RipresoBanner />}
         {woken.map((w, i) => <WokenBanner key={i} woken={w} />)}
-        {turnFold ? (
-          <>
-            {turnFold.head.map(renderGroup)}
-            {turnFold.lead.map(renderGroup)}
-            <TurnWorkRow tools={turnFold.tools} work={turnFold.work} messageId={messageId}>
-              {turnFold.work.map(renderGroup)}
-            </TurnWorkRow>
-            {turnFold.shown.map(renderGroup)}
-          </>
-        ) : blockGroups.map(renderGroup)}
+        {turnFold ? turnFold.map((part) => (part.folded ? (
+          <TurnWorkRow key={`g-fold-${part.tools[0]!.id}`} tools={part.tools} messageId={messageId}>
+            {part.groups.map(renderGroup)}
+          </TurnWorkRow>
+        ) : renderGroup(part.group))) : blockGroups.map(renderGroup)}
 
         {/* Media — rendered after content blocks */}
         {allMediaPaths.map((path, i) => (
