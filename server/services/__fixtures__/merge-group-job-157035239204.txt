@@ -1,0 +1,8 @@
+e2e (6)	UNKNOWN STEP	2026-12-21T19:07:51.4022807Z [p2]   ✘   37 [chromium] › tests/e2e/browser-native-host-sync.spec.ts:348:7 › Native pane as the mirror host › the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again (8.6s)
+e2e (6)	UNKNOWN STEP	2026-12-21T19:08:01.6098570Z [p2]   ✘   38 [chromium] › tests/e2e/browser-native-host-sync.spec.ts:348:7 › Native pane as the mirror host › the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again (retry #1) (9.1s)
+e2e (6)	UNKNOWN STEP	2026-12-21T19:08:11.8473365Z [p2]   ✘   39 [chromium] › tests/e2e/browser-native-host-sync.spec.ts:348:7 › Native pane as the mirror host › the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again (retry #2) (9.0s)
+e2e (6)	UNKNOWN STEP	2026-12-21T19:13:00.4082107Z [p1]   ✘  125 [chromium] › tests/e2e/sidebar-tab-states.spec.ts:396:7 › @sidebar-tab-states closed rows and door rows › a closed row shows no command at rest and the archive glyph with Shift (16.8s)
+e2e (6)	UNKNOWN STEP	2026-12-21T19:21:01.6469904Z [p2]   1 failed
+e2e (6)	UNKNOWN STEP	2026-12-21T19:21:01.6471517Z [p2]     [chromium] › tests/e2e/browser-native-host-sync.spec.ts:348:7 › Native pane as the mirror host › the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again 
+e2e (6)	UNKNOWN STEP	2026-12-21T19:21:01.6472780Z [p2]   1 skipped
+e2e (6)	UNKNOWN STEP	2026-12-21T19:21:01.6473182Z [p2]   175 passed (16.1m)
