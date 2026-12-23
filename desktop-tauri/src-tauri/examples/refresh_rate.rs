@@ -62,7 +62,6 @@ fn main() {
                 std::process::exit(2);
             }
             let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External("about:blank".parse()?))
-                .initialization_script(COUNTER)
                 .inner_size(600.0, 400.0)
                 .focused(false)
                 .visible(false)
@@ -80,6 +79,9 @@ fn main() {
             })?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
+                // Not an initialization script: about:blank is never navigated to, so none runs.
+                std::thread::sleep(Duration::from_secs(1));
+                window.eval(COUNTER).expect("the counter starts");
                 let mut ok = true;
                 for mode in [Mode::Sixty, Mode::Max, Mode::Sixty, Mode::Max] {
                     refresh_rate::refresh_rate_set(handle.clone(), mode).expect("the setting is written");
