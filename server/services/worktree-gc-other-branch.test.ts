@@ -32,7 +32,7 @@ function git(cwd: string, ...args: string[]): { code: number; out: string } {
 
 function freshDb(): Database {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, effort TEXT, session_key TEXT, worktree_id TEXT)");
+  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, effort TEXT, session_key TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER NOT NULL DEFAULT 1)");
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASK_LABELS_DDL);
@@ -121,6 +121,7 @@ describe("a finished checkout whose folder sits on another branch", () => {
       deliveryIsOnMain: async () => null,
       previewList: () => [],
       previewTeardown: async () => {},
+      readProcesses: async () => [],
       liveCwds: () => live,
       settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50 }),
       ...over,

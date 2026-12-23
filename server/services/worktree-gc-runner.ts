@@ -33,8 +33,7 @@ import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from 
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
-import { anyInsideDir, isInsideDir } from "../lib/path-containment";
-import { topicSessionKey } from "./agent-census";
+import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
@@ -45,6 +44,8 @@ import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktre
 import { capPass, foreignPass, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";
 import { createBurstReads } from "./worktree-gc-burst";
+import { createFolderHolders, type ReadProcesses } from "./worktree-gc-holders";
+import { readProcessCwds } from "../lib/process-cwds";
 
 export type { GcPlan, GcSettings };
 
@@ -113,6 +114,8 @@ export interface WorktreeGcDeps {
    * is reaped under the agent (card dc31628c).
    */
   chatActive?: (sessionKey: string) => boolean;
+  /** Where every process of the machine works, null when nobody could say. Default: the system's own list. */
+  readProcesses?: ReadProcesses;
   /** Il servizio task: card, impostazioni, park, commenti, consegna. */
   svc: any;
   /**
@@ -161,6 +164,8 @@ export interface WorktreeGcRunner {
   planWorktreeGc: (opts?: { weigh?: boolean }) => Promise<GcPlan | null>;
   /** A live session or a process of Topics has its working directory in this folder (by-hand relocation asks). */
   isBusyInside: (absPath: string) => boolean;
+  /** `isBusyInside`, or any other process of the machine works there, read now. */
+  isHeldInside: (absPath: string) => Promise<boolean>;
   /** A card that is not finished is bound to this worktree row (by-hand relocation asks). */
   isTaskActive: (worktreeId: string) => boolean;
   /** Frees room in a project over its worktree cap: slim, then reap the oldest the contract admits. */
@@ -456,21 +461,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   const { runningSubagentCwds, rowIndex } = createBurstReads(deps.db, SUBAGENT_GRACE_MS, () => deps.worktreeStore.list(), canonicalPath);
 
-  /** A live terminal or sub-agent has its working directory in or under this folder (as written or as git spells it). */
-  const liveCwdInside = (absPath: string): boolean => {
-    const check = (path: string): boolean =>
-      anyInsideDir(runningSubagentCwds(), path, platform) || anyInsideDir(deps.liveCwds?.() ?? [], path, platform);
-    return check(absPath) || check(canonicalPath(absPath));
-  };
-
-  /** A chat topic bound to this row is mid-turn, or spoke in the last minutes. */
-  const chatOnRow = (rowId: string): boolean => {
-    if (!deps.chatActive) return false;
-    try {
-      const rows = deps.db.prepare("SELECT id FROM topics WHERE worktree_id = ?").all(rowId) as { id: string }[];
-      return rows.some((r) => deps.chatActive!(topicSessionKey(r.id)));
-    } catch { return false; }
-  };
+  const holders = createFolderHolders({
+    db: deps.db, platform, readProcesses: deps.readProcesses ?? readProcessCwds,
+    liveCwds: () => [...runningSubagentCwds(), ...(deps.liveCwds?.() ?? [])],
+    scriptRunsIn: topicsProcessRunsIn, chatActive: deps.chatActive, externalActiveAt: deps.externalActiveAt,
+  });
 
   /** The row at this path, as written or as git spells it. */
   const rowIdAt = (absPath: string): string | null => {
@@ -478,18 +473,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     return index.exact.get(absPath) ?? index.canon.get(canonicalPath(absPath)) ?? null;
   };
 
-  /**
-   * SOMEBODY IS INSIDE: the one answer every pass that removes or moves a folder
-   * asks (sweep, cap, foreign pass, root pass, by-hand relocation). A live
-   * terminal or sub-agent cwd, a process Topics started, a chat bound to the
-   * row that is mid-turn, or a session Topics did not start (a terminal's
-   * Claude Code, Codex, jcode).
-   */
-  const busyInside = (absPath: string, rowId: string | null = null): boolean =>
-    liveCwdInside(absPath)
-    || topicsProcessRunsIn(absPath)
-    || (rowId !== null && chatOnRow(rowId))
-    || (deps.externalActiveAt?.(absPath) ?? false);
+  /** Every removal of this file: the manager asks `heldNow` again inside its queue, where a removal can wait behind an install. */
+  const removeRow = (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean } = {}): Promise<boolean> => {
+    const absPath = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id)?.absPath;
+    return deps.worktreeManager.delete(id, { ...opts, ...(absPath ? { heldNow: () => holders.heldNow(absPath, id) } : {}) });
+  };
 
   const repoOf = (wt: { projectId: string }): string | null => deps.projectStore.get(wt.projectId)?.path ?? null;
 
@@ -523,8 +511,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       foreign: (w) => !isOurs(w.absPath),
       lockedByOthers: (w) => lockedByOthers.has(canonicalPath(w.absPath)),
       // A `spawn_agent` child has a worktree but no card and no terminal: its
-      // folder stays while it runs and for 24h after it ended (see `liveCwdInside`).
-      liveInside: (w) => busyInside(w.absPath, w.id),
+      // folder stays while it runs and for 24h after it ended (see `worktree-gc-holders.ts`).
+      liveInside: (w) => holders.seen(w.absPath, w.id),
+      heldNow: (w) => holders.heldNow(w.absPath, w.id),
       diskPresent: (absPath) => existsSync(absPath),
       realDirt: (absPath) => worktreeDirtProbe(absPath),
       branchStatus: async (w) => {
@@ -570,7 +559,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         }
         annuncia(taskId);
         try { await deps.previewTeardown(taskId); } catch { /* best-effort */ }
-        return deps.worktreeManager.delete(wt.id, { deleteBranch: false });
+        return removeRow(wt.id, { deleteBranch: false });
       },
       abandon: async (taskId, wt, reason) => {
         // The tip goes under the archive ref BEFORE the checkout can be lost.
@@ -610,7 +599,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         annuncia(taskId);
         try { await deps.previewTeardown(taskId); } catch { /* best-effort */ }
         // `deleteBranch: false` is the whole point of this path.
-        return deps.worktreeManager.delete(wt.id, { deleteBranch: false });
+        return removeRow(wt.id, { deleteBranch: false });
       },
       // Never a merge: see the archive branch in `sweepWorktrees`. Wired
       // whatever the board's auto-merge setting says: archiving is not landing.
@@ -627,11 +616,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         const row = population.find((w) => w.id === worktreeId);
         if (row && !(await pinRow(row))) return false;
         await teardownPreviewOfWorktree(worktreeId);
-        return deps.worktreeManager.delete(worktreeId, { deleteBranch: false });
+        return removeRow(worktreeId, { deleteBranch: false });
       },
       reap: async (worktreeId) => {
         await teardownPreviewOfWorktree(worktreeId);
-        return deps.worktreeManager.delete(worktreeId);
+        return removeRow(worktreeId);
       },
       // Il recupero dell'arretrato: le card consegnate PRIMA che esistesse lo
       // snellimento alla consegna, e quelle la cui anteprima era ancora viva
@@ -705,7 +694,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     git,
     onLocks: (locks) => { lockedByOthers = locks; },
     abandonDays: () => readSettings().abandonDays,
-    liveInside: (absPath) => busyInside(absPath, rowIdAt(absPath)),
+    liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)),
+    heldNow: (absPath) => holders.heldNow(absPath, rowIdAt(absPath)),
     log: (msg) => console.log(msg),
   });
   const canScanRoot = (): boolean => (!!deps.roots || !!deps.worktreeManager.worktreesDir) && !!deps.projectStore.list && !!deps.worktreeStore.create;
@@ -715,6 +705,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   async function sweepOnce(): Promise<GcRunSummary | null> {
     try {
       const settings = readSettings();
+      await holders.refresh();
       // The disk first: register orphans, remove ghosts, prune what git forgot.
       const root = canScanRoot() ? await runRootPass(rootPassDeps()) : null;
       const population = await collectPopulation();
@@ -737,7 +728,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     folderPresent: (absPath) => existsSync(absPath),
     taskOf: resolveTaskOf,
     isInFlight: (taskId) => deps.isInFlight(taskId),
-    liveInside: (absPath) => busyInside(absPath, rowIdAt(absPath)),
+    refreshHolders: () => holders.refresh(),
+    heldAsRead: (absPath, rowId) => holders.held(absPath, rowId),
+    liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)) !== null,
     busyInside: (wt) => qualcosaVivoDentro(wt),
     slim: (absPath) => slimWorktree(absPath, WORKTREE_SLIM_SKIP),
     sweepOne: (wt, settings) => sweepWorktrees(withFailureCount(sweepDeps([wt], settings))),
@@ -747,7 +740,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     canScanRoot,
     removeForeign: {
       isForeign: (p) => !isOurs(p),
-      held: (w) => busyInside(w.absPath, w.id) || resolveTaskOf(w.id).taskId !== null,
+      held: (w) => holders.busy(w.absPath, w.id) || resolveTaskOf(w.id).taskId !== null,
       mergedAndClean: async (w) => {
         const repoPath = deps.projectStore.get(w.projectId)?.path;
         if (!repoPath || !w.branchName || !existsSync(w.absPath)) return false;
@@ -756,7 +749,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         const dirt = await worktreeDirtProbe(w.absPath);
         return dirt.ok && dirt.paths.length === 0 && dirt.unregistered !== true; },
       ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
-      remove: (id) => deps.worktreeManager.delete(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
+      heldNow: (w) => holders.heldNow(w.absPath, w.id),
+      remove: (id) => removeRow(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
       log: (msg) => console.log(msg),
     },
   };
@@ -784,7 +778,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   return {
     runWorktreeGc,
     planWorktreeGc,
-    isBusyInside: (absPath) => busyInside(absPath, rowIdAt(absPath)),
+    isBusyInside: (absPath) => holders.busy(absPath, rowIdAt(absPath)),
+    isHeldInside: async (absPath) => holders.busy(absPath, rowIdAt(absPath)) || holders.processNow(absPath),
     isTaskActive: (worktreeId) => {
       const t = resolveTaskOf(worktreeId);
       return t.taskId !== null && !t.archived && t.status !== "done";

@@ -1001,6 +1001,7 @@ describe("tetto per progetto", () => {
       isInFlight: () => false,
       liveInside: () => false,
       busyInside: () => false,
+    refreshHolders: async () => {},
       slim: async (p) => { log.push(`slim:${p}`); },
       sweepOne: async (wt) => {
         log.push(`sweep:${wt.id}`);
