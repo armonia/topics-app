@@ -2107,6 +2107,7 @@ fn others() -> Vec<Value> {
 }
 
 /// 22/12, job 3425: exit 0, push and page online, then «si era perso, era già fatto».
+/// @covers CHANNELS-05
 #[tokio::test]
 async fn a_finished_command_that_left_the_list_is_not_announced_as_lost() {
     let h = Harness::new("forgotten-first", "printf 'FATTO'");
@@ -2124,6 +2125,7 @@ async fn a_finished_command_that_left_the_list_is_not_announced_as_lost() {
 }
 
 /// 21/12, job 3315: the third attempt had passed, then «non sono riuscito a rilanciarlo».
+/// @covers CHANNELS-05
 #[tokio::test]
 async fn a_finished_third_attempt_that_left_the_list_gets_no_final_notice() {
     let h = Harness::new("forgotten-third", "printf 'FATTO'");
@@ -2140,6 +2142,7 @@ async fn a_finished_third_attempt_that_left_the_list_gets_no_final_notice() {
 }
 
 /// From the second attempt on, the loss is checked before it is told: a round that relaunches nothing.
+/// @covers CHANNELS-05
 #[tokio::test]
 async fn a_lost_relaunch_is_checked_first_and_stays_silent_when_it_had_its_effect() {
     let h = Harness::new("lost-again-done", "printf 'FATTO'");
@@ -2157,6 +2160,7 @@ async fn a_lost_relaunch_is_checked_first_and_stays_silent_when_it_had_its_effec
 }
 
 /// A sub-agent launched only to check joins the chain: the answer FATTO still wins over it.
+/// @covers CHANNELS-05
 #[tokio::test]
 async fn a_checking_agent_does_not_turn_done_into_relaunched() {
     let h = Harness::new("lost-checker", "printf 'FATTO'");

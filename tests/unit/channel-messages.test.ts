@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -58,4 +58,11 @@ test("the six-hour stall threshold and the resume-round grace keep their Rust te
 test("the confirmation shown once and answered from its thread keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/confirm_in_thread.rs"), "utf8");
   expect(file).toContain("fn a_confirmation_answers_from_its_thread_and_is_shown_once");
+});
+
+test("a job that ran to its end and left the list keeps its Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/tick.rs"), "utf8");
+  expect(file).toContain("fn a_finished_command_that_left_the_list_is_not_announced_as_lost");
+  expect(file).toContain("fn a_finished_third_attempt_that_left_the_list_gets_no_final_notice");
+  expect(file).toContain("fn a_lost_relaunch_is_checked_first_and_stays_silent_when_it_had_its_effect");
 });
