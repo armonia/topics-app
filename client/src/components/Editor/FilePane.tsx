@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { GitBranch } from 'lucide-react';
 import { filesApi, gitApi } from '../../lib/api';
 import { HunkActions } from '../Git/HunkActions';
@@ -13,6 +13,7 @@ import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { EditorSkeleton } from '../Layout/PaneSkeletons';
 import { readFileContentCache, writeFileContentCache } from '../../lib/fileContentCache';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
+import { usePaneHold } from '../../state/pane/residency/holds';
 import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 
@@ -63,6 +64,9 @@ interface FilePaneProps {
   onPin?: () => void;
 }
 
+/** The editor turns CRLF into LF: that alone is not an edit. */
+const sameText = (a: string, b: string) => a === b || a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
+
 export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }: FilePaneProps) {
   // ⌘F: the pane's id from its host (`PaneKeepAlive`), or the file's own.
   const findPaneId = useFindPaneId() ?? createPaneId('file', filePath);
@@ -72,7 +76,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // removes is the flash between the two (a spinner is centred, text is not, so
   // on a reload the swap was also a layout shift).
   const [content, setContent] = useState(() => readFileContentCache(filePath) ?? '');
-  const [, setOriginalContent] = useState('');
+  const [originalContent, setOriginalContent] = useState(content);
+  // Unsaved text lives only in this component: an unmount would drop it in silence.
+  usePaneHold(useMemo(() => !sameText(content, originalContent), [content, originalContent]));
   const [diffOriginal, setDiffOriginal] = useState('');
   // Sale quando si mette in stage (o si scarta) un blocco: il diff mostrato
   // non e' piu' quello vero, e va riletto.
@@ -109,6 +115,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
           // Our own file already landed: nothing to bridge.
           if (shownPathRef.current !== null) return;
           setContent(from.content);
+          setOriginalContent(from.content);
           setDiffOriginal(from.diffOriginal);
           setHunkSeed(from.hunks);
           setShownPath((cur) => cur ?? from.path);
@@ -191,7 +198,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     // would keep the previous file's text on screen until the fetch answers.
     const cached = readFileContentCache(filePath);
     if (cached === null) setLoading(true);
-    else { setContent(cached); setLoading(false); setShownPath(filePath); }
+    else { setContent(cached); setOriginalContent(cached); setLoading(false); setShownPath(filePath); }
     setError(null);
 
     // HTML source view: fetch via /preview/ (no 100KB limit, unlike /api/files/content)
