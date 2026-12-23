@@ -15,7 +15,7 @@ import { useTopicRunningServices } from '@/state/runningServices';
 import { ServerSign } from './ServerSign';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { maxTier } from '@/lib/buildSidebarItems';
-import { TopicSubline } from '@/components/Shared/SessionActivity';
+import { TopicSubline, useTopicSecondLineShown } from '@/components/Shared/SessionActivity';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { SwapIce } from '@/components/Shared/SwapIce';
@@ -177,6 +177,8 @@ export const TopicItem = memo(function TopicItem({
   const servers = useTopicRunningServices(topic.id);
   /** Topics is holding a command of this chat stopped: the row frosts over. */
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
+  const secondLineShown = useTopicSecondLineShown(topic.id);
+  const hasSecondLine = !!swapFreeze || secondLineShown;
   // Attention TIER: amber 'needs-you' (a question, a permission, a plan), red
   // 'error', blue 'done', or null. The server's attention state, the same one
   // the chat tab reads, so the sidebar row and the tab can't drift (tabbar ≡
@@ -446,7 +448,7 @@ export const TopicItem = memo(function TopicItem({
           there put 16px of air before a chat with nothing to expand, and the
           row read as a child of the project above it (card 7a60e80e). */}
       {subagents ? (
-        <SubagentsToggle state={subagents} />
+        <SubagentsToggle state={subagents} onFill={onFill} />
       ) : hasChildren ? (
         <button
           onClick={(e) => { e.stopPropagation(); onToggle(); }}
@@ -515,7 +517,7 @@ export const TopicItem = memo(function TopicItem({
         className: cn('flex-shrink-0', onFill && ON_FILL_TEXT),
         style: onFill ? undefined : { color: topic.color },
       })}
-      <div className="peer flex-1 min-w-0 flex flex-col justify-center gap-1">
+      <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
         <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
           onFill && cn("font-semibold", ON_FILL_TEXT),
@@ -576,8 +578,10 @@ export const TopicItem = memo(function TopicItem({
           at a different x every time. */}
       {/* LAYOUT-USAB-08: the trail rides the NAME line. With one line the row's
           own centring does it; with two, the block's first line starts a little
-          below the top edge and the trail follows it there. */}
-      <div data-testid="topic-row-trail" className={`${ROW_TRAIL} flex items-center peer-has-[>*+*]:self-start peer-has-[>*+*]:h-3.5 peer-has-[>*+*]:mt-1.75 md:peer-has-[>*+*]:mt-0.5 coarse:peer-has-[>*+*]:mt-1.75 ${ROW_GAP} flex-shrink-0`}>
+          below the top edge and the trail follows it there. Decided here and not
+          with `:has` on the block: WebKit kept the two-line style after the
+          second line had left, 5 to 7 px off the name. */}
+      <div data-testid="topic-row-trail" className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0`}>
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}

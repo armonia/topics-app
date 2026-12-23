@@ -292,3 +292,9 @@ describe('the sidebar indent survives the gutter trim (LAYOUT-30)', () => {
     expect(SIDEBAR_INDENT_STEP).toBeGreaterThan(4);
   });
 });
+
+// @covers LAYOUT-USAB-13
+test("the column's project card carries one radius, the closed row's", () => {
+  const radii = sectionIsland(true, 'rounded-lg').split(' ').filter((c) => c.startsWith('rounded'));
+  expect(radii).toEqual(['rounded-lg']);
+});

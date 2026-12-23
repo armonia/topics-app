@@ -198,6 +198,15 @@ test.describe("sidebar: an open project is one card", () => {
       const collapse = page.locator(`[aria-label="Topics sidebar"] button[aria-label="Collapse ${CLOSED}"]`);
       if (await collapse.count()) await collapse.first().click();
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+      // @covers LAYOUT-USAB-13
+      // One corner, open or closed: the open project's card against the closed project's row.
+      const radii = await page.evaluate(([open, closed]) => {
+        const at = (name: string) => document.querySelector<HTMLElement>(`[aria-label="Topics sidebar"] [data-testid="project-toggle-${name}"]`);
+        const island = at(open!)?.closest<HTMLElement>("[data-project-island]");
+        const row = at(closed!)?.closest<HTMLElement>("[data-sidebar-flip]");
+        return { open: island ? getComputedStyle(island).borderTopLeftRadius : null, closed: row ? getComputedStyle(row).borderTopLeftRadius : null };
+      }, [OPEN, CLOSED]);
+      expect(radii).toEqual({ open: "8px", closed: "8px" });
       // The nav tiles and the Board sub-tab come with live data: wait for them, not for time.
       await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId(`project-board-${OPEN}`)).toBeVisible({ timeout: 20_000 });

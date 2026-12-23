@@ -171,3 +171,11 @@ senza tagliare un'etichetta a metà al bordo destro. Oggi il filtro «Progetto»
 - **GIVEN** la board di un progetto aperta a 375 px
 - **WHEN** la barra dei filtri è mostrata
 - **THEN** ogni filtro è intero dentro la larghezza della pagina oppure la barra scorre e mostra che c'è altro a destra
+
+### Requirement: LAYOUT-USAB-13 — La riga di un progetto ha un raggio solo, aperta o chiusa
+
+Nella sidebar il riquadro di un progetto SHALL avere lo stesso raggio da aperto e da chiuso, quello delle righe (8 px).
+
+#### Scenario: aprire un progetto non cambia l'angolo
+- **WHEN** chi usa l'app apre un progetto nella sidebar e poi lo richiude
+- **THEN** il raggio misurato del riquadro è 8 px in tutti e due gli stati

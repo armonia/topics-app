@@ -672,8 +672,11 @@ export const SECTION_ISLAND = 'rounded-xl overflow-hidden mx-1.5 my-[3px]';
  * and a closed header has no ground (25/11: "if not active in some way, no
  * background, as the tabs should already do").
  */
-export function sectionIsland(open: boolean): string {
-  return open ? `${SECTION_ISLAND} edge-lit ${RESTING_FILL}` : SECTION_ISLAND;
+export function sectionIsland(open: boolean, radius?: 'rounded-lg'): string {
+  // `cn` is plain clsx: a second radius class would not replace the first, the
+  // stylesheet's order would pick it. A caller with its own corner swaps it here.
+  const box = radius ? SECTION_ISLAND.replace('rounded-xl', radius) : SECTION_ISLAND;
+  return open ? `${box} edge-lit ${RESTING_FILL}` : box;
 }
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;

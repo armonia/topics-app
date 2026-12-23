@@ -1505,7 +1505,7 @@ export function TopicTree({
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         // The column's project keeps the radius of its closed row, open too.
-        className={islandOpen ? cn(sectionIsland(true), 'rounded-lg flex flex-col') : undefined}
+        className={islandOpen ? cn(sectionIsland(true, 'rounded-lg'), 'flex flex-col') : undefined}
         style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
@@ -2796,7 +2796,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
       {/* The accordion box only when the row opens (LAYOUT-26): an empty one
           pushed a terminal 16px right of the project names above it. */}
-      {subagents && <SubagentsToggle state={subagents} />}
+      {subagents && <SubagentsToggle state={subagents} onFill={onFill} />}
       <button
         onClick={() => onTerminalClick?.(s.id, s.name)}
         className="flex items-center gap-2 flex-1 min-w-0 h-full text-left"
