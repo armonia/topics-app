@@ -1080,6 +1080,7 @@ piece lives is the header of `native/turn-host/src/turn.rs`.
 | release folder | built at `bun install`; a build that fails fails the release |
 | checkout, production | `start-prod.sh` before each launch, and the server again at boot |
 | checkout, development | the server at boot |
+| checkout on Windows | built by hand (`cargo build --release` in `native/turn-host`) |
 | cloud node | as production; installs cargo when the image has none |
 
 The server builds it at boot too because a supervisor started from an older
@@ -1119,8 +1120,8 @@ figure is the same bench on the last commit that had that host.
 | Rust | 12 | 27.9 MB | 2.3 MB |
 
 On macOS, 200 agents, `phys_footprint`, 2026-12-21: Bun 1278.0 MB, Rust 137.7 MB
-in 40 processes each. The production figure (12 Bun hosts, 569 MB on 22/12) has
-no counterpart yet: it needs the live Mac.
+in 40 processes each. In production: 12 Bun hosts, 569 MB on 22/12; 16 Rust
+hosts, about 190 MB on 23/12, with one Bun host of an old release still alive.
 
 ## Shell at rest: the public-dir watcher (card 1bc4902a, 2026-12-20)
 
