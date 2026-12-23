@@ -27,6 +27,30 @@ pub fn parse_ps(text: &str) -> Vec<Row> {
         .collect()
 }
 
+/// CPU percent of every process, by pid (100 = one core): `/api/mac/cpu`, what the tray's process table
+/// sums. The service runs `ps` for the desktop app, whose own threads run at background priority: a child
+/// started from there can stay half started for seconds. `ps` because it is setuid root: libproc refuses
+/// other users' processes.
+pub async fn cpu_by_pid() -> Result<Value, String> {
+    let cpu = parse_cpu(&out("/bin/ps", &["-A", "-o", "pid=,pcpu="], 8).await);
+    if cpu.is_empty() {
+        return Err("ps muto".into());
+    }
+    Ok(json!({ "cpu": cpu }))
+}
+
+/// `pid pcpu` lines; a locale may write the decimals with a comma.
+pub fn parse_cpu(text: &str) -> Map<String, Value> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            let pid: u32 = f.next()?.parse().ok()?;
+            let cpu: f64 = f.next()?.replace(',', ".").parse().ok()?;
+            Some((pid.to_string(), json!(cpu)))
+        })
+        .collect()
+}
+
 /// `launchctl list`: the jobs that have a process (pid, label).
 pub fn parse_launchctl_list(text: &str) -> Vec<(i64, String)> {
     let re = Regex::new(r"^(\S+)\s+(\S+)\s+(\S+)$").expect("regex");
