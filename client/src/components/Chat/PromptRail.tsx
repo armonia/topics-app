@@ -65,6 +65,8 @@ export function PromptRail({ prompts, current, boxRef, bottomInset, onPick, onOp
   /** The place under the pointer or the keyboard: a prompt while dragging and from the keyboard, a tick on hover. */
   const [over, setOver] = useState<{ prompt: number; exact: boolean } | null>(null);
   const drag = useRef<{ y: number; moved: boolean } | null>(null);
+  /** Where the pointer last was: WebKit repeats the move of a still one when the page changes under it, and it took the choice back from the keyboard. */
+  const pointer = useRef({ x: 0, y: 0 });
   const visible = room.fits && prompts.length >= MIN_PROMPTS && room.height >= RAIL_MIN_PITCH_PX * MIN_PROMPTS;
 
   const promptUnder = (e: React.PointerEvent<HTMLElement>): number => {
@@ -101,6 +103,8 @@ export function PromptRail({ prompts, current, boxRef, bottomInset, onPick, onOp
             drag.current = { y: e.clientY, moved: false };
           }}
           onPointerMove={(e) => {
+            if (e.clientX === pointer.current.x && e.clientY === pointer.current.y) return;
+            pointer.current = { x: e.clientX, y: e.clientY };
             const d = drag.current;
             if (d && Math.abs(e.clientY - d.y) > DRAG_PX) d.moved = true;
             const exact = !!d?.moved;
