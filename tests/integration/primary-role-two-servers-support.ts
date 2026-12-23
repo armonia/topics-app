@@ -4,7 +4,7 @@
  * The scenarios used to live in one file that took ~130 s because they shared one
  * fleet booted once and walked it through every stage in order. They are split
  * so the unit runner (one `bun test` process per file) can run them in parallel;
- * each file boots its own servers, with ports from `freePort()` and a root from
+ * each file boots its own servers, with ports from `freePorts()` and a root from
  * `testTmpDir()`, so nothing collides. This module holds what they have in
  * common: the server harness, the API helpers and the staged fleet setup.
  */
@@ -13,7 +13,7 @@ import { Database } from "bun:sqlite";
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freePort, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir, waitForSpawnedServer } from "./helpers";
+import { freePorts, PROJECT_ROOT, spawnedServerHostEnv, testTmpDir, waitForSpawnedServer } from "./helpers";
 import { slackMs } from "../helpers/time-slack";
 import { guardAgainstOrphans, registerOrphanRoot, releaseFromOrphanGuard, retireOrphanGuard } from "../helpers/orphan-guard";
 import { removeFinishedTestTmpDirs } from "../setup/test-tmp-dirs";
@@ -54,7 +54,8 @@ export function makeServer(name: string): ServerUnderTest {
   // root can exist without the boot that would otherwise register it below.
   registerOrphanRoot(root);
   for (const dir of ["data", "home", "app-data", "topics-home", "public"]) mkdirSync(join(root, dir), { recursive: true });
-  return { name, root, port: freePort(), tunnelPort: freePort(), tunnelHttpPort: freePort(), modelProxyPort: freePort(), child: null, boots: 0 };
+  const [port, tunnelPort, tunnelHttpPort, modelProxyPort] = freePorts(4) as [number, number, number, number];
+  return { name, root, port, tunnelPort, tunnelHttpPort, modelProxyPort, child: null, boots: 0 };
 }
 
 export const base = (s: ServerUnderTest) => `http://127.0.0.1:${s.port}`;
@@ -62,7 +63,7 @@ export const logOf = (s: ServerUnderTest) => {
   try { return readFileSync(join(s.root, `server-${s.boots}.log`), "utf8").slice(-4000); } catch { return ""; }
 };
 
-// `freePort()` only probes that a port is free at that instant: with thousands
+// `freePorts()` only probes that a port is free at that instant: with thousands
 // of ephemeral ports handed out across the whole CI matrix, another process can
 // grab the same number before this child ever binds it, and the real server
 // then dies on EADDRINUSE (seen on the tunnel port, run 44993066166). A fresh
@@ -86,10 +87,7 @@ export async function boot(s: ServerUnderTest): Promise<void> {
 }
 
 function redrawPorts(s: ServerUnderTest): void {
-  s.port = freePort();
-  s.tunnelPort = freePort();
-  s.tunnelHttpPort = freePort();
-  s.modelProxyPort = freePort();
+  [s.port, s.tunnelPort, s.tunnelHttpPort, s.modelProxyPort] = freePorts(4) as [number, number, number, number];
 }
 
 export async function bootOnce(s: ServerUnderTest, opts: { deadlineMs?: number } = {}): Promise<void> {

@@ -18,6 +18,7 @@ import {
   inlineScope,
   markInlineSent,
   rekeyInlineSent,
+  getPinnedContext,
 } from "./inline-sent-state";
 
 const KEY = "topic:abc";
@@ -99,6 +100,30 @@ describe("rollback", () => {
     const undo = markInlineSent(KEY, scope, [{ slot: "template", hash: "aaa" }]);
     undo();
     expect(getInlineSentState(KEY, scope).size).toBe(0);
+  });
+
+  /** @covers CTX-STABLE-02 */
+  test("rollback restores the pinned shared context too", () => {
+    const scope = inlineScope("s1", 0, 1);
+    markInlineSent(KEY, scope, [{ slot: "user-memory", hash: "aaa" }], "PINNED");
+    const rebuilt = inlineScope("s1", 0, 2);
+    markInlineSent(KEY, rebuilt, [{ slot: "user-memory", hash: "bbb" }], "OTHER")();
+    expect(getPinnedContext(KEY, scope)).toBe("PINNED");
+  });
+
+  /** @covers CTX-STABLE-02 */
+  test("after a compaction a document that was never corrected is known, a corrected one is sent again", () => {
+    const at = inlineScope("s1", 0, 1);
+    const after = inlineScope("s1", 1, 1);
+    markInlineSent(KEY, at, [{ slot: "skills", hash: "sss" }, { slot: "user-memory", hash: "aaa" }], "PINNED");
+    markInlineSent(KEY, at, [{ slot: "skills", hash: "sss" }, { slot: "user-memory", hash: "bbb" }], "PINNED");
+    // Back to the pinned text: the history still holds "bbb", so it goes again.
+    markInlineSent(KEY, at, [{ slot: "skills", hash: "sss" }, { slot: "user-memory", hash: "aaa" }], "PINNED");
+    const known = getInlineSentState(KEY, after);
+    expect(known.get("skills")).toBe("sss");
+    expect(known.get("user-memory")).not.toBe("aaa");
+    expect(getPinnedContext(KEY, after)).toBe("PINNED");
+    expect(getPinnedContext(KEY, inlineScope("s1", 1, 2))).toBeUndefined();
   });
 
   test("il rollback non intacca le altre sessioni", () => {

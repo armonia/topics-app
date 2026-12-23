@@ -3630,6 +3630,34 @@ async fn a_hand_over_round_that_hits_the_quota_reopens_the_job_and_is_redone_wit
     h.done();
 }
 
+/// @covers CHANNELS-ACCESS-01
+/// 22/12 22:54, job 3475: the agent died on refused access, the round that handed over its outcome died on it too, and the
+/// job was closed with «l'agente si è fermato»: it restarted 41 minutes later, only because the owner wrote «?».
+#[tokio::test]
+async fn a_job_stopped_by_lost_access_is_handed_over_again_when_access_returns_without_a_nudge() {
+    let refused = "Accesso al servizio non autorizzato.";
+    let (h, id) = cut_harness(
+        "cut-round-access",
+        "if [ -f \"$JARVIS_CHANNELS_HOME/down\" ]; then cat \"$JARVIS_CHANNELS_HOME/down\"; exit 1; fi; \"$BIN\" s 'Riparto da dove ero'",
+        cut_reply("error", refused, None),
+    );
+    h.set_messages(cut_rows("failed", refused, cut_reply("error", refused, None), vec![]));
+    std::fs::write(h.dir.join("down"), refused).unwrap();
+    h.queue.set_clock(Some(cut_end() + 3 * MIN));
+    h.tick(cut_end() + 3 * MIN).await;
+    assert_eq!(h.logged("bg_giro_quota"), 1, "the round did not happen: it is owed");
+    assert_ne!(h.state(id).0, "closed");
+    assert!(!h.all_outbox_text().contains("si è fermato"), "{}", h.all_outbox_text());
+    std::fs::remove_file(h.dir.join("down")).unwrap();
+    let after = cut_end() + 15 * MIN;
+    h.queue.set_clock(Some(after));
+    h.tick(after).await;
+    assert_eq!(h.calls().len(), 2, "{:?}", h.calls());
+    assert!(h.all_outbox_text().contains("Riparto da dove ero"));
+    assert_eq!(h.state(id).0, "closed");
+    h.done();
+}
+
 /// Il giro che ha già mandato l'esito e poi muore sulla quota non si rifà: rifatto, l'esito arriverebbe due volte.
 #[tokio::test]
 async fn a_round_that_already_sent_and_then_hits_the_quota_is_not_redone() {
