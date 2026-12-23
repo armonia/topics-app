@@ -18,7 +18,7 @@ fn calls(fake: u16) -> u64 {
     serde_json::from_str::<serde_json::Value>(&http(fake, "GET", "/_oauth_calls", None, 5).unwrap().body).unwrap()["calls"].as_u64().unwrap()
 }
 
-fn setup(name: &str) -> (std::path::PathBuf, Proc, u16) {
+fn setup(name: &str) -> (TmpDir, Proc, u16) {
     let tmp = tmp_dir(name);
     let (f, fake) = fake_anthropic();
     // token già scaduto, con refresh token: chi rinnova spende il refresh token
@@ -42,7 +42,6 @@ async fn lower_epoch_never_renews_and_the_higher_one_does_it_once() {
     }
     assert_eq!(calls(fake), 1);
     assert_eq!(epoch::read_epoch(&tmp.join("accounts")), Some(2));
-    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 #[tokio::test]
@@ -57,14 +56,14 @@ async fn a_renewal_in_progress_blocks_the_other_hub() {
     assert!(ra.ok, "{:?}", ra.error);
     assert!(!rb.ok && rb.error.as_deref().unwrap().contains("sta rinnovando"), "{:?}", rb.error);
     assert_eq!(calls(fake), 1, "un solo rinnovo, due hub");
-    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 #[tokio::test]
 async fn handoff_leaves_the_old_hub_with_nothing_to_renew() {
     let (tmp, _f, fake) = setup("epoch-handoff");
     let old = hub(&tmp, fake, Some(1));
-    let dest = tmp_dir("epoch-handoff-dest").join("accounts");
+    let dest_dir = tmp_dir("epoch-handoff-dest");
+    let dest = dest_dir.join("accounts");
     epoch::handoff_accounts(&tmp, &dest, 2).unwrap();
     assert!(tmp.join("accounts.passato-2/acct-a.json").exists());
     let r = old.refresh_account("acct-a", true, None).await;
@@ -77,6 +76,4 @@ async fn handoff_leaves_the_old_hub_with_nothing_to_renew() {
     assert!(r.ok, "{:?}", r.error);
     assert_eq!(calls(fake), 1);
     assert_eq!(epoch::acquire(&dest, Some(1)).unwrap_err(), LeaseError::Superseded { mine: 1, current: 2 });
-    let _ = std::fs::remove_dir_all(&tmp);
-    let _ = std::fs::remove_dir_all(&state2);
 }
