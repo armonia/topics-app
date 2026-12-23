@@ -55,7 +55,7 @@ impl Table {
         match self {
             Table::Plain => &[],
             // the width of each column is the step to the next stop, the last one always the edge
-            Table::Projects => &[TAB_MAX - 198.0, TAB_MAX - 156.0, TAB_MAX - 114.0, TAB_MAX - 70.0, TAB_MAX],
+            Table::Projects => &[TAB_MAX - 198.0, TAB_MAX - 156.0, TAB_MAX - 114.0, TAB_MAX - 58.0, TAB_MAX],
             Table::Procs => &[TAB_MAX - 174.0, TAB_MAX - 118.0, TAB_MAX - 56.0, TAB_MAX],
             Table::RemoteProcs => &[TAB_MAX - 56.0, TAB_MAX],
             Table::Agents => &[TAB_MAX - 291.0, TAB_MAX - 201.0, TAB_MAX - 121.0, TAB_MAX],
