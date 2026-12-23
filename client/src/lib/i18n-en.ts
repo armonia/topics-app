@@ -1384,6 +1384,7 @@ const EN = {
   'chat.empty.autonomyAsk': 'asks before acting',
   'chat.empty.autonomyAutoApply': 'applies on its own',
   'chat.empty.autonomyYolo': 'acts without asking',
+  'chat.autonomy.freeRefused': '“Free” is not available: this device does not have the person\'s signature. The chat stays as it is.',
   'chat.empty.contextFiles': '{n} context files',
   'chat.empty.mcpBridge': 'Topics tools only',
   'chat.empty.project': 'in project {name}',
