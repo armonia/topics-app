@@ -5,7 +5,7 @@
  *
  * @covers WINDOW-08
  */
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { goToApp } from "./helpers";
@@ -25,7 +25,7 @@ const NOTES = "appunti.txt";
 const OTHER = "prezzi.txt";
 const FILE = join(SITE, NOTES);
 const FILE_TAB = "file:7f3c1f8e-1111-4222-8333-444455556666";
-/** The same file in a second tab. */
+/** The same file in a second tab, for the tests that want one. */
 const TWIN_TAB = "file:7f3c1f8e-1111-4222-8333-444455557777";
 const SHOP_TAB = "file:7f3c1f8e-1111-4222-8333-444455558888";
 const filesTab = (project: string) => `files:${encodeURIComponent(project)}`;
@@ -43,7 +43,6 @@ test.beforeEach(async ({ request }) => {
   await resetPaneStore(request, []);
   await seedProjectInnerPanes(request, SITE, [
     { id: FILE_TAB, type: "file", title: NOTES, filePath: FILE } as never,
-    { id: TWIN_TAB, type: "file", title: NOTES, filePath: FILE } as never,
     { id: filesTab(SITE), type: "files", title: "File" },
   ], [chats[0]!]);
   await seedProjectInnerPanes(request, SHOP, [
@@ -51,6 +50,10 @@ test.beforeEach(async ({ request }) => {
   ], [chats[1]!]);
   await seedProjectPane(request, SITE);
 });
+const withTwin = (request: APIRequestContext) => seedProjectInnerPanes(request, SITE, [
+  { id: FILE_TAB, type: "file", title: NOTES, filePath: FILE } as never,
+  { id: TWIN_TAB, type: "file", title: NOTES, filePath: FILE } as never,
+], [chats[0]!]);
 test.afterEach(async ({ request }) => {
   for (const id of chats) await deleteTopic(request, id);
 });
@@ -78,7 +81,7 @@ async function showFile(page: Page, tab = FILE_TAB): Promise<void> {
 async function type(page: Page, text: string): Promise<void> {
   await expect(editorOf(page)).toHaveAttribute("contenteditable", "true");
   await editorOf(page).click();
-  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Meta+ArrowDown");
   await page.keyboard.type(text);
   await expect(editorOf(page)).toContainText(text);
 }
@@ -130,7 +133,7 @@ test("a save right after the last key leaves no old copy behind", async ({ conte
   const { page: torn, spaceId } = await openAsked(context, main);
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
   await type(torn, "salvata subito");
-  await torn.keyboard.press("ControlOrMeta+s");
+  await torn.keyboard.press("Meta+s");
   await expect.poll(() => readFileSync(FILE, "utf8")).toContain("salvata subito");
   // Any write still pending would land in this time.
   await torn.waitForTimeout(500);
@@ -141,7 +144,8 @@ test("a save right after the last key leaves no old copy behind", async ({ conte
   await expect(editorOf(main)).not.toContainText("salvata subito");
 });
 
-test("the same file open in two windows: neither takes the other's text", async ({ context }) => {
+test("the same file open in two windows: neither takes the other's text", async ({ context, request }) => {
+  await withTwin(request);
   const main = await openMain(context);
   await showFile(main);
   await tearOff(main, FILE_TAB);
@@ -154,7 +158,7 @@ test("the same file open in two windows: neither takes the other's text", async 
   await main.waitForTimeout(700);
   await expect(editorOf(main)).not.toContainText("scritta di là");
   // That tab closes, and then the window.
-  await inProject(main, TWIN_TAB).click({ button: "middle" });
+  await main.keyboard.press("Meta+w");
   await expect(inProject(main, TWIN_TAB)).toHaveCount(0);
   await closeAsked(main, torn, spaceId);
   await inProject(main, FILE_TAB).click({ timeout: 15_000 });
@@ -166,7 +170,7 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
   await showFile(main);
   await type(main, "la mia riga");
   writeFileSync(FILE, "Prima riga\nriga dell'agente\n");
-  await main.keyboard.press("ControlOrMeta+s");
+  await main.keyboard.press("Meta+s");
   const notice = main.getByTestId("unsaved-notice");
   await expect(notice).toHaveAttribute("data-kind", "conflict");
   expect(readFileSync(FILE, "utf8")).toBe("Prima riga\nriga dell'agente\n");
@@ -204,7 +208,8 @@ test("the window goes the moment after the last key, and the app quits: the text
   await shot(back, "restored-1440");
 });
 
-test("a file closed with its text unsaved gives it back when it opens again, until it is thrown away", async ({ context }) => {
+test("a file closed with its text unsaved gives it back when it opens again, until it is thrown away", async ({ context, request }) => {
+  await withTwin(request);
   const main = await openMain(context);
   await showFile(main);
   await tearOff(main, FILE_TAB);
@@ -234,7 +239,7 @@ test("two projects with a file of the same name: each keeps its own", async ({ c
   await main.waitForTimeout(700);
   await expect(editorOf(main)).not.toContainText("per il sito");
   await type(main, "per la bottega");
-  await main.keyboard.press("ControlOrMeta+s");
+  await main.keyboard.press("Meta+s");
   await expect.poll(() => readFileSync(join(SHOP, NOTES), "utf8")).toContain("per la bottega");
   expect(readFileSync(FILE, "utf8")).toBe(ON_DISK);
   await main.reload();
