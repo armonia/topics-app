@@ -14,6 +14,8 @@ interface Client {
   socket: WebSocket;
   frames: any[];
   raw: string[];
+  /** Which opcode each frame of `raw` came with. */
+  binary: boolean[];
   next(match: (frame: any) => boolean, ms?: number): Promise<any>;
   send(frame: unknown): void;
 }
@@ -23,10 +25,12 @@ async function connect(path = "/ws"): Promise<Client> {
   socket.binaryType = "arraybuffer";
   const frames: any[] = [];
   const raw: string[] = [];
+  const binary: boolean[] = [];
   const waiting: Array<() => void> = [];
   socket.onmessage = (event) => {
     const text = typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data as ArrayBuffer);
     raw.push(text);
+    binary.push(typeof event.data !== "string");
     try { frames.push(JSON.parse(text)); } catch { frames.push(null); }
     for (const wake of waiting.splice(0)) wake();
   };
@@ -35,6 +39,7 @@ async function connect(path = "/ws"): Promise<Client> {
     socket,
     frames,
     raw,
+    binary,
     send: (frame) => socket.send(typeof frame === "string" ? frame : JSON.stringify(frame)),
     async next(match, ms = 5000) {
       const deadline = Date.now() + ms;
@@ -129,23 +134,53 @@ describe("app socket", () => {
   });
 });
 
+async function openTerminal(): Promise<string> {
+  const res = await fetch(`${target.base}/api/terminal/sessions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }),
+  });
+  expect(res.ok).toBe(true);
+  const body = (await res.json()) as any;
+  return body.id ?? body.session.id;
+}
+
+async function output(client: Client, text: string): Promise<void> {
+  const deadline = Date.now() + 20_000;
+  while (!client.raw.join("").includes(text)) {
+    if (Date.now() > deadline) throw new Error(`no output: ${client.raw.join("").slice(-400)}`);
+    await Bun.sleep(100);
+  }
+}
+
 describe("terminal socket", () => {
   test("replays, then carries keystrokes and output", async () => {
-    const res = await fetch(`${target.base}/api/terminal/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }),
-    });
-    expect(res.ok).toBe(true);
-    const body = (await res.json()) as any;
-    const client = await connect(`/ws/terminal/${body.id ?? body.session.id}`);
+    const client = await connect(`/ws/terminal/${await openTerminal()}`);
     await client.next(ofType("replay-end"), 20_000);
     client.socket.send("echo contract-$((6*7))\r");
-    const deadline = Date.now() + 20_000;
-    while (!client.raw.join("").includes("contract-42")) {
-      if (Date.now() > deadline) throw new Error(`no output: ${client.raw.join("").slice(-400)}`);
-      await Bun.sleep(100);
-    }
+    await output(client, "contract-42");
     client.socket.close();
+  }, 60_000);
+
+  test("takes keystrokes in a binary frame, and replays the scrollback in one", async () => {
+    const id = await openTerminal();
+    const first = await connect(`/ws/terminal/${id}`);
+    await first.next(ofType("replay-end"), 20_000);
+    first.socket.send(new TextEncoder().encode("echo binary-$((6*7))\r"));
+    await output(first, "binary-42");
+    const live = first.binary.filter((_, i) => i > first.frames.findIndex((frame) => frame?.type === "replay-end") && !first.frames[i]);
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.some(Boolean), "live output is a text frame, unlike the replay").toBe(false);
+    first.socket.close();
+
+    const second = await connect(`/ws/terminal/${id}`);
+    await second.next(ofType("replay-end"), 20_000);
+    const replay = second.raw.findIndex((text) => text.includes("binary-42"));
+    expect(replay).toBeGreaterThanOrEqual(0);
+    expect(second.binary[replay], "the scrollback must arrive as a binary frame").toBe(true);
+    const marker = second.frames.findIndex((frame) => frame?.type === "replay-end");
+    expect(replay).toBeLessThan(marker);
+    expect(second.binary[marker], "the end of the replay is a text frame").toBe(false);
+    second.socket.close();
   }, 60_000);
 });
