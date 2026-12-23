@@ -9,8 +9,10 @@
  * pick ticked and the rest dimmed: the trace you reread to see what the choice
  * was made from.
  */
+import type { ReactNode } from 'react';
 import { ArrowRight, Check, CornerDownRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import type { OpenQuestionPart } from '../../../../shared/open-questions';
 import type { ToolUserResponse, UserInputSchema } from '../../types';
 import {
   readAnsweredQuestions,
@@ -48,25 +50,44 @@ function rawAnswer(response: ToolUserResponse, tr: Translate): string | null {
 }
 
 /**
- * One line of the closed row. The ANSWER IS NEVER CUT: it is what the person
+ * One question and its answer. The ANSWER IS NEVER CUT: it is what the person
  * picked or wrote, and on a 320 px pane `truncate` left «the copy ch…» with no
  * way to read the rest on touch, where `title` does not exist. The value wraps
- * instead. The question gives way: one line with an ellipsis, and when the
- * value does not fit beside it, the value goes under it at full width.
+ * instead. The question gives way, and when the value does not fit beside it,
+ * the value goes under it at full width.
+ *
+ * Two readings of the question: under a tool row it is one line with an
+ * ellipsis, because opening the row shows the rest; in a message (`inMessage`)
+ * there is nothing to open, so it takes two lines and a click shows it whole.
  */
-export function RecapLine({ question, answer, testId }: { question?: string; answer: string; testId: string }) {
+export function RecapLine({ question, answer, testId, inMessage = false }: {
+  question?: string;
+  /** The text, or the control that edits it while the message waits. */
+  answer: ReactNode;
+  testId: string;
+  inMessage?: boolean;
+}) {
   const tr = useT();
   // A question can span lines (context under its title): the closed row needs
   // only the first.
-  const firstLine = question?.split('\n')[0];
+  const shown = inMessage ? question : question?.split('\n')[0];
   return (
     <div data-testid={testId} className="flex items-start gap-1.5 min-w-0 leading-snug">
       <CornerDownRight size={11} className="mt-0.75 flex-shrink-0 text-app-text-muted" aria-hidden="true" />
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
-        {firstLine && (
-          <span className="flex min-w-0 max-w-full items-center gap-1.5 text-app-text-muted">
-            <span data-testid="question-answer-question" className="min-w-0 truncate" title={question}>{firstLine}</span>
-            <ArrowRight size={11} className="flex-shrink-0" aria-hidden="true" />
+        {shown && (
+          <span className={`flex min-w-0 max-w-full gap-1.5 text-app-text-muted ${inMessage ? 'items-end' : 'items-center'}`}>
+            {/* `!`: index.css has its own `.line-clamp-2` outside the layers, which wins otherwise. */}
+            {inMessage ? (
+              <details data-testid="question-answer-question" className="group/question min-w-0">
+                <summary title={question} className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  <span className="line-clamp-2 break-words group-open/question:line-clamp-none! group-open/question:whitespace-pre-wrap">{shown}</span>
+                </summary>
+              </details>
+            ) : (
+              <span data-testid="question-answer-question" className="min-w-0 truncate" title={question}>{shown}</span>
+            )}
+            <ArrowRight size={11} className={`flex-shrink-0 ${inMessage ? 'mb-1' : ''}`} aria-hidden="true" />
           </span>
         )}
         <span className="sr-only">{tr('chat.question.answer.srLabel')}</span>
@@ -74,6 +95,26 @@ export function RecapLine({ question, answer, testId }: { question?: string; ans
           {answer}
         </span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The text of a message of the person, the same in every state: waiting, being
+ * sent, stored. The answers to open questions it carries are drawn as such and
+ * `renderText` draws the rest. Callers use it only when
+ * there is an answer in the message (`carriesAnswer`).
+ */
+export function MessageWithAnswers({ parts, renderText, renderAnswer }: {
+  parts: readonly OpenQuestionPart[];
+  renderText: (text: string, index: number) => ReactNode;
+  renderAnswer?: (answer: string, index: number) => ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      {parts.map((p, i) => (p.kind === 'answer'
+        ? <RecapLine key={i} inMessage testId="open-question-answer-line" question={p.question} answer={renderAnswer ? renderAnswer(p.answer, i) : p.answer} />
+        : <div key={i}>{renderText(p.text, i)}</div>))}
     </div>
   );
 }
