@@ -1,0 +1,183 @@
+{
+  "client/src/components/Shared/TabSheetBody.tsx": {
+    "draft": "browser address bar: an address, pre-filled from the page"
+  },
+  "client/src/components/Shared/tabSheetControls.tsx": {
+    "renameDraft": "rename in place of a short name, the old one is already on screen"
+  },
+  "client/src/components/Browser/BrowserDevControls.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Browser/BrowserKeyboardCapture.tsx": {
+    "(el) => { fieldsRef.current[i] = el; }": "forwards keystrokes to the remote page, can be a password: never saved"
+  },
+  "client/src/components/Shared/FindBar.tsx": {
+    "st.query": "find and replace terms: retyped in a second",
+    "st.replaceText": "find and replace terms: retyped in a second"
+  },
+  "client/src/components/Chat/ToolInputForm.tsx": {
+    "editedPlan": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered",
+    "opt.label": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered",
+    "OTHER": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered",
+    "otherText[q.question] || ''": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered",
+    "jsonText": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered",
+    "(values[f.name] as string | number) ?? ''": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered",
+    "text": "kept by askDraft (components/Chat/askDraft.ts) until the request is answered"
+  },
+  "client/src/ui/primitives/Field.tsx": {
+    "value": "primitive: the caller owns the state and is checked where it uses it",
+    "query": "primitive: the caller owns the state and is checked where it uses it"
+  },
+  "client/src/components/Chat/ChatInput.tsx": {
+    "message": "kept by the composer draft (chatDraft.ts, restored by ChatPane)"
+  },
+  "client/src/components/Settings/CliAgentsPanel.tsx": {
+    "value": "path or address, not a sentence"
+  },
+  "client/src/components/Settings/DirectEndpointsPanel.tsx": {
+    "label": "path or address, not a sentence",
+    "baseUrl": "path or address, not a sentence"
+  },
+  "client/src/components/Settings/ReadableViewChoice.tsx": {
+    "draft": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Shared/LiveTerminalsLevel.tsx": {
+    "text": "typed into a live terminal, which may be asking for a password: never saved"
+  },
+  "client/src/components/Modals/TopicSettingsModal.tsx": {
+    "topicName": "short name or identifier, not a sentence",
+    "projectPath": "path or address, not a sentence",
+    "newContextFile": "path or address, not a sentence"
+  },
+  "client/src/components/Sidebar/SpaceGroups.tsx": {
+    "renameDraft": "rename in place of a short name, the old one is already on screen"
+  },
+  "client/src/components/Features/FeaturesPane.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/System/SystemMemory.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Agents/AgentConfigPieces.tsx": {
+    "senders": "list of sender ids and schedule values, not a sentence",
+    "expr": "list of sender ids and schedule values, not a sentence",
+    "at": "list of sender ids and schedule values, not a sentence"
+  },
+  "client/src/components/Settings/AgentToolsPage.tsx": {
+    "extra[kind]": "path or address, not a sentence"
+  },
+  "client/src/components/Agents/AgentConfigure.tsx": {
+    "name": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Agents/AgentOverview.tsx": {
+    "name": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Automations/ScheduledJobsSection.tsx": {
+    "draft.name": "short name or identifier, not a sentence",
+    "draft.cron": "short name or identifier, not a sentence",
+    "draft.timeZone": "short name or identifier, not a sentence",
+    "draft.commandLine": "command line: may carry a token, never stored in the browser",
+    "draft.cwd": "path or address, not a sentence"
+  },
+  "client/src/components/Settings/IdentitySection.tsx": {
+    "bozzaNome": "name or email address, not a sentence",
+    "bozzaEmail": "name or email address, not a sentence",
+    "nuovo.nome": "name or email address, not a sentence",
+    "nuovo.email": "name or email address, not a sentence",
+    "nuovoGruppo": "name or email address, not a sentence"
+  },
+  "client/src/components/Profile/ProfileHeader.tsx": {
+    "draft": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Git/BranchList.tsx": {
+    "newBranchName": "short name or identifier, not a sentence",
+    "newRemoteName": "short name or identifier, not a sentence",
+    "newRemoteUrl": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Project/FileExplorer.tsx": {
+    "value": "rename in place of a short name, the old one is already on screen",
+    "renameValue": "rename in place of a short name, the old one is already on screen"
+  },
+  "client/src/components/Board/ScheduledCardsControl.tsx": {
+    "form.cron": "short name or identifier, not a sentence",
+    "form.timeZone": "short name or identifier, not a sentence",
+    "labelDraft": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Board/BoardSettingsPanel.tsx": {
+    "text": "commands and path globs, saved on leaving the field: a command may carry a token"
+  },
+  "client/src/components/Board/TaskThread.tsx": {
+    "draft": "value owned by TaskDetail, which keeps it with useTextDraft"
+  },
+  "client/src/components/Board/TaskMetadata.tsx": {
+    "subDraft": "value owned by TaskDetail, which keeps it with useTextDraft"
+  },
+  "client/src/components/Board/TaskHeader.tsx": {
+    "titleDraft": "value owned by TaskDetail, which keeps it with useTextDraft"
+  },
+  "client/src/components/Board/ProjectPicker.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Board/FloatingTaskComposer.tsx": {
+    "text": "kept by boardDrafts (server ui-state), cleared on submit"
+  },
+  "client/src/components/Board/IntakePlanPanel.tsx": {
+    "row.title": "title tweak on a generated plan row: the plan itself is not kept, a draft has nothing to return to"
+  },
+  "client/src/components/Board/FilterTokenField.tsx": {
+    "value.text": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/PersonKeyNotice.tsx": {
+    "code": "secret code: never saved"
+  },
+  "client/src/components/Settings/ConnectionsSection.tsx": {
+    "name": "short name or identifier, not a sentence",
+    "site": "short name or identifier, not a sentence",
+    "account": "short name or identifier, not a sentence",
+    "check": "command line: may carry a token, never stored in the browser",
+    "renewCmd": "command line: may carry a token, never stored in the browser"
+  },
+  "client/src/components/Settings/WorktreesSection.tsx": {
+    "root": "path or address, not a sentence",
+    "deletable": "path or address, not a sentence"
+  },
+  "client/src/components/Settings/MailRulesSection.tsx": {
+    "name": "short match patterns of a mail rule",
+    "from": "short match patterns of a mail rule",
+    "subject": "short match patterns of a mail rule",
+    "messageClass": "short match patterns of a mail rule"
+  },
+  "client/src/components/Settings/NodesSection.tsx": {
+    "nodeAddress": "path or address, not a sentence"
+  },
+  "client/src/components/Settings/PlanSection.tsx": {
+    "gettone": "access token: never saved"
+  },
+  "client/src/components/Sidebar/DevicesLevel.tsx": {
+    "name": "short name or identifier, not a sentence"
+  },
+  "client/src/state/pane/devOverlay/MutationLogOverlay.tsx": {
+    "filter": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Shared/CommandPalette.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/Modals/ContextMenu.tsx": {
+    "moveFilter": "search box: retyped in a second, never sent anywhere",
+    "renameValue": "rename in place of a short name, the old one is already on screen"
+  },
+  "client/src/components/Auth/PairingApproval.tsx": {
+    "altrui.name": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Project/FileSearch.tsx": {
+    "query": "search box: retyped in a second, never sent anywhere"
+  },
+  "client/src/components/FirstRun/FirstRunHost.tsx": {
+    "name": "short name or identifier, not a sentence"
+  },
+  "client/src/components/Modals/NewTopicModal.tsx": {
+    "name": "short name or identifier, not a sentence",
+    "newWtBaseRef": "short name or identifier, not a sentence",
+    "newWtName": "short name or identifier, not a sentence"
+  }
+}
