@@ -107,8 +107,8 @@ describe("never what is in use, and in doubt it stays", () => {
     ["a program started from it", () => ({ ...idle, commands: [`node ${cache}/a/cli.js`] }), "in-use"],
     ["an install under way", () => ({ ...idle, commands: ["/usr/bin/npm install"] }), "in-use"],
     ["a machine that cannot say", () => null, "use-unknown"],
-  ])("%s keeps the cache", async (_name, use, result) => {
-    const space = service([entry()], { readUse: async () => use() });
+  ])("%s keeps the cache", async (_name, reading, result) => {
+    const space = service([entry()], { readUse: async () => reading() });
     expect((await clearAndWait(space)).last).toMatchObject({ result, freedBytes: 0 });
     expect(calls).toEqual([]);
   });
