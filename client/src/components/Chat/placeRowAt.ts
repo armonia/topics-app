@@ -67,10 +67,10 @@ const JUMP_MAX_FRAMES = 180;
 /** Frames Virtuoso gets to draw the target before it is asked again. */
 const JUMP_ASK_EVERY = 6;
 
-const placing = new WeakSet<HTMLElement>();
+const settling = new WeakSet<HTMLElement>();
 
 /** Is a jump still settling in this list? Its rows move by themselves until then. */
-export function isPlacingRow(el: HTMLElement): boolean {
+export function isJumpSettling(el: HTMLElement): boolean {
   return placing.has(el);
 }
 
