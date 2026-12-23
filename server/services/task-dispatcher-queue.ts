@@ -120,7 +120,7 @@ export function createQueueSignals(ctx: DispatcherCtx) {
   });
   const memoryQueuePublisher = createDispatchMemoryQueuePublisher({
     snapshot: memoryQueueSnapshot,
-    getTask: (taskId) => deps.svc.get(taskId)?.task,
+    getTasks: (taskIds) => deps.svc.cardsByIds(taskIds),
     broadcast: (task) => deps.broadcast({ type: "task:updated", projectId: task.projectId, task }),
   });
   function emit(task: Task): void { memoryQueuePublisher.emit(task); }

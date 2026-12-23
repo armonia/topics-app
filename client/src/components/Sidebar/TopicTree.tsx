@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -37,13 +37,14 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardTileCounts, ProjectBoardCounts } from './BoardTileCounts';
+import { BoardDoorRow, BoardTileBadge, BoardTileWork, ProjectBoardCounts } from './BoardTileCounts';
+import { TileGlyph } from './TileCount';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
-import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows } from '@/state/attention';
+import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
 import { agentsAtWorkUnder } from '../../../../shared/live-work';
@@ -60,7 +61,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -73,10 +74,8 @@ import { SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 
 /** The accordion handler of a row with nothing to open: one stable function. */
 const noToggle = () => {};
-import { BoardBrakeTag } from './BoardBrakeTag';
 import { AutomationsRow } from './AutomationsRow';
 import { AgentsRow } from './AgentsRow';
-import { DoorRow } from './DoorRow';
 import { Menu } from '@/ui/primitives/Menu';
 import type { MenuItemModel } from '@/ui/primitives/menu-model';
 import { useHubEverRead } from '@/state/hubLive';
@@ -595,6 +594,9 @@ export function TopicTree({
   // renderProjectItem closure can derive a project's rollup synchronously: the
   // same rows the tab bar and every row read.
   const attention = useAttentionRows();
+  // What the tree is BUILT from: badges come from lit rows only, and most frames
+  // move the background work of a row that is not lit.
+  const litAttention = useLitAttentionRows();
   // The live sub-agents, for the number the accordion header says at work.
   const liveChildren = useChildren();
   /** A project's chats with something to see: what «Mark all read» sends to the seen door. */
@@ -702,7 +704,7 @@ export function TopicTree({
     showArchived,
     openPanels,
     projectOpenPanes,
-    attention,
+    attention: litAttention,
     pinnedIds,
     detachedTopicIds,
     paneTitleById,
@@ -710,7 +712,7 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, attention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -1003,7 +1005,7 @@ export function TopicTree({
 
   /**
    * `depth` è il LIVELLO di annidamento, e va passato: ogni riga lo traduce in
-   * `ROW_INSET + depth * SIDEBAR_INDENT_STEP`, che è la stessa aritmetica dei
+   * `rowIndent(depth)`, che è la stessa aritmetica dei
    * figli di un progetto nell'albero e dei sotto-agenti di un terminale. Chi
    * disegna righe dentro un contenitore proprio (la fascia di una tessera
    * fissata) DEVE dichiararlo, o quelle righe escono a filo del bordo mentre le
@@ -1488,8 +1490,8 @@ export function TopicTree({
     // project sidebar (`sectionIsland`). Its header is flush with the card, no
     // margin, the way a section header sits in its island there (card
     // 76c69af7: same left, padding and height, pinned by the island e2e). The
-    // rows inside keep their 6px inset (ROW_INSET); 3px of padding at the
-    // bottom plus a row's 3px margin make 6px under the last child.
+    // rows inside take their inset and their one gap from index.css
+    // (`[data-project-island]`), and that gap is the column's own, handed over here.
     const islandOpen = isExpanded && (children.length > 0 || hasKanban);
 
     return (
@@ -1497,7 +1499,7 @@ export function TopicTree({
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
-        style={islandOpen ? { paddingBottom: COLUMN_GAP / 2 } : undefined}
+        style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
@@ -1617,7 +1619,10 @@ export function TopicTree({
             // With a pointer the hover rail («+» and the circle, two action
             // boxes of up to 36) floats over the row's right end: a long name
             // stops short of it, so the arrow after the title stays clickable.
-            className={`flex items-center ${ROW_GAP} h-full min-w-0 [@media(hover:hover)]:max-w-[calc(100%-5.25rem)] text-left ${TAB_LABEL} transition-colors ${
+            // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
+            // `ROW_PX`): the 8px left of the name used to answer no click. The
+            // name does not move, and the width cap gives the same 8px back.
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 [@media(hover:hover)]:max-w-[calc(100%-4.75rem)] text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1779,14 +1784,8 @@ export function TopicTree({
           // La classe dichiara mezzo passo per lato e il rendering ne dava uno
           // solo: una spaziatura giusta nel codice e sbagliata sullo schermo.
           <div className="flex flex-col">
-            {/* ONE LEVEL = ONE STEP. These rows are one nesting level under the
-                project header, so they pay ONE {@link SIDEBAR_INDENT_STEP} and
-                not two. Measured before this change: the project row started at
-                6px and its tabs at 6 + 2×16 = 38, i.e. 32px of indent for a
-                single level, while the same tabs under a pinned tile and the
-                sub-agents of a terminal pay 16. Two of the three surfaces that
-                draw the SAME nesting disagreed, and the extra step read as air
-                nobody had asked for on the left of the names. */}
+            {/* The card says these rows belong to the project: the first level starts on the project name's
+                column (`rowIndent`, index.css), and only deeper levels step in. */}
             {renderProjectChildren(children, pp, 1)}
           </div>
         )}
@@ -1799,10 +1798,9 @@ export function TopicTree({
             data-testid={`project-board-${item.name}`}
             data-sidebar-flip=""
             onClick={() => onAddProjectPane(pp, 'kanban')}
-            // A child row of the project, so the child rows' arithmetic and card
-            // (ROW_INSET + one SIDEBAR_INDENT_STEP, as TopicItem): no own numbers.
-            className={`flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
-            style={{ marginLeft: ROW_INSET + SIDEBAR_INDENT_STEP }}
+            // A child row of the project, so the child rows' arithmetic and card (as TopicItem): no own numbers.
+            className={`${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
+            style={{ marginLeft: rowIndent(1) }}
           >
             <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
               <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
@@ -1821,7 +1819,8 @@ export function TopicTree({
           // Same one-step indent as the expanded accordion above: this row is
           // the same child, shown while the accordion is closed, and it must
           // not jump sideways when the project opens.
-          return renderChatItem(activeChild, 1);
+          // No card around it here: its base puts the name on the folded header's name column.
+          return <div className="flex flex-col" style={{ '--row-base': `${ROW_INSET - SIDEBAR_INDENT_STEP}px` } as CSSProperties}>{renderChatItem(activeChild, 1)}</div>;
         })()}
       </div>
     );
@@ -2179,7 +2178,7 @@ export function TopicTree({
           // and the menu of a tab with «Fissa» added. It is still dragged like
           // every other row, carrying its pane's PANEL_ID: that is how it is
           // pinned (dropped on the Pinned) and moved into a group.
-          <DoorRow
+          <BoardDoorRow
             key="board-row"
             tile
             ariaLabel={BOARD_LABEL}
@@ -2207,19 +2206,17 @@ export function TopicTree({
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
                 own Board sub-tab now says whose tasks they are. */}
-            {/* The counts hang off the glyph's sides, out of the flow: in
-                the flow they pushed the glyph off the tile's centre, away from
-                the other two (card 76c69af7). */}
-            <span className="relative flex">
-              <BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />
-              <BoardTileCounts />
-            </span>
+            {/* The same two layers as Automazioni and Agenti (card 76c69af7): the glyph with its figures
+                beside it, then the name. */}
+            <TileGlyph glyph={<BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />}>
+              <BoardTileWork className={NAV_TILE_SIDE} />
+              <BoardTileBadge className={NAV_TILE_BADGE} />
+            </TileGlyph>
             <span className={NAV_TILE_LABEL} data-row-name="board">{BOARD_LABEL}</span>
-            <BoardBrakeTag />
             {/* Its cell in the split, like every row that stands for a pane:
                 top left, the closing circle owns the top right. */}
-            <span className="absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
-          </DoorRow>
+            <span className="nav-tile-split absolute left-1 top-1 flex"><RowSplitMap paneId={BOARD_ID} /></span>
+          </BoardDoorRow>
   ) : null;
 
   return (
@@ -2778,7 +2775,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         `group/terminal ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
       ].filter(Boolean).join(' ')}
-      style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP }}
+      style={{ marginLeft: rowIndent(depth) }}
       // Dragged into the grid like a tab of the strip: onto a cell, into a
       // group card. Only an open top-level tab, the one the grid can place.
       draggable={!isTouch && depth === 0}
@@ -3226,7 +3223,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
         `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} cursor-pointer select-none ${TAB_LABEL_TYPE} ${ROW_PX}`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
-      style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP }}
+      style={{ marginLeft: rowIndent(depth) }}
       draggable={depth === 0}
       onDragStart={(e) => startPaneDrag(e, `browser:${bc.id}`, isOpen || isFocused)}
       data-pinned={pinned ? 'true' : undefined}
