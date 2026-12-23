@@ -13,6 +13,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -127,8 +128,6 @@ test("a chat dragged out opens in its window, is marked here, and comes back whe
   await expect(rowOf(main, CHAT).locator("[data-elsewhere]")).toBeVisible();
   await expect(rowOf(main, OTHER).locator("[data-elsewhere]")).toHaveCount(0);
   await expect(tabOf(main, chatId)).toHaveCount(0);
-  await main.mouse.move(900, 700);
-  await shot(main, "elsewhere-1440");
   await shot(torn, "torn-1440");
 
   // A click goes there and opens nothing here.
@@ -147,10 +146,16 @@ test("the mark fits the row at every width", async ({ context }) => {
   await openAsked(context, main);
   const mark = rowOf(main, CHAT).locator("[data-elsewhere]");
   await expect(mark).toBeVisible({ timeout: 15_000 });
-  for (const width of [3440, 768, 375]) {
+  for (const width of [3440, 1440, 768, 375]) {
     await main.setViewportSize({ width, height: 900 });
+    // Off the row: under the pointer the closing circle takes the mark's place.
+    await main.mouse.move(width - 40, 600);
+    await main.mouse.move(width - 60, 620);
     if (width === 375) await main.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first().click();
     await expect(mark).toBeInViewport();
+    await waitForLayoutSettled(main);
+    // Not only there: seen, with nothing drawn in its place.
+    await expect.poll(() => mark.evaluate((el) => Number(getComputedStyle(el.closest(".row-trail")!).opacity))).toBe(1);
     const [row, box] = [(await rowOf(main, CHAT).boundingBox())!, (await mark.boundingBox())!];
     expect(box.x + box.width).toBeLessThanOrEqual(row.x + row.width);
     await shot(main, `elsewhere-${width}`);

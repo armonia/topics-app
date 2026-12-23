@@ -319,7 +319,7 @@ unsafe fn paint(zone: &Zone, at: (f64, f64), text: &DragText) {
     );
     if *slot == 0 {
         let panel: id = msg_send![class!(NSPanel), alloc];
-        // Borderless (0), non activating (1 << 7).
+        // No border, and it never activates the app (1 << 7).
         let panel: id = msg_send![panel, initWithContentRect: place, styleMask: 1usize << 7, backing: 2usize, defer: false];
         if panel == nil {
             return;
