@@ -955,6 +955,7 @@ export default defineConfig({
         // a longer run. It runs in `chromium` too (its heap and listener ratios): the
         // gate picks one with `--project`, see scripts/check-session-growth.ts.
         "**/long-session-growth.spec.ts",
+        "**/pane-unsaved-work.spec.ts",
       ],
       use: {
         browserName: "webkit",

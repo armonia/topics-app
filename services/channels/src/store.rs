@@ -168,6 +168,8 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // the owner's Discord mentions, read by local apps (mentions.rs)
     crate::mentions::init(&c);
     crate::card_reply::init(&c)?;
+    crate::quiet::init(&c)?;
+    crate::retro::init(&c)?;
     Ok(Arc::new(Mutex::new(c)))
 }
 
