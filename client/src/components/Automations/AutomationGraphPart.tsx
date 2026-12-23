@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
-import { apiFetch } from '../../lib/shell/net';
+import { hubFetch } from '../../state/hubLive';
 import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { modelStory, readGraph, type AutomationGraph, type GraphNode, type GraphOption, type GraphOutcome } from '../../lib/automationGraph';
 import { prettyModel } from '../../lib/automationRuns';
@@ -141,7 +141,7 @@ export function GraphPart({ row, clock, part, partTitle, partRest }: { row: { ke
   const read = useCallback(() => {
     let alive = true;
     setG('reading');
-    apiFetch(`/api/hub/automations/graph?key=${encodeURIComponent(row.key)}`)
+    hubFetch(`/api/hub/automations/graph?key=${encodeURIComponent(row.key)}`)
       .then(async (r) => (r.status === 404 ? 'none' : r.ok ? r.json() : 'failed'))
       .catch(() => 'failed')
       .then((b: unknown) => { if (alive) setG(b === 'failed' ? 'failed' : b === 'none' ? null : readGraph(b)); });

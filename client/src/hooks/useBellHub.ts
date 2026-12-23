@@ -22,7 +22,7 @@
  * `downSince` says since when.
  */
 import { useMemo } from 'react';
-import { useHubEverRead, useHubLive, type HubLiveEntry, type HubLiveState, type HubLiveTopic } from '../state/hubLive';
+import { hubIsSilent, useHubEverRead, useHubLive, type HubLiveEntry, type HubLiveState, type HubLiveTopic } from '../state/hubLive';
 import { useProxyActivity } from '../state/proxyActivity';
 import { NO_HUB, liveBellHub, urgentAccountEvents, type BellHub } from '../lib/bellGroups';
 import { accountEvents, automationSummary, type AccountEvent, type JarvisLinks } from '../lib/hubSystem';
@@ -64,10 +64,11 @@ export function useBellHub(): { hub: BellHub; present: boolean; answering: boole
   const live = useHubLive();
   const present = useHubEverRead();
   const summary = automationSummary(live.automations?.data);
-  const answering = present && Object.values(live).some((entry) => entry?.data !== undefined);
+  const answering = present && !hubIsSilent(live);
   const extras = useBellExtras(answering, summary ? `${summary.needsYou}:${summary.broken}` : null);
-  const accounts = useAccountEvents(present);
-  const readAt = useProxyActivity(present)?.readAt;
+  // Silent, the hub's rows are not listed: nothing is read for them either.
+  const accounts = useAccountEvents(answering);
+  const readAt = useProxyActivity(answering)?.readAt;
 
   // Down, the bell is Topics alone: what the hub said is as old as its silence.
   const hub = useMemo((): BellHub => (answering
