@@ -155,10 +155,13 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     await expect(rows.first().getByTestId("sj-name")).toHaveText("Bandi e albi");
     await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
     await expect(section.getByTestId("sj-waits")).toHaveCount(1);
+    await expect(rows.first().getByTestId("sj-pause")).toHaveText("Accendi");
     await page.screenshot({ path: testInfo.outputPath("scheduled-jobs-waiting-first.png") });
     // The same state on a phone, a tablet and a wide screen.
-    for (const width of [375, 768, 3440]) {
+    // Tablet before phone: the column folds on the way down, and the phone shot shows the view.
+    for (const width of [768, 375, 3440]) {
       await page.setViewportSize({ width, height: 900 });
+      if (width === 375) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
       await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`scheduled-jobs-waiting-${width}.png`) });
     }

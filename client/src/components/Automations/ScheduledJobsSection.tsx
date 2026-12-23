@@ -121,7 +121,13 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
         </span>
         <span className="ml-auto flex flex-none items-center gap-1">
           {!job.shadow && <span data-testid="sj-run"><Button icon={Zap} onClick={() => { void data.runNow(job.id).then(() => setOpen(true)); }}>{tr('sj.runNow')}</Button></span>}
-          {!job.shadow && <span data-testid="sj-pause"><IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : job.waitsForSwitchOn ? 'sj.switchOn' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} /></span>}
+          {!job.shadow && (
+            <span data-testid="sj-pause">
+              {job.waitsForSwitchOn
+                ? <Button icon={Play} title={tr('sj.switchOn', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: true }); }}>{tr('sj.switchOnShort')}</Button>
+                : <IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} />}
+            </span>
+          )}
           {canConvert && <span data-testid="sj-convert"><IconButton icon={Repeat} label={tr('sj.convert', { name: job.name })} onClick={() => setConverting((v) => !v)} /></span>}
           {editable && !job.shadow && <span data-testid="sj-edit"><IconButton icon={Pencil} label={tr('sj.edit', { name: job.name })} onClick={onEdit} /></span>}
           {!job.shadow && <span data-testid="sj-delete"><IconButton icon={Trash2} label={tr('sj.deleteNamed', { name: job.name })} onClick={onRemove} /></span>}
