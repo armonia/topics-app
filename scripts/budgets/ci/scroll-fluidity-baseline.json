@@ -25,12 +25,12 @@
   },
   "budget": {
     "_": "La soglia che fa uscire non-zero. Ogni numero ha accanto il perche' in `budget_why`, e sotto c'e' la misura con la lentezza INIETTATA che l'ha vista diventare rossa: una soglia mai vista fallire non e' una soglia.",
-    "dropped_pct": 10,
+    "dropped_pct": 30,
     "worst_gap_ms": 150,
     "longtask_ms": 50
   },
   "budget_why": {
-    "dropped_pct": "10 in the CI profile. On the 60 Hz runner the healthy run recorded in ci_profile_why drops 0% of the frames, and doubling the cost of each frame reads about 20% (card 7131d09c, point 12): under the 30 used before, a doubling passed green. 10 sits between the two. The healthy side is one recorded run: if a healthy run gets near it, raise it with the numbers.",
+    "dropped_pct": "30 in the CI profile. Healthy pull request runs are not at 0%: 14 green ink-budget jobs on 10 branches dropped 10.45 to 24.69% of the frames (card 56143535), so a ceiling of 10 turned healthy work red. A doubled per frame cost reads about 20%, inside that spread: one run cannot tell it from a healthy one, and this ceiling does not catch it. It catches what goes past the healthy spread.",
     "worst_gap_ms": "150. Il buco cambia da runner a runner (sano 33-83 ms, ciclo da 50 ms 67): non distingue, lo fa il long task (sano 0, prova 9455 ms). Il tetto prende solo gli stalli veri.",
     "longtask_ms": "50. Un long task e' per definizione un blocco sopra i 50 ms: qui il sano e' ZERO in tutte le corse, quindi il primo che compare e' gia' un fatto nuovo."
   },
