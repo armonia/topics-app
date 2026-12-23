@@ -191,9 +191,9 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
   if (leavesParent && chat.archived) deps.reopen(chat.id);
   if (projectChanges || leavesParent) {
     const fresh = deps.getTopicById(chat.id) ?? chat;
+    const projectPath = projectChanges ? to.projectPath ?? undefined : fresh.projectPath;
     deps.saveTopic({
-      ...fresh,
-      ...(projectChanges ? { projectPath: to.projectPath ?? undefined } : {}),
+      ...fresh, projectPath,
       ...(leavesParent ? { listed: true } : {}),
       updatedAt: new Date().toISOString(),
     });
