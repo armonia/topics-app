@@ -21,7 +21,8 @@ import { waitForLayoutSettled } from "./helpers/layout";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { COLUMN_GAP, ROW_INSET } from "../../client/src/lib/selectionStyles";
-import { expectEvenRhythm, expectOneMotion, expectScrollbarClear, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
+import { armFrameProbe, readTimeline } from "./helpers/frame-probe";
+import { expectEvenRhythm, expectFinalFirstFrame, expectOneMotion, expectScrollbarClear, expectScrollbarGrips, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
 
 hermetic(test);
 test.use({
@@ -74,6 +75,8 @@ test.beforeAll(async ({ request }) => {
   for (const [name, chats] of [[TOP, TOP_CHATS], [LOWER, LOWER_CHATS]] as const) {
     mkdirSync(paths[name]!, { recursive: true });
     writeFileSync(join(paths[name]!, "package.json"), JSON.stringify({ name }));
+    // One project of the two ships an icon: its name has a place of its own.
+    if (name === LOWER) writeFileSync(join(paths[name]!, "favicon.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#0a7"/></svg>');
     for (const c of chats) ids[c] = (await createTopic(request, c, { projectPath: paths[name]! })).id;
   }
   ids[LAST] = (await createTopic(request, LAST)).id;
@@ -180,6 +183,31 @@ test.describe("sidebar: one shape, one motion", () => {
     }
   });
 
+  test("a pinned project opens and closes in the same one motion", async ({ page }) => {
+    await sidebarState(page, [`project:${paths[TOP]}`, ids[LAST]!]);
+    await page.goto("/");
+    const tiles = page.locator(`${SIDEBAR} [data-testid="pinned-tile"]`);
+    await expect(tiles).toHaveCount(2, { timeout: 20_000 });
+    await expect(arrow(page, LOWER)).toBeVisible();
+    // Already in front: the press opens the strip and moves nothing else.
+    await tiles.first().click();
+    await expect(page.getByTestId("pinned-expansion").locator(".row-card")).toHaveCount(TOP_CHATS.length);
+    await page.mouse.move(1000, 500);
+    await waitForLayoutSettled(page, SIDEBAR);
+    const follow = {
+      nextTile: { target: tiles.nth(1), read: "top" },
+      island: { target: shell(page, LOWER), read: "top" },
+      arrow: { target: tiles.first().locator("[data-fold-chevron]"), read: "turn" },
+    } as const;
+    const rows = { rows: { selector: '[data-testid="pinned-expansion"]', read: "opacity" } } as const;
+    for (const what of ["close", "open"]) {
+      const samples = await sampleFrames(follow, () => tiles.first().click(), { late: rows });
+      expectOneMotion(samples, [...Object.keys(follow), "rows"]);
+      await expect(page.getByTestId("pinned-expansion")).toHaveCount(what === "close" ? 0 : 1);
+      await waitForLayoutSettled(page, SIDEBAR);
+    }
+  });
+
   test.describe("reduced motion", () => {
     test.use({ contextOptions: { reducedMotion: "reduce" } });
     test("it lands at once", async ({ page }) => {
@@ -187,6 +215,45 @@ test.describe("sidebar: one shape, one motion", () => {
       const samples = await sampleFrames({ last: { target: chat(page, LAST), read: "top" }, arrow: { target: arrow(page, TOP).locator("[data-fold-chevron]"), read: "turn" } }, () => arrow(page, TOP).click(), { ms: 400 });
       for (const key of ["last", "arrow"]) expect(trip(samples, key)!.steps, `${key} has no intermediate frame`).toBe(0);
     });
+  });
+});
+
+test.describe("sidebar: the first frame is the final one", () => {
+  const watch = {
+    noIcon: `${SIDEBAR} [data-testid="project-toggle-${TOP}"] [data-row-name="project"]`,
+    withIcon: `${SIDEBAR} [data-testid="project-toggle-${LOWER}"] [data-row-name="project"]`,
+  };
+  test("names stand still from the first frame, and so does the one at the foot once known", async ({ page }) => {
+    await armFrameProbe(page, watch);
+    await page.addInitScript(() => {
+      const said: string[] = [];
+      const veils = new Set<string>();
+      Object.assign(window, { __me: said, __veils: veils });
+      const read = () => {
+        const name = document.querySelector('[data-testid="identity-name"]')?.textContent;
+        if (name && name !== said[said.length - 1]) said.push(name);
+        const foot = document.querySelector(".sidebar-float-bottom");
+        if (foot && document.querySelector(".sidebar-column .row-card")) veils.add(getComputedStyle(foot, "::before").opacity);
+        requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    });
+    await openColumn(page);
+    const first = await readTimeline(page, null);
+    expectFinalFirstFrame(first, ["noIcon"]);
+    // A device that never saw this icon: its name makes room for it once.
+    expectFinalFirstFrame(first, ["withIcon"], 1);
+    await expect(page.locator(watch.withIcon).locator("xpath=preceding-sibling::*[@data-row-glyph-slot]")).toHaveCount(1);
+
+    await page.setViewportSize({ width: 1440, height: 360 });
+    await page.reload();
+    await expect(chat(page, LAST)).toBeVisible({ timeout: 20_000 });
+    await waitForLayoutSettled(page, SIDEBAR);
+    expectFinalFirstFrame(await readTimeline(page, null), ["noIcon", "withIcon"]);
+    const said = await page.evaluate(() => (window as unknown as { __me: string[] }).__me);
+    expect(said, "the foot says one name, the person's, from its first frame").toHaveLength(1);
+    const veils = await page.evaluate(() => [...(window as unknown as { __veils: Set<string> }).__veils]);
+    expect(veils, "rows under the foot from the start: its ground is there from the start").toEqual(["1"]);
   });
 });
 
@@ -210,6 +277,47 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     await expect.poll(thumbTop, { message: "it follows the scroll" }).toBeGreaterThan(from + 20);
     // A native bar would take its width out of the scroller.
     expect(await column(page).evaluate((el) => (el as HTMLElement).offsetWidth - el.clientWidth)).toBe(0);
+  });
+
+  test("the thumb is taken and dragged, the rail pages, and no card loses a click", async ({ page }) => {
+    await openColumn(page);
+    await page.setViewportSize({ width: 1440, height: 360 });
+    const thumb = page.locator(`${SIDEBAR} .sidebar-column + .scroll-rail`).getByTestId("scroll-thumb");
+    const box = (await page.locator(SIDEBAR).boundingBox())!;
+    const edge = box.x + box.width;
+    await waitForLayoutSettled(page, SIDEBAR);
+    await expectScrollbarGrips(thumb, column(page), edge);
+    expect((await page.locator(SIDEBAR).boundingBox())!.width, "the column was not resized").toBe(box.width);
+
+    await column(page).evaluate((el) => { el.scrollTop = 0; });
+    const rail = (await page.locator(`${SIDEBAR} .sidebar-column + .scroll-rail`).boundingBox())!;
+    const top = () => column(page).evaluate((el) => el.scrollTop);
+    await page.mouse.click(edge - 3, rail.y + rail.height - 4);
+    await expect.poll(top, { message: "a click under the thumb pages down" }).toBeGreaterThan(20);
+    await waitForLayoutSettled(page, SIDEBAR);
+    const down = await top();
+    await page.mouse.click(edge - 3, rail.y + 2);
+    await expect.poll(top, { message: "a click over it pages up" }).toBeLessThan(down - 20);
+
+    // Over the thumb the strip is the scrollbar's, not the resize line's.
+    await column(page).evaluate((el) => { el.scrollTop = 0; });
+    await page.mouse.move(edge - 2, rail.y + 12);
+    const strip = page.locator(".edge-strip");
+    await expect(strip).toHaveAttribute("data-on-thumb", "");
+    await expect.poll(() => strip.evaluate((el) => getComputedStyle(el, "::after").opacity), { message: "no resize line" }).toBe("0");
+    // The last pixel of a card still answers as the card.
+    await column(page).evaluate((el) => { el.scrollTop = 0; });
+    await waitForLayoutSettled(page, SIDEBAR);
+    const card = (await shell(page, TOP).locator("> :first-child").boundingBox())!;
+    const under = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".row-card"), { x: card.x + card.width - 1, y: card.y + card.height / 2 });
+    expect(under, "the card is under the pointer up to its edge").toBe(true);
+    // Away from the thumb the strip still resizes, from the margin too.
+    await column(page).evaluate((el) => { el.scrollTop = 0; });
+    await page.mouse.move(edge - 3, rail.y + rail.height - 4);
+    await page.mouse.down();
+    await page.mouse.move(edge + 40, rail.y + rail.height - 4, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await page.locator(SIDEBAR).boundingBox())!.width).toBeGreaterThan(box.width + 30);
   });
 
   test("a pinned project's rows are one step from the tiles, above and below", async ({ page }) => {

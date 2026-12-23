@@ -12,7 +12,8 @@ const MIN_THUMB_PX = 24;
  *
  * Drawn by us because no native bar can stay there: macOS lays its own over
  * the cards, and a styled one takes its width from the rows the moment they
- * overflow. It answers no pointer: the column's resize handle owns that strip.
+ * overflow. The hand on it is in `lib/scrollbarGrip`: the strip that resizes
+ * the column lies over this margin and passes the scrollbar its share.
  *
  * On the column itself it also tells the header and the foot, which float over
  * the rows, whether anything is under them (`data-at-top`, `data-at-bottom`).
@@ -44,13 +45,17 @@ export function ScrollThumb({ inner = false }: { inner?: boolean }) {
       clearTimeout(linger);
       linger = window.setTimeout(() => rail.removeAttribute('data-scrolling'), LINGER_MS);
     };
+    column?.setAttribute('data-edges-new', '');
     draw();
+    const drawn = requestAnimationFrame(() => requestAnimationFrame(() => column?.removeAttribute('data-edges-new')));
     const stopTracking = trackScrollEdges(scroller, draw);
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       stopTracking();
       scroller.removeEventListener('scroll', onScroll);
       clearTimeout(linger);
+      cancelAnimationFrame(drawn);
+      column?.removeAttribute('data-edges-new');
       column?.setAttribute('data-at-top', '');
       column?.setAttribute('data-at-bottom', '');
     };

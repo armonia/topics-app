@@ -1201,9 +1201,16 @@ html {
     transition: opacity var(--motion-fast);
   }
   .scroll-rail > * { border-radius: 9999px; background: rgb(120 130 150 / 0.45); }
-  .scroll-rail[data-overflows][data-scrolling],
+  .scroll-rail[data-hovered] > *,
+  .scroll-rail[data-held] > * { background: rgb(120 130 150 / 0.75); }
+  .scroll-rail[data-overflows]:is([data-scrolling], [data-hovered], [data-held]),
   .sidebar-scroll:hover + .scroll-rail[data-overflows] { opacity: 1; }
   /* The strip of a pinned project scrolls inside the column, clear of its header and foot. */
+  .edge-strip[data-on-thumb] { cursor: default; }
+  .edge-strip[data-on-thumb] > * { display: none; }
+  .edge-strip.cursor-col-resize[data-on-thumb]::after { opacity: 0; }
+  /* The strip is 12px by itself: the dividers' shared grab band would add 7 more, over the cards. */
+  .edge-strip.cursor-col-resize::before { content: none; }
   .scroll-rail-inner { top: 3px; bottom: 6px; }
   .sidebar-scroll .sidebar-scroll { scroll-padding-block: 6px; }
 
@@ -1222,6 +1229,8 @@ html {
     transition: opacity var(--motion-fast);
     pointer-events: none;
   }
+  /* The first frame is the final one: a list born with rows under the foot does not fade its ground in. */
+  [data-sidebar][data-edges-new] > .sidebar-float::before { transition: none; }
   [data-sidebar]:not([data-at-top]) > .sidebar-float-top::before,
   [data-sidebar]:not([data-at-bottom]) > .sidebar-float-bottom::before { opacity: 1; }
 }

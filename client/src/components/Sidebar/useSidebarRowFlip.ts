@@ -150,7 +150,9 @@ function flipPass(column: HTMLElement, state: FlipState, animate: boolean, delay
     for (const { body, by } of shifts) {
       const place = body.compareDocumentPosition(el);
       const above = (place & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (place & Node.DOCUMENT_POSITION_CONTAINED_BY) === 0;
-      if (above && (!frame || frame.contains(body))) sum += by;
+      // A fold inside another one is already in the height of the outer.
+      const counted = above && shifts.some((o) => o.body !== body && o.body.contains(body) && !o.body.contains(el));
+      if (above && !counted && (!frame || frame.contains(body))) sum += by;
     }
     return sum;
   };

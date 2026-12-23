@@ -12,14 +12,15 @@
  * `TopicItem.tsx`); this is the same decision for the project row, and for a
  * pinned tile in row form, whose placeholder was the last empty box left.
  *
- * `probing` still holds the place: it is the first encounter with a project,
- * the answer is in flight, and a name that jumps 22px to the left when the
- * probe says "none" is worse than 22px of air for one round trip. From the
- * second render on the store answers from its cache and no box is drawn.
+ * `probing` holds no place either (23/12: the first frame is the final one).
+ * It is the first encounter with a project on this device, most projects ship
+ * no icon, and holding the box moved every one of those names 26px to the left
+ * when the answer came. Now only a project that has an icon moves, once: from
+ * then on the device knows, and the first frame draws the box.
  */
 export type ProjectIconStatus = 'probing' | 'has' | 'none';
 
 /** Whether a project row draws, and therefore reserves, its leading glyph box. */
 export function projectGlyphSlotShown(status: ProjectIconStatus): boolean {
-  return status !== 'none';
+  return status === 'has';
 }
