@@ -812,7 +812,9 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **WHEN** il rapporto viene verificato
 - **THEN** non viene prodotto nessun rilievo sul file
 - **AND** un file inventato resta segnalato, anche sotto una regola ignore con
-  caratteri jolly (`docs/*`)
+  caratteri jolly (`docs/*`), salvo due casi: il suo nome esiste gia' sotto
+  `~/.claude` (citato senza `~/` né `/` iniziale), oppure il `.gitignore` lo
+  nomina per intero e la cartella citata esiste
 
 #### Scenario: un rapporto senza rivendicazioni non passa in silenzio
 
