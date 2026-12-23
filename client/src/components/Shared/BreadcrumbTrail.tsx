@@ -90,16 +90,19 @@ function LevelButton({ menuName, onOpen, menu, hint, testId, className, children
 }
 
 /** One level: `onOpen` leads there, without it the click opens `menu`. */
-export function BreadcrumbSegment({ label, onOpen, menu, className = '' }: {
+export function BreadcrumbSegment({ label, icon, onOpen, menu, className = '' }: {
   label: string;
+  /** Drawn in place of the name, where there is no room for both. */
+  icon?: ReactNode;
   onOpen?: () => void;
   menu?: LevelMenu;
   className?: string;
 }) {
   const tr = useT();
+  const beside = tr('breadcrumb.beside', { name: label });
   return (
-    <LevelButton testId="breadcrumb-segment" menuName={tr('breadcrumb.beside', { name: label })} onOpen={onOpen} menu={menu} className={className}>
-      <span className="min-w-0 truncate">{label}</span>
+    <LevelButton testId="breadcrumb-segment" menuName={beside} hint={icon ? beside : undefined} onOpen={onOpen} menu={menu} className={className}>
+      {icon ?? <span className="min-w-0 truncate">{label}</span>}
     </LevelButton>
   );
 }
