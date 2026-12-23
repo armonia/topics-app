@@ -256,6 +256,8 @@ const EN = {
   'sidebar.subagents.needsYou': 'A sub-agent is waiting for you',
   'sidebar.subagents.working': 'A sub-agent is working',
   'sidebar.subagents.atWork': '{n} at work',
+  'sidebar.projectBoard': 'Board of {name}',
+  'sidebar.openBoard': 'Open Board',
   'sidebar.cards.one': '1 card',
   'sidebar.cards.many': '{n} cards',
   'sidebar.cards.waiting': 'A card is waiting on an agent',
