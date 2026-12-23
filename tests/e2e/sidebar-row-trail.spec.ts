@@ -63,17 +63,18 @@ test("the arrow of a waiting parent takes the ink of its name, light and dark", 
     const box = (await row(parent.name).boundingBox())!;
     await row(child.name).dragTo(row(parent.name), { targetPosition: { x: box.width / 2, y: box.height / 2 } });
     await expect(arrow).toBeVisible({ timeout: 10_000 });
-    for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
-    await expect(row(parent.name)).toHaveAttribute("data-attention-fill", "needs-you");
-    await expect(arrow).toHaveAttribute("data-needs-you", "true");
     const ink = (el: Element) => getComputedStyle(el).color;
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
+      // Staged at each try: the real server knows of no wait and takes a staged one back.
       await expect(async () => {
+        for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
+        await expect(row(parent.name)).toHaveAttribute("data-attention-fill", "needs-you", { timeout: 1_000 });
+        await expect(arrow).toHaveAttribute("data-needs-you", "true", { timeout: 1_000 });
         const name = await row(parent.name).locator("[data-row-name]").evaluate(ink);
         expect(await arrow.evaluate(ink), `${theme}: the arrow wears the wait tint on a row filled with it`).toBe(name);
-      }).toPass({ timeout: 5_000 });
-      await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
+      }).toPass({ timeout: 15_000 });
     }
   } finally {
     await deleteTopic(request, child.id);
