@@ -2,7 +2,7 @@
 
 I tipi SHALL essere i cinque gruppi della campanella (`decide`, `broken`, `quota`, `look`,
 `finished`), dichiarati una volta in `shared/notice-routing.ts` e letti da lì anche da
-`bellGroups.ts`. L'errore di una chat o di un terminale SHALL uscire come `broken`, così chi
+`bellGroups.ts`. Il sesto gruppo, `system`, elenca soltanto: non manda avvisi e non ha una preferenza. L'errore di una chat o di un terminale SHALL uscire come `broken`, così chi
 spegne «Finite» lo sa lo stesso; in campanella la sua riga resta tra le finite. La campanella SHALL ricevere sempre tutto. Se e dove un avviso esce SHALL
 deciderlo una funzione sola, `routeNotice` (`server/notices/routing.ts`), e ogni spinta SHALL
 passare da `sendNotice`, che pretende il tipo. Ciò che sa solo il dispositivo (interruttore
