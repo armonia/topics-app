@@ -9,9 +9,10 @@
  * it is drawn as cards, never as the person's bubble.
  */
 import type { ComponentType } from 'react';
-import { Ban, Bot, CircleCheck, CircleStop, CircleX, Copy, Hash, MailX, SquareTerminal, Unplug } from 'lucide-react';
+import { Ban, Bot, CircleCheck, CircleStop, CircleX, Copy, Hash, MailX, SquareTerminal, Unplug, UserCog } from 'lucide-react';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useT } from '../../hooks/useT';
+import { friendlyModelLabel } from '../../lib/modelLabel';
 import { STATUS_ICON as TONE_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useTerminalSessions } from '../../contexts/TopicsContext';
 import type { SubagentResultCard, ToolCallDetail } from '../../types';
@@ -40,8 +41,8 @@ function Facts({ agentType, model }: { agentType?: string; model?: string }) {
   if (!agentType && !model) return null;
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-app-text-muted">
-      {agentType && <span className="font-mono text-purple-500">{agentType}</span>}
-      {model && <span className="truncate font-mono" data-testid="subagent-model">{model}</span>}
+      {agentType && <span title={agentType} aria-label={agentType} className="flex flex-shrink-0" data-testid="subagent-profile"><UserCog size={12} /></span>}
+      {model && <span className="flex-shrink-0 whitespace-nowrap" title={model} data-testid="subagent-model">{friendlyModelLabel(model)}</span>}
     </span>
   );
 }
@@ -77,8 +78,7 @@ export function SubAgentResultView({ card }: { card: SubagentResultCard }) {
       <div className="flex min-w-0 items-center gap-1.5">
         <Bot size={12} className="flex-shrink-0 text-app-text-muted" />
         <span className="truncate font-medium text-app-text">{card.name}</span>
-        <Icon size={12} className={`flex-shrink-0 ${tone}`} />
-        <span className="truncate text-app-text-secondary" data-testid="subagent-status">{tr(`chat.subagent.status.${card.status}`)}</span>
+        <span title={tr(`chat.subagent.status.${card.status}`)} aria-label={tr(`chat.subagent.status.${card.status}`)} className="flex flex-shrink-0" data-testid="subagent-status"><Icon size={12} className={tone} /></span>
         {card.turn > 1 && <span className="flex-shrink-0 text-app-text-muted">{tr('chat.subagent.turn', { n: card.turn })}</span>}
         <span className="ml-auto" />
         <Facts agentType={card.agentType} model={card.model} />
