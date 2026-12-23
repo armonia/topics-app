@@ -300,6 +300,10 @@ describe("spawn_agent from a chat", () => {
       "": 403, "/spawn": 403, "/nobody/send": 403, "/nobody/read": 403, "/nobody/stop": 403, "/nobody/wait": 403,
     });
     expect(created()).toBe(before);
+    // The list cannot be read: refused as well, not let through.
+    ctx.db.run("ALTER TABLE chat_tool_limits RENAME COLUMN tools TO tools_gone");
+    try { expect(await statuses(PARENT, [["", "GET"]])).toEqual({ "": 403 }); }
+    finally { ctx.db.run("ALTER TABLE chat_tool_limits RENAME COLUMN tools_gone TO tools"); }
     // Same calls, no list: they reach the real handlers. (Spawning from a normal chat is every other test here.)
     const open = { "": 200, "/nobody/send": 404, "/nobody/read": 404, "/nobody/stop": 404, "/nobody/wait": 404 };
     const withoutSpawn = routes.filter(([path]) => path !== "/spawn");

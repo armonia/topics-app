@@ -19,9 +19,24 @@ export function insertChatTools(db: Database, sessionKey: string, tools: readonl
   db.prepare(`INSERT INTO chat_tool_limits (session_key, tools, created_at) VALUES (?, ?, ?)`).run(sessionKey, JSON.stringify(tools), createdAt);
 }
 
+/**
+ * No database, or one without the table: no list was ever written there, so no
+ * chat is limited. Any OTHER failure is thrown: the caller cannot tell whether
+ * the chat has a list, and must refuse instead of giving every tool.
+ */
+function orIfNeverWritten<T>(db: Pick<Database, "query"> | null | undefined, never: T, read: (db: Pick<Database, "query">) => T): T {
+  if (!db) return never;
+  try {
+    return read(db);
+  } catch (err) {
+    if (err instanceof Error && /no such table: (main\.)?chat_tool_limits\b/.test(err.message)) return never;
+    throw err;
+  }
+}
+
 /** The tools this chat may use, or null for a chat with no limit. A list that cannot be read allows nothing, never everything. */
-export function readChatTools(db: Pick<Database, "query">, sessionKey: string): string[] | null {
-  const row = db.query(`SELECT tools FROM chat_tool_limits WHERE session_key = ?`).get(sessionKey) as { tools: string } | null;
+export function readChatTools(db: Pick<Database, "query"> | null | undefined, sessionKey: string): string[] | null {
+  const row = orIfNeverWritten(db, null, (d) => d.query(`SELECT tools FROM chat_tool_limits WHERE session_key = ?`).get(sessionKey) as { tools: string } | null);
   if (!row) return null;
   try {
     const list: unknown = JSON.parse(row.tools);
@@ -32,8 +47,9 @@ export function readChatTools(db: Pick<Database, "query">, sessionKey: string): 
 }
 
 /** The chats that have a list: the full snapshot asks `readChatTools` for these only, not once per topic. */
-export function limitedChatKeys(db: Pick<Database, "query">): Set<string> {
-  return new Set((db.query(`SELECT session_key FROM chat_tool_limits`).all() as Array<{ session_key: string }>).map((r) => r.session_key));
+export function limitedChatKeys(db: Pick<Database, "query"> | null | undefined): Set<string> {
+  const rows = orIfNeverWritten(db, [], (d) => d.query(`SELECT session_key FROM chat_tool_limits`).all() as Array<{ session_key: string }>);
+  return new Set(rows.map((r) => r.session_key));
 }
 
 /** `tools` of a request: null when absent, undefined when it is not a list of names. */

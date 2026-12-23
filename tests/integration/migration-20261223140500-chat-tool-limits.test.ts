@@ -45,6 +45,19 @@ describe("migration 20261223140500: chat_tool_limits", () => {
     db.close();
   });
 
+  test("no database or no table is no limit; any other failure is thrown, not taken for one", () => {
+    for (const db of [undefined, null, new Database(":memory:")]) {
+      expect(readChatTools(db, "topic:t")).toBeNull();
+      expect(limitedChatKeys(db).size).toBe(0);
+    }
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE chat_tool_limits (session_key TEXT)");
+    expect(() => readChatTools(db, "topic:t")).toThrow("no such column");
+    db.close();
+    expect(() => readChatTools(db, "topic:t")).toThrow();
+    expect(() => limitedChatKeys(db)).toThrow();
+  });
+
   test.each(["{broken", "{}", "3"])("a stored list that cannot be read (%s) allows nothing", (raw) => {
     const db = dbAfter();
     db.run("INSERT INTO chat_tool_limits (session_key, tools, created_at) VALUES ('topic:t', ?, 'now')", [raw]);

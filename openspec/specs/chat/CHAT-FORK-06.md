@@ -24,8 +24,9 @@ files and the API of Topics by hand.
 - **AND** a fork asked with an empty list SHALL be refused with 400
 
 #### Scenario: A list that cannot be read
-- **WHEN** the stored list is not a list of names
-- **THEN** the chat SHALL have no tools, never all of them
+- **WHEN** the stored list is not a list of names, or reading it fails
+- **THEN** the chat SHALL have no tools and the sub-agent routes SHALL refuse it, never all of them
+- **AND** only a database without the table, where no list was ever written, SHALL count as no limit
 
 #### Scenario: A runtime that cannot hold the list
 - **WHEN** `tools` is asked and the provider that resolves is not the native engine
@@ -36,3 +37,9 @@ files and the API of Topics by hand.
 - **WHEN** a `PATCH` changes its `provider`, or its `topicsRouting`, so that it would run elsewhere
 - **THEN** the answer SHALL be 409 `limited_chat`, with nothing changed
 - **AND** a change of the model alone SHALL be accepted, and SHALL leave it on that engine
+
+#### Scenario: One message asks for another engine
+- **GIVEN** a limited chat
+- **WHEN** `POST /api/chat` names another `provider`, for a new turn or a reattach
+- **THEN** the answer SHALL be 409 `limited_chat`, before the message is stored and before any provider is asked
+- **AND** a message that names the native engine, none, or only a model SHALL go on as before

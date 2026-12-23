@@ -74,6 +74,14 @@ describe("POST /api/topics with tools", () => {
     expect(count()).toBe(before);
   });
 
+  test("a list that cannot be read gives the turn no tools, not all of them", async () => {
+    const { body: chat } = await create({ tools: ["read_file"] });
+    ctx.db.run("ALTER TABLE chat_tool_limits RENAME COLUMN tools TO tools_gone");
+    try { expect(allowed(chat.sessionKey)).toEqual([]); }
+    finally { ctx.db.run("ALTER TABLE chat_tool_limits RENAME COLUMN tools_gone TO tools"); }
+    expect(allowed(chat.sessionKey)).toEqual(["read_file"]);
+  });
+
   test("a limit that cannot be written leaves no chat behind", async () => {
     const before = count();
     ctx.db.run("CREATE TRIGGER no_limit BEFORE INSERT ON chat_tool_limits BEGIN SELECT RAISE(ABORT, 'disk full'); END");

@@ -729,7 +729,14 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           return errorResponse(403, "global coordinator sessions cannot spawn, send to, read, or stop sub-agents");
         }
         // The same for a chat with a limited list (CHAT-FORK-06): a script in its shell knows this road too.
-        if (readChatTools(ctx.db, parentKey)) {
+        let limited: boolean;
+        try { limited = readChatTools(ctx.db, parentKey) !== null; }
+        catch (err) {
+          // Whether it has a list cannot be told: refused, not let through.
+          console.error(`[agents] the tool list of ${parentKey} cannot be read:`, err);
+          limited = true;
+        }
+        if (limited) {
           return errorResponse(403, "a chat with a limited list of tools cannot use sub-agents");
         }
       }
