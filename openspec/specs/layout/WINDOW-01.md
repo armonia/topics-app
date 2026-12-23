@@ -27,3 +27,8 @@ window cannot be opened, the tab SHALL go back to where it was.
 - **GIVEN** a drag released inside the window
 - **WHEN** its `dragend` reports 0,0
 - **THEN** the tab SHALL NOT leave the window and SHALL NOT close
+
+#### Scenario: the app is busy during the drag
+- **GIVEN** a drag during which the app does not answer the shell
+- **WHEN** the user releases the tab on another Topics window or on the desktop
+- **THEN** the place of the release SHALL decide, as soon as the app answers
