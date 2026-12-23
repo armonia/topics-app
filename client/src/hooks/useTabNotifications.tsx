@@ -17,7 +17,7 @@ import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellGroups, bellTone, bellTotal, type BellGroup, type BellOpenQuestion, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellGroups, bellTone, bellTotal, questionsOfLiveChats, type BellGroup, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
@@ -135,10 +135,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const hubPart = useBellHubPart();
   const needsYou = useNeedsYou();
   const openQuestions = useAllOpenQuestions();
-  const asked = useQuestionsToAnswer(useMemo(() => openQuestions.flatMap((question): BellOpenQuestion[] => {
-    const chat = Object.values(topics).find((t) => t.id === question.topicId && !t.archived);
-    return chat ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
-  }), [openQuestions, topics]));
+  const asked = useQuestionsToAnswer(useMemo(() => questionsOfLiveChats(openQuestions, topics), [openQuestions, topics]));
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
     const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked);

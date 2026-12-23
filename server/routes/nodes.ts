@@ -881,6 +881,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // still answers `in_progress`, so without this bit the caller cannot tell a run that
           // is still going from one nobody will ever move again.
           archived: task.archived,
+          requires: task.requires ?? null,
           usage: { tokens: task.agentTokens ?? 0, cacheReadTokens: task.agentCacheReadTokens ?? 0, costCents: task.agentCostCents ?? 0 },
           aliveAt: await aliveAtOf(task),
         });

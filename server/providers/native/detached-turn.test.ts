@@ -14,11 +14,11 @@ import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, pieceTexts, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 
-const SOCK = join(tmpdir(), `native-detached-${process.pid}.sock`);
+const SOCK = testBridgeSocket("native-detached");
 const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const dataDir = mkdtempSync(join(tmpdir(), "native-detached-data-"));
@@ -439,7 +439,8 @@ describe("detached native turn", () => {
     expect((await getAiBridgeClient().list()).find((x) => x.id === brokerIdFor(sk))).toBeUndefined();
   }, 30_000);
 
-  test("a binary that starts and dies at once: the chat gets the exit, not a turn that never answers", async () => {
+  // Windows runs no script by its first line: there the case below is the one that can happen.
+  test.skipIf(process.platform === "win32")("a binary that starts and dies at once: the chat gets the exit, not a turn that never answers", async () => {
     const broken = join(dataDir, "turn-host-dies");
     writeFileSync(broken, "#!/bin/sh\nexit 3\n");
     chmodSync(broken, 0o755);
