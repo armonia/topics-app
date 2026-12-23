@@ -25,7 +25,7 @@ export const CLOSE_STATE_TOOLS = [
             kind: { type: "string", enum: [...DECLARABLE_KINDS] },
             repo: { type: "string", description: "pr: owner/name of the repository." },
             number: { type: "number", description: "pr: the pull request number." },
-            task_id: { type: "string", description: "card: the full board task id." },
+            task_id: { type: "string", description: "card: the board task id (full or 8-char prefix)." },
             who: { type: "string", description: "person: who is waited for." },
             at: { type: "string", description: "time: the moment, as an ISO time." },
             note: { type: "string", description: "Optional short note." },
