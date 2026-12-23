@@ -13,6 +13,7 @@ import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic,
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { calls, closeAsked, openAsked, openWindow, shot, tabOf } from "./helpers/two-windows";
+import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -173,7 +174,12 @@ test("a second tab of the project dropped on the window joins the first; Riporta
   await tabOf(torn, FILE_TAB).click();
   const back = torn.getByTestId("window-reattach");
   await expect(back).toHaveText("Riporta");
-  await shot(torn, "reattach-button");
+  for (const width of [375, 768, 3440, 1440]) {
+    await torn.setViewportSize({ width, height: 900 });
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await waitForLayoutSettled(torn);
+    await shot(torn, `reattach-${width}`);
+  }
   await back.click();
   await expect.poll(() => calls(torn, "window_show_pane")).toEqual([{ label: "main", pane: FILE_TAB, adopt: true, data: null }]);
   // The shell passes it on to the main page.
