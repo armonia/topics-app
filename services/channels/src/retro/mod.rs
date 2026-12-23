@@ -4,6 +4,7 @@
 //! A thread is one job. A chat without threads is divided into jobs once a day by a model (`split.rs`).
 pub mod config;
 pub mod diary;
+pub mod due;
 pub mod split;
 
 use crate::store::Db;
