@@ -22,7 +22,7 @@ import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, SIDEBAR_INDENT_STEP, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -158,7 +158,7 @@ export const TopicItem = memo(function TopicItem({
   // shifts right (leaving an empty gutter) instead of just indenting its text
   // inside a full-width card. Base = the card's own inset (ROW_INSET),
   // so depth-0 children line up with the card edge.
-  const marginLeft = ROW_INSET + depth * SIDEBAR_INDENT_STEP;
+  const marginLeft = rowIndent(depth);
   // Fonte UNICA di «siamo su touch». Prima era una costante di modulo, valutata
   // una volta all'import: non reagiva mai — né a un iPad che cambia modalità né
   // a una finestra spostata su un altro schermo — e diceva la sua a ogni riga.
