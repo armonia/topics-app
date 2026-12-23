@@ -900,6 +900,11 @@ export default defineConfig({
         // Target size, text size and contrast on every main surface, measured
         // in the engine that ships (WebKit), two viewports, two themes.
         "**/usability-audit.spec.ts",
+        // A Topics link handed to the desktop app: who asks depends on what the engine
+        // says about frames, history and the initiator, and the Mac's browser may be Safari.
+        "**/desktop-handoff.spec.ts",
+        // The worker's navigations, counted on the server: WebKit has its own preload.
+        "**/sw-navigation-preload.spec.ts",
         // The Muse provider in the UI: its card in Settings → Providers, its
         // models in the chat ModelSelector, a turn answering on the topic.
         // A DOM/functional spec like the rest, read on the engine that ships.
@@ -924,6 +929,13 @@ export default defineConfig({
         // commit that showed its composer: the run that lost a message was a
         // WebKit one (chat-composer-draft-race).
         "**/chat-composer-draft-race.spec.ts",
+        // An empty chat reloaded: one place for the field in every frame, on
+        // the engine that ships (CHAT-RELOADEMPTY-01).
+        "**/chat-empty-reload.spec.ts",
+        // The composer field's height and the queued answer are layout: read on
+        // the engine that ships (CHAT-FIELD-01, OPENQ-07).
+        "**/composer-field-height.spec.ts",
+        "**/queued-answer.spec.ts",
         // The dispatch dashboard panel: the DOM reading runs in both engines, the
         // webkit run also gives the screenshot taken on the engine the app ships in.
         "**/board-dispatch-dashboard.spec.ts",

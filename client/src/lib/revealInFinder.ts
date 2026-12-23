@@ -21,3 +21,10 @@ export function revealOffered(shell: ShellKind, serverBase: string): boolean {
     return false;
   }
 }
+
+/** The file manager by the name its own system gives it. `platform`: `navigator.platform`. */
+export function revealLabelKey(platform: string): 'files.menu.revealInFinder' | 'files.menu.revealInExplorer' | 'files.menu.revealInFileManager' {
+  if (/mac/i.test(platform)) return 'files.menu.revealInFinder';
+  if (/win/i.test(platform)) return 'files.menu.revealInExplorer';
+  return 'files.menu.revealInFileManager';
+}

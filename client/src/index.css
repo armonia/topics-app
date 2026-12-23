@@ -2368,21 +2368,18 @@ input[type="range"]::-webkit-slider-thumb {
  * the project name's column and their times on the header's.
  * ONE GAP, the column's own (`--row-gap`, COLUMN_GAP from TopicTree): what is drawn is as far from its neighbour here
  * as two cards are, or the tiles and the first card. It holds under the header, between any two rows (chat, card
- * nested under a chat, worktree, Board, «show more») and under the last one.
+ * nested under a chat, worktree, «show more») and under the last one.
  * A row pays part of it with its own transparent edge (`--row-hair`, above and below), which is still the row's
  * target, and the rest with its margin. Every rule below is that one sum. With a finger the edge pays all of it: the
  * rows stack every 44px, all of it target. */
 [data-project-island] { --row-base: -16px; --row-base-end: 0px; --row-hair: 3px; padding-bottom: calc(var(--row-gap) - var(--row-hair)); }
 [data-project-island] .row-card { margin-top: 0; margin-bottom: 0; margin-right: 0; }
 [data-project-island] > :not(:first-child) .row-card,
-[data-project-island] > .row-card:not(:first-child),
 [data-project-island] .nested-card-row,
 [data-project-island] .archived-more-row { margin-block: calc(var(--row-gap) - 2 * var(--row-hair)) 0; }
-/* The header has no transparent edge: what follows it makes up for it, the list of rows or a lone Board row. */
+/* The header has no transparent edge: the list of rows below it makes up for it. */
 [data-project-island] > :first-child + * { margin-top: var(--row-hair); }
-[data-project-island] > :first-child + .row-card { margin-top: calc(var(--row-gap) - var(--row-hair)); }
 [data-project-island] > :not(:first-child) .row-card,
-[data-project-island] > .row-card:not(:first-child),
 [data-project-island] .nested-card-row > *,
 [data-project-island] .archived-more-row { border-block: var(--row-hair) solid transparent; background-clip: padding-box; }
 /* «Show more» is a row of the first level: its words on the names' column. */
@@ -2393,8 +2390,7 @@ input[type="range"]::-webkit-slider-thumb {
  * Two lines of text need the 32px drawn here, so the transparent edge is 1px and the margin pays the rest. */
 @media (min-width: 768px) {
   [data-project-island] { --row-base: -12px; --row-base-end: 4px; --row-px: 4px; --row-hair: 1px; }
-  [data-project-island] > :not(:first-child) .row-card,
-  [data-project-island] > .row-card:not(:first-child) { margin-right: 4px; padding-inline: var(--row-px); }
+  [data-project-island] > :not(:first-child) .row-card { margin-right: 4px; padding-inline: var(--row-px); }
   [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.5); }
   .dark [data-project-island] > :not(:first-child) .open-tab-row:not(:hover) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
@@ -2431,8 +2427,9 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card:hover > .project-hub-hint { display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 4.5ch; height: 16px; line-height: 16px; overflow: hidden; }
   /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 10 more
    * (2 of flow plus a gap), and the name does not grow: the arrow stays beside it. */
-  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
-  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
+  /* `--board-chip` is the room of the row's board chip, set by `ProjectBoardChip`. */
+  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px - var(--board-chip, 0px)); }
+  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
   /* Who gives way when the row is short (an open project inside its island,
    * a wide font): the hint's words, then the hub's signals, never the number

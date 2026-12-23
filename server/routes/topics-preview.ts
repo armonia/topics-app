@@ -1,4 +1,5 @@
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
+import { readableAnswers } from "../../shared/open-questions";
 import { readableErrorText } from "../../shared/error-text";
 
 /** Quanti caratteri grezzi leggere per ricavarne {@link PREVIEW_MAX_CHARS} puliti.
@@ -52,7 +53,8 @@ const NOT_MACHINE_ROW_SQL = `NOT ${MACHINE_ROW_SQL}`;
  */
 export function topicPreviewText(raw: string): string {
   // Old rows hold the provider's raw JSON body: the row shows its sentence.
-  let s = readableErrorText(raw);
+  // The answer to an open question reads «question → answer», as in the chat.
+  let s = readableErrorText(readableAnswers(raw));
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a 600 caratteri.

@@ -69,6 +69,24 @@ describe("paid verifier", () => {
     expect(await verify({ taskId: "t", cwd: "/tmp", title: "t", description: null })).toEqual({ approve: false, reason: "tocca file non richiesti" });
     expect(asked).toEqual(["codex"]);
   });
+  test("a runtime that never answers is given a limit, and the next one reads the diff", async () => {
+    const asked: string[] = [];
+    const verify = createBilledFreeGateVerifier({
+      getProvider: (name) => ({
+        connected: true,
+        // Stuck: it ends only by its limit, here already spent.
+        complete: (_m, o) => {
+          asked.push(name);
+          if (name === "codex") return Promise.resolve({ content: '{"approve": false, "reason": "read"}' });
+          return new Promise((_resolve, reject) => { if (o.timeoutMs > 0) reject(new Error("no answer in time")); });
+        },
+      }),
+      isHeld: () => false,
+      diff: async () => "diff --git a/x b/x",
+    });
+    expect(await verify({ taskId: "t", cwd: "/tmp", title: "t", description: null })).toEqual({ approve: false, reason: "read" });
+    expect(asked).toEqual(["claude-code", "topics", "codex"]);
+  }, 2_000);
   test("an empty diff is a rejection", async () => {
     const verify = createBilledFreeGateVerifier({ getProvider: () => undefined, isHeld: () => false, diff: async () => "" });
     expect((await verify({ taskId: "t", cwd: "/tmp", title: "t", description: null }))?.approve).toBe(false);

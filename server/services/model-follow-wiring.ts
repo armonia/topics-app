@@ -35,19 +35,30 @@ export interface ModelFollowWiring {
   announceBoard: (projectId: string) => void;
 }
 
-/** What open clients must hear about the rows that moved: the same frames a person's edit sends. */
-function announce(w: ModelFollowWiring, result: FollowResult): void {
+/** Drops an idle pooled process so the next turn starts on the new model (a no-op when none is loaded). */
+function refreshModel(provider: string | null, sessionKey: string): void {
+  try { getProvider(provider ?? undefined).refreshSessionConfig?.(sessionKey, ["model"]); } catch { /* the next natural respawn applies it */ }
+}
+
+/**
+ * What open clients must hear about the rows that moved: the same frames a
+ * person's edit sends. An archived chat gets no frame (twelve thousand of them
+ * can move at once and no window shows them); only its pooled process, if one
+ * is idle in memory (a channel chat answers while archived), is dropped so
+ * the next turn runs the new model. Nothing is started or resumed.
+ */
+export function announce(w: ModelFollowWiring, result: FollowResult, refresh = refreshModel): void {
   const tables = new Set<string>();
-  for (const { ref } of result.applied) {
+  for (const { ref, chat } of result.applied) {
     const [table, key] = ref.split(":") as [string, string];
     tables.add(table);
     try {
       if (table === "topics") {
+        if (chat?.archived) { refresh(chat.provider, chat.sessionKey); continue; }
         const topic = w.getTopicById(key);
         if (!topic) continue;
         w.broadcastToAll({ type: "topic:updated", topic });
-        // The model is fixed at spawn time: an idle pooled CLI is dropped so the next turn starts on the new one.
-        try { getProvider(topic.provider ?? undefined).refreshSessionConfig?.(topic.sessionKey, ["model"]); } catch { /* the next natural respawn applies it */ }
+        refresh(topic.provider ?? null, topic.sessionKey);
       } else if (table === "tasks") w.announceTask(key);
       else if (table === "board_settings") w.announceBoard(key);
     } catch (err) {

@@ -9,7 +9,7 @@
  */
 
 export const TASK_TOOL_NAMES = [
-  "create_task", "update_task", "comment_task", "get_task",
+  "create_task", "update_task", "comment_task", "get_task", "review_task",
   "board_create", "board_status", "board_review", "board_comment", "board_land",
 ] as const;
 export type TaskToolName = (typeof TASK_TOOL_NAMES)[number];
@@ -63,7 +63,7 @@ function actionOf(tool: TaskToolName, a: Record<string, unknown>): TaskToolActio
     case "comment_task": case "board_comment": return "commented";
     case "get_task": case "board_status": return "read";
     case "board_land": return "landed";
-    case "board_review": {
+    case "review_task": case "board_review": {
       const verdict = (str(a.decision) ?? str(a.action) ?? str(a.verdict) ?? "").toLowerCase();
       return /reject|resend|back|rework|retry/.test(verdict) ? "resent" : "reviewed";
     }
@@ -91,4 +91,26 @@ export function taskToolCall(name: string, args: Record<string, unknown> | undef
 /** The calls whose card the chat is now waiting on: one it made or sent back to work. */
 export function taskToolStartsWait(call: TaskToolCall): boolean {
   return call.action === "created" || call.action === "resent";
+}
+
+const SHORT_ID_MIN = 8;
+
+/** The card a reference names: the exact id, or the only one starting with the short id. */
+export function findByTaskRef<T extends { id: string }>(tasks: readonly T[], ref: string | undefined): T | undefined {
+  if (!ref) return undefined;
+  const exact = tasks.find((t) => t.id === ref);
+  if (exact || ref.length < SHORT_ID_MIN) return exact;
+  const hits = tasks.filter((t) => t.id.startsWith(ref));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+/**
+ * The card's title as the tool's own answer says it, for a card the board feed
+ * does not carry (a step, an old done card).
+ */
+export function taskTitleIn(result: string | undefined): string | undefined {
+  if (!result) return undefined;
+  const head = result.split("\n", 1)[0]!;
+  return str(/^\[\w+\] (.+?) \(id=/.exec(head)?.[1])
+    ?? str(/^(?:task|commented on|reviewed) \S+[^«]*«(.+)»/.exec(head)?.[1]);
 }

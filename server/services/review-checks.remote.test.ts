@@ -3,10 +3,14 @@
  * wait for this machine's memory and the card's recorded peak.
  *
  * @covers HEAVY-REMOTE-01
+ * @covers KANBAN-LAND-NODE-QUEUE-02
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { CheckRun, ReviewCheck } from "../../shared/board-contract";
-import { HEAVY_QUEUE_ENV } from "../lib/remote-check";
+import { HEAVY_PROBE_ENV, HEAVY_QUEUE_ENV } from "../lib/remote-check";
 import { _resetCardMemPeaks, cardMemPeakGB, recordCardMemPeak } from "../lib/card-memory-peaks";
 import type { HeldMemory, SwapVerdict } from "./mem-signal";
 import type { MemoryFloor } from "./review-checks-brakes";
@@ -87,4 +91,25 @@ describe("remote heavy checks and the memory brakes", () => {
     });
     expect(cardMemPeakGB("card-l")).toBe(6);
   });
+
+  test("a round cancelled during the node probe never starts its command, not even here", async () => {
+    // Real processes: the abort lands while the probe sleeps, so the command's own listener would come too late.
+    const cwd = mkdtempSync(join(tmpdir(), "review-checks-cancelled-probe-"));
+    const probe = process.env[HEAVY_PROBE_ENV];
+    process.env[HEAVY_QUEUE_ENV] = "sh -c {cmd}";
+    process.env[HEAVY_PROBE_ENV] = "sleep 1";
+    try {
+      const cancel = new AbortController();
+      setTimeout(() => cancel.abort(), 500);
+      const runs = await runReviewChecks([{ name: "unit", cmd: "echo test:unit > started; sleep 12" }], {
+        cwd, signal: cancel.signal, missingInstallRoots: () => [],
+      });
+      expect(existsSync(join(cwd, "started"))).toBe(false);
+      expect(runs.some((r) => r.ok)).toBe(false);
+    } finally {
+      if (probe === undefined) delete process.env[HEAVY_PROBE_ENV];
+      else process.env[HEAVY_PROBE_ENV] = probe;
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

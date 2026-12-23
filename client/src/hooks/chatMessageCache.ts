@@ -199,6 +199,19 @@ export function getCachedMessages(sessionKey: string): ChatMessage[] | null {
   }
 }
 
+/**
+ * Did this device last see the session with NO messages? The key exists and
+ * holds an empty array: a missing key means "never read", not "empty". Compared
+ * raw, so the first frame pays one `getItem` and no parse.
+ */
+export function cachedAsEmpty(sessionKey: string): boolean {
+  try {
+    return localStorage.getItem(CACHE_PREFIX + sessionKey) === '[]';
+  } catch {
+    return false;
+  }
+}
+
 export function clearCachedMessages(sessionKey: string) {
   try { localStorage.removeItem(CACHE_PREFIX + sessionKey); } catch { /* cache entry may already be gone or storage blocked */ }
 }
