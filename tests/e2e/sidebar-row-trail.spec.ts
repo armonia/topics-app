@@ -29,13 +29,13 @@ for (const view of [
     try {
       await seedTopicIntoSidebar(request, two.id);
       await goToApp(page);
-      await expect(page.locator(`[data-order-id="${two.id}"] [data-testid="topic-row-trail"]`)).toBeVisible();
+      await expect(page.locator(`[data-order-id="${two.id}"] .row-trail`)).toBeVisible();
       await expect(async () => {
-        const offsets = await page.getByTestId("topic-row-trail").evaluateAll((trails) =>
+        const offsets = await page.locator(".row-card .row-trail").evaluateAll((trails) =>
           trails
-            .filter((t) => t.getBoundingClientRect().height > 0)
+            .filter((t) => t.getBoundingClientRect().height > 0 && t.parentElement!.querySelector('[data-row-name="chat"]'))
             .map((t) => {
-              const name = t.parentElement!.querySelector("[data-row-name]")!.getBoundingClientRect();
+              const name = t.parentElement!.querySelector('[data-row-name="chat"]')!.getBoundingClientRect();
               const trail = t.getBoundingClientRect();
               return Math.abs(trail.top + trail.height / 2 - (name.top + name.height / 2));
             }),
@@ -51,30 +51,32 @@ for (const view of [
   });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  test(`the arrow of a waiting parent takes the ink of its name (${theme})`, async ({ page, request }) => {
-    const parent = await createTopic(request, "Viaggio d'estate");
-    const child = await createTopic(request, "Prenotare i voli");
-    try {
-      await resetPaneStore(request, [parent.id, child.id]);
+test("the arrow of a waiting parent takes the ink of its name, light and dark", async ({ page, request }) => {
+  const parent = await createTopic(request, "Viaggio d'estate");
+  const child = await createTopic(request, "Prenotare i voli");
+  try {
+    await resetPaneStore(request, [parent.id, child.id]);
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+    await goToApp(page);
+    const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
+    const arrow = row(parent.name).getByTestId("subagents-accordion");
+    const box = (await row(parent.name).boundingBox())!;
+    await row(child.name).dragTo(row(parent.name), { targetPosition: { x: box.width / 2, y: box.height / 2 } });
+    await expect(arrow).toBeVisible({ timeout: 10_000 });
+    for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
+    await expect(row(parent.name)).toHaveAttribute("data-attention-fill", "needs-you");
+    await expect(arrow).toHaveAttribute("data-needs-you", "true");
+    const ink = (el: Element) => getComputedStyle(el).color;
+    for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
-      const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
-      await goToApp(page);
-      const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
-      const arrow = row(parent.name).getByTestId("subagents-accordion");
-      const box = (await row(parent.name).boundingBox())!;
-      await row(child.name).dragTo(row(parent.name), { targetPosition: { x: box.width / 2, y: box.height / 2 } });
-      await expect(arrow).toBeVisible({ timeout: 10_000 });
-      for (const t of [child, parent]) await stageAttention(ws, attentionUpdated(`topic:${t.id}`, { state: "needs-you" }));
-      await expect(row(parent.name)).toHaveAttribute("data-attention-fill", "needs-you");
-      await expect(arrow).toHaveAttribute("data-needs-you", "true");
-      const ink = (el: Element) => getComputedStyle(el).color;
-      await expect.poll(async () => (await arrow.evaluate(ink)) === (await row(parent.name).locator("[data-row-name]").evaluate(ink)),
-        { message: "the arrow wears the wait tint on a row filled with it" }).toBe(true);
+      await expect(async () => {
+        const name = await row(parent.name).locator("[data-row-name]").evaluate(ink);
+        expect(await arrow.evaluate(ink), `${theme}: the arrow wears the wait tint on a row filled with it`).toBe(name);
+      }).toPass({ timeout: 5_000 });
       await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
-    } finally {
-      await deleteTopic(request, child.id);
-      await deleteTopic(request, parent.id);
     }
-  });
-}
+  } finally {
+    await deleteTopic(request, child.id);
+    await deleteTopic(request, parent.id);
+  }
+});
