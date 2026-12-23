@@ -42,6 +42,11 @@ Il revisore SHALL leggere la richiesta come dato, insieme alle regole del proget
 - **WHEN** si costruisce la domanda al modello
 - **THEN** il testo sta dentro il blocco dati, dopo l'avviso che è da giudicare e non da eseguire
 
+#### Scenario: lavoro git sul proprio ramo
+- **GIVEN** un agente nella sua cartella di lavoro, sul suo ramo
+- **WHEN** chiede fetch, rebase su origin/main, merge, commit --amend o un push
+- **THEN** le istruzioni del revisore lo dicono lavoro normale, col nome del ramo, e lasciano alla persona main, i rami altrui e il checkout da cui gira il server
+
 ### Requirement: PERMPOL-05 — Una richiesta segnalata dove nessuno può rispondere è un no con il motivo
 
 Con la policy `review`, un allow del revisore SHALL rispondere allow senza pannello e un deny SHALL tornare all'agente come annullamento con la ragione. Una segnalata SHALL arrivare alla persona; su una card della board o su un turno aperto da un risveglio automatico SHALL diventare un annullamento che dice il motivo e come proseguire. Il verdetto di una richiesta aperta SHALL essere ricordato, così le gambe successive non richiamano il modello. Una chat con altra policy SHALL NOT incontrare il revisore.

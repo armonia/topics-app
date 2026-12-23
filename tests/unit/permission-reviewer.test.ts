@@ -3,7 +3,10 @@
  * @covers PERMPOL-03, PERMPOL-04
  */
 import { describe, expect, test } from "bun:test";
-import { buildReviewPrompt, fixedVerdict, makeReviewerAsk, parseVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildReviewPrompt, checkedOutBranch, fixedVerdict, makeReviewerAsk, parseVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
 
 /** A reviewer model that says `answer` and records how many times it was asked. */
 function model(answer: string | Error) {
@@ -100,6 +103,47 @@ describe("PERMPOL-04 the model's verdict, and no verdict means the person decide
   test("a huge request is cut before it reaches the model", () => {
     const prompt = buildReviewPrompt({ toolName: "Write", input: { content: "x".repeat(50_000) } });
     expect(prompt.length).toBeLessThan(8000);
+  });
+});
+
+describe("PERMPOL-04 the model knows which git work is the agent's own", () => {
+  /** A worktree as git lays it out: `.git` is a file that points at the folder holding HEAD. */
+  function worktree(head: string): { dir: string; done: () => void } {
+    const root = mkdtempSync(join(tmpdir(), "reviewer-wt-"));
+    const dir = join(root, "wt");
+    const gitDir = join(root, "gitdir");
+    mkdirSync(dir);
+    mkdirSync(gitDir);
+    writeFileSync(join(dir, ".git"), `gitdir: ${gitDir}\n`);
+    writeFileSync(join(gitDir, "HEAD"), `${head}\n`);
+    return { dir, done: () => rmSync(root, { recursive: true }) };
+  }
+
+  test("the instructions allow it, and keep main, other branches and the server's checkout for the person", () => {
+    const lines = buildReviewPrompt({ toolName: "Bash", input: { command: "git fetch origin main && git rebase origin/main" } }).split("\n");
+    const own = lines.find((l) => l.startsWith("- ALLOW too")) ?? "";
+    for (const word of ["OWN branch", "own working folder", "rebase", "merge", "--amend", "--force-with-lease"]) expect(own).toContain(word);
+    expect(lines.find((l) => l.startsWith("- ALLOW:"))).toContain("removing a named file (plain rm) in the project or in the working folder");
+    const flag = lines.find((l) => l.startsWith("- FLAG")) ?? "";
+    for (const word of ["pushing to main", "not the agent's own", "without a lease", "unsaved work", "checkout the server runs from"]) expect(flag).toContain(word);
+  });
+
+  test("the prompt names the branch of the worktree and the server's checkout", () => {
+    const wt = worktree("ref: refs/heads/claude/card-1");
+    try {
+      const prompt = buildReviewPrompt({ toolName: "Bash", input: {}, cwd: wt.dir, serverCheckout: "/srv/live" });
+      expect(prompt).toContain("The agent's own branch: claude/card-1");
+      expect(prompt).toContain("The server runs from this checkout: /srv/live");
+    } finally { wt.done(); }
+  });
+
+  test("a detached HEAD or a folder without git names no branch", () => {
+    const wt = worktree("0123456789abcdef0123456789abcdef01234567");
+    try {
+      expect(checkedOutBranch(wt.dir)).toBeNull();
+      expect(checkedOutBranch(join(wt.dir, "missing"))).toBeNull();
+      expect(buildReviewPrompt({ toolName: "Bash", input: {}, cwd: wt.dir })).not.toContain("own branch:");
+    } finally { wt.done(); }
   });
 });
 
