@@ -112,8 +112,12 @@ export type CardPullRequestReader = (cwd: string, branch: string) => Promise<Got
 /** What the land needs to judge an ejection: the jobs of the merge group, and the repository slug. */
 export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd: string) => Promise<Got<string>> }
 
-/** The way back into the queue for a removal that predates the approval: `approvedAt` is when the card was last approved. */
-export interface Rearm { approvedAt: string | null; enqueue: EjectionRetry["enqueue"] }
+/**
+ * The way back into the queue for a removal that predates the approval: `approvedAt` is when the card was
+ * last approved, `forcedAt` when it was last approved over a merge group's red (the only approval that
+ * re-arms a removal for failed checks).
+ */
+export interface Rearm { approvedAt: string | null; forcedAt?: string | null; enqueue: EjectionRetry["enqueue"] }
 
 /**
  * Why the land stops before any realign, push or local gate; `null` = it goes on as before (no pull
@@ -136,11 +140,13 @@ export async function mergeQueueHold(
   if (!pr.ok || !pr.value?.ejected || !pr.value.number || !pr.value.headRefOid) return null;
   // A tip past the ejected head is new work (the agent's fix): the land judges it as any other.
   if (!localTip || localTip !== pr.value.headRefOid) return null;
-  if (!pr.value.ejected.failedChecks) {
-    // A person or the crew approved AFTER the removal: the removal no longer means "leave it out".
-    // One re-arm per removal: the new removal is later than the approval, so the next land waits again.
-    const at = Date.parse(pr.value.ejected.at ?? "");
-    if (rearm?.approvedAt && Number.isFinite(at) && Date.parse(rearm.approvedAt) > at) {
+  // A person or the crew approved AFTER the removal: the removal no longer means "leave it out".
+  // One re-arm per removal: the new removal is later than the approval, so the next land waits again.
+  const at = Date.parse(pr.value.ejected.at ?? "");
+  const after = (stamp: string | null | undefined): boolean => !!stamp && Number.isFinite(at) && Date.parse(stamp) > at;
+  const forced = after(rearm?.forcedAt);
+  if (!pr.value.ejected.failedChecks || forced) {
+    if (rearm && (forced || after(rearm.approvedAt))) {
       const put = await rearm.enqueue(pr.value.number, pr.value.headRefOid).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
       if (put.ok) {
         return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} rimessa nella merge queue dopo l'approvazione: decide il gruppo di merge`,

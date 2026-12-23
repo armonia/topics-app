@@ -823,6 +823,7 @@ const hubLiveSchema = z.looseObject({
   topic: z.enum(['pace', 'mac', 'services', 'attesa', 'alerts', 'gates', 'automations', 'projects', 'forecast', 'pc']), // allow-italian: hub topic names
   data: z.optional(z.unknown()),
   error: z.optional(z.string()),
+  down: z.optional(z.literal(true)),
   at: z.number(),
 });
 
