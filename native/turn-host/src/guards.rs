@@ -301,7 +301,8 @@ mod tests {
         let server = ServerScope::from_spec(&serde_json::json!({}));
         let scope = server.scope(&ws, &created);
         let may = |target: &str| bash_refusal(&format!("rm -rf {target}"), "auto-apply", &scope).is_none();
-        let temp = crate::js_path::to_git_bash(&std::env::temp_dir().to_string_lossy());
+        // By its real name: the variable can hold the short one (`RUNNER~1`), and a `~` in a word is refused.
+        let temp = crate::js_path::to_git_bash(&crate::js_path::realpath(&std::env::temp_dir().to_string_lossy()).unwrap());
         assert!(may("/tmp/topics-contract-not-there"));
         assert!(may(&format!("{}/topics-contract-not-there", temp.trim_end_matches('/'))));
         for target in ["/tmp", "/tmp/", temp.as_str(), "/c", "/c/Users", "/tmp/../c/Users", "/usr/bin"] {
