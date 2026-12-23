@@ -2286,8 +2286,7 @@ input[type="range"]::-webkit-slider-thumb {
      * 8px = `ROW_PX`, ricalcolato da `selectionStyles.test.ts` — vedi
      * ROW_ACTIONS_INSET_PX. */
     right: max(0px, calc(8px - (var(--row-action-box) - 16px) / 2));
-    /* The middle of the row, or of its first line where it has two (ROW_H_TWO_LINES). */
-    top: var(--row-actions-top, 50%);
+    top: 50%;
     transform: translateY(-50%);
     z-index: 20;
     opacity: 0;
@@ -2344,8 +2343,9 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card:hover > .project-hub-hint { display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 4.5ch; height: 16px; line-height: 16px; overflow: hidden; }
   /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 10 more
    * (2 of flow plus a gap), and the name does not grow: the arrow stays beside it. */
-  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
-  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
+  /* `--board-chip` is the room of the row's board chip, set by `ProjectBoardChip`. */
+  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px - var(--board-chip, 0px)); }
+  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
   /* Who gives way when the row is short (an open project inside its island,
    * a wide font): the hint's words, then the hub's signals, never the number

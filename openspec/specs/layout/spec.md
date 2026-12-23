@@ -4696,11 +4696,16 @@ Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in u
 card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto), con
 6 px fra le figlie e i bordi della card. La freccia dell'accordion SHALL stare a
 destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
-Un tastino Board SHALL comparire DENTRO la riga del progetto aperto (dal 22/12: non
-più una sotto-tab), su una seconda linea sotto il nome, solo se il progetto ha task
-aperti sulla board: porta i contatori per stato della tab Board del progetto e apre
-la kanban filtrata su quel progetto. I comandi della riga non SHALL mai coprirlo, e al tocco la sua
-area di 44 px non SHALL prendere nulla dal bersaglio del nome del progetto. Automazioni,
+Un tastino Board SHALL comparire sulla riga del progetto, sulla STESSA linea del
+nome (dal 23/12: né sotto-tab né seconda linea; l'altezza della riga non cambia),
+a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. Porta
+i contatori per stato della tab Board del progetto. Il nome ha la precedenza: se
+i contatori non ci stanno tutti, il tastino SHALL mostrare il glifo e il più
+urgente (aspetta te, poi in lavorazione, poi in attesa) e aprire una tendina con
+il dettaglio di tutti e «Apri Board»; se ci stanno, un clic apre la kanban
+filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
+della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
+SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
@@ -4719,7 +4724,7 @@ aperta, chiusa e durante il passaggio. Una card chiusa, parcheggiata o fallita
 non è contata. Ogni riga apre la sua card sulla board.
 L'intestazione di un progetto aperto SHALL stare a filo della sua card, senza
 margine, come l'intestazione di una sezione nella sidebar di progetto: stesso
-bordo sinistro, stesso padding e prima linea della stessa altezza, entro 1 px. Nelle tre voci di
+bordo sinistro, stesso padding e stessa altezza, entro 1 px. Nelle tre voci di
 navigazione glifo e nome SHALL stare alla stessa altezza entro 1 px, le voci
 SHALL essere larghe uguali, e un contatore o un badge non SHALL spostare il glifo
 dal centro della sua voce.

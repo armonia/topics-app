@@ -61,7 +61,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_H_TWO_LINES, ROW_SECOND_LINE, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -1481,10 +1481,10 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
-    // The project's own board, as a chip on a second line of its open row: only
-    // when the board holds open cards for it (a project with no tasks shows none).
+    // The project's own board, as a chip on the name's line, open or folded:
+    // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
-    const boardChipShown = isExpanded && kanbanOpenCards > 0 && !!onAddProjectPane;
+    const boardChipShown = kanbanOpenCards > 0 && !!onAddProjectPane;
     // The empty stretches of the row answer like the name.
     const pressName = (e: React.MouseEvent<HTMLElement>) =>
       e.currentTarget.closest(`.${ROW_CARD}`)?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click();
@@ -1520,7 +1520,7 @@ export function TopicTree({
           // `pl-1 pr-2` che il codice non porta più da tempo: un'asimmetria
           // documentata e non applicata è peggio di nessun commento, perché il
           // prossimo che legge crede di sapere dove comincia la riga.
-          className={`group/proj ${ROW_CARD} flex items-center ${ROW_GAP} ${boardChipShown ? ROW_H_TWO_LINES : ROW_H} ${ROW_PX} select-none ${allArchived ? ARCHIVED_ROW : ''} ${
+          className={`group/proj ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} select-none ${allArchived ? ARCHIVED_ROW : ''} ${
             // "Ho guardato un progetto" vuol dire: ho guardato ciò che stava
             // segnalando — guardarne l'INTESTAZIONE non è aver letto le chat che ci
             // stanno dentro. Quel pezzo ora sta dentro `projectAttentionTier`, che
@@ -1682,12 +1682,10 @@ export function TopicTree({
           >
             <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
           </button>
-          <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
-          {boardChipShown && (
-            <div className={ROW_SECOND_LINE}>
-              <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} onFill={projOnFill} />
-              <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
-            </div>
+          {boardChipShown ? (
+            <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} onPressRow={pressName} onFill={projOnFill} />
+          ) : (
+            <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
           )}
           {/* Window-position mini-map: where THIS project's window sits in the
               tiled top-level split (PanelGrid publishes it keyed by project

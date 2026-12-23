@@ -41,6 +41,13 @@ const TEST_ID: Record<WorkCountKind, string> = {
   pending: 'count-pending',
 };
 
+/** The glyph of one state of work, alone. */
+export function WorkCountGlyph({ kind, size = 12, onFill = false }: { kind: WorkCountKind; size?: number; onFill?: boolean }) {
+  return kind === 'needsYou'
+    ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${onFill ? '' : STATUS_INK.wait}`} aria-hidden />
+    : <SparkLoader size={size} state={kind} onFill={onFill} className="shrink-0" />;
+}
+
 /**
  * One glyph and a number per state of work, the glyphs of `loaderState.ts`:
  * needs you is the still amber "your turn" mark, working the working loader,
@@ -68,9 +75,7 @@ export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board', onFi
           title={workCountText(tr, { kind, n })}
           className={`flex items-center gap-0.5 tabular-nums text-mini ${onFill ? '' : 'text-app-text-secondary'}`}
         >
-          {kind === 'needsYou'
-            ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${onFill ? '' : STATUS_INK.wait}`} aria-hidden />
-            : <SparkLoader size={size} state={kind} onFill={onFill} className="shrink-0" />}
+          <WorkCountGlyph kind={kind} size={size} onFill={onFill} />
           {n}
         </span>
       ))}
