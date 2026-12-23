@@ -161,6 +161,8 @@ export interface CloudNodeDeps {
   bridge?: CloudBridge;
   /** All the vdm accounts, in priority order: a launch tries them in turn (`accounts.ts`). Absent = the one login. */
   rotation?: CloudAccountRotation;
+  /** The accounts of the rotation this card may launch on within their spending pace (`usage/cloud-pace.ts`). */
+  paceAccounts?: (taskId: string, accounts: string[]) => string[];
 }
 
 interface CloudRun {
@@ -575,8 +577,13 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         let last: unknown = null;
         // An account that already refused this repository is not asked again until its refusal expires.
         const skipped = slug ? candidates.filter((a) => repoRefusals.live(a, slug) !== null) : [];
-        for (const account of candidates) {
-          if (skipped.includes(account)) continue;
+        // The same pace the queue's brake reads: a card it let through must not land on an account over it.
+        const usable = candidates.filter((a) => !skipped.includes(a));
+        const within = deps.paceAccounts?.(body.originTaskId, usable) ?? usable;
+        if (usable.length > 0 && within.length === 0) {
+          throw new CloudQuotaError("nessun account cloud sotto ritmo può prendere questa card adesso"); // allow-italian: the text a person reads
+        }
+        for (const account of within) {
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);

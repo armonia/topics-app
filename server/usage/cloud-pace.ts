@@ -5,8 +5,9 @@
  * Per account: what is left of the week is spread up to the FIRST reset of
  * another account (when that one renews, the pool has fresh quota again), and
  * the rate it actually burns over the last hours is compared with that. The
- * account the cloud would pick is the one with the most quota left, so that is
- * the one that gates new cards. A card of high priority passes anyway.
+ * brake is per account: one over its pace is skipped and the work goes to the
+ * first under it, in the rotation's order. The cloud waits only when every open
+ * account is over. A card of high priority passes anyway.
  */
 import { latestReadings } from "./quota-readings";
 import { accountsFromHistory, MAX_READING_AGE_MS } from "./account-weeks";
@@ -37,9 +38,13 @@ export interface AccountPace {
 
 export interface CloudPace {
   accounts: AccountPace[];
-  /** The account the cloud would pick (most quota left), or null when none is known. */
+  /** The measured accounts a new session may land on, in the rotation's order. */
+  candidates: AccountPace[];
+  /** Open accounts burning faster than their pace: the launch skips them. */
+  overAccounts: string[];
+  /** The first candidate under its pace (else the first), or null when none is known. */
   lead: AccountPace | null;
-  /** True when the lead account burns faster than its pace. */
+  /** True when every candidate burns faster than its pace. */
   over: boolean;
 }
 
@@ -60,12 +65,19 @@ function seriesRate(samples: QuotaHistorySample[], key: string, nowMs: number): 
 
 /**
  * The accounts the cloud will try, first choice first (the rotation's order). The gate reads the pace of the
- * account a new session really lands on, not the one with the most quota left. Unset or empty: most quota left.
+ * accounts a new session really lands on, not the one with the most quota left. Unset or empty: most quota left.
  */
 let accountOrder: () => string[] = () => [];
+// The rotation speaks in switcher names (`auto-N`), the readings are keyed by the account's label.
+let accountName: (rotationName: string) => string = (n) => n;
 export function setCloudPaceAccountOrder(order: () => string[], nameOf: (rotationName: string) => string = (n) => n): void {
-  // The rotation speaks in switcher names (`auto-N`), the readings are keyed by the account's label.
   accountOrder = () => order().map(nameOf);
+  accountName = nameOf;
+  cached = null;
+}
+
+/** Drop the kept read: the rotation changed (an account refused), so the gate must look again. */
+export function resetCloudPaceCache(): void {
   cached = null;
 }
 
@@ -91,9 +103,10 @@ export function cloudPace(samples: QuotaHistorySample[], nowMs: number, order: s
   // A reading nobody refreshed lately is an account the sampler no longer follows: it must not lead.
   const fresh = new Set(readings.filter((r) => r.week!.t >= nowMs / 1000 - STALE_READING_HOURS * 3600).map((r) => r.account));
   const open = rows.filter((r) => r.usedPct < 100 && fresh.has(r.account));
-  const lead = order.map((name) => open.find((r) => r.account === name)).find(Boolean)
-    ?? [...open].sort((a, b) => a.usedPct - b.usedPct)[0] ?? null;
-  return { accounts: rows, lead, over: lead?.over ?? false };
+  const ordered = order.flatMap((name) => open.filter((r) => r.account === name));
+  const candidates = ordered.length ? ordered : [...open].sort((a, b) => a.usedPct - b.usedPct).slice(0, 1);
+  const lead = candidates.find((r) => !r.over) ?? candidates[0] ?? null;
+  return { accounts: rows, candidates, overAccounts: open.filter((r) => r.over).map((r) => r.account), lead, over: lead?.over ?? false };
 }
 
 /** Whether a card of this priority passes the gate while the cloud is over pace. */
@@ -103,9 +116,19 @@ export function paceBypass(priority: number | null | undefined): boolean {
 
 /** The line a card carries while it waits, in the words of the person. */
 export function paceWaitReason(p: CloudPace): string {
-  const l = p.lead;
-  if (!l) return "";
-  return `Il cloud è sopra il ritmo: ${l.account} brucia ${l.ratePerHour} punti all'ora, ne può spendere ${l.allowedPerHour} per arrivare al rinnovo. La card aspetta.`; // allow-italian: text a person reads
+  if (!p.lead) return "";
+  const each = p.candidates.map((a) => `${a.account} brucia ${a.ratePerHour} punti all'ora, ne può spendere ${a.allowedPerHour} per arrivare al rinnovo`); // allow-italian: text a person reads
+  return `Il cloud è sopra il ritmo: ${each.join("; ")}. La card aspetta.`; // allow-italian: text a person reads
+}
+
+/**
+ * The accounts a new session of this card may try, out of the rotation's names and in its order: those over
+ * their pace are skipped. A card the brake lets through anyway keeps them, after the others.
+ */
+export function cloudPaceAccounts(names: string[], priority: number | null | undefined, isClient = false, pace: CloudPace | null = currentCloudPace()): string[] {
+  const over = new Set(pace?.overAccounts ?? []);
+  const under = names.filter((n) => !over.has(accountName(n)));
+  return isClient || paceBypass(priority) ? [...under, ...names.filter((n) => !under.includes(n))] : under;
 }
 
 /** Cloud pace from the history file; null when unreadable (the gate fails open). */

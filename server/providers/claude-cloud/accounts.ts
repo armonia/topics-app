@@ -70,6 +70,8 @@ export function createCloudAccountRotation(deps: {
   /** Fallback while `quotaOf` has no answer yet (the first round): the sampler's last reading. */
   readingOf?: (account: SwitcherAccount) => AccountQuota | null;
   now?: () => number;
+  /** An account was just skipped: whoever keeps a view of the order reads it again. */
+  onBlock?: () => void;
 }): CloudAccountRotation {
   const now = deps.now ?? Date.now;
   const blocks = new Map<string, { kind: CloudAccountBlock; why: string; until: number }>();
@@ -97,6 +99,7 @@ export function createCloudAccountRotation(deps: {
     },
     block(account, kind, why, untilMs) {
       blocks.set(account, { kind, why: why.slice(0, 160), until: untilMs && untilMs > now() ? untilMs : now() + ACCOUNT_BLOCK_MS[kind] });
+      deps.onBlock?.();
     },
     rows: (liveOf) => deps.accounts().map((a) => {
       const q = quotaFor(a);
