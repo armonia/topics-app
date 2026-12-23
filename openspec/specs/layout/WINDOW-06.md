@@ -10,7 +10,7 @@ Changing window SHALL NOT end or restart anything:
   tab names, so a project's tab in a window SHALL NOT name its session or topic;
 - a browser page SHALL be the same page, not reloaded, both leaving and when the
   window closes: its forms, its scroll and its scripts SHALL be as they were;
-- text typed in a file and not saved SHALL go along.
+- text typed in a file and not saved SHALL go along (WINDOW-08).
 
 Closing a torn-off window SHALL move its native pages to the main window before the
 window ends. A page that cannot be moved SHALL be opened again at its address.

@@ -10,7 +10,6 @@
  */
 import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
-import { announceLeaving } from './carriedEdits';
 import { generateUUID } from '../utils/uuid';
 import { isTauri, isTauriMac } from './shell/index';
 import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
@@ -74,7 +73,6 @@ export function letGoOfRow(): void {
 /** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
 export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null): Promise<boolean> {
   if (!isTauri || !label) return false;
-  if (adopt) announceLeaving([paneId]);
   try {
     const shown = (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })) === true;
     if (shown) letGoOfRow();

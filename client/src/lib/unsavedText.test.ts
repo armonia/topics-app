@@ -1,0 +1,119 @@
+/** @covers WINDOW-08 */
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+
+const before = { window: globalThis.window, localStorage: globalThis.localStorage };
+let store = new Map<string, string>();
+let full = false;
+const storage = {
+  get length() { return store.size; },
+  key: (i: number) => [...store.keys()][i] ?? null,
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { if (full) throw new Error('quota'); store.set(k, v); },
+  removeItem: (k: string) => { store.delete(k); },
+};
+Object.assign(globalThis, { window: new EventTarget(), localStorage: storage });
+const { createUnsavedText, hasUnsavedText } = await import('./unsavedText');
+afterAll(() => { Object.assign(globalThis, before); });
+beforeEach(() => { store = new Map(); full = false; });
+
+const FILE = '/sito/appunti.txt';
+const entries = () => [...store.values()].map((v) => JSON.parse(v) as { text: string; base: string; free: boolean });
+
+describe('text not saved yet', () => {
+  test('is kept at once, with no timer, and ends when it is saved', () => {
+    const editor = createUnsavedText();
+    editor.hold();
+    editor.typed(FILE, FILE, 'a', 'ab');
+    expect(entries()).toMatchObject([{ text: 'ab', base: 'a' }]);
+    editor.saved(FILE, 'ab');
+    expect(entries()).toEqual([]);
+  });
+
+  test('typed after the save left stays unsaved, on the text just saved', () => {
+    const editor = createUnsavedText();
+    const gone = editor.hold();
+    editor.typed(FILE, FILE, 'a', 'abc');
+    editor.saved(FILE, 'ab');
+    expect(entries()).toMatchObject([{ text: 'abc', base: 'ab' }]);
+    // The same when the editor closed before the answer.
+    gone();
+    editor.saved(FILE, 'abc');
+    expect(entries()).toEqual([]);
+  });
+
+  test('is not taken from an editor that is still open, and reading takes nothing away', async () => {
+    const [first, second] = [createUnsavedText(), createUnsavedText()];
+    first.hold();
+    second.hold();
+    first.typed(FILE, FILE, 'a', 'mine');
+    expect(await second.takeOver(FILE, FILE)).toBeNull();
+    expect(entries()).toMatchObject([{ text: 'mine', free: false }]);
+  });
+
+  test('goes to the next editor once its own has closed', async () => {
+    const first = createUnsavedText();
+    const gone = first.hold();
+    first.typed(FILE, FILE, 'a', 'mine');
+    let told = 0;
+    const second = createUnsavedText();
+    second.hold();
+    second.onFreed(() => { told++; });
+    gone();
+    expect(told).toBe(1);
+    expect(await second.takeOver(FILE, FILE)).toMatchObject({ text: 'mine', base: 'a' });
+    expect(entries()).toHaveLength(1);
+  });
+
+  test('of a window that died without a word goes to the next one', async () => {
+    createUnsavedText().typed(FILE, FILE, 'a', 'last words');
+    const next = createUnsavedText();
+    next.hold();
+    expect(await next.takeOver(FILE, FILE)).toMatchObject({ text: 'last words' });
+  });
+
+  test('of another file, even with the same name, is not touched', async () => {
+    createUnsavedText().typed('/bottega/appunti.txt', '/bottega/appunti.txt', '', 'other');
+    const next = createUnsavedText();
+    next.hold();
+    expect(await next.takeOver(FILE, FILE)).toBeNull();
+    expect(entries()).toMatchObject([{ text: 'other' }]);
+  });
+
+  test('of every file of one surface is found again, and only of that one', async () => {
+    const files = createUnsavedText('files:/sito');
+    files.typed('/sito/a', '/sito/a', '', '1');
+    files.typed('/sito/b', '/sito/b', '', '2');
+    createUnsavedText('files:/bottega').typed('/bottega/a', '/bottega/a', '', '3');
+    const next = createUnsavedText('files:/sito');
+    next.hold();
+    expect((await next.leftHere()).map((e) => e.openAs).sort()).toEqual(['/sito/a', '/sito/b']);
+    expect(hasUnsavedText('/sito/a')).toBe(true);
+  });
+
+  test('two links to one file are one file', async () => {
+    createUnsavedText().typed(FILE, '/link/appunti.txt', 'a', 'through the link');
+    const next = createUnsavedText();
+    next.hold();
+    expect(await next.takeOver(FILE, FILE)).toMatchObject({ text: 'through the link', openAs: FILE });
+    expect(entries()).toHaveLength(1);
+  });
+
+  test('goes back to its place when another window took it for dead', () => {
+    const slow = createUnsavedText();
+    slow.hold();
+    slow.typed(FILE, FILE, 'a', 'still here');
+    const [key] = [...store.keys()];
+    store.clear();
+    window.dispatchEvent(Object.assign(new Event('storage'), { key, newValue: null }));
+    expect(entries()).toMatchObject([{ text: 'still here' }]);
+  });
+
+  test('says so when there is no room, after giving up the copies kept for speed', () => {
+    const editor = createUnsavedText();
+    editor.hold();
+    store.set('file-content-cache', '{}');
+    full = true;
+    expect(editor.typed(FILE, FILE, 'a', 'ab')).toBe(false);
+    expect(store.has('file-content-cache')).toBe(false);
+  });
+});

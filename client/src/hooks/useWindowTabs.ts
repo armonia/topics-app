@@ -10,7 +10,6 @@ import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
-import { announceLeaving } from '../lib/carriedEdits';
 import { asStray, findProjectPane, isStrayProjectPane } from '../lib/projectPanes';
 import { bringPaneIntoSpace, movePaneToSpace, releaseStray } from '../components/Layout/spaceHelpers';
 import { clearPanelGridStorage } from '../components/Layout/usePanelGridPersistence';
@@ -164,7 +163,6 @@ export function useWindowTabs(args: WindowTabsArgs) {
     // The only tab of its window is already in a window of its own.
     if (isWindowSpace(own) && membersOf(own!).every((id) => ids.includes(id))) return;
     const from = new Map(ids.filter((id) => !incoming.has(id)).map((id) => [id, resolvePaneSpace(store.panes[id], store.spaces)]));
-    announceLeaving(ids);
     const spaceId = createWindowSpaceId();
     const first = ids[0]!;
     store.dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: spaceId, name: topicsRef.current[first]?.name ?? (incoming.get(first) ?? store.panes[first])?.title ?? '' } } });
