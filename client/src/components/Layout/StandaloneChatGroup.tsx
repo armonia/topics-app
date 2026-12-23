@@ -12,6 +12,11 @@ import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
 import { ChatPanel } from './ChatPanel';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
+import { useShallow } from 'zustand/react/shallow';
+import { usePaneStore } from '../../state/pane/store';
+import { ProjectToolPane } from './ProjectToolPane';
+import { ReattachButton } from './ReattachButton';
+import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
@@ -392,6 +397,12 @@ export function StandaloneChatGroup({
   const browserPaneIds = useMemo(() => validatedOrderedIds.filter(isBrowserPaneId), [validatedOrderedIds]);
   const browserFacts = useBrowserPaneFacts(browserPaneIds);
 
+  // A project's own tabs that live in this window (WINDOW-06).
+  const toolPanes = usePaneStore(useShallow((s) => validatedOrderedIds.map((id) => {
+    const p = s.panes[id];
+    return isStrayProjectPane(p) && p.type !== 'browser' && p.type !== 'terminal' ? p : null;
+  })));
+
   // Build Pane[] for PaneTabBar (mix of chat topics, utility panes, project panes, browser panes, and terminal panes)
   const panes: Pane[] = useMemo(() =>
     validatedOrderedIds.map(id => {
@@ -446,6 +457,8 @@ export function StandaloneChatGroup({
           preview: isPreview,
         };
       }
+      const tool = toolPanes[validatedOrderedIds.indexOf(id)];
+      if (tool) return { ...tool, title: tool.title || PANE_CONFIG[tool.type]?.label || '', preview: false };
       if (isDraftPaneId(id)) {
         return {
           id,
@@ -468,7 +481,7 @@ export function StandaloneChatGroup({
         title: topics[id]?.name || 'New Chat',
         preview: isPreview,
       };
-    }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts]);
+    }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, toolPanes]);
 
   // Il nome della superficie davanti — lo legge la riga del telefono (vedi la
   // prop `mobile`). Viene dalla STESSA lista da cui nascono le tab, così il
@@ -959,7 +972,7 @@ export function StandaloneChatGroup({
             hasFocus={isPaneActive && (!focusedPanelId || focusedPanelId === paneId)}
             // A chat-driven pane's context IS its topic: a new-tab note lands
             // in that topic's folder, when it has one (NEWTAB-ARC-04).
-            projectPath={topics[ctx]?.projectPath}
+            projectPath={topics[ctx]?.projectPath ?? usePaneStore.getState().panes[paneId]?.projectPath}
           />
           </BrowserIsland>
         </LazyPane>
@@ -1047,6 +1060,9 @@ export function StandaloneChatGroup({
           {utilityType === 'features' && <FeaturesPane />}
         </LazyPane>
       );
+    }
+    if (isStrayProjectPane(pane)) {
+      return <ProjectToolPane pane={pane} projectPath={pane.projectPath} onWSMessage={onWSMessage} loadHistory={loadHistory} onOpenTopic={openTopicFromBoard} />;
     }
     // Chat (real or draft).
     const topic = topics[paneId] || draftTopics[paneId];
@@ -1227,6 +1243,8 @@ export function StandaloneChatGroup({
           ) : (
             <div className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>{renderTabBar(false)}</div>
           )}
+          {/* The window's way back, at its top right (mock-up 3-6). */}
+          {(!inSplit || onToggleSidebar) && <ReattachButton paneId={activePaneId} />}
           {onToggleSidebar && (
             // Shown only while the column is away (`.column-toggle`): with the
             // column open it sits in the sidebar header, before the bell.

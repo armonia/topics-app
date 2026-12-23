@@ -11,7 +11,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
-import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { calls, closeAsked, dragRow, openAsked, openWindow, rowOf, shot, tabOf } from "./helpers/two-windows";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
@@ -42,69 +42,6 @@ test.afterEach(async ({ request }) => {
 });
 test.afterAll(() => removeTmpDir(ROOT));
 
-interface Call { cmd: string; args: Record<string, unknown> }
-type Shell = Window & { __calls: Call[]; __endDrag?: (outcome: unknown) => void };
-
-async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}): Promise<Page> {
-  const page = await context.newPage();
-  await fakeTauriShell(page, (value) => {
-    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
-    // The browser can run on the Windows PC, and says so in both places.
-    Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }) });
-    const w = window as unknown as Shell;
-    w.__calls = [];
-    return (cmd: string, args?: unknown) => {
-      w.__calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
-      if (cmd === "window_drag_track") return new Promise((done) => { w.__endDrag = done; });
-      if (cmd === "window_detach_space") return "space-1";
-      if (cmd === "window_show_pane" || cmd === "window_focus_label") return true;
-      if (cmd === "window_spaces_saved") return value;
-      return null;
-    };
-  }, saved, label);
-  return page;
-}
-
-const calls = (page: Page, cmd: string) => page.evaluate((name) => (window as unknown as Shell).__calls.filter((c) => c.cmd === name).map((c) => c.args), cmd);
-const rowOf = (page: Page, name: string) => page.locator('[aria-label="Topics sidebar"]').getByRole("treeitem", { name, exact: true });
-/** The tab itself, in the strip of the window. */
-const tabOf = (page: Page, id: string) => page.locator(`[data-pane-id="${id}"]`);
-
-/** Start a real drag of a row and answer it as the shell would. */
-async function dragRow(page: Page, name: string, outcome: Record<string, unknown>, whileAway?: () => Promise<void>) {
-  const before = (await calls(page, "window_drag_track")).length;
-  const box = (await rowOf(page, name).boundingBox())!;
-  await page.mouse.move(box.x + 60, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 90, box.y + box.height / 2 + 6, { steps: 4 });
-  await expect.poll(async () => (await calls(page, "window_drag_track")).length).toBe(before + 1);
-  if (whileAway) {
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:drag-away", { detail: { away: true } })));
-    await whileAway();
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:drag-away", { detail: { away: false } })));
-  }
-  await page.evaluate((o) => (window as unknown as Shell).__endDrag!(o), outcome);
-  await page.mouse.up();
-}
-
-const shot = async (page: Page, name: string) => {
-  if (process.env.SHOTS_DIR) await page.screenshot({ path: join(process.env.SHOTS_DIR, `${name}.png`) });
-};
-
-/** The window the shell would open for the group just asked for. */
-async function openAsked(context: BrowserContext, main: Page): Promise<{ page: Page; spaceId: string }> {
-  await expect.poll(async () => (await calls(main, "window_detach_space")).length).toBeGreaterThan(0);
-  const spaceId = String((await calls(main, "window_detach_space")).at(-1)!.space);
-  const page = await openWindow(context, "space-1");
-  await page.goto(`/?space=${encodeURIComponent(spaceId)}`);
-  return { page, spaceId };
-}
-
-const closeAsked = async (main: Page, torn: Page, spaceId: string) => {
-  await main.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:space-window-closed", { detail: { spaceId: id } })), spaceId);
-  await torn.close();
-};
-
 async function openMain(context: BrowserContext): Promise<Page> {
   const main = await openWindow(context, "main");
   await goToApp(main);
@@ -132,7 +69,7 @@ test("a chat dragged out opens in its window, is marked here, and comes back whe
 
   // A click goes there and opens nothing here.
   await rowOf(main, CHAT).click();
-  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: chatId, adopt: false }]);
+  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: chatId, adopt: false, data: null }]);
   await expect(tabOf(main, chatId)).toHaveCount(0);
 
   await closeAsked(main, torn, spaceId);
@@ -203,7 +140,7 @@ test("the board in another window: the tile brings that window forward", async (
   const { page: torn } = await openAsked(context, main);
   await expect(tile.locator("[data-elsewhere]")).toBeVisible({ timeout: 15_000 });
   await tile.click();
-  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: "__board__", adopt: false }]);
+  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: "__board__", adopt: false, data: null }]);
   await expect(tabOf(main, "__board__")).toHaveCount(0);
   await torn.close();
 });
@@ -219,7 +156,7 @@ test("a whole project in another window: its row brings that window forward", as
   await expect(main.locator('[aria-label="Topics sidebar"] [data-elsewhere]')).toHaveCount(1);
   await expect(main.getByTestId("project-window")).toHaveCount(0);
   await project.click();
-  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: paneId, adopt: false }]);
+  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: paneId, adopt: false, data: null }]);
   await expect(main.getByTestId("project-window")).toHaveCount(0);
 });
 

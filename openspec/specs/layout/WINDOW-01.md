@@ -3,8 +3,7 @@
 On the desktop app for macOS, dragging a tab from the sidebar or from the tab bar
 and releasing it outside every Topics window SHALL open a new window under the
 pointer with that tab in it. Any tab of the window SHALL work (chat, terminal,
-browser, board, project), and a chat of a project too. The other tabs inside a
-project (its terminals, files, browsers) SHALL stay in the project.
+browser, board, project), and the tabs inside a project too (WINDOW-06).
 
 While the tab is outside, a preview at the pointer SHALL show where the window
 opens, and the tab's place SHALL keep a dashed outline. Esc SHALL cancel.

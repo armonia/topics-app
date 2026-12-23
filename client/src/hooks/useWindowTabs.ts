@@ -7,21 +7,23 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { Topic } from '../types';
 import { usePaneStore } from '../state/pane/store';
 import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
-import { DEFAULT_SPACE_ID, type PaneType } from '../state/pane/types';
+import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
 import { spaceWindowsNow } from '../state/windowPresence';
-import { createPaneId } from '../state/pane/adapters/paneConfig';
-import { bringPaneIntoSpace, movePaneToSpace } from '../components/Layout/spaceHelpers';
+import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
+import { announceLeaving } from '../lib/carriedEdits';
+import { asStray, findProjectPane, isStrayProjectPane } from '../lib/projectPanes';
+import { bringPaneIntoSpace, movePaneToSpace, releaseStray } from '../components/Layout/spaceHelpers';
 import { clearPanelGridStorage } from '../components/Layout/usePanelGridPersistence';
 import { DND_TYPES } from '../lib/dndTypes';
 import { draggedPaneId, onPaneDragStart } from '../lib/dragPayload';
 import { endDragPreview } from '../lib/dragPreview';
 import { popOutSpace } from '../lib/popOutSpace';
-import { beginNativeViewMovesToAnotherWindow } from '../lib/shell/nativeBrowserViews';
+import { beginNativeViewMovesToAnotherWindow, carryNativeViews } from '../lib/shell/nativeBrowserViews';
 import { isTauri, isTauriWindows } from '../lib/shell/index';
 import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
-  SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, windowHolding,
+  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, windowHolding,
   type ShowPaneDetail,
 } from '../lib/windowTabs';
 import { useRefMirror } from './useRefMirror';
@@ -39,6 +41,8 @@ export interface WindowTabsArgs {
   showHere: (paneId: string) => void;
   /** Open a chat the ordinary way: a project's chat goes back into its project. */
   openTopic: (topicId: string) => void;
+  openProject: (projectPath: string) => void;
+  knownProjects: () => Iterable<string>;
 }
 
 /** A restarted app gives the windows of another computer this long to announce
@@ -75,19 +79,54 @@ export function useWindowTabs(args: WindowTabsArgs) {
     return label ? { label, paneId: id } : null;
   }, [isDetached, latest]);
 
+  /** The project a tab belongs to, chat or not. */
+  const projectOf = useCallback((id: string): string | null => {
+    const topic = latest.current.topicsRef.current[id];
+    if (topic) return latest.current.opensAsProjectPane(topic) ? topic.projectPath ?? null : null;
+    const pane = usePaneStore.getState().panes[id] ?? findProjectPane(id, latest.current.knownProjects());
+    return pane && isStrayProjectPane(pane) ? pane.projectPath : null;
+  }, [latest]);
+
+  /** A tab of a project has a place in the project or in a torn-off window. Any
+   *  other window would hand it back to the project at once. */
+  const canLandOn = useCallback((label: string, id: string): boolean => {
+    const project = projectOf(id);
+    if (!project) return true;
+    const elsewhere = spaceWindowsNow();
+    if (isWindowSpace([...elsewhere].find(([, l]) => l === label)?.[0])) return true;
+    if (label !== FALLBACK_LABEL) return false;
+    const s = usePaneStore.getState();
+    const home = s.panes[createPaneId('project', project)];
+    if (!home) return true;
+    const space = resolvePaneSpace(home, s.spaces);
+    return space !== spaceWindowId() && !elsewhere.has(space);
+  }, [projectOf]);
+
+  /** Bring a project forward here, so that it takes back the tabs that are its
+   *  own (`useProjectLayout`). Not when it lives in another window: that one
+   *  does it. */
+  const openHome = useCallback((projects: Iterable<string>) => {
+    for (const path of new Set(projects)) {
+      if (!holderOf(createPaneId('project', path))) latest.current.openProject(path);
+    }
+  }, [holderOf, latest]);
+
   /** The torn-off group is over: its tabs go back to the main window. */
   const bringHome = useCallback((spaceId: string) => {
     const s = usePaneStore.getState();
     if (!isLiveSpaceId(spaceId, s.spaces)) return;
     const { topicsRef, opensAsProjectPane, openTopic } = latest.current;
-    const toProject = membersOf(spaceId).filter((id) => opensAsProjectPane(topicsRef.current[id]));
+    const members = membersOf(spaceId);
+    const toProject = members.filter((id) => opensAsProjectPane(topicsRef.current[id]));
+    const strays = members.map((id) => s.panes[id]).filter(isStrayProjectPane).map((p) => p.projectPath);
     s.dispatch({ type: 'SPACE_DELETE', payload: { id: spaceId } });
     clearPanelGridStorage(spaceId);
+    openHome(strays);
     for (const id of toProject) {
-      s.dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id } });
+      releaseStray(id);
       openTopic(id);
     }
-  }, [latest]);
+  }, [latest, openHome]);
 
   /** For a click: `true` when another window took it. If that window is gone,
    *  the tab is opened here by `otherwise`. */
@@ -107,30 +146,40 @@ export function useWindowTabs(args: WindowTabsArgs) {
   const tearOff = useCallback(async (paneIds: string[], at?: { x: number; y: number }) => {
     const { topicsRef, opensAsProjectPane } = latest.current;
     const store = usePaneStore.getState();
-    // A chat inside a project has no pane of its own yet. The other tabs of a
-    // project belong to its layout and stay there.
-    const ids = paneIds.map(plainId).filter((id) => store.panes[id] || opensAsProjectPane(topicsRef.current[id]));
+    // A tab inside a project has no pane in the store yet: this is what it
+    // will be there. A draft exists in this window only, and stays.
+    const arriving = new Map<string, Pane>();
+    const ids = paneIds.map(plainId).filter((id) => {
+      if (isDraftPaneId(id)) return false;
+      if (store.panes[id]) return true;
+      const topic = topicsRef.current[id];
+      const pane = opensAsProjectPane(topic)
+        ? asStray({ id, type: 'chat', title: topic?.name ?? '' }, topic!.projectPath!)
+        : findProjectPane(id, latest.current.knownProjects()) as Pane | null;
+      if (pane) arriving.set(id, pane);
+      return !!pane;
+    });
     if (ids.length === 0) return;
     const own = spaceWindowId();
     // The only tab of its window is already in a window of its own.
     if (isWindowSpace(own) && membersOf(own!).every((id) => ids.includes(id))) return;
-    const from = new Map(ids.map((id) => [id, store.panes[id] ? resolvePaneSpace(store.panes[id], store.spaces) : null]));
+    const from = new Map(ids.filter((id) => !arriving.has(id)).map((id) => [id, resolvePaneSpace(store.panes[id], store.spaces)]));
+    announceLeaving(ids);
     const spaceId = createWindowSpaceId();
     const first = ids[0]!;
-    store.dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: spaceId, name: topicsRef.current[first]?.name ?? store.panes[first]?.title ?? '' } } });
+    store.dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: spaceId, name: topicsRef.current[first]?.name ?? (arriving.get(first) ?? store.panes[first])?.title ?? '' } } });
     for (const id of ids) {
-      if (store.panes[id]) movePaneToSpace(id, spaceId);
-      else store.dispatch({ type: 'OPEN_PANE', payload: { id, type: 'chat' as PaneType, topicId: id, title: topicsRef.current[id]?.name, preview: false, groupId: 'group:default', spaceId } });
+      const pane = arriving.get(id);
+      if (pane) store.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId } });
+      else movePaneToSpace(id, spaceId);
     }
     if (await popOutSpace(spaceId, at)) { letGoOfRow(); return; }
     // No window: every tab where it was.
     const back = usePaneStore.getState();
-    for (const [id, space] of from) {
-      if (space === null) back.dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id } });
-      else movePaneToSpace(id, isLiveSpaceId(space, back.spaces) ? space : DEFAULT_SPACE_ID);
-    }
-    back.dispatch({ type: 'SPACE_DELETE', payload: { id: spaceId } });
-  }, [latest]);
+    for (const [id, space] of from) movePaneToSpace(id, isLiveSpaceId(space, back.spaces) ? space : DEFAULT_SPACE_ID);
+    // The project may have let go of its own already: the ordinary way back.
+    bringHome(spaceId);
+  }, [latest, bringHome]);
 
   useEffect(() => (isDetached ? undefined : onTearOffRequest((d) => { void tearOff(d.paneIds, d.at); })), [isDetached, tearOff]);
 
@@ -159,12 +208,13 @@ export function useWindowTabs(args: WindowTabsArgs) {
     const stop = onPaneDragStart((raw) => {
       const id = plainId(raw);
       const s = usePaneStore.getState();
-      const { tr: t, topicsRef, opensAsProjectPane } = latest.current;
+      const { tr: t, topicsRef } = latest.current;
       const topic = topicsRef.current[id];
-      if (!s.panes[id] && !opensAsProjectPane(topic)) return;
+      const inProject = s.panes[id] || topic ? null : findProjectPane(id, latest.current.knownProjects()) as Pane | null;
+      if (isDraftPaneId(id) || !(s.panes[id] || inProject || projectOf(id))) return;
       // Already elsewhere: its own window moves it.
       if (holderOf(id) && s.panes[id]) return;
-      const title = topic?.name ?? s.panes[id]?.title ?? '';
+      const title = topic?.name ?? (s.panes[id] ?? inProject)?.title ?? '';
       void tauriInvoke<DragOutcome>('window_drag_track', {
         text: { title, releaseNew: t('window.drag.releaseNew'), releaseThere: t('window.drag.releaseThere'), esc: 'Esc', escHint: t('window.drag.escHint') },
       }).then(async (out) => {
@@ -173,15 +223,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
         endDragPreview();
         window.dispatchEvent(new Event('dragend'));
         const at = { x: out.x, y: out.y };
-        if (out.kind === 'window' && out.label) {
-          const target = [...spaceWindowsNow()].find(([, label]) => label === out.label)?.[0];
-          // A chat of a project lives in its project or in a torn-off window:
-          // in a group of the user it would be sent back to the project.
-          if (!opensAsProjectPane(topic) || out.label === FALLBACK_LABEL || isWindowSpace(target)) {
-            beginNativeViewMovesToAnotherWindow();
-            await showPaneInWindow(out.label, id, true);
-            return;
-          }
+        if (out.kind === 'window' && out.label && canLandOn(out.label, id)) {
+          beginNativeViewMovesToAnotherWindow();
+          if (await showPaneInWindow(out.label, id, true, inProject)) return;
         }
         await tearOff([id], at);
       }).catch(() => { /* an older shell without the command: the drag stays in the window */ });
@@ -199,13 +243,13 @@ export function useWindowTabs(args: WindowTabsArgs) {
       window.removeEventListener('drop', foreign, true);
       window.removeEventListener('topics:drag-away', away);
     };
-  }, [isDetached, holderOf, latest, tearOff]);
+  }, [isDetached, holderOf, latest, tearOff, projectOf, canLandOn]);
 
   // ── Asked by another window, through the shell ────────────────────────────
   useEffect(() => {
     if (!isTauri) return;
     const onShow = (e: Event) => {
-      const { paneId, adopt } = (e as CustomEvent<ShowPaneDetail>).detail;
+      const { paneId, adopt, pane } = (e as CustomEvent<ShowPaneDetail>).detail;
       const { topicsRef, opensAsProjectPane, openTopic, showHere } = latest.current;
       const s = usePaneStore.getState();
       if (adopt) {
@@ -213,26 +257,75 @@ export function useWindowTabs(args: WindowTabsArgs) {
         const topic = topicsRef.current[paneId];
         if (opensAsProjectPane(topic)) {
           if (!isWindowSpace(own)) {
-            s.dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id: paneId } });
+            releaseStray(paneId);
             openTopic(paneId);
             return;
           }
-          if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { id: paneId, type: 'chat' as PaneType, topicId: paneId, title: topic?.name, preview: false, groupId: 'group:default', spaceId: own! } });
+          if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, topic!.projectPath!), groupId: 'group:default', spaceId: own! } });
         }
-        bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
+        if (pane && !s.panes[paneId]) {
+          s.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
+        } else {
+          bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
+        }
+        const stray = usePaneStore.getState().panes[paneId];
+        if (!isWindowSpace(own) && isStrayProjectPane(stray)) { openHome([stray.projectPath]); return; }
       }
       showHere(paneId);
     };
+    const onGo = (e: Event) => {
+      const { paneId } = (e as CustomEvent<ShowPaneDetail>).detail;
+      const here = () => latest.current.showHere(paneId);
+      if (!goElsewhere(paneId, here)) here();
+    };
     window.addEventListener(SHOW_PANE_EVENT, onShow);
-    return () => window.removeEventListener(SHOW_PANE_EVENT, onShow);
-  }, [latest]);
+    window.addEventListener(GO_TO_PANE_EVENT, onGo);
+    return () => {
+      window.removeEventListener(SHOW_PANE_EVENT, onShow);
+      window.removeEventListener(GO_TO_PANE_EVENT, onGo);
+    };
+  }, [latest, openHome, goElsewhere]);
+
+  // ── A file opened from a torn-off window ──────────────────────────────────
+  // The project's window answers these two events, and here there is none: the
+  // file opens beside the tab that asked for it.
+  useEffect(() => {
+    const own = spaceWindowId();
+    if (!isWindowSpace(own)) return;
+    const open = (path: string | undefined, project: string | null, diff: Partial<Pane>) => {
+      const s = usePaneStore.getState();
+      const front = s.focusedPaneId ? s.panes[s.focusedPaneId] : undefined;
+      if (!path || front?.type === 'project') return;
+      const projectPath = project ?? (front && projectOf(front.id));
+      if (!projectPath || s.panes[createPaneId('project', projectPath)]?.spaceId === own) return;
+      const known = Object.values(s.panes).find((p) => p.type === 'file' && p.filePath === path && !!p.diff === !!diff.diff && p.spaceId === own);
+      const id = known?.id ?? createPaneId('file');
+      if (!known) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id, type: 'file', title: path.split('/').pop() ?? path, filePath: path, ...diff }, projectPath), groupId: 'group:default', spaceId: own! } });
+      latest.current.showHere(id);
+    };
+    const onFile = (e: Event) => {
+      const d = (e as CustomEvent<{ path?: string; topicId?: string }>).detail;
+      open(d?.path, d?.topicId?.startsWith('project:') ? getProjectPathFromPaneId(d.topicId) : null, {});
+    };
+    const onDiff = (e: Event) => {
+      const d = (e as CustomEvent<{ filePath?: string; projectPath?: string }>).detail;
+      open(d?.filePath, d?.projectPath ?? null, { diff: true, diffProjectPath: d?.projectPath });
+    };
+    window.addEventListener('open-file', onFile);
+    window.addEventListener('open-file-diff', onDiff);
+    return () => {
+      window.removeEventListener('open-file', onFile);
+      window.removeEventListener('open-file-diff', onDiff);
+    };
+  }, [latest, projectOf]);
 
   // ── A window closed, or the app restarted ─────────────────────────────────
   const inMain = isTauri && !isDetached && currentWindowLabel() === FALLBACK_LABEL;
   useEffect(() => {
     if (!inMain) return;
     const onClosed = (e: Event) => {
-      const { spaceId } = (e as CustomEvent<{ spaceId: string }>).detail;
+      const { spaceId, pages } = (e as CustomEvent<{ spaceId: string; pages?: string[] }>).detail;
+      carryNativeViews(pages ?? []);
       // A group the user made stays a group, it is just drawn here again.
       if (isWindowSpace(spaceId)) bringHome(spaceId);
     };

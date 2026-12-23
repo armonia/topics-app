@@ -2877,6 +2877,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       setFocusedPanelId(paneId);
     },
     openTopic: (topicId) => openPanel(topicId, 'permanent'),
+    openProject: handleProjectClick,
+    knownProjects: () => new Set([
+      ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [t.projectPath] : [])),
+      ...workspaceProjectsRef.current,
+    ]),
   });
   // A click on a tab that lives in another window brings that window forward
   // (WINDOW-03). Only the clicks: what opens by itself never raises a window.
@@ -2910,10 +2915,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     () =>
       openPanels.filter(
         (id) =>
-          !isProjectPaneId(id) &&
-          !isTerminalPaneId(id) &&
-          !isBrowserPaneId(id) &&
-          !isDraftPaneId(id),
+          // A project's own tab in its own window is no topic either.
+          !isKnownPanePrefix(id) || id.startsWith('__'),
       ),
     [openPanels],
   );
