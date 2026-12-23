@@ -44,6 +44,8 @@ export interface TasksRouterOpts {
   landings?: LandingQueue;
   /** All project dirs the server knows (same union the dispatcher resolves against). */
   listProjectDirs?: () => string[];
+  /** Test server only: its specs open cards on made-up boards that no folder backs. */
+  acceptUnknownBoards?: boolean;
   /** Workspace root for scaffolding a NEW project from the board. */
   workspaceDir?: string;
   /** Abort a running headless turn (human "stop" on a dispatched task). */
