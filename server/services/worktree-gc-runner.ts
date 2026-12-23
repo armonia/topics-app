@@ -33,13 +33,14 @@ import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from 
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
+import { resolveWorktreeGcMode } from "./worktree-gc-mode";
 import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
 export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
-import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeGcMode, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
+import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
 import { capPass, foreignPass, listOnlySummary, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";

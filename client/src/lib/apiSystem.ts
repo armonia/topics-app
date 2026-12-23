@@ -289,12 +289,10 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
   worktreeMaxPerProject: number | null;
   /** Free GB under which dispatch stops. `null` = 12. */
   worktreeDiskFloorGb: number | null;
-  /** `shared` | `per-worktree`. `null` = shared. */
-  cargoTargetMode: 'shared' | 'per-worktree' | null;
+  cargoTargetMode: 'shared' | 'per-worktree' | null; // `null` = shared
   /** `off` | `merged`: may cleanup remove worktrees made outside the root. `null` = off. */
   gcForeign: 'off' | 'merged' | null;
-  /** `list` | `remove`: the timed cleanup only logs its plan, or acts on it. `null` = list. */
-  worktreeGcMode: 'list' | 'remove' | null;
+  worktreeGcMode: 'list' | 'remove' | null; // the timed cleanup only logs its plan, or acts on it; `null` = list
   /** Days of silence before an unmerged branch's worktree counts as stale. `null` = 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */

@@ -45,9 +45,6 @@ import {
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   DEFAULT_WORKTREE_QUARANTINE_DAYS,
   GC_FOREIGN_MODES,
-  DEFAULT_WORKTREE_GC_MODE,
-  WORKTREE_GC_MODES,
-  type WorktreeGcMode,
   CLAUDE_WORKTREE_HOOK_MODES,
   DEFAULT_CLAUDE_WORKTREE_HOOK_MODE,
   type ClaudeWorktreeHookMode,
@@ -752,12 +749,6 @@ export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
 export function resolveGcForeign(s = getAppSettings()): GcForeignMode {
   const raw = (s.gcForeign ?? "").trim().toLowerCase();
   return (GC_FOREIGN_MODES as readonly string[]).includes(raw) ? (raw as GcForeignMode) : DEFAULT_GC_FOREIGN_MODE;
-}
-
-/** Setting, then `TOPICS_WORKTREE_GC_MODE`, then `list`. A value nobody knows never removes. */
-export function resolveWorktreeGcMode(s = getAppSettings(), env: NodeJS.ProcessEnv = process.env): WorktreeGcMode {
-  const raw = (s.worktreeGcMode ?? env.TOPICS_WORKTREE_GC_MODE ?? "").trim().toLowerCase();
-  return (WORKTREE_GC_MODES as readonly string[]).includes(raw) ? (raw as WorktreeGcMode) : DEFAULT_WORKTREE_GC_MODE;
 }
 
 /** The names a waits line may carry; empty = none declared. */
