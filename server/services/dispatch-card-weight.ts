@@ -48,6 +48,8 @@ export const MEASURED_WEIGHT_KEPT = 9;
 /** The machine-wide weight needs this many cards of the last 24 hours, else the list price holds (fail closed). */
 export const MACHINE_WEIGHT_MIN_CARDS = 5;
 export const MACHINE_WEIGHT_WINDOW_MS = 24 * 60 * 60_000;
+/** With no idle baseline the session peak is the only measure: under this many readings it is no vote. */
+export const MEASURED_WEIGHT_MIN_READINGS = 3;
 /** Never under one CLI agent's measured peak, whatever the subtraction says. */
 export const MEASURED_WEIGHT_FLOOR_GB = CLI_AGENT_PEAK_GB;
 /** Idle readings the baseline is the median of. */
@@ -106,8 +108,8 @@ export function createCardWeightMeter(deps: {
   now?: () => number;
   /** The peak of the card's pre-review checks in GB, or null when none ran (`cardMemPeakGB`). */
   checkPeakGB?: (taskId: string) => number | null;
-  /** The peak of the card's whole session in GB (`card-live-weight.ts`), or null when never read. */
-  livePeakGB?: (taskId: string) => number | null;
+  /** The peak of the card's whole session in GB (`card-live-weight.ts`), or null when read fewer than `minReadings` times. */
+  livePeakGB?: (taskId: string, minReadings: number) => number | null;
   store?: CardWeightStore;
 } = {}) {
   const now = deps.now ?? Date.now;
@@ -176,11 +178,15 @@ export function createCardWeightMeter(deps: {
       running.delete(taskId);
       // The server tree cannot see a CLI session (it is not our child): its own
       // measured peak, when read, is the vote too.
+      const blind = card.gb == null; // no idle baseline ever weighed this turn
       let live: number | null = null;
-      try { live = deps.livePeakGB?.(taskId) ?? null; } catch { /* unread: the tree alone */ }
+      try { live = deps.livePeakGB?.(taskId, blind ? MEASURED_WEIGHT_MIN_READINGS : 1) ?? null; } catch { /* unread: the tree alone */ }
       const session = live != null && Number.isFinite(live) && live > 0 ? live : null;
       if (card.gb == null && session == null) return;
-      const gb = Math.max(card.gb ?? 0, session ?? 0);
+      // A turn the tree could not weigh never lowers the vote already saved: its
+      // session peak misses what the card took when it really ran.
+      const saved = blind ? (boards.get(card.projectId)?.find((c) => c.taskId === taskId)?.gb ?? 0) : 0;
+      const gb = Math.max(card.gb ?? 0, session ?? 0, saved);
       const list = (boards.get(card.projectId) ?? []).filter((c) => c.taskId !== taskId);
       list.push({ taskId, gb, at: now() });
       if (list.length > MEASURED_WEIGHT_KEPT) list.splice(0, list.length - MEASURED_WEIGHT_KEPT);

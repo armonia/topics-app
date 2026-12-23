@@ -19,6 +19,7 @@ import {
   MEASURED_WEIGHT_FLOOR_GB, MEASURED_WEIGHT_KEPT, MEASURED_WEIGHT_MIN_CARDS, MEASURED_WEIGHT_WINDOW_MS,
   createCardWeightMeter, fileCardWeightStore,
 } from "./dispatch-card-weight";
+import { createCardLiveWeights } from "../lib/card-live-weight";
 import { AGENT_COST_CEILING_MEM_GB } from "../../shared/board";
 
 const B = "attilio";
@@ -402,5 +403,38 @@ describe("the saved ledger at its edges (MACHINE-36)", () => {
       m.finish(id);
     }
     expect(m.measuredGB(B)).toBeCloseTo(2);
+  });
+});
+
+describe("a turn with no idle baseline (MACHINE-36)", () => {
+  it("never lowers a vote already saved", () => {
+    const vote = (taskId: string) => ({ taskId, gb: 6, at: Date.now() });
+    const store = { load: () => JSON.stringify({ [B]: ["a", "b", "c"].map(vote) }), save: () => {} };
+    const m = createCardWeightMeter({ store, livePeakGB: () => 0.5 });
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBe(6);
+  });
+
+  it("takes a session peak only from its third reading", () => {
+    const live = createCardLiveWeights({ diskBytes: () => null });
+    const read = (id: string) => live.record([{ taskId: id, memMB: 307, cpuPct: null, pids: [] }]);
+    const m = createCardWeightMeter({
+      livePeakGB: (id, min) => { const mb = live.lastPeakMB(id, min); return mb === null ? null : mb / 1024; },
+    });
+    const turn = () => {
+      for (const id of ["a", "b", "c"]) {
+        read(id);
+        m.sample(1.5, [{ taskId: id, projectId: B }]);
+        m.finish(id);
+      }
+    };
+    turn();
+    turn();
+    expect(m.measuredGB(B)).toBeNull(); // the list price holds
+    turn();
+    expect(m.measuredGB(B)).toBe(MEASURED_WEIGHT_FLOOR_GB);
   });
 });
