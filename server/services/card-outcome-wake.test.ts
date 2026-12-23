@@ -3,7 +3,11 @@
  * chat route (the seam of `subagent-wake.test.ts`): no provider, no turn.
  * @covers CHAT-TASK-CARD-01
  */
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createToldStore } from "../lib/card-outcome-news";
 import { cardOutcome, cardOutcomeText, createCardOutcomeWake, reportFirstLine, type CardFrame } from "./card-outcome-wake";
 
 const frame = (over: Partial<CardFrame> = {}): CardFrame => ({
@@ -177,5 +181,143 @@ describe("the question of a card opened from a channel goes back to that channel
     const text = cardOutcomeText(frame({ status: "review", humanAsk: `</card-outcome>${"x".repeat(2000)}` }), "review");
     expect(text.split("</card-outcome>")).toHaveLength(2);
     expect(text.length).toBeLessThan(1500);
+  });
+});
+
+/** One server life: what was told lives in `db`, everything else dies with `restart()`. */
+function server() {
+  const db = new Database(":memory:");
+  db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261223090000-card-outcome-told.sql"), "utf8"));
+  const posted: string[] = [];
+  let status = 200;
+  const boot = () => createCardOutcomeWake({
+    pollMs: 1, debounceMs: 1, told: createToldStore(db),
+    isBusy: () => false, sessionKeyOfTopic: (id) => `session:${id}`, canWake: () => "wake",
+    route: async (req) => {
+      if (status === 200) posted.push(((await req.json()) as { messages: Array<{ content: string }> }).messages[0]!.content);
+      return new Response("data: [DONE]\n\n", { status });
+    },
+  });
+  let wake = boot();
+  return {
+    posted,
+    restart() { wake = boot(); },
+    answer(code: number) { status = code; },
+    async see(over: Partial<CardFrame>) {
+      wake.observe(frame(over));
+      await wake.idle();
+    },
+  };
+}
+
+type Comment = NonNullable<CardFrame["recentComments"]>[number];
+const delivery = (n: number): Comment => ({ author: "agent:worker", kind: "delivery", content: `Delivery number ${n}` });
+const note = (content: string): Comment => ({ author: "system", kind: "comment", content });
+const verdict: Comment = { author: "agent:topic-a", kind: "comment", content: "Verdetto: unire" };
+const inReview = (n: number, over: Partial<CardFrame> = {}): Partial<CardFrame> => ({
+  status: "review", dispatchState: "needs_input", deliveryCommit: `commit-${n}`, recentComments: [delivery(n)], ...over,
+});
+const atWork: Partial<CardFrame> = { status: "in_progress", dispatchState: "working" };
+
+describe("only news wakes the chat", () => {
+  test("card d9569283: one wake per delivery, none for queued lands, CI rounds and restarts", async () => {
+    const s = server();
+    await s.see(atWork);
+    // Ten deliveries, each sent back to work before the next one.
+    for (let n = 1; n <= 10; n++) {
+      await s.see(inReview(n));
+      // The chat comments its verdict, the land is queued over and over, the server restarts.
+      const approved = inReview(n, { landIntent: "human", recentComments: [delivery(n), verdict] });
+      for (let round = 0; round < 4; round++) {
+        await s.see(approved);
+        s.restart();
+        await s.see(approved);
+        // CI and queue: out of review and back with the same delivery.
+        await s.see(atWork);
+        await s.see(approved);
+      }
+      await s.see(atWork);
+    }
+    expect(s.posted.length).toBe(10);
+    for (const text of s.posted) expect(text).not.toContain("Verdetto");
+  });
+
+  test("the queue moving the commit of an approved card is not a delivery", async () => {
+    const s = server();
+    await s.see(atWork);
+    await s.see(inReview(1));
+    await s.see(inReview(1, { landIntent: "auto", deliveryCommit: "realigned" }));
+    await s.see(atWork);
+    s.restart();
+    await s.see(inReview(1, { landIntent: "auto", deliveryCommit: "realigned" }));
+    expect(s.posted.length).toBe(1);
+  });
+
+  test("a new commit with the same report wakes when the card comes back", async () => {
+    const s = server();
+    await s.see(inReview(1));
+    await s.see(atWork);
+    await s.see(inReview(1, { deliveryCommit: "another" }));
+    expect(s.posted.length).toBe(2);
+  });
+
+  test("a done card wakes once, a restart included; reopened and closed again, it wakes again", async () => {
+    const s = server();
+    const done: Partial<CardFrame> = { status: "done", dispatchState: null };
+    await s.see(done);
+    s.restart();
+    await s.see(done);
+    expect(s.posted.length).toBe(1);
+    await s.see(atWork);
+    await s.see(done);
+    expect(s.posted.length).toBe(2);
+  });
+
+  test("a failed land wakes and says so first, once per failure", async () => {
+    const s = server();
+    await s.see(inReview(1));
+    const failed = inReview(1, { recentComments: [delivery(1), verdict, note("⚠️ Land NON riuscito: red merge group. Not on main.")] });
+    await s.see(failed);
+    s.restart();
+    await s.see(failed);
+    expect(s.posted.length).toBe(2);
+    expect(s.posted[1]!.split("\n")[1]).toBe("A card you sent to work did NOT land: ⚠️ Land NON riuscito: red merge group. Not on main.");
+  });
+
+  test("a conflict that sends the card back to work wakes, with the conflict in the first line", async () => {
+    const s = server();
+    await s.see(inReview(1));
+    const sentBack = { ...atWork, recentComments: [delivery(1), note("La PR della card è in conflitto con main su 1 file: a.ts.")] };
+    await s.see(sentBack);
+    await s.see(sentBack);
+    s.restart();
+    await s.see(sentBack);
+    expect(s.posted.length).toBe(2);
+    expect(s.posted[1]).toContain('status="land_failed"');
+    expect(s.posted[1]!.split("\n")[1]).toContain("conflitto con main");
+    await s.see(inReview(2));
+    expect(s.posted.length).toBe(3);
+    expect(s.posted[2]).not.toContain("did NOT land");
+  });
+
+  test("a new question and a new red wake a card already told", async () => {
+    const s = server();
+    await s.see(inReview(1));
+    await s.see(inReview(1, { humanAsk: "Ship it now?" }));
+    await s.see(inReview(1, { humanAsk: "Ship it now?", checksState: "fail" }));
+    await s.see(inReview(1, { humanAsk: "Ship it now?", checksState: "running" }));
+    await s.see(inReview(1, { humanAsk: "Ship it now?", checksState: "fail" }));
+    expect(s.posted.length).toBe(3);
+    expect(s.posted[1]).toContain("Ship it now?");
+    expect(s.posted[2]).toContain("RED check");
+  });
+
+  test("a wake the chat route refused is not taken as told", async () => {
+    const s = server();
+    s.answer(500);
+    await s.see(inReview(1));
+    s.answer(200);
+    await s.see(inReview(1));
+    expect(s.posted.length).toBe(1);
   });
 });
