@@ -49,6 +49,11 @@ export function writeFixtureRepo(target: Target): string {
 /** Routes whose nested fields come and go with what the machine is doing: only the top-level keys are compared. */
 export const SWEEP_KEYS_ONLY = new Set(["/api/system/status"]);
 
+/** Shape fields that depend on the programs installed on the machine (`maskInstalled`). */
+export const SWEEP_INSTALLED: Record<string, string[]> = {
+  "/api/browsers/engines": ["chromium.engine"],
+};
+
 /** Exact GET routes left out of the sweep, each with its reason. */
 export const SWEEP_SKIPPED: Record<string, string> = {
   "/api/billing/checkout": "opens a payment session at an external service",

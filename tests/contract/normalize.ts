@@ -4,19 +4,25 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const HEX = /\b[0-9a-f]{7,64}\b/g;
 const ISO = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/g;
 
+/** A date keeps its form and loses its value: "T" or a space, the fraction and the zone are part of the contract. */
+const timeForm = (date: string): string => `<time ${date.replace(/\d/g, "d")}>`;
+
 export function normalizeString(value: string, scratch: string[]): string {
   let out = value;
   for (const path of scratch) out = out.split(path).join("<scratch>");
   // A session key is `topic:` plus eight hex digits, which can all be figures: matched by its form, not by its letters.
-  return out.replace(UUID, "<uuid>").replace(/\btopic:[0-9a-f]{8}\b/g, "topic:<id>").replace(ISO, "<time>").replace(HEX, (run) => (/\d/.test(run) && /[a-f]/.test(run) ? "<hex>" : run));
+  return out.replace(UUID, "<uuid>").replace(/\btopic:[0-9a-f]{8}\b/g, "topic:<id>").replace(ISO, timeForm).replace(HEX, (run) => (/\d/.test(run) && /[a-f]/.test(run) ? "<hex>" : run));
 }
+
+/** A clock keeps its unit: epoch milliseconds, epoch seconds, or a small figure such as a duration. */
+const unitOf = (figure: number): string => (figure > 1e11 ? "<ms>" : figure > 1e9 ? "<s>" : "<n>");
 
 /** Fields that name one run of one server: its boot, its clocks. */
 function perRun(key: string, item: unknown): string | null {
   if (key === "boot" && typeof item === "string") return "<boot>";
   // "12 months ago" of a commit with a fixed date: it changes with the day the suite runs.
   if (key === "ago" && typeof item === "string") return "<ago>";
-  return /(Ms|_ms|mtime|At|_at|etag|rev)$/.test(key) && typeof item === "number" ? "<ms>" : null;
+  return /(Ms|_ms|mtime|At|_at|etag|rev)$/.test(key) && typeof item === "number" ? unitOf(item) : null;
 }
 
 export function normalize(value: unknown, scratch: string[]): unknown {
@@ -73,6 +79,20 @@ function mergeRecords(a: Record<string, unknown>, b: Record<string, unknown>): R
   return Object.fromEntries(keys.map((key) => [key, !(key in a) ? b[key] : !(key in b) ? a[key] : merge(a[key], b[key])]));
 }
 
+/**
+ * Fields of a shape that name a program installed on the machine, as dotted paths:
+ * a name where there is one and null where there is not. Any other type stays red.
+ */
+export function maskInstalled(shape: unknown, paths: string[]): unknown {
+  for (const path of paths) {
+    const keys = path.split(".");
+    const last = keys.pop()!;
+    const parent = keys.reduce<any>((node, key) => node?.[key], shape);
+    if (parent?.[last] === "string" || parent?.[last] === "null") parent[last] = "<name or null>";
+  }
+  return shape;
+}
+
 /** For a list whose order the server takes from the filesystem. */
 export function sortLists(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortLists).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
@@ -85,7 +105,7 @@ const HEADERS = [
   "content-type", "cache-control", "content-encoding", "content-disposition", "vary", "location",
   "content-security-policy", "x-content-type-options", "x-frame-options", "referrer-policy",
   "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers",
-  "access-control-allow-credentials", "access-control-max-age",
+  "access-control-allow-credentials", "access-control-expose-headers", "access-control-max-age",
 ];
 
 /** Those of them an answer carries, cookies included: every attribute, without the secret. */
