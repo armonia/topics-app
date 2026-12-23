@@ -32,6 +32,8 @@ test.describe("composer controls bar", () => {
     const card = page.getByTestId("composer-card");
     const bar = page.getByTestId("composer-controls");
     await expect(bar).toBeVisible();
+    // First open on this device: the empty chat takes its centre when its history answers.
+    await expect(page.getByTestId("chat-input-area")).toHaveAttribute("data-composer-centered", "true");
     const [cardBox, barBox, area] = [
       await card.boundingBox(),
       await bar.boundingBox(),

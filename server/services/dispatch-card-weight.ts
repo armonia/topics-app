@@ -34,7 +34,8 @@
  * until three more cards had ended. Readings of turns in flight and the idle
  * baseline stay in memory, since they describe the process that took them.
  */
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { writeFileAtomic } from "../lib/atomic-write";
 import { AGENT_COST_CEILING_MEM_GB } from "../../shared/board";
 import { CLI_AGENT_PEAK_GB } from "./dispatch-capacity";
@@ -74,7 +75,11 @@ export interface CardWeightStore {
 export function fileCardWeightStore(path: string): CardWeightStore {
   return {
     load: () => { try { return readFileSync(path, "utf8"); } catch { return null; } },
-    save: (text) => writeFileAtomic(path, text),
+    // Nothing else creates `<app data>/data`: without this every save failed and a restart lost the votes.
+    save: (text) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileAtomic(path, text);
+    },
   };
 }
 
@@ -119,7 +124,9 @@ export function createCardWeightMeter(deps: {
   const boards = parseVotes(deps.store?.load() ?? null);
 
   function persist(): void {
-    try { deps.store?.save(JSON.stringify(Object.fromEntries(boards))); } catch { /* disk refused: memory only */ }
+    try { deps.store?.save(JSON.stringify(Object.fromEntries(boards))); } catch (err) {
+      console.warn("[card-weight] votes not saved", err); // memory only until a save goes through
+    }
   }
 
   function baselineGB(at: number): number | null {

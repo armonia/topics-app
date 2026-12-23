@@ -781,6 +781,8 @@ const IT: Dict = {
   'chat.slash.kind.skill': 'Skill',
   'chat.slash.kind.command': 'Comando',
   'chat.composer.commands': 'Comandi',
+  'chat.composer.enlarge': 'Ingrandisci il campo',
+  'chat.composer.reduce': 'Riduci il campo',
   'chat.command.title.status': 'Stato della sessione',
   'chat.command.title.health': 'Stato dei sottosistemi',
   'chat.resume.noProject': '/resume elenca le sessioni Claude Code di un progetto, e questa chat non ne ha uno. Collegalo con /project open <nome> e riprova.',
