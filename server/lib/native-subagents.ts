@@ -424,6 +424,11 @@ export async function sendToNativeChild(row: SubagentRow, input: string): Promis
   // The unarchive's own door: the flag alone left the retirement fact, and the
   // next boot's reconcile archived the child again under its live turn.
   if (topic?.archived) {
+    // Archived while holding a project: removed on purpose, a resume does not put it back.
+    if (holdsProject(topic)) {
+      topic.listed = false;
+      deps.saveTopic(topic, false);
+    }
     if (deps.reopen) deps.reopen(topic);
     else deps.saveTopic({ ...topic, archived: false, updatedAt: new Date().toISOString() }, false);
   }
@@ -789,7 +794,7 @@ function closeTurn(id: string, completed: boolean): void {
   }
   setChildPhase(id, "finished");
   const topic = retiredNow && completed ? deps?.getTopicBySessionKey(row.sessionKey) : null;
-  if (deps && topic && !topic.archived && !isSubagentEngaged(db, id)) {
+  if (deps && topic && !topic.archived && !holdsProject(topic) && !isSubagentEngaged(db, id)) {
     // The state above is already `retired`, so no later tick would come back
     // for the archive: a busy refusal is retried on its own.
     // A retry reads the topic again, so a late one never writes back a stale copy.
@@ -800,11 +805,16 @@ function closeTurn(id: string, completed: boolean): void {
       const now = first ? topic : d.getTopicBySessionKey(sessionKey);
       first = false;
       // No row any more: moved out from under its parent while this waited, it is the person's.
-      if (!now || now.archived || !getSubagent(getDatabase(), id) || isSubagentEngaged(getDatabase(), id)) return;
+      if (!now || now.archived || holdsProject(now) || !getSubagent(getDatabase(), id) || isSubagentEngaged(getDatabase(), id)) return;
       if (d.archive) d.archive(now);
       else d.saveTopic({ ...now, archived: true, updatedAt: new Date().toISOString() }, false);
     });
   }
+}
+
+/** A listed chat in a project is that project's row in the sidebar (TOPIC-LISTED-01). */
+function holdsProject(topic: Topic): boolean {
+  return !!topic.listed && !!topic.projectPath;
 }
 
 /**
@@ -833,7 +843,7 @@ export function archiveEndedChildChats(now = Date.now()): number {
     if (driving.has(row.id) || adopting.has(row.id) || openTurn.has(row.id) || reportChains.has(row.id)) continue;
     if (d.isBusy(sessionKey) || unreportedTurnWithin(row.id, now)) continue;
     const topic = d.getTopicBySessionKey(sessionKey);
-    if (!topic || topic.archived) continue;
+    if (!topic || topic.archived || holdsProject(topic)) continue;
     const endedAt = row.endedAt ? Date.parse(row.endedAt) : NaN;
     const pastWindow = Number.isFinite(endedAt) && now - endedAt > SUBAGENT_RESUME_WINDOW_MS;
     const parentArchived = d.getTopicBySessionKey(row.parentSessionKey)?.archived === true;

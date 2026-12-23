@@ -1023,12 +1023,17 @@ When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults b
 
 ### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
 
-A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that enters a project as its only chat SHALL be marked `listed` too, with no person's action: when it creates or opens the project (`create_project`, `open_project`, `/project`) or is moved there (`PATCH` of `projectPath`, move). Archived, standalone, sub-agent, adopted and card chats do not count as another chat of the project, and a sub-agent or card chat is never marked by this rule. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that creates or opens a project by an explicit gesture (`create_project`, `open_project`, `/project`) SHALL be marked `listed` with no person's action, whoever the chat's parent is, unless another chat of the project is already listed. A chat that enters a project as its only chat without such a gesture (`PATCH` of `projectPath`, move, auto-bind) SHALL be marked too, and a sub-agent is never marked that way. Archived, standalone, adopted and card chats do not count as another chat of the project, and a standalone or card chat is never marked. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session, or a sub-agent that only works in a folder, SHALL NOT be listed. A listed sub-agent in a project SHALL be drawn under the project, not under its parent and not left out with an agent's sessions; its chat SHALL NOT be archived by the end of its turn or by the ended sub-agents sweep, and once archived (by the person, or `stop_agent`) a later resume SHALL NOT list it again. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
 
 #### Scenario: A handed-over chat is visible with no tab
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
+
+#### Scenario: A project made by a sub-agent of an agent's chat is visible
+- **GIVEN** a sub-agent (a `subagents` row) whose parent is a chat in an agent's folder
+- **WHEN** it creates a project with `create_project` and its turn ends
+- **THEN** the sidebar SHALL show the project holding the sub-agent's chat with no tab and no pin, and after the project is archived it SHALL NOT come back
 
 #### Scenario: A project made by a chat with no tab is visible
 - **GIVEN** a chat that no tab holds

@@ -107,7 +107,7 @@ export interface ChatDeps {
    * used by headless reattach and woken turns. */
   resolveProviderByName?: (name: string) => AIProvider;
   detectLocalhostAutoNav: (content: string, topic: Topic | null) => string;
-  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean }) => boolean;
+  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean }) => boolean;
   resolveProjectRef: (ref: string, opts?: { trustRawPaths?: boolean }) => string | null;
   /** The project folders already known: they say where a new project is born. */
   knownProjectPaths?: () => string[];

@@ -901,7 +901,7 @@ Attilio, 05/10: «pulisci anche quelli che non servono più, dovrebbero chiuders
 il cui turno finisce da solo (esito `completed`, già consegnato al padre) SHALL archiviare la sua
 chat, e con lei i suoi segnali di attenzione, come i figli del tool Agent di Claude Code. NON SHALL
 archiviarsi un figlio fermato (si legge cosa ha fatto) né uno che la persona ha aperto o messo
-davanti (SUBAGENT-21). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
+davanti (SUBAGENT-21), né una chat che tiene la riga di un progetto nella barra (TOPIC-LISTED-01). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
 (`archiveTopicFully`). Un figlio con nipoti ancora al lavoro o lavoro in background che lo
 risveglierà NON è finito: SHALL restare `running` e in vista, e il turno del suo risveglio SHALL
 arrivare al padre come turno successivo (SUBAGENT-19). `send_to_agent` lo riporta in vista, e
@@ -1043,7 +1043,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
