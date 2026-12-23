@@ -105,7 +105,8 @@ async function show(page: Page, p: Project): Promise<void> {
 }
 
 async function openChat(page: Page, id: string): Promise<void> {
-  await projectWindow(page).getByTestId(`pane-tab-${id}`).click();
+  // Not inside `project-window`: the tab row of a project can be portaled into the title bar.
+  await page.locator(`[data-testid="pane-tab-${id}"]:visible`).click();
   await expect(projectWindow(page).locator(`[data-pane-shell="${id}"][data-pane-visible="1"]`)).toBeAttached();
   await expect(visibleComposer(page)).toBeVisible();
 }
