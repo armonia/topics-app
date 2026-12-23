@@ -15,7 +15,6 @@ import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schem
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { AppContext, Worktree } from "../types";
-import { defaultRunGit, type GitRunner } from "./own-commits";
 import type { ProjectStore } from "./project-store";
 import { createTaskService } from "./tasks";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
@@ -196,15 +195,16 @@ describe("the GC and the work only a folder remembers", () => {
 
   test("the archive ref cannot be written: the folder stays, the plan says why, and it goes once it can", async () => {
     const lone = reflogOnlyCommit();
-    let refuse = true;
-    const run: GitRunner = async (cwd, args, opts) =>
-      refuse && args[0] === "update-ref" && args[1]!.includes("/salvage/") ? { code: 1, stdout: "", stderr: "read-only" } : defaultRunGit(cwd, args, opts);
-    const gc = runner({ git: run });
+    // A file where the salvage refs should go: git cannot create anything under it.
+    mkdirSync(join(repo, ".git", "refs", "topics", "archive"), { recursive: true });
+    const inTheWay = join(repo, ".git", "refs", "topics", "archive", "salvage");
+    writeFileSync(inTheWay, "");
+    const gc = runner();
     await gc.runWorktreeGc();
     expect(existsSync(wt)).toBe(true);
     expect(git(repo, "cat-file", "-e", lone).code).toBe(0);
     expect(await planned(gc)).toMatchObject({ action: "keep", reason: "commit solo di questa cartella non archiviati: riferimento non scritto" });
-    refuse = false;
+    rmSync(inTheWay);
     await gc.runWorktreeGc();
     expect(existsSync(wt)).toBe(false);
   });

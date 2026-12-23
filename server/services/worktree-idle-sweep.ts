@@ -636,7 +636,14 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         }
         let real = e.path;
         try { real = realpathSync(e.path); } catch { /* listed path only */ }
-        if (deps.stopInside) await deps.stopInside([e.path, real]);
+        // Saved first: when it cannot be, nobody inside is stopped for a folder that stays.
+        let unsaved = await salvageCheckout(e.path, e.repo, defaultRunGit);
+        if (!unsaved && deps.stopInside) {
+          await deps.stopInside([e.path, real]);
+          // Again for what they left behind while stopping; it writes nothing when nothing is new.
+          unsaved = await salvageCheckout(e.path, e.repo, defaultRunGit);
+        }
+        if (unsaved) { report.errors.push({ path: e.path, message: unsaved }); continue; }
         if (ownedLock) {
           if (!(await unlockOwned(defaultRunGit, e.repo, e.path, (current) => current.lockReason === ownedLock))) {
             bump(report.skipped, "locked");
@@ -644,8 +651,6 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
           }
           restoreLock = ownedLock;
         }
-        const unsaved = await salvageCheckout(e.path, e.repo, defaultRunGit);
-        if (unsaved) { report.errors.push({ path: e.path, message: unsaved }); continue; }
         const fresh = await probeOpenPaths();
         if (fresh === null) { bump(report.skipped, "process-probe-failed"); continue; }
         if (openInside(fresh, [e.path, real])) { bump(report.skipped, "open-process"); continue; }

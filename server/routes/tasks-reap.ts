@@ -65,7 +65,9 @@ export function createTasksReap(core: TasksCore) {
       });
       return;
     }
-    const reaped = await opts.deleteTaskWorktree(taskId).catch(() => false);
+    let refused: string | null = null;
+    const reaped = await opts.deleteTaskWorktree(taskId).catch((err) => { refused = (err as Error)?.message ?? String(err); return false; });
+    if (refused) svc.addComment({ taskId, author: "system", content: `⚠️ Worktree NON ripulito: ${refused}. La cartella e il branch sono rimasti.` });
     if (reaped) svc.addComment({ taskId, author: "system", kind: "service", content: "Worktree e branch del task ripuliti." });
   }
 

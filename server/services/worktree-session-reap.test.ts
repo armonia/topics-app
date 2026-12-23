@@ -277,6 +277,49 @@ describe("worktree_gc_mode and what only the folder remembers", () => {
   });
 });
 
+describe("the commits are saved before the processes are stopped", () => {
+  function lonely(): { path: string; id: string; lone: string } {
+    const w = addWorktree();
+    git(w.path, "commit", "-q", "--allow-empty", "-m", `only here ${w.id}`);
+    const lone = git(w.path, "rev-parse", "HEAD");
+    git(w.path, "reset", "-q", "--hard", "HEAD~1");
+    return { ...w, lone };
+  }
+
+  it("when the stop comes, the lone commit already has a ref", async () => {
+    const w = lonely();
+    let held = "never stopped";
+    const out = await reapSessionWorktree(w.path, deps({ stopInside: async () => { held = git(repo, "for-each-ref", "--contains", w.lone, "--format=%(refname)"); } }));
+    expect(held).toStartWith("refs/topics/archive/salvage/");
+    expect(out).toEqual({ removed: true });
+  });
+
+  it("a commit left behind while they stop is saved too", async () => {
+    const w = lonely();
+    let late = "";
+    await reapSessionWorktree(w.path, deps({ stopInside: async () => {
+      git(w.path, "commit", "-q", "--allow-empty", "-m", "late");
+      late = git(w.path, "rev-parse", "HEAD");
+      git(w.path, "reset", "-q", "--hard", "HEAD~1");
+    } }));
+    expect(existsSync(w.path)).toBe(false);
+    expect(git(repo, "for-each-ref", "--contains", late, "--format=%(refname)")).toStartWith("refs/topics/archive/salvage/");
+  });
+
+  it("the ref cannot be written: nobody is stopped and the folder stays", async () => {
+    const w = lonely();
+    // A file where this folder's refs would go.
+    mkdirSync(join(repo, ".git", "refs", "topics", "archive", "salvage"), { recursive: true });
+    writeFileSync(join(repo, ".git", "refs", "topics", "archive", "salvage", w.id), "");
+    let stopped = 0;
+    const out = await reapSessionWorktree(w.path, deps({ stopInside: async () => { stopped++; } }));
+    rmSync(join(repo, ".git", "refs", "topics", "archive", "salvage", w.id));
+    expect(out).toMatchObject({ removed: false, reason: expect.stringContaining("riferimento non scritto") });
+    expect(stopped).toBe(0);
+    expect(existsSync(w.path)).toBe(true);
+  });
+});
+
 describe("runSessionReapRound: only sessions that are over for good", () => {
   it("leaves a sub-agent retired at the end of its turn alone", async () => {
     const w = addWorktree();

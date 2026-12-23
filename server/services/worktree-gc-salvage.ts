@@ -91,20 +91,22 @@ export function salvageCheckout(absPath: string, repoPath: string, git: GitRunne
   return salvageFolder({ id: basename(absPath).replace(/[^A-Za-z0-9]+/g, "-"), absPath }, repoPath, git);
 }
 
+/** Row id -> why its last removal could not save its commits. The plan writes nothing, so it repeats this. */
+const unsaved = new Map<string, string>();
+
+/** `salvageFolder` for a row: the manager's `delete` calls it for every automatic removal, whoever asks. */
+export async function salvageRow(wt: { id: string; absPath: string }, repoPath: string, git: GitRunner): Promise<string | null> {
+  const why = await salvageFolder(wt, repoPath, git);
+  if (why) unsaved.set(wt.id, why); else unsaved.delete(wt.id);
+  return why;
+}
+
 type Folder = { id: string; absPath: string; projectId: string };
 
 /** The questions the runner asks about what a folder alone holds. */
 export function createOnlyCopyGuard(git: GitRunner, repoOf: (wt: Folder) => string | null) {
-  // The plan writes nothing, so it cannot find out that a ref is refused: it repeats what the last real try met.
-  const unsaved = new Map<string, string>();
   return {
     refused: (id: string): string | null => unsaved.get(id) ?? null,
-    async salvage(wt: Folder): Promise<string | null> {
-      const repoPath = repoOf(wt);
-      const why = repoPath ? await salvageFolder(wt, repoPath, git) : null;
-      if (why) unsaved.set(wt.id, why); else unsaved.delete(wt.id);
-      return why;
-    },
     /** What cannot be archived and keeps the folder: a submodule's own repository, an ignored file only it has. */
     keeps: async (wt: Folder): Promise<string | null> =>
       existsSync(wt.absPath) && await hasInitializedSubmodules(git, wt.absPath)

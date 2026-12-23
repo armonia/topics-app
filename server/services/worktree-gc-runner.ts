@@ -479,7 +479,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** Every removal of this file: the manager asks `heldNow` again inside its queue, where a removal can wait behind an install. */
   const removeRow = (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean } = {}): Promise<boolean> => {
     const row = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id);
-    return deps.worktreeManager.delete(id, { ...opts, ...(row ? { heldNow: async () => await holders.heldNow(row.absPath, id) ?? await onlyCopy.salvage(row) } : {}) });
+    return deps.worktreeManager.delete(id, { ...opts, ...(row ? { heldNow: () => holders.heldNow(row.absPath, id) } : {}) });
   };
 
   const repoOf = (wt: { projectId: string }): string | null => deps.projectStore.get(wt.projectId)?.path ?? null;
