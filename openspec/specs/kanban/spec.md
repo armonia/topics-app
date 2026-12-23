@@ -395,6 +395,12 @@ Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `
 - **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
 - **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
 
+Lo stesso riferimento breve SHALL valere per ogni argomento di ogni strumento che riceve l'id di una card (`task_id`, `parent_task_id`, `blocked_by_task_id`, `until_task_id`, `approve_task_ids`), con le stesse risposte: un prefisso ambiguo o sconosciuto non scrive nulla. La risoluzione SHALL stare in un solo punto per le rotte degli agenti.
+
+#### Scenario: uno strumento nuovo riceve l'id di una card
+- **GIVEN** un argomento `…task_id` aggiunto al catalogo degli strumenti senza il suo caso di prova
+- **WHEN** girano i test
+- **THEN** `server/mcp/card-tools.test.ts` SHALL fallire
 
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
@@ -806,7 +812,8 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 
 #### Scenario: un nome che git non traccia non è per forza un file mancante
 
-- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`),
+- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`,
+  anche doppie come `.test.ts/.test.tsx`),
   un file degli agenti sotto `~/.claude` (`MEMORY.md`) o un file che il
   `.gitignore` del repo nomina per intero (`CLAUDE.md`)
 - **WHEN** il rapporto viene verificato
@@ -4174,6 +4181,11 @@ minuti senza poll non seppelliscono nulla, 30 poll falliti seppelliscono UNA
 volta con una nota sola, il rapporto tardivo di una corsa sepolta è scartato, e
 la corsa nuova è preceduta dalla cancellazione della vecchia.
 
+#### Scenario: una sessione cloud che lavora senza commentare
+- **GIVEN** una corsa sul cloud che continua a mandare eventi ma non scrive commenti da oltre tre ore
+- **WHEN** la board la legge
+- **THEN** il rapporto porta l'ora dell'ultimo evento come segno di vita e la corsa non è chiusa per stallo
+
 #### Scenario: la macchina che dorme
 - **GIVEN** una corsa remota e venti minuti senza NESSUN poll
 - **THEN** nessuna corsa SHALL essere sepolta
@@ -6395,12 +6407,17 @@ After a land is confirmed on main, and only when the `productionCheckout` settin
 
 ### Requirement: KANBAN-BOARD-BY-TITLE-01 - A card born from the reminder sync or from a chat goes to the board of the project its title names
 
-A root card opened by the reminder sync (`source` `task-sync`) or from a chat SHALL be created on the board of the one project whose directory name starts with the title's lead (the text before the first colon, at least 4 characters), not on the board of the sync's target or of the chat that opened it. A title that names no project, or more than one, SHALL leave the card on the board it was opened on. A step of a checklist SHALL stay on the board of its parent. A card in review or closed SHALL be movable to another board, and its linked chat SHALL follow it with the same topic id, so Discord threads and callbacks stay attached.
+A root card opened by the reminder sync (`source` `task-sync`) or from a chat SHALL be created on the board of the one registered, not archived project (table `projects`) whose directory name starts with the title's lead (the text before the first colon, at least 4 characters), not on the board of the sync's target or of the chat that opened it. A folder that is only found on disk SHALL NOT take a card by its title, but it SHALL count when judging ambiguity: a name it shares with a registered project moves nothing. A title that names no registered project, or more than one, SHALL leave the card on the board it was opened on. A step of a checklist SHALL stay on the board of its parent. A card in review or closed SHALL be movable to another board, and its linked chat SHALL follow it with the same topic id, so Discord threads and callbacks stay attached.
 
 #### Scenario: a Zeno reminder opened from the personal board
 - **GIVEN** a personal board, a project board whose directory is `zenocms`, and the sync posting «Zeno: standard page» to the personal board
 - **WHEN** the card is created
 - **THEN** it SHALL be on the `zenocms` board, and the same title with no known project SHALL stay on the personal board
+
+#### Scenario: a title word that is only a folder name
+- **GIVEN** a folder named `rust` that is not a registered project
+- **WHEN** a chat opens «Rewrite the parser in Rust»
+- **THEN** the card SHALL stay on the board of the chat
 
 > Born from the reviewer's feedback that Zeno cards showed up on the personal board (card 74545db0).
 > Tests: `server/routes/tasks-board-by-title.test.ts`. No video: the surface is a server rule with no screen of its own.

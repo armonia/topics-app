@@ -40,3 +40,16 @@ describe('the send-now control of the queue', () => {
     expect(renderToStaticMarkup(<QueuedTurns turns={[]} isMobile={false} onSendNow={noop} />)).toBe('');
   });
 });
+
+/** @covers OPENQ-07 */
+describe('an answer to an open question while it waits', () => {
+  test('reads question and answer, never the words meant for the agent', () => {
+    const answer: QueuedTurn = { id: 'q2', content: 'Answer to open question 60b8b805 «Which database?»: Postgres', queuedAt: '2026-12-23T01:00:00.000Z' };
+    const html = renderToStaticMarkup(<QueuedTurns turns={[answer]} isMobile={false} onUpdate={noop} />);
+    expect(html).toContain('data-testid="open-question-answer-line"');
+    expect(html).toContain('Which database?');
+    expect(html).toContain('Postgres');
+    expect(html).not.toContain('60b8b805');
+    expect(html).not.toContain('Answer to open question');
+  });
+});

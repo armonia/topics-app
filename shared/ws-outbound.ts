@@ -927,6 +927,11 @@ const openProjectSchema = z.looseObject({
   projectPath: z.string(),
 });
 
+const openTabSchema = z.looseObject({
+  type: z.literal('open-tab'),
+  path: z.string(),
+});
+
 const topicsReorderedSchema = z.looseObject({
   type: z.literal('topics:reordered'),
   order: z.array(z.string()),
@@ -1232,6 +1237,9 @@ const boardGlobalCapSchema = z.looseObject({
   // server that predates the setting sends nothing, and the panel keeps the
   // default rather than reading the announcement as "switched off".
   checksMemFloorGB: z.optional(z.number()),
+  // The global default engine and fallback order, sent only when one was written.
+  dispatchModel: z.optional(z.string()),
+  dispatchFallbackOrder: z.optional(z.nullable(z.array(z.string()))),
 });
 
 const boardSettingsSchema = z.looseObject({
@@ -1437,8 +1445,10 @@ const attentionSnapshotSchema = z.looseObject({
 });
 
 /**
- * Every subject that is not idle, at every open of a socket of the person:
- * the client REPLACES its attention store with it (ATTN-07). Owner-only.
+ * Every subject that is not idle, and the idle ones that still say something
+ * (unread messages), at every open of a socket of the person and once after a
+ * start with much to say: the client REPLACES its attention store with it
+ * (ATTN-07). Owner-only.
  * Sender `server/attention/store.ts` (`attentionInitFrame`), through the WS
  * open burst in `server.ts`.
  */
@@ -1640,6 +1650,7 @@ const OUTBOUND_SCHEMAS = {
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
   'open-project': openProjectSchema,
+  'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
   'ui-state:init': uiStateInitSchema,
   'scripts:output': scriptsOutputSchema,
@@ -1746,6 +1757,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'message:media': 'topic',
   'message:new': 'global',
   'open-project': 'global',
+  'open-tab': 'global',
   'pane:focus-suggest': 'global',
   'pong': 'global',
   'server:restarting': 'global',

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
@@ -39,7 +39,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, testId, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, pressed, hasPopup, buttonRef, className, testId, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -50,6 +50,12 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   title?: string;
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
+  /** For a toggle: whether it is on. */
+  pressed?: boolean;
+  /** For a button that opens a picker: the role of what it opens. */
+  hasPopup?: 'listbox' | 'menu' | 'dialog';
+  /** The DOM button, for a popover that anchors to it. */
+  buttonRef?: Ref<HTMLButtonElement>;
   className?: string;
   /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
   testId?: string;
@@ -65,11 +71,14 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   const explained = disabled && Boolean(title);
   const button = (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick || undefined}
       disabled={disabled && !explained}
       aria-disabled={explained || undefined}
       aria-expanded={expanded}
+      aria-haspopup={hasPopup}
+      aria-pressed={pressed}
       data-testid={testId}
       data-tip={title}
       className={clsx(

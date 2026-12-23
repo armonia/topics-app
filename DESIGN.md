@@ -118,6 +118,10 @@ Piatta: bordi sottili e piani di grigio. Ombra solo su menu, popover e modali.
 
 Raggio 8 px per pannelli e card, 6 px per bottoni e campi, 4 px per chip piccoli.
 
+Un progetto della barra laterale ha lo stesso raggio chiuso e aperto (8 px): aprirlo non
+ne cambia la forma. Lo controllano `tests/unit/project-island-radius.test.ts` e
+`tests/e2e/sidebar-project-island.spec.ts`.
+
 ## Components
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
@@ -328,3 +332,6 @@ barra dei menu.
 - 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
   rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
   cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
+- 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
+  quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
+  puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
