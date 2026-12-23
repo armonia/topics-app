@@ -239,7 +239,7 @@ test.describe("with a finger on a phone", () => {
   });
 });
 
-for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
+for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 3440, height: 1440 }]) {
   test(`MENU-01c: the project menu holds its form in 320 px at ${viewport.width}`, async ({ page, request }, testInfo) => {
     test.info().annotations.push({ type: "spec", description: "MENU-01" });
     const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-width-${Date.now().toString(36)}`);
