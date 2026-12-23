@@ -4,6 +4,7 @@
  * @covers KANBAN-SHORT-TASK-ID-01
  * @covers KANBAN-LIST-TASKS-01
  * @covers KANBAN-REVIEW-TOOL-01
+ * @covers KANBAN-ARCHIVED-CARD-01
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -13,7 +14,11 @@ import { issueSessionTokenFile } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { decideGrant } from "../lib/tool-grants";
 import { LAND_ACTION_LABEL } from "../../shared/board-parking";
-import { callCommentTask, callGetTask, callListTasks, callUpdateTask } from "./board-tools";
+import {
+  callCommentGlobalTask, callCommentTask, callCreateTask, callGetGlobalTask, callGetTask, callLabelTask, callListTasks, callUpdateGlobalTask,
+  callUpdateTask, callWaitForCondition, callWaitForMail,
+} from "./board-tools";
+import { TOOLS } from "./tool-catalog";
 import { callReviewTask } from "./review-tools";
 import { LIST_TASKS_MAX_CHARS } from "./task-list-lines";
 import { isToolAllowedForProfile, toolsForProfile } from "./topics-mcp-server";
@@ -29,7 +34,7 @@ const bridge = (async (url: string | URL | Request, init?: RequestInit) => {
   const u = new URL(String(url));
   const method = init?.method ?? "GET";
   sent.push(`${method} ${u.pathname} ${init?.body ?? ""}`.trim());
-  const own = u.pathname.startsWith("/api/sessions/") ? withOwnSessionToken(u.pathname, init?.headers) : init?.headers;
+  const own = /^\/api\/(sessions|orchestrator-sessions)\//.test(u.pathname) ? withOwnSessionToken(u.pathname, init?.headers) : init?.headers;
   return rawCall(router, method, u.pathname + u.search, init?.body ? JSON.parse(String(init.body)) : undefined, own);
 }) as typeof fetch;
 
@@ -215,5 +220,169 @@ describe("review_task", () => {
     expect(decideGrant({ toolName: "mcp__topics__review_task", patterns: [] })).toBe("ask");
     expect(decideGrant({ toolName: "mcp__topics__comment_task", patterns: [] })).toBe("allow");
     expect(decideGrant({ toolName: "mcp__topics__review_task", patterns: ["mcp__topics__review_task"] })).toBe("allow");
+  });
+});
+
+describe("every tool argument that names a card takes the short id", () => {
+  const ORCHESTRATOR = { baseUrl: "http://x", sessionKey: "coord" };
+  type Case = () => Promise<void>;
+  let ctx: ReturnType<typeof makeCtx>;
+
+  beforeEach(() => {
+    db.run("INSERT INTO topics (id, name, session_key, provider) VALUES ('top-coord', 'coordinator', 'coord', 'codex')");
+    db.run("INSERT INTO global_orchestrator_sessions (scope, topic_id, created_at, updated_at) VALUES ('global', 'top-coord', 'now', 'now')");
+    ctx = makeCtx(db, []);
+    const waits = { create: () => ({ wait: { id: "w1", matchedMessageId: "m1" }, matched: true }) };
+    router = createTasksRouter(ctx, undefined, { mailWaits: () => waits } as never);
+  });
+
+  const target = async (set: Record<string, string | null> = {}) => {
+    const { id } = await card("The named card", set);
+    return { id, short: id.slice(0, 8) };
+  };
+
+  /** One case per `tool.argument`: the call succeeds with the short id and reaches that card. */
+  const CASES: Record<string, Case> = {
+    "create_task.parent_task_id": async () => {
+      const t = await target();
+      await callCreateTask(ARGS, { text: "A step", parent_task_id: t.short }, bridge);
+      expect(db.prepare("SELECT parent_task_id AS v FROM tasks WHERE text = 'A step'").get()).toEqual({ v: t.id });
+    },
+    "create_task.blocked_by_task_id": async () => {
+      const t = await target();
+      await callCreateTask(ARGS, { text: "Later", blocked_by_task_id: t.short }, bridge);
+      expect(db.prepare("SELECT blocked_by_task_id AS v FROM tasks WHERE text = 'Later'").get()).toEqual({ v: t.id });
+    },
+    "get_task.task_id": async () => {
+      const t = await target();
+      expect(await callGetTask(ARGS, { task_id: t.short }, bridge)).toContain(`id=${t.id}`);
+    },
+    "update_task.task_id": async () => {
+      const t = await target();
+      await callUpdateTask(ARGS, { task_id: t.short, priority: 3 }, bridge);
+      expect(Number(column(t.id, "priority"))).toBe(3);
+    },
+    "update_task.blocked_by_task_id": async () => {
+      const t = await target();
+      const waiting = await card("Waiting card");
+      await callUpdateTask(ARGS, { task_id: waiting.id, blocked_by_task_id: t.short }, bridge);
+      expect(column(waiting.id, "blocked_by_task_id")).toBe(t.id);
+    },
+    "label_task.task_id": async () => {
+      const t = await target();
+      await callLabelTask(ARGS, { task_id: t.short, labels: ["bugfix"] }, bridge);
+      expect(db.prepare("SELECT label FROM task_labels WHERE task_id = ?").all(t.id)).toEqual([{ label: "bugfix" }]);
+    },
+    "comment_task.task_id": async () => {
+      const t = await target();
+      await callCommentTask(ARGS, { task_id: t.short, content: "noted" }, bridge);
+      expect(comments(t.id).map((c) => c.content)).toEqual(["noted"]);
+    },
+    "wait_for_condition.task_id": async () => {
+      const t = await target();
+      await callWaitForCondition(ARGS, { task_id: t.short, reason: "the service is down", minutes: 5 }, bridge);
+      expect(column(t.id, "dispatch_deferred_until")).not.toBeNull();
+    },
+    "wait_for_condition.until_task_id": async () => {
+      const t = await target();
+      const waiting = await card("Waiting card");
+      await callWaitForCondition(ARGS, { task_id: waiting.id, reason: "after that one", until_task_id: t.short }, bridge);
+      expect(column(waiting.id, "blocked_by_task_id")).toBe(t.id);
+    },
+    "wait_for_mail.task_id": async () => {
+      const t = await target();
+      await callWaitForMail(ARGS, { mailbox: "a@b.c", from: "d@e.f", expires_in_minutes: 5, task_id: t.short }, bridge);
+      expect(sent.at(-1)).toContain("/mail-waits");
+    },
+    "review_task.task_id": async () => {
+      const t = await target({ status: "review" });
+      await callReviewTask(ARGS, { task_id: t.short, decision: "merge" }, bridge);
+      expect(column(t.id, "status")).toBe("done");
+    },
+    "get_global_task.task_id": async () => {
+      const t = await target();
+      expect(await callGetGlobalTask(ORCHESTRATOR, { task_id: t.short }, bridge)).toContain(`id=${t.id}`);
+    },
+    "update_global_task.task_id": async () => {
+      const t = await target();
+      await callUpdateGlobalTask(ORCHESTRATOR, { task_id: t.short, priority: 3 }, bridge);
+      expect(Number(column(t.id, "priority"))).toBe(3);
+    },
+    "comment_global_task.task_id": async () => {
+      const t = await target();
+      await callCommentGlobalTask(ORCHESTRATOR, { task_id: t.short, content: "from above" }, bridge);
+      expect(comments(t.id).map((c) => c.content)).toEqual(["from above"]);
+    },
+    "ask_user_question.approve_task_ids": async () => {
+      const t = await target({ status: "review" });
+      expect(ctx.approvableCards!("s1", [t.short])).toEqual([{ taskId: t.short, verdict: "approvable", title: "The named card" }]);
+    },
+  };
+
+  /** Every `tool.argument` of the catalog whose name says it carries a card id. */
+  function cardArguments(): string[] {
+    const found: string[] = [];
+    const walk = (tool: string, schema: unknown) => {
+      if (!schema || typeof schema !== "object") return;
+      const { properties, items } = schema as { properties?: Record<string, unknown>; items?: unknown };
+      for (const [name, child] of Object.entries(properties ?? {})) {
+        if (/(task|card)_?ids?$/i.test(name)) found.push(`${tool}.${name}`);
+        walk(tool, child);
+      }
+      walk(tool, items);
+    };
+    for (const tool of TOOLS) walk(tool.name, tool.inputSchema);
+    return found;
+  }
+
+  test("a tool that takes a card id and has no case here fails", () => {
+    expect(cardArguments().sort()).toEqual(Object.keys(CASES).sort());
+  });
+
+  for (const [name, run] of Object.entries(CASES)) test(name, run);
+
+  test("an ambiguous short id in an argument writes nothing and lists the candidates", async () => {
+    const a = await card("Billing export");
+    const b = await card("Onboarding wizard");
+    const twin = collide(a.id, b.id);
+    await expect(callCreateTask(ARGS, { text: "Orphan step", parent_task_id: a.id.slice(0, 8) }, bridge)).rejects.toThrow(twin);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE text = 'Orphan step'").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("an archived card", () => {
+  async function merged() {
+    const gone = await card("Folded card", { status: "review" });
+    const kept = await card("Surviving card");
+    await call(router, "POST", `/api/boards/${gone.projectId}/tasks/${gone.id}/merge`, { intoTaskId: kept.id });
+    expect(column(gone.id, "archived") as unknown).toBe(1);
+    return { gone, into: `merged into card ${kept.id.slice(0, 8)} «Surviving card»` };
+  }
+
+  test("get_task says it is archived and which card it was merged into", async () => {
+    const { gone, into } = await merged();
+    expect(await callGetTask(ARGS, { task_id: gone.id.slice(0, 8) }, bridge)).toContain(`ARCHIVED: this card is off the board (archived, ${into})`);
+  });
+
+  test("update_task, wait_for_condition and review_task refuse it and change nothing", async () => {
+    const { gone, into } = await merged();
+    const before = db.prepare("SELECT status, priority, dispatch_deferred_until FROM tasks WHERE id = ?").get(gone.id);
+    for (const run of [
+      () => callUpdateTask(ARGS, { task_id: gone.id, status: "todo" }, bridge),
+      () => callWaitForCondition(ARGS, { task_id: gone.id, reason: "later" }, bridge),
+      () => callReviewTask(ARGS, { task_id: gone.id, decision: "merge" }, bridge),
+      () => callReviewTask(ARGS, { task_id: gone.id, decision: "send_back", reason: "redo it" }, bridge),
+    ]) {
+      const error = await run().then((ok) => ok, (e: Error) => e.message);
+      expect(error).toContain("HTTP 409");
+      expect(error).toContain(into);
+    }
+    expect(db.prepare("SELECT status, priority, dispatch_deferred_until FROM tasks WHERE id = ?").get(gone.id)).toEqual(before);
+  });
+
+  test("archived without a merge: refused too, with no card to point at", async () => {
+    const { id } = await card("Dropped", { status: "review" });
+    db.run("UPDATE tasks SET archived = 1 WHERE id = ?", [id]);
+    await expect(callUpdateTask(ARGS, { task_id: id, priority: 3 }, bridge)).rejects.toThrow("«Dropped» is archived: it is off the board");
   });
 });

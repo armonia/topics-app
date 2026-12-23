@@ -5,6 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { refuseArchived } from "./tasks-archived";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
@@ -191,7 +192,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch { return false; }
   };
 
-  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ db: ctx.db, svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
   // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
   // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
@@ -706,6 +707,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       const decision = body?.decision === "approve" ? "approve" : body?.decision === "reject" ? "reject" : null;
       if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
+      const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
+      if (archived) return archived;
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {

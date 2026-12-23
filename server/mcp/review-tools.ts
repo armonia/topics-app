@@ -21,25 +21,22 @@ type ReviewedCard = Parameters<typeof hasCodeToLand>[0] & {
   landing?: unknown;
 };
 
-/** The card by full or 8-character id: this chat's board first, then the cards in review everywhere. */
+/**
+ * The card by full or 8-character id: this chat's board first, which also proves the
+ * session, then any board. The router turns the short id into the full one and
+ * refuses an ambiguous one (`routes/tasks-card-refs.ts`).
+ */
 async function findCard(args: ParsedArgs, ref: string, fetchImpl: typeof fetch): Promise<ReviewedCard> {
-  let found: ReviewedCard | undefined;
+  const read = <T>(path: string) => httpJson<T>(args, "GET", path, undefined, fetchImpl);
+  let found: ReviewedCard | null | undefined;
   try {
-    const own = await httpJson<{ task?: ReviewedCard }>(args, "GET", `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(ref)}`, undefined, fetchImpl);
-    found = own?.task;
+    found = (await read<{ task?: ReviewedCard }>(`/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(ref)}`))?.task;
   } catch (err) {
     if (!(err instanceof HttpAnswerError) || err.status !== 404) throw err;
   }
-  if (!found) {
-    const feed = await httpJson<{ tasks?: ReviewedCard[] }>(args, "GET", "/api/all-boards/tasks?status=review", undefined, fetchImpl);
-    const hits = (feed?.tasks ?? []).filter((t) => t.id === ref || (ref.length >= 8 && t.id.startsWith(ref)));
-    if (hits.length > 1) {
-      throw new Error(`review_task: task id prefix ${ref} is ambiguous: ${hits.map((t) => `${t.id} «${t.text}»`).join("; ")}`);
-    }
-    if (!hits[0]) throw new Error(`review_task: no card ${ref} on this board, and none in review on another one`);
-    found = hits[0];
-  }
-  const full = await httpJson<{ task?: ReviewedCard }>(args, "GET", `/api/boards/${encodeURIComponent(found.projectId)}/tasks/${encodeURIComponent(found.id)}`, undefined, fetchImpl);
+  found ??= (await read<{ task?: ReviewedCard | null }>(`/api/all-boards/tasks/${encodeURIComponent(ref)}`))?.task;
+  if (!found) throw new Error(`review_task: no card ${ref}`);
+  const full = await read<{ task?: ReviewedCard }>(`/api/boards/${encodeURIComponent(found.projectId)}/tasks/${encodeURIComponent(found.id)}`);
   if (!full?.task) throw new Error(`review_task: card ${ref} could not be read`);
   return full.task;
 }

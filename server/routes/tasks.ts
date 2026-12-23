@@ -35,7 +35,8 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
-import { readTaskByRef, resolveTaskIdRef } from "../lib/task-id-prefix";
+import { createCardRefs } from "./tasks-card-refs";
+import { refuseArchived } from "./tasks-archived";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -179,7 +180,10 @@ let publishStatusCache: { key: string; until: number; body: { projects: unknown[
 
 
 export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, opts?: TasksRouterOpts): RouteHandler {
-  const { db, json, readJSON, matchRoute, broadcastToAll, broadcastToTopicSubscribers, getTopicBySessionKey, isPathAllowed } = ctx;
+  const { db, json, matchRoute, broadcastToAll, broadcastToTopicSubscribers, getTopicBySessionKey, isPathAllowed } = ctx;
+  // Every handler reads the body through this: card ids arrive in full (`tasks-card-refs.ts`).
+  const cardRefs = createCardRefs({ db, json, readJSON: ctx.readJSON });
+  const { readJSON } = cardRefs;
   // La SCHEDA DI CONSEGNA (l'anteprima disegnata quando non ce n'e' nessuna)
   // si scrive sotto `<dati>/media/`, cioe' dentro l'allowlist che la serve.
   // Filled once the land module exists: a green bar starts a scheduled review pass at once.
@@ -407,6 +411,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
     const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
     if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+
+    // Past the guest filter, before any route: a card named by its short id is named in full.
+    const named = await cardRefs.resolve(req, pathname, method, { provenSession, provenGlobalOrchestrator });
+    if (named instanceof Response) return named;
+    pathname = named;
 
     const brakesBody = () => ({
       brakes: dispatchBrakes(),
@@ -1343,9 +1352,6 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const sk = decodeURIComponent(commentsRoute.sessionKey);
       const sess = provenSession(req, sk);
       if (sess instanceof Response) return sess;
-      const full = resolveTaskIdRef(db, commentsRoute.taskId, sess.projectId);
-      if ("conflict" in full) return json(full.conflict, 409);
-      commentsRoute.taskId = full.id;
       const gated = fanOutGate(commentsRoute.taskId, "do NOT write in the shared thread");
       if (gated) return gated;
       const body = (await readJSON(req)) as any;
@@ -1541,6 +1547,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
       const owned = ownedRow?.task;
       if (!owned) return json({ error: "task not found", code: "not_found" }, 404);
+      const archivedDefer = refuseArchived(ownedRow, json);
+      if (archivedDefer) return archivedDefer;
       if (isMergeWaitAfterFailedLand(ownedRow.comments ?? [], body.reason)) {
         return json({ error: MERGE_WAIT_REFUSED, code: "merge_wait_after_failed_land" }, 409);
       }
@@ -1574,13 +1582,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (sess instanceof Response) return sess;
 
       if (method === "GET") {
-        return readTaskByRef(db, item.taskId, sess.projectId, (id) => svc.get(id, { projectId: sess.projectId }), json);
+        const got = svc.get(item.taskId, { projectId: sess.projectId });
+        return got ? json(got) : json({ error: "task not found", code: "not_found" }, 404);
       }
       if (method === "PATCH") {
-        // The 8-character id an agent quotes writes as well as it reads.
-        const full = resolveTaskIdRef(db, item.taskId, sess.projectId);
-        if ("conflict" in full) return json(full.conflict, 409);
-        item.taskId = full.id;
+        const archived = refuseArchived(svc.get(item.taskId, { projectId: sess.projectId }), json);
+        if (archived) return archived;
         const gatedPatch = fanOutGate(item.taskId, "do NOT change the task's status, title or assignee");
         if (gatedPatch) return gatedPatch;
         const body = (await readJSON(req)) as any;

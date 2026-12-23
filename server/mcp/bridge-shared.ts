@@ -47,6 +47,7 @@ export interface TaskRow {
   parent_task_id?: string | null;
   /** The acceptance bar of the card, absent when nobody wrote one. */
   bar?: string;
+  archived?: boolean;
 }
 export interface TasksResp { tasks?: TaskRow[] }
 /**
@@ -54,7 +55,7 @@ export interface TasksResp { tasks?: TaskRow[] }
  * il task non si e' mosso, e sta a noi rimetterci in fila con un'altra gamba.
  */
 export interface UpdateTaskResp { status?: string; id?: string; text?: string; pending?: boolean }
-export interface CommentRow { id?: string; author?: string; content?: string }
+export interface CommentRow { id?: string; author?: string; content?: string; kind?: string }
 export interface GetTaskResp { task?: TaskRow; comments?: CommentRow[] }
 export interface CreateTaskResp { id?: string; status?: string; deduped?: boolean }
 export interface CommentResp { id?: string; taskTitle?: string }

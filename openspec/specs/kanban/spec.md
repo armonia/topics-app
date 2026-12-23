@@ -395,7 +395,12 @@ Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `
 - **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
 - **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
 
-Lo stesso riferimento breve SHALL valere per `update_task` e `comment_task`, con le stesse risposte: un prefisso ambiguo o sconosciuto non scrive nulla.
+Lo stesso riferimento breve SHALL valere per ogni argomento di ogni strumento che riceve l'id di una card (`task_id`, `parent_task_id`, `blocked_by_task_id`, `until_task_id`, `approve_task_ids`), con le stesse risposte: un prefisso ambiguo o sconosciuto non scrive nulla. La risoluzione SHALL stare in un solo punto per le rotte degli agenti.
+
+#### Scenario: uno strumento nuovo riceve l'id di una card
+- **GIVEN** un argomento `…task_id` aggiunto al catalogo degli strumenti senza il suo caso di prova
+- **WHEN** girano i test
+- **THEN** `server/mcp/card-tools.test.ts` SHALL fallire
 
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
