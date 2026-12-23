@@ -95,9 +95,9 @@ test('what the server answers under /api/ arrives as it is and is never cached',
   expect((await tab.goto(`${server.origin}/api/missing`))!.status()).toBe(404);
   expect((await tab.goto(`${server.origin}/api/part`))!.status()).toBe(206);
 
-  const arriving = tab.waitForEvent('download');
+  const nextDownload = tab.waitForEvent('download');
   await tab.goto(`${server.origin}/api/files/export.zip`).catch(() => {});
-  const download = await arriving;
+  const download = await nextDownload;
   expect(download.suggestedFilename()).toBe('export.zip');
   expect(readFileSync(await download.path()).equals(ZIP)).toBe(true);
 
@@ -121,10 +121,10 @@ test('a server that restarts serves the new page, one that stays down the offlin
   await openWithWorker(page);
   server.down = true;
   server.build = 'second build';
-  const arriving = page.goto(`${server.origin}/tab/panel/board`);
+  const navigation = page.goto(`${server.origin}/tab/panel/board`);
   await expect.poll(() => server.refused).toBeGreaterThan(0);
   server.down = false;
-  await arriving;
+  await navigation;
   await expect(page.locator('#root')).toHaveText('second build');
   server.down = true;
   await page.goto(`${server.origin}/task/any`);
