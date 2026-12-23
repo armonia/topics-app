@@ -1090,8 +1090,14 @@ error log at boot and every turn fails in its chat with the path and the cure.
 **Cost.** One launch of the binary at boot, closed at once. A first build on this
 Mac under load (3 to 5 per core, `-j 4`, low priority): 322 s.
 
-**Still in the server, on Bun:** the one-shot answers of `complete()`, and every
-native turn where the broker is off: Windows, or `TOPICS_AI_BRIDGE=0`.
+**The calls that are no turn** (`hosted-calls.ts`: titles, judges, plans, digests,
+the keep-alive of the prompt cache) run in the host too. Hosts are shared, so a
+call rarely starts one: about 5 ms more than in the server, 30 to 65 ms when a
+host has to start, 6 to 8 MB per host. In the week to 23/12 there were 7 an hour
+on average, 23 in the busiest hour.
+
+**Still in the server, on Bun:** all of it where the broker is off (Windows, or
+`TOPICS_AI_BRIDGE=0`), and the one-token probe of a new model (`probeModel`).
 
 ## Turn host to Rust (card 735db2e7): status 2026-12-21
 
