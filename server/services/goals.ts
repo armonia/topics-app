@@ -304,9 +304,9 @@ export function goalContextContent(goal: TopicGoal | null): string | null {
  * something it can do. Codex has `update_plan` and calls it by itself; here
  * the tool existed and the instruction did not.
  *
- * One sentence: the tools carry their own schema, and a longer block would buy
+ * One sentence each, the start and the end: the tools carry their own schema, and a longer block would buy
  * commentary about the plan instead of a plan.
  */
 export function goalToolsHintContent(): string {
-  return "Per un lavoro a più passi dichiara l'obiettivo con set_goal e tieni i passi aggiornati con update_goal_steps: è ciò che l'utente vede sopra la chat.";
+  return "Per un lavoro a più passi dichiara l'obiettivo con set_goal e tieni i passi aggiornati con update_goal_steps: è ciò che l'utente vede sopra la chat. A fine lavoro dichiara con declare_close_state se la chat si può chiudere o cosa aspetta.";
 }
