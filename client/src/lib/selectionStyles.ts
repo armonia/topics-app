@@ -714,6 +714,11 @@ export function sectionCard(open: boolean): string {
     : `${SECTION_CARD} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
 
+/** A row's own share of the column's gap, half above and half below. */
+export const ROW_STEP = 'my-[3px]';
+/** A whole-width row that is not a card: the same inset and step, as wide as the column less both insets. */
+export const ROW_BOX = `mx-1.5 ${ROW_STEP} w-[calc(100%-12px)]`;
+
 /**
  * A section of a project's column as an ISLAND (25/11: single islands, each
  * like a card of its own, not all in one sidebar). The SHAPE: off the column by
@@ -1253,7 +1258,8 @@ export function sidebarRowCard(
   // Con un fill sotto, invece, è la stessa card della tab selezionata.
   if (attention) return `${base} edge-lit ${attentionSurface(attention)}`;
   if (focused) return `${base} edge-lit ${SELECTED_SURFACE}`;
-  if (tab === 'open') return `${base} edge-lit ${RESTING_SURFACE} text-app-text`;
+  // `open-tab-row` is the handle of the lighter ground a chat takes inside a project's card (index.css).
+  if (tab === 'open') return `${base} open-tab-row edge-lit ${RESTING_SURFACE} text-app-text`;
   // A closed row has no ground at rest and the same hover ground as every
   // other tab (25/11, the owner: "shouldn't the hover background appear for
   // all of them?"). It had none, the pointer included, for two reasons that
@@ -1277,14 +1283,25 @@ export function sidebarRowCard(
  * 0b363072, 11/12: "three equal targets, at least 44px, gap 6px, icon plus a
  * short label, never wrapping at 402"). The row keeps a card's inset and step;
  * each tile is the phone bottom bar's shape, glyph over label, so the label
- * fits a third of a 256px column without being cut. `@container`: below 210px
- * of row a tile has 52px, too few for «Automazioni» whole, so the labels step
- * aside and the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
+ * fits a third of a 256px column without being cut. `@container`: below 210px of row a tile has
+ * 52px, too few for «Automazioni», so the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
 export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
-// From the top: centred, a line under one name moved its glyph off the others (card 76c69af7).
-export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-start gap-0.5 min-h-11 px-1 pt-[15px] @[210px]:pt-1 leading-none select-none';
-export const NAV_TILE_LABEL = `hidden @[210px]:block whitespace-nowrap ${TAB_LABEL_TYPE}`;
-export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
+// Glyph over name and nothing else, centred: a third line under one name left the other tiles half empty (card 76c69af7).
+export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
+// The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
+export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
+// A tile's figures sit on the glyph's line, one pill shape, beside it and never over it. They follow the glyph in one
+// group, what asks for you first, then what runs (a figure on each side did not read as one thing), at every width.
+// Two figures shift the glyph (`--tile-shift`, index.css).
+export const NAV_TILE_GLYPH = 'nav-tile-glyph relative flex';
+export const NAV_TILE_FIGURES = 'absolute left-full -top-px ml-0.5 flex gap-0.5';
+export const NAV_TILE_BADGE = 'nav-tile-badge';
+export const NAV_TILE_SIDE = 'nav-tile-side order-1';
+export const NAV_TILE_COUNT = 'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-mini font-semibold leading-4 tabular-nums';
+
+/** A tree row's left margin. The base is a variable: inside a project's card it is one step back, so the card's
+ *  first level starts on the project name's column, with no empty gutter (card 76c69af7). */
+export const rowIndent = (depth: number): string => `calc(var(--row-base, ${ROW_INSET}px) + ${depth * SIDEBAR_INDENT_STEP}px)`;
 
 /** The phone bottom bar's one step: between its buttons, from the glass edge,
  *  and around the notice cards that float right above it. */
