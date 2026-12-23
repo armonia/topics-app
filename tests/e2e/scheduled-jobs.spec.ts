@@ -156,6 +156,13 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
     await expect(section.getByTestId("sj-waits")).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath("scheduled-jobs-waiting-first.png") });
+    // The same state on a phone, a tablet and a wide screen.
+    for (const width of [375, 768, 3440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`scheduled-jobs-waiting-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     const search = page.getByTestId("automations-search");
     await search.fill("report");
