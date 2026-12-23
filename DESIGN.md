@@ -321,3 +321,10 @@ barra dei menu.
   alla finestra: sta in fondo alla barra laterale, dove stanno gli avvisi di aggiornamento, e si
   chiude con la X. All'avvio non si chiede niente a nessuno: una conferma dal telefono parte solo da
   un gesto, in un dialogo che dice cosa fare e, scaduto, si chiude e non torna.
+- 22/12 «non mi sembra fatta così bene impaginata e armoniosa, lascia spazi vuoti» (76c69af7) → la
+  colonna non riserva spazio a ciò che non c'è: tessere di due righe (glifo e nome, centrati), numeri
+  sulla riga del glifo; dentro la card di un progetto le righe vanno da bordo a bordo, impilate alla
+  loro altezza, col nome sulla colonna del nome del progetto e «ora» su una sola colonna.
+- 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
+  rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
+  cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
