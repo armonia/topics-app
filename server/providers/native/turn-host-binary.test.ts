@@ -10,7 +10,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { bootTurnHost, probeTurnHost, requireTurnHost, TurnHostStartError } from "./turn-host-binary";
+import { bootTurnHost, missingHostMessage, probeTurnHost, requireTurnHost, TurnHostStartError } from "./turn-host-binary";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const roots: string[] = [];
@@ -103,5 +103,12 @@ describe.skipIf(process.platform === "win32")("the turn host at boot", () => {
     expect((await booting).ok).toBe(true);
     rmSync(f.bin);
     expect(await requireTurnHost(env).catch((e: unknown) => e)).toBeInstanceOf(TurnHostStartError);
+  });
+
+  test("the cure fits who reads it: build it in a checkout, install the app again where there are no sources", () => {
+    expect(missingHostMessage("/x/turn-host")).toContain("scripts/ensure-turn-host.sh");
+    const installed = missingHostMessage("/x/turn-host", join(tmpdir(), "no-sources-here"));
+    expect(installed).toContain("install Topics again");
+    expect(installed).not.toContain("ensure-turn-host.sh");
   });
 });

@@ -24,7 +24,13 @@ interface HostedAnswer {
   turnEnd: TurnEndInfo;
 }
 
-/** Rejects when the host does not start: the route answers with that error, never with an empty message. */
+/**
+ * Rejects with the reason when there is no whole answer: the host did not
+ * start, the provider refused, the process died halfway. The routes write the
+ * answer only after this returns, so a failure reaches the person as an error
+ * and saves nothing. Returned as a field instead, nobody read it: the person
+ * got an empty message marked as done.
+ */
 export async function runChatReply(
   ask: { history: AgentMessage[]; model: string; effort?: string; workspace: string; signal?: AbortSignal },
   onRound: (u: RoundUsage) => void,
@@ -60,5 +66,9 @@ export async function runChatReply(
       },
     },
   );
-  return { text: said.final || said.streamed, usage, turnEnd: detachedTurnEnd(r) };
+  const turnEnd = detachedTurnEnd(r);
+  if (r.terminal?.e !== "done" || turnEnd.end === "error") {
+    throw new Error(turnEnd.detail ?? `the answer was interrupted before its end (${turnEnd.end})`);
+  }
+  return { text: said.final || said.streamed, usage, turnEnd };
 }
