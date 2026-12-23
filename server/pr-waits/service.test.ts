@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { createPrWaits, type PrSnapshot, type PrWakeTarget } from "./service";
+import { createPrWaits, ghPrReader, type PrSnapshot, type PrWakeTarget } from "./service";
 
 // @covers PRWAIT-01
 const sql = readFileSync(join(import.meta.dir, "../db/migrations/20261221182438-pr-waits.sql"), "utf8");
@@ -108,5 +108,87 @@ describe("pr waits", () => {
     expect(() => w.waits.create({ ...base, prNumber: 0 })).toThrow();
     expect(() => w.waits.create({ ...base, until: "soon" })).toThrow();
     expect(() => w.waits.create({ ...base, expiresAt: "2026-12-21T09:00:00Z" })).toThrow();
+  });
+});
+
+type Ctx = Record<string, unknown>;
+const run = (name: string, conclusion: string | null, isRequired = false, extra: Ctx = {}): Ctx =>
+  ({ __typename: "CheckRun", name, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, isRequired, ...extra });
+
+/** A wait fed by the production reader, so what is tested goes from GitHub's answer to the wake text. */
+function setupGh(until: "merged" | "checks_done", rollup: string, pages: Ctx[][], prState = "OPEN") {
+  const db = new Database(":memory:");
+  db.exec(sql);
+  const wakes: PrWakeTarget[] = [];
+  let calls = 0;
+  const answer = (page: number) => ({ data: { repository: { pullRequest: { state: prState, commits: { nodes: [{ commit: { statusCheckRollup: {
+    state: rollup, contexts: { pageInfo: { hasNextPage: page < pages.length - 1, endCursor: `c${page}` }, nodes: pages[page] },
+  } } }] } } } } });
+  const read = ghPrReader(async (argv) => {
+    calls++;
+    const after = argv.find((a) => a.startsWith("after="));
+    return { code: 0, out: JSON.stringify(answer(after ? Number(after.slice("after=c".length)) + 1 : 0)), err: "" };
+  });
+  const waits = createPrWaits({ db, read, chatOpen: () => true, now: () => new Date("2026-12-21T10:00:00Z"), wakeChat: async (t) => { wakes.push(t); return "done"; } });
+  waits.create({ sessionKey: "c", repo: "o/r", prNumber: 7, until, expiresAt: "2026-12-21T12:00:00Z" });
+  return { waits, text: () => wakes[0]?.wakeText ?? null, calls: () => calls };
+}
+
+describe("pr waits: the checks of the head commit", () => {
+  test("a green required check and a cancelled optional one is not a FAILURE, and the cancelled one is named", async () => {
+    const w = setupGh("checks_done", "FAILURE", [[run("verdict", "SUCCESS", true), run("smoke (macos-latest)", "CANCELLED")]]);
+    await w.waits.sweep();
+    expect(w.text()).toContain("checks done (SUCCESS)");
+    expect(w.text()).toContain("cancelled, not required: smoke (macos-latest)");
+    expect(w.text()).not.toContain("FAILURE");
+  });
+
+  test("a failed required check is a FAILURE and is named", async () => {
+    const w = setupGh("checks_done", "FAILURE", [[run("verdict", "FAILURE", true), run("smoke (macos-latest)", "CANCELLED")]]);
+    await w.waits.sweep();
+    expect(w.text()).toContain("checks done (FAILURE)");
+    expect(w.text()).toContain("failed, required: verdict; cancelled, not required: smoke (macos-latest)");
+  });
+
+  test("a merged pull request reports the same verdict", async () => {
+    const w = setupGh("merged", "FAILURE", [[run("verdict", "SUCCESS", true), run("smoke (macos-latest)", "CANCELLED")]], "MERGED");
+    await w.waits.sweep();
+    expect(w.text()).toContain("checks SUCCESS; cancelled, not required: smoke (macos-latest)");
+    expect(w.text()).not.toContain("FAILURE");
+  });
+
+  test("a red check with another one still running keeps the wait open", async () => {
+    for (const unfinished of [run("unit", null), run("unit", null, true, { status: "QUEUED" }), { __typename: "StatusContext", context: "legacy", state: "PENDING" }]) {
+      const w = setupGh("checks_done", "FAILURE", [[run("pr overlap", "FAILURE"), unfinished]]);
+      await w.waits.sweep();
+      expect(w.text()).toBeNull();
+    }
+  });
+
+  test("a required status that has not reported keeps the wait open", async () => {
+    const w = setupGh("checks_done", "EXPECTED", [[run("unit", "SUCCESS")]]);
+    await w.waits.sweep();
+    expect(w.text()).toBeNull();
+  });
+
+  test("with no required check, every check counts", async () => {
+    const w = setupGh("checks_done", "FAILURE", [[run("unit", "FAILURE"), run("lint", "SUCCESS")]]);
+    await w.waits.sweep();
+    expect(w.text()).toContain("checks done (FAILURE)");
+    expect(w.text()).toContain("failed, not required: unit");
+  });
+
+  test("only the latest run of a check counts", async () => {
+    const ci = (databaseId: number) => ({ databaseId, checkSuite: { workflowRun: { event: "pull_request", workflow: { name: "CI" } } } });
+    const w = setupGh("checks_done", "FAILURE", [[run("verdict", "CANCELLED", true, ci(1)), run("verdict", "SUCCESS", true, ci(2))]]);
+    await w.waits.sweep();
+    expect(w.text()).toContain("checks done (SUCCESS)");
+  });
+
+  test("reads every page of checks", async () => {
+    const w = setupGh("checks_done", "FAILURE", [[run("pr overlap", "FAILURE")], [run("unit", null)]]);
+    await w.waits.sweep();
+    expect(w.calls()).toBe(2);
+    expect(w.text()).toBeNull();
   });
 });
