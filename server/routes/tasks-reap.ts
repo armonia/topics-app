@@ -47,6 +47,7 @@ export function createTasksReap(core: TasksCore) {
       branchAfter: branchAfter ?? "gone",
       dirtAfter: dirtProbe?.paths ?? [],
       dirtReadable: dirtProbe === null ? undefined : dirtProbe.ok,
+      mergedPrNote: opts.taskMergedPrNote?.(taskId),
     });
     // `free-checkout` — liberare la cartella tenendo il branch — è una decisione
     // che QUESTO percorso non esegue, di proposito. La passata periodica agisce

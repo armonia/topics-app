@@ -329,6 +329,14 @@ server down with it.
 - **GIVEN** a clean worktree whose branch is not in `main`
 - **THEN** the action SHALL NEVER be `reap`
 
+#### Scenario: squash-merged pull request, main edited the same files since
+- **GIVEN** a branch whose pull request is MERGED into the default branch
+- **AND** every file the branch changed is identical in the merge commit
+- **THEN** it SHALL count as on `main`: no warning, folder and branch cleaned
+- **AND** one differing file SHALL keep the branch and be named in the warning
+- **AND** a `topics/*` branch already left without a worktree, held by no open
+  card, SHALL be judged by the same rule
+
 #### Scenario: the probe cannot answer
 - **GIVEN** a worktree whose `git status` exits non-zero
 - **THEN** it SHALL be treated as dirty, and kept with a reason
