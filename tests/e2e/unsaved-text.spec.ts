@@ -176,7 +176,17 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
   await expect(notice).toHaveAttribute("data-kind", "conflict");
   expect(readFileSync(FILE, "utf8")).toBe("Prima riga\nriga dell'agente\n");
   await expect(editorOf(main)).toContainText("la mia riga");
-  await shot(main, "conflict-1440");
+  // The choice fits, whole, at every width.
+  for (const width of [375, 768, 3440, 1440]) {
+    await main.setViewportSize({ width, height: 900 });
+    await expect(notice).toHaveAttribute("data-kind", "conflict", { timeout: 15_000 });
+    for (const name of ["Confronta", "Scarta il mio testo", "Salva il mio testo"]) {
+      const box = (await notice.getByRole("button", { name }).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    await shot(main, `conflict-${width}`);
+  }
   await notice.getByRole("button", { name: "Confronta" }).click();
   await expect(main.getByTestId("unsaved-compare")).toContainText("riga dell'agente");
   await expect(main.getByTestId("unsaved-compare")).toContainText("la mia riga");
