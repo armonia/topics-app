@@ -1,0 +1,142 @@
+/**
+ * The Rust front killed in the middle of a turn: what brings it back, and that
+ * the turn is whole afterwards. Both arrangements: the front started on its own
+ * (it starts Bun) and Bun starting the front because the setting says so.
+ *
+ * Runs only with `TOPICS_RUST_FRONT_BIN` pointing at a built `server-rs`.
+ *
+ * @covers RUSTSRV-02
+ */
+import { afterAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { startTarget, type Target } from "../contract/target";
+
+const BIN = process.env.TOPICS_RUST_FRONT_BIN;
+const chunk = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+
+/** A model that sends one piece, waits to be told, and sends the rest. */
+function heldModel() {
+  const gate = Promise.withResolvers<void>();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 60,
+    fetch(req) {
+      if (new URL(req.url).pathname.endsWith("/models")) return Response.json({ data: [{ id: "front-model" }] });
+      const encoder = new TextEncoder();
+      return new Response(new ReadableStream({
+        async start(out) {
+          out.enqueue(encoder.encode(chunk({ content: "before-the-kill " })));
+          await gate.promise;
+          out.enqueue(encoder.encode(`${chunk({ content: "after-the-kill" })}${chunk({}, "stop")}data: [DONE]\n\n`));
+          out.close();
+        },
+      }), { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  return { server, release: () => gate.resolve() };
+}
+
+async function call(target: Target, path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<any> {
+  const res = await fetch(target.base + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  expect(res.ok, `${method} ${path}: ${res.status}`).toBe(true);
+  return res.json();
+}
+
+async function until<T>(what: string, ask: () => Promise<T | null | undefined | false> | T | null | undefined | false): Promise<T> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      const got = await ask();
+      if (got) return got;
+    } catch { /* the service is coming back */ }
+    if (Date.now() > deadline) throw new Error(`never: ${what}`);
+    await Bun.sleep(50);
+  }
+}
+
+const childrenOf = (pid: number, pattern: string): number[] => {
+  try {
+    return execFileSync("pgrep", ["-P", String(pid), "-f", pattern]).toString().trim().split("\n").map(Number);
+  } catch {
+    return [];
+  }
+};
+
+/** Starts a turn, kills the front mid stream, lets `restore` bring it back, and reads the turn. */
+async function killedMidTurn(target: Target, model: ReturnType<typeof heldModel>, frontPid: number, restore: () => void): Promise<number> {
+  await call(target, "/api/providers/endpoints", { label: "Front", baseUrl: `http://127.0.0.1:${model.server.port}/v1` });
+  const { id, sessionKey } = await call(target, "/api/topics", { name: "Killed front" });
+  await call(target, `/api/topics/${id}`, { provider: "direct-front" }, "PATCH");
+  const res = await fetch(`${target.base}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "Stream." }] }),
+  });
+  const reader = res.body!.getReader();
+  let seen = "";
+  while (!seen.includes("before-the-kill")) {
+    const next = await reader.read();
+    if (next.done) throw new Error(`the stream ended early: ${seen}`);
+    seen += new TextDecoder().decode(next.value);
+  }
+
+  const killedAt = performance.now();
+  process.kill(frontPid, "SIGKILL");
+  restore();
+  await until("the service answers again", async () => (await fetch(`${target.base}/api/topics`)).ok);
+  const outage = performance.now() - killedAt;
+
+  model.release();
+  await until("the whole turn is in the history", async () => {
+    const history = JSON.stringify(await call(target, `/api/history/${encodeURIComponent(sessionKey)}`, {}));
+    return history.includes("before-the-kill after-the-kill");
+  });
+  return outage;
+}
+
+describe.skipIf(!BIN || process.platform === "win32")("the Rust front, killed in the middle of a turn", () => {
+  const targets: Target[] = [];
+  const models: ReturnType<typeof heldModel>[] = [];
+  afterAll(async () => {
+    for (const model of models) { model.release(); model.server.stop(true); }
+    for (const target of targets) await target.stop();
+  }, 60_000);
+
+  async function start(command: string[], env: Record<string, string> = {}) {
+    const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
+    process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify(command);
+    try {
+      const target = await startTarget({ env });
+      const model = heldModel();
+      targets.push(target);
+      models.push(model);
+      return { target, model };
+    } finally {
+      if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
+      else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
+    }
+  }
+
+  test("started on its own: the next front takes over the same Bun", async () => {
+    const { target, model } = await start([BIN!]);
+    const bun = childrenOf(target.pid, "server.ts");
+    expect(bun).toHaveLength(1);
+    let next = 0;
+    const outage = await killedMidTurn(target, model, target.pid, () => { next = target.relaunch(); });
+    console.log(`[front] started on its own: back in ${Math.round(outage)} ms`);
+    // Same Bun process, no second one: nothing it was doing was touched.
+    expect(childrenOf(next, "server.ts")).toHaveLength(0);
+    expect((await call(target, "/__front/ping").catch(() => null))).toBeNull();
+    process.kill(bun[0]!, 0);
+  }, 90_000);
+
+  test("started by Bun: Bun restarts it", async () => {
+    const { target, model } = await start(["bun", "--no-env-file", "server.ts"], { TOPICS_RUST_FRONT: "1", TOPICS_RUST_FRONT_BIN: BIN! });
+    const [front] = childrenOf(target.pid, "topics-server-rs");
+    expect(front, "Bun did not start the front").toBeDefined();
+    const outage = await killedMidTurn(target, model, front!, () => {});
+    console.log(`[front] started by Bun: back in ${Math.round(outage)} ms`);
+    expect(childrenOf(target.pid, "topics-server-rs")).not.toEqual([front]);
+  }, 90_000);
+});

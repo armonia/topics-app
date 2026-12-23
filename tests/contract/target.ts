@@ -36,6 +36,10 @@ export interface Target {
   dataDir: string;
   appDataDir: string;
   daemonToken(): string;
+  /** The process the command started: the front, or Bun itself. */
+  pid: number;
+  /** Runs the same command again with the same environment: a supervisor's restart. */
+  relaunch(): number;
   stop(): Promise<void>;
 }
 
@@ -98,7 +102,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   // An allow list: a key or a switch exported by the caller would change the answers.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.test(name)));
   const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["bun","--no-env-file","server.ts"]`) as string[];
-  const child: ChildProcess = spawn(command[0]!, command.slice(1), {
+  const launch = (): ChildProcess => spawn(command[0]!, command.slice(1), {
     cwd: REPO,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -134,17 +138,23 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
       ...options.env,
     },
   });
+  const child = launch();
+  const relaunched: ChildProcess[] = [];
   let log = "";
-  child.stdout!.on("data", (chunk) => { log += chunk; });
-  child.stderr!.on("data", (chunk) => { log += chunk; });
+  const drain = (process: ChildProcess) => {
+    process.stdout!.on("data", (chunk) => { log += chunk; });
+    process.stderr!.on("data", (chunk) => { log += chunk; });
+  };
+  drain(child);
 
   const scheme = options.tls ? "https" : "http";
   const base = `${scheme}://127.0.0.1:${port}`;
   const stop = async () => {
     const exited = child.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => child.once("exit", () => done()));
-    try { process.kill(-child.pid!, "SIGTERM"); } catch { /* already gone */ }
+    const groups = [child, ...relaunched].map((c) => -c.pid!);
+    for (const group of groups) try { process.kill(group, "SIGTERM"); } catch { /* already gone */ }
     await Promise.race([exited, Bun.sleep(15_000)]);
-    try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ }
+    for (const group of groups) try { process.kill(group, "SIGKILL"); } catch { /* already gone */ }
     // Detached daemons left the group: they are the processes that name this run's sockets.
     try { execFileSync("pkill", ["-KILL", "-f", `contract-(pty|ai)-${port}\\.sock`], { stdio: "ignore" }); } catch { /* none, or no pkill */ }
     rmSync(root, { recursive: true, force: true });
@@ -171,5 +181,12 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     appDataDir: join(root, "app-data"),
     daemonToken: () => (JSON.parse(readFileSync(join(root, "topics-home/daemon-state.json"), "utf8")) as { token: string }).token,
     stop,
+    pid: child.pid!,
+    relaunch: () => {
+      const next = launch();
+      drain(next);
+      relaunched.push(next);
+      return next.pid!;
+    },
   };
 }
