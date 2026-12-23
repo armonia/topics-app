@@ -7,7 +7,7 @@
  *
  *   macOS    one `lsof -d cwd`, checked against `ps`: a live process of ours that
  *            lsof did not name makes the answer partial.
- *   Linux    `/proc/<pid>/cwd`; one of ours that cannot be read makes it partial.
+ *   Linux    `/proc/<pid>/cwd`; one of ours refused at every look makes it partial.
  *   Windows  no system call gives another process's directory: always unread.
  *
  * LIMIT: without root the system hides the directory of other users' processes.
@@ -78,45 +78,79 @@ async function readWithLsof(run: Run, uid: number): Promise<ProcessRead> {
   return { unread: missing[1] || "lsof", detail: `pid ${missing[0]} not named by lsof` };
 }
 
-/** Everything the system tells everybody about a process whose directory it refuses. Never its arguments: they carry secrets. */
-async function describeUnread(proc: string, pid: string, code: string): Promise<UnreadProcesses> {
-  const text = (path: string) => readFile(`${proc}/${path}`, "utf8").catch(() => "");
-  const [comm, status, stat, label, uptime, self] = await Promise.all(
-    [`${pid}/comm`, `${pid}/status`, `${pid}/stat`, `${pid}/attr/current`, "uptime", "self/status"].map(text));
-  const field = (from: string, name: string) => from.match(new RegExp(`^${name}:\\s*(.*)$`, "m"))?.[1] ?? "?";
-  const start = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
-  const parent = (await text(`${field(status, "PPid")}/comm`)).trim();
-  const facts = ["State", "Uid", "CapPrm", "CapEff", "CapAmb", "NoNewPrivs", "Seccomp"].map((f) => `${f}=${field(status, f).replace(/\s+/g, " ")}`);
-  return {
-    unread: `${comm.trim() || "senza nome"}: ${code}`,
-    detail: `pid ${pid}, start ${start}, age ${Math.round(Number(uptime.split(" ")[0]) - start / 100)} s, parent ${parent || "?"}, ${facts.join(" ")}, label ${label.replace(/\0/g, "").trim() || "none"}; reader CapPrm=${field(self, "CapPrm")}`,
-  };
+/** A process of ours whose directory the system refused; `start` tells it from a later one with the same pid. */
+interface Refused { pid: string; start: string; comm: string; code: string; status: string }
+type Look = ProcessCwd | Refused | null;
+
+const field = (status: string, name: string) => status.match(new RegExp(`^${name}:\\s*(.*)$`, "m"))?.[1] ?? "?";
+
+/** One look at one process: where it works, null (ended, a zombie, or not ours to see), or refused. */
+async function look(proc: string, pid: string, uid: number): Promise<Look> {
+  const text = (name: string) => readFile(`${proc}/${pid}/${name}`, "utf8").catch(() => "");
+  try {
+    const cwd = await readlink(`${proc}/${pid}/cwd`);
+    return { cwd, command: (await text("comm")).trim() };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "?";
+    if (code === "ENOENT" || code === "ESRCH") return null;
+    // A process that hides from its own user (`sd-pam`, `ssh-agent`) is always there: same limit as other users'.
+    // Its links belong to root, while `/proc/<pid>` itself keeps saying the user: ask the link.
+    const owner = await lstat(`${proc}/${pid}/cwd`).then((s) => s.uid, () => null);
+    if (owner !== uid && uid !== 0) return null;
+    const [comm, stat, status] = await Promise.all([text("comm"), text("stat"), text("status")]);
+    return { pid, code, status, comm: comm.trim() || "senza nome", start: stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "?" };
+  }
 }
 
-async function readProc(proc: string, uid: number): Promise<ProcessRead> {
+/**
+ * The user's own systemd manager (`systemd --user`, child of pid 1) holds a
+ * privilege we lack (CAP_WAKE_ALARM), so the system refuses its directory for as
+ * long as the session lasts: counted as a hole, nothing would ever be freed on
+ * such a Linux. Only that process: any other one with more privileges than ours
+ * may well work in a folder, and keeps it.
+ */
+function isSessionManager(p: Refused, reader: string): boolean {
+  if (p.comm !== "systemd" || field(p.status, "PPid") !== "1") return false;
+  const [theirs, ours] = [field(p.status, "CapPrm"), field(reader, "CapPrm")];
+  if (![theirs, ours].every((caps) => /^[0-9a-f]+$/i.test(caps))) return false;
+  return (BigInt(`0x${theirs}`) & ~BigInt(`0x${ours}`)) !== 0n;
+}
+
+/** The same process must be refused this many times, a pause apart, to be a hole; a reused pid starts over. */
+const LOOKS = 3;
+const MAX_LOOKS = 9;
+const LOOK_PAUSE_MS = 100;
+
+async function readProc(proc: string, uid: number, pause: () => Promise<unknown>): Promise<ProcessRead> {
   const pids = (await readdir(proc)).filter((n) => /^\d+$/.test(n));
-  const holes: UnreadProcesses[] = [];
-  const found = await Promise.all(pids.map(async (pid): Promise<ProcessCwd | null> => {
-    try {
-      const cwd = await readlink(`${proc}/${pid}/cwd`);
-      return { cwd, command: (await readFile(`${proc}/${pid}/comm`, "utf8").catch(() => "")).trim() };
-    } catch (err) {
-      // ENOENT and ESRCH: it ended meanwhile, or it is a zombie.
-      const code = (err as NodeJS.ErrnoException).code ?? "?";
-      if (code === "ENOENT" || code === "ESRCH") return null;
-      // A process that hides from its own user (`sd-pam`, `ssh-agent`) is always there: same limit as above.
-      // Its links belong to root, while `/proc/<pid>` itself keeps saying the user: ask the link.
-      const owner = await lstat(`${proc}/${pid}/cwd`).then((s) => s.uid, () => null);
-      if (owner === uid || uid === 0) holes.push(await describeUnread(proc, pid, code));
-      return null;
-    }
-  }));
-  if (holes.length > 0) return { unread: holes[0]!.unread, detail: holes.map((h) => `${h.unread} (${h.detail})`).join(" | ") };
-  const seen = found.filter((p): p is ProcessCwd => p !== null);
+  const seen: ProcessCwd[] = [];
+  let waiting: Array<{ p: Refused; looks: number }> = [];
+  const reader = await readFile(`${proc}/self/status`, "utf8").catch(() => "");
+  const sort = (found: Look, before?: { p: Refused; looks: number }) => {
+    if (!found) return;
+    if ("cwd" in found) seen.push(found);
+    else if (!isSessionManager(found, reader)) waiting.push({ p: found, looks: before?.p.start === found.start ? before.looks + 1 : 1 });
+  };
+  for (const found of await Promise.all(pids.map((pid) => look(proc, pid, uid)))) sort(found);
+  for (let n = 1; n < MAX_LOOKS && waiting.some((w) => w.looks < LOOKS); n++) {
+    await pause();
+    const again = waiting;
+    waiting = [];
+    const found = await Promise.all(again.map((w) => look(proc, w.p.pid, uid)));
+    found.forEach((f, i) => sort(f, again[i]));
+  }
+  if (waiting.length > 0) {
+    // Never the arguments: they carry secrets.
+    const facts = (p: Refused) => ["State", "PPid", "Uid", "CapPrm"].map((f) => `${f}=${field(p.status, f).replace(/\s+/g, " ")}`).join(" ");
+    return {
+      unread: `${waiting[0]!.p.comm}: ${waiting[0]!.p.code}`,
+      detail: `${waiting.map(({ p, looks }) => `${p.comm} ${p.code} pid ${p.pid} start ${p.start} looks ${looks} ${facts(p)}`).join(" | ")}; reader CapPrm=${field(reader, "CapPrm")}`,
+    };
+  }
   return seen.length > 0 ? seen : { unread: proc };
 }
 
-export interface ReadProcessCwdsOptions { platform?: NodeJS.Platform; run?: Run; uid?: number; proc?: string }
+export interface ReadProcessCwdsOptions { platform?: NodeJS.Platform; run?: Run; uid?: number; proc?: string; pause?: () => Promise<unknown> }
 
 export async function readProcessCwds(opts: ReadProcessCwdsOptions = {}): Promise<ProcessRead> {
   const platform = opts.platform ?? process.platform;
@@ -124,12 +158,12 @@ export async function readProcessCwds(opts: ReadProcessCwdsOptions = {}): Promis
   const uid = opts.uid ?? process.geteuid?.() ?? -1;
   const run: Run = opts.run ?? ((argv) => captureWithDeadline(argv, DEADLINE_MS));
   const once = async (): Promise<ProcessRead> => {
-    const read = await (platform === "linux" ? readProc(opts.proc ?? "/proc", uid) : readWithLsof(run, uid))
+    const read = await (platform === "linux" ? readProc(opts.proc ?? "/proc", uid, opts.pause ?? (() => Bun.sleep(LOOK_PAUSE_MS))) : readWithLsof(run, uid))
       .catch((err: NodeJS.ErrnoException): ProcessRead => ({ unread: err.code ?? err.name }));
     if ("unread" in read) console.warn(`[process-cwds] partial read, ${read.unread}: ${read.detail ?? "no detail"}`);
     return read;
   };
-  // A process caught between two states makes one read partial: a second look tells it from a real hole.
+  // A process caught between two states makes one lsof partial: a second look tells it from a real hole.
   const first = await once();
-  return "unread" in first ? once() : first;
+  return "unread" in first && platform !== "linux" ? once() : first;
 }

@@ -334,6 +334,10 @@ The processes SHALL be read once per pass, off the event loop, and read again on
 folder about to go: before anything is archived, parked or committed for it, and inside
 the manager's queue right before the removal. Without root the system hides where the
 processes of OTHER users work: those are not seen, and do not make the list partial.
+On Linux it also refuses, for the whole session, the user's own `systemd` manager, which
+holds a privilege the server lacks: that one process does not make the list partial. Any
+other process of the same user does, when it is still refused after three looks a pause
+apart; a pid taken by a new process starts its looks over.
 
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
