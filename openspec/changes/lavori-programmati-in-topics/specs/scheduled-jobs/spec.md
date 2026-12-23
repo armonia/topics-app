@@ -73,3 +73,10 @@ The Automations view SHALL let a person create, edit, pause, run now and delete 
 #### Scenario: Create a command job and follow it with no hub
 - **WHEN** a person creates a command job in the view and the clock reaches its first occurrence
 - **THEN** the history shows the run with its outcome and output, and the person can pause, run now and delete it
+
+### Requirement: SCHED-15 — A waiting job is found at once
+The Automations view SHALL list first the jobs that were made without the person and never switched on, saying that they wait for them, and SHALL filter the jobs by name with the view's search, with the hub configured or not.
+
+#### Scenario: A job an agent made, under a long list of paused ones
+- **WHEN** an agent has made a job and the person opens the view
+- **THEN** that job is the first of the list, and typing part of its name leaves it alone on screen

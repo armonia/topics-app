@@ -14,31 +14,43 @@ import { CalendarClock, ChevronDown, ChevronRight, Pause, Repeat, Pencil, Play, 
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { boardApi, type BoardProjectRef } from '../../lib/board';
-import { previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { listedJobs, previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
 import { Button, IconButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
+import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BOX, SECTION, SECTION_COUNT, SECTION_REST } from './automationsUi';
 import { draftOf, emptyDraft, inputOf, isEditable, scheduleOf, type JobDraft, type WhenKind } from './scheduledJobForm';
-import { useScheduledJobs, type ScheduledJobsData } from './useScheduledJobs';
+import type { ScheduledJobsData } from './useScheduledJobs';
 
 const WHEN_KINDS: WhenKind[] = ['daily', 'weekly', 'hourly', 'every', 'once', 'custom'];
 const KNOWN_CAUSES = new Set(['overlap', 'down']);
 const DELIVERY_STATES = new Set(['delivered', 'delivering', 'delivery_failed', 'empty', 'not_delivered']);
 const BAD_STATUS = new Set(['error', 'timeout', 'failed_to_start', 'interrupted', 'missed']);
 
-export function ScheduledJobsSection() {
+interface SectionProps {
+  data: ScheduledJobsData;
+  /** The view's search, by name. */
+  query: string;
+  /** Draw nothing when no job matches: the view says «nothing found» for all its lists at once. */
+  quietWhenNoMatch?: boolean;
+}
+
+export function ScheduledJobsSection({ data, query, quietWhenNoMatch }: SectionProps) {
   const tr = useT();
   const confirm = useConfirm();
-  const data = useScheduledJobs();
   const [editing, setEditing] = useState<{ id: string | null; draft: JobDraft } | null>(null);
-  const jobs = data.jobs ?? [];
+  const jobs = listedJobs(data.jobs ?? [], query);
+  const noMatch = jobs.length === 0 && (data.jobs?.length ?? 0) > 0;
 
   const remove = async (job: ScheduledJob) => {
     const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete') });
     if (ok) await data.remove(job.id);
   };
+
+  // Still mounted, so an open form keeps its draft; with a form open the section stays on screen.
+  if (quietWhenNoMatch && query.trim() !== '' && jobs.length === 0 && !editing) return null;
 
   return (
     <section data-testid="scheduled-jobs" aria-label={tr('sj.title')}>
@@ -61,7 +73,8 @@ export function ScheduledJobsSection() {
           onDone={() => setEditing(null)}
         />
       )}
-      {data.jobs !== null && jobs.length === 0 && !editing && <p className="m-0 text-compact text-app-text-secondary" data-testid="sj-empty">{tr('sj.empty')}</p>}
+      {noMatch && !quietWhenNoMatch && <p className="m-0 text-compact text-app-text-secondary" data-testid="sj-no-match">{tr('auto.emptyQuery', { q: query.trim() })}</p>}
+      {data.jobs !== null && data.jobs.length === 0 && !editing && <p className="m-0 text-compact text-app-text-secondary" data-testid="sj-empty">{tr('sj.empty')}</p>}
       {jobs.length > 0 && (
         <ul className={`m-0 list-none p-0 ${BOX}`} data-testid="sj-list">
           {jobs.map((job) => (
@@ -93,14 +106,14 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
   const schedule = job.schedule;
   const rule = schedule.kind === 'cron' ? `${schedule.expr} · ${schedule.tz}` : schedule.kind === 'every' ? tr('sj.everyN', { n: schedule.minutes }) : when(schedule.at);
   return (
-    <li data-testid="sj-row" data-job-id={job.id} data-enabled={job.enabled} data-action={job.action.kind} className="border-b border-app-border-subtle last:border-b-0">
+    <li data-testid="sj-row" data-job-id={job.id} data-enabled={job.enabled} data-waits={job.waitsForSwitchOn} data-action={job.action.kind} className="border-b border-app-border-subtle last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
         <span data-testid="sj-toggle" data-open={open}><IconButton icon={open ? ChevronDown : ChevronRight} label={tr('sj.history', { name: job.name })} pressed={open} onClick={() => setOpen((v) => !v)} /></span>
         <div className="min-w-0 flex-1 basis-48">
           <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
           <div className="truncate text-mini text-app-text-muted">
             {tr(`sj.action.${job.action.kind}`)} · {rule}
-            {' · '}{job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
+            {' · '}{job.waitsForSwitchOn ? <span className={WARNING_TEXT} data-testid="sj-waits">{tr('sj.waits')}</span> : job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
           </div>
         </div>
         <span className="text-mini text-app-text-secondary" data-testid="sj-last" data-status={last?.status ?? 'none'}>
@@ -108,7 +121,7 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
         </span>
         <span className="ml-auto flex flex-none items-center gap-1">
           {!job.shadow && <span data-testid="sj-run"><Button icon={Zap} onClick={() => { void data.runNow(job.id).then(() => setOpen(true)); }}>{tr('sj.runNow')}</Button></span>}
-          {!job.shadow && <span data-testid="sj-pause"><IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} /></span>}
+          {!job.shadow && <span data-testid="sj-pause"><IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : job.waitsForSwitchOn ? 'sj.switchOn' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} /></span>}
           {canConvert && <span data-testid="sj-convert"><IconButton icon={Repeat} label={tr('sj.convert', { name: job.name })} onClick={() => setConverting((v) => !v)} /></span>}
           {editable && !job.shadow && <span data-testid="sj-edit"><IconButton icon={Pencil} label={tr('sj.edit', { name: job.name })} onClick={onEdit} /></span>}
           {!job.shadow && <span data-testid="sj-delete"><IconButton icon={Trash2} label={tr('sj.deleteNamed', { name: job.name })} onClick={onRemove} /></span>}
