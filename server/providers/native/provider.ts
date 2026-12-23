@@ -56,7 +56,7 @@ import type {
   ProviderDiagnostic,
   StreamHandler,
 } from "../types";
-import { recordTurnEnd } from "../turn-end-registry";
+import { recordTurnEnd, recordUnlessDeposited } from "../turn-end-registry";
 import { languageDirective, languageReminder, resolveClaudeEffort } from "../../lib/topics-agent-prompt";
 import { resolveClaudeModel, resolveClaudeMaxTokens } from "../../services/app-settings";
 import {
@@ -1098,7 +1098,7 @@ export class NativeProvider implements AIProvider {
           detachedJournalLost = true;
           this.sessions.delete(sessionKey);
         }
-        recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
+        recordUnlessDeposited(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
         return {};
       }
       const out = await runAgentTurn(turnOpts, handler);
@@ -1109,7 +1109,7 @@ export class NativeProvider implements AIProvider {
       // Il perché della fine si deposita dove il resto del server lo cerca:
       // è lo stesso registro che usano le CLI, e senza questo un turno
       // dispacciato non saprebbe dire com'è finito.
-      recordTurnEnd(sessionKey, { ...out.turnEnd, turnId: options?.turnId });
+      recordUnlessDeposited(sessionKey, { ...out.turnEnd, turnId: options?.turnId });
       // L'uso NON si deposita qui: ci ha già pensato `onRoundUsage`, giro per
       // giro. Sommare anche `out.usage` — che di quei giri è la somma —
       // conterebbe ogni token due volte.

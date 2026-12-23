@@ -344,12 +344,13 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
       ? avvisoPerTurno(endInfo, { haProdotto: turn.fullContent.trim().length > 0 || rowHasWorkAfterMerge(), riprendeDaSolo: resumesOnItsOwn })
       : null;
     // Thinking alone is not an answer: no text and no tool is an empty response.
+    // Except on a sub-agent's results, where reading them is all there may be to do.
     const answeredAfterMerge = () => {
       if (trackedToolCallIds.length > 0 || blocks.some((b) => b.kind !== "thinking")) return true;
       const row = readRowForNotice(partialMsg.id) ?? { toolCallsJson: null, blocksJson: null };
       return rowCarriesWork({ ...row, content: "", blocksJson: withoutThinkingBlocks(row.blocksJson ?? null) });
     };
-    const emptyResponse = reason === "done" && !cutNotice && !turn.fullContent.trim() && !answeredAfterMerge() && !askingPlanApproval && !onlyCompaction && !(isReattach && !reusedRow);
+    const emptyResponse = reason === "done" && !cutNotice && !turn.fullContent.trim() && !(body.subagentResults ? rowHasWorkAfterMerge() : answeredAfterMerge()) && !askingPlanApproval && !onlyCompaction && !(isReattach && !reusedRow);
     // Deposited BEFORE the SSE closes: whoever drives a headless turn takes it
     // as soon as the drain ends on `[DONE]`. Decided after the merge, because an
     // empty response is recorded as such and not as a finished turn. Nothing

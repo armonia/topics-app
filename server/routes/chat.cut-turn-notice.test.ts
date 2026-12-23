@@ -30,7 +30,7 @@ interface Harness {
   /** Every frame the route broadcast, in order. */
   frames: Array<Record<string, unknown>>;
   /** Send a first message on a fresh topic and return the route's StreamHandler. */
-  startTurn: (sessionKey: string) => Promise<StreamHandler>;
+  startTurn: (sessionKey: string, extra?: Record<string, unknown>) => Promise<StreamHandler>;
   /** The assistant rows of a session, as the DB holds them. */
   assistantRows: (sessionKey: string) => Array<{ content: string; partial: boolean; blocks: Array<{ kind: string; text?: string }> }>;
 }
@@ -73,7 +73,7 @@ async function harness(): Promise<Harness> {
     WORKSPACE_DIR: testTmpDir("chat-cut-turn-notice-ws"),
   } as never);
 
-  const startTurn = async (sessionKey: string): Promise<StreamHandler> => {
+  const startTurn = async (sessionKey: string, extra: Record<string, unknown> = {}): Promise<StreamHandler> => {
     const topic: Topic = {
       id: `t-${sessionKey}`, name: "cut", slug: "cut", parentId: null, links: [],
       sessionKey, color: "#5865f2", icon: "MessageSquare",
@@ -87,7 +87,7 @@ async function harness(): Promise<Harness> {
     const req = new Request(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "write the whole document" }] }),
+      body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "write the whole document" }], ...extra }),
     });
     const resp = await chatRouter(req, url, "/api/chat", "POST");
     expect(resp?.status).toBe(200);
@@ -169,6 +169,20 @@ describe("a turn cut by the output cap says so on the done leg", () => {
 
     expect(takeTurnEnd(sk)).toMatchObject({ end: "error", detail: "empty response: no text and no tool call" });
     expect(h.assistantRows(sk)[0]!.blocks.filter((b) => b.kind === "error").length).toBe(1);
+  });
+
+  /** @covers CHAT-EMPTY-01 */
+  test("thinking only on a sub-agent's results is a finished turn, with no notice", async () => {
+    const h = await harness();
+    const sk = "topic:subagent-results-thinking";
+    const handler = await h.startTurn(sk, { subagentResults: [{ agentId: "a1", name: "scout", turn: 1, status: "completed" }] });
+
+    handler.onThinkingDelta?.("noted");
+    handler.onDone({ result: "", turnEnd: { end: "end_turn" } });
+    await settle();
+
+    expect(takeTurnEnd(sk)).toMatchObject({ end: "end_turn" });
+    expect(h.assistantRows(sk)[0]!.blocks.filter((b) => b.kind === "error").length).toBe(0);
   });
 
   test("a turn that finished normally keeps no notice at all", async () => {

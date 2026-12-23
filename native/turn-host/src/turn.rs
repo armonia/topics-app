@@ -526,10 +526,7 @@ async fn agent_loop(
             // What the person wrote meanwhile goes in now, after the results the API wants first.
             ctl.drain();
             let mut content = results;
-            // The reminder follows the person's words, never a bare round of results.
-            let mut steered = false;
             if i + 1 < limit && !ctl.steer.is_empty() {
-                steered = true;
                 let taken: Vec<Value> = std::mem::take(&mut ctl.steer);
                 log(&format!("steer: session_key={session} round={} messages={}", i + 1, taken.len()));
                 emit(json!({"e":"steered","items":taken}));
@@ -539,7 +536,7 @@ async fn agent_loop(
             if let Some(nudge) = delegation.as_mut().and_then(|d| d.observe(&names, u.input + u.cache_read + u.cache_write)) {
                 content.push(json!({"type":"text","text":nudge}));
             }
-            if let Some(r) = reminder.as_ref().filter(|_| steered) {
+            if let Some(r) = &reminder {
                 content.push(json!({"type":"text","text":r}));
             }
             history.push(json!({"role":"user","content":content}));
