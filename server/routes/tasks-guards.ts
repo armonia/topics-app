@@ -1,6 +1,7 @@
 /**
  * Request guards of the tasks routes: attachments, session resolution, review and fan-out gates.
  */
+import { refuseArchived } from "./tasks-archived";
 import { resolveReservedAskClasses } from "../services/app-settings";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
@@ -802,6 +803,8 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     pathname: string,
     origin: "mcp" | "api",
   ): Promise<Response> {
+    const archived = refuseArchived(svc.get(taskId, { projectId }), json);
+    if (archived) return archived;
     const noDelivery = rejectDeliveryPatch(body);
     if (noDelivery) return noDelivery;
     const unexpected = rejectUnexpectedGlobalFields(

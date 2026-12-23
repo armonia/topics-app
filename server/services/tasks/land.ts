@@ -1,3 +1,4 @@
+import { mergedIntoNote } from "../../../shared/card-merge-note";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
@@ -9,6 +10,7 @@ import { type MergeOutcome } from "../tasks-service-types";
 import { recordPathEvent } from "../landing-path";
 import { STAGE_CI } from "../../../shared/workflow";
 import { recordedActor } from "../../../shared/comment-author";
+import { capReviewBounce } from "./review-bounce";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
 export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
@@ -57,6 +59,22 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         );
       }
       const ts = now();
+
+      // The bounce cap binds this door too: the Regia's /review reject lands here, not in update(). A refused
+      // send back leaves the card in review with the question for the owner; a person's reject always passes
+      // and drops that question.
+      {
+        const next = (decision === "approve" ? "done" : "in_progress") as TaskStatus;
+        const capped = capReviewBounce(this, db, row, "review", taskId, { status: next, description: row.description as string | null }, "human", by);
+        if (capped.status === undefined) {
+          if (comment && comment.trim()) this.addComment({ taskId, author: by, content: comment, origin });
+          db.prepare("UPDATE tasks SET description = ?, updated_at = ? WHERE id = ?").run(capped.description ?? null, ts, taskId);
+          return rowToTask(getTaskRow(taskId));
+        }
+        if ((capped.description ?? "") !== (row.description ?? "")) {
+          db.prepare("UPDATE tasks SET description = ? WHERE id = ?").run(capped.description || null, taskId);
+        }
+      }
 
       // Resolve the pending review approval, if any.
       settleReviewApproval(taskId, decision === "approve" ? "approved" : "rejected", by, ts, comment ?? null);
@@ -260,7 +278,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
           ? ` Anche ${moved.blockers} card che aspettavano quella ora aspettano questa.`
           : "";
       addNote(intoTaskId, by, `Assorbita la card ${short(taskId)}, «${loser.text}». Commenti e sottotask sono qui.${anche}`);
-      addNote(taskId, by, `Fusa nella card ${short(intoTaskId)}, «${winner.text}».`);
+      addNote(taskId, by, mergedIntoNote(short(intoTaskId), winner.text));
 
       const [survivor] = withSubtaskCounts([rowToTask(getTaskRow(intoTaskId))]);
       return {

@@ -4,7 +4,7 @@
  * leaves the card with `requires os:macos` and no machine, and the overflow does not take it back.
  */
 import { describe, it, expect } from "bun:test";
-import { TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
+import { MACHINE, TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
 import { machineFitsRequires, overflowEligible } from "./dispatch-overflow";
 import { agentSaysNeedsMac, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
 
@@ -57,5 +57,62 @@ describe("a card that leaves the node while its run is alive", () => {
     await poll(h);
 
     expect(h.calls).toContain("cancel:run-1");
+  });
+});
+
+describe("a wait declared on the node for another machine", () => {
+  const macCaps = { os: "macos" as const, tools: [], secrets: [] };
+  const windowsCaps = { os: "windows" as const, tools: [], secrets: [] };
+  const waitNote = (content: string) => ({ id: "n1", author: "agent", content, kind: "comment", createdAt: "2026-09-06T10:00:01.000Z" });
+
+  async function waitingOnWindows(over: { requires?: string[]; note: string }) {
+    let waiting = false;
+    const h = harness(
+      {
+        readRun: async () => waiting
+          ? report({ status: "todo", dispatchState: "waiting", comments: [waitNote(over.note)], requires: over.requires })
+          : report(),
+      },
+      {
+        localCapabilities: () => macCaps,
+        overflowMachines: () => [{ id: MACHINE, name: "PC", online: true, capabilities: windowsCaps }] as never,
+      },
+    );
+    h.seed();
+    await dispatch(h);
+    await poll(h);
+    waiting = true;
+    await poll(h);
+    return h;
+  }
+
+  it("takes the node's requires, drops the pin and does not pick Windows again", async () => {
+    const h = await waitingOnWindows({ requires: ["os:macos"], note: "In attesa: la build si firma solo di là." });
+
+    expect(h.task().requires).toEqual(["os:macos"]);
+    expect(h.task().machineId).toBeNull();
+    // Not deferred: the card starts here, on the Mac, on a local turn.
+    expect(h.turns).toHaveLength(1);
+
+    h.advance(24 * 60 * 60_000);
+    await dispatch(h);
+    expect(h.created).toHaveLength(1);
+    expect(h.task().machineId).toBeNull();
+  });
+
+  it("reads the wait's own words when the node declared nothing", async () => {
+    const h = await waitingOnWindows({ note: "In attesa: Serve il nodo macOS per provare la app." });
+
+    expect(h.task().requires).toEqual(["os:macos"]);
+    expect(h.task().machineId).toBeNull();
+  });
+
+  it("keeps the pin for a wait that names no other machine", async () => {
+    const h = await waitingOnWindows({ requires: ["os:windows"], note: "In attesa: la CI del ramo." });
+
+    expect(h.task().status).toBe("todo");
+    expect(h.task().dispatchState).toBe("waiting");
+    expect(h.task().requires).toEqual(["os:windows"]);
+    expect(h.task().machineId).toBe(MACHINE);
   });
 });

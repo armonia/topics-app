@@ -40,6 +40,7 @@ import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
 import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
+import { readQueueCards } from "./tasks/queue-cards";
 import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
@@ -365,6 +366,13 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       const [task] = withSubtaskCounts([rowToTask(row)]);
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
     },
+
+    cardsByIds(ids) {
+      if (ids.length === 0) return [];
+      return withSubtaskCounts(rowsToTasks(db.query("SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))").all(idParam(ids))));
+    },
+
+    queueCards: (ids) => readQueueCards(db, ids),
 
     framingMark(taskId) {
       const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;
@@ -821,6 +829,11 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         const from = inheritedSettingsBoardId(loadFamilyRows(db), projectId);
         return from ? readBoardSettingsRow(db, from)?.language ?? null : null;
       })();
+      // Default engine and fallback order: a board with no value of its own
+      // takes the global ones, on the reserved '*' row.
+      const global = readBoardSettingsRow(db, GLOBAL_SETTINGS_KEY);
+      const fallbackOrder = (r?.dispatch_fallback_order || global?.dispatch_fallback_order || "")
+        .split(",").map(s => s.trim()).filter(Boolean);
       return {
         projectId,
         autoDispatch: readGlobalDispatch(),
@@ -836,7 +849,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         // this is the passive stall detector's silence threshold, not a kill timer.
         dispatchIdleMin: r?.dispatch_idle_min ?? 5,
         dispatchMcp: r?.dispatch_mcp ?? "bridge-only",
-        dispatchModel: r?.dispatch_model ?? "auto",
+        dispatchModel: r?.dispatch_model || global?.dispatch_model || "auto",
         // AICTRL-05: default board dello switch; NULL = nessuna scelta su questa board (ordine di risoluzione in shared/board.ts). allow-italian: dice cosa significa NULL in colonna
         dispatchTopicsRouting: r?.dispatch_topics_routing == null ? null : !!r.dispatch_topics_routing,
         dispatchMachineId: r?.dispatch_machine_id ?? null,
@@ -844,7 +857,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         dispatchOverflow: r?.dispatch_overflow == null ? true : !!r.dispatch_overflow,
         dispatchStayLocal: !!r?.dispatch_stay_local,
         dispatchPlacement: r?.dispatch_placement === "mac_first" ? "mac_first" : "cloud_first",
-        dispatchFallbackOrder: r?.dispatch_fallback_order ? r.dispatch_fallback_order.split(",").map(s => s.trim()).filter(Boolean) : null,
+        dispatchFallbackOrder: fallbackOrder.length ? fallbackOrder : null,
         dispatchClientBoard: !!r?.dispatch_client_board,
         backlogTriage: !!r?.backlog_triage,
         language: r?.language ?? inheritedLanguage ?? "inherit",
@@ -907,7 +920,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (patch.dispatchTimeoutMin !== undefined) { sets.push("dispatch_timeout_min = ?"); params.push(clampInt(patch.dispatchTimeoutMin, 1, 120)); }
       if (patch.dispatchIdleMin !== undefined) { sets.push("dispatch_idle_min = ?"); params.push(clampInt(patch.dispatchIdleMin, 1, 60)); }
       if (patch.dispatchMcp !== undefined) { sets.push("dispatch_mcp = ?"); params.push(patch.dispatchMcp); }
-      // 'auto' (or empty) collapses to NULL so the classifier keeps picking; any other
+      // 'auto' (or empty) collapses to NULL: the board takes the global default, or the classifier picks; any other
       // string pins the board to that model id. No allowlist here — the model set is
       // provider-driven (see /api/claude/models); an unknown id simply fails at spawn.
       if (patch.dispatchModel !== undefined) { sets.push("dispatch_model = ?"); params.push(patch.dispatchModel && patch.dispatchModel !== "auto" ? patch.dispatchModel : null); }

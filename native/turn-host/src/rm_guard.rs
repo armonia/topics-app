@@ -5,7 +5,7 @@
 //! guard, and a command it refuses passes only when `rm_proof.rs` proves it safe.
 
 use crate::guards::Scope;
-use crate::js_path::{basename, exists, inside, join, realpath, resolve, resolve_abs};
+use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
 use crate::rm_floor::{build_output_in_worktree, legacy_refusal, under_erasable_folder, REASON_FORCED, REASON_ROOT};
 use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
 use crate::shell_lexer::{Part, Word};
@@ -195,7 +195,7 @@ fn follows_last(t: &str) -> bool {
 
 fn absolute_target(t: &str, cwd: Option<&str>) -> Option<String> {
     if t.starts_with('/') {
-        Some(resolve_abs(t))
+        Some(resolve_abs(&from_bash(t)))
     } else {
         cwd.map(|c| resolve(c, t))
     }
@@ -206,6 +206,7 @@ pub fn temp_root(p: &str) -> bool {
     ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
         .iter()
         .any(|r| p.strip_prefix(r).is_some_and(|rest| !rest.is_empty() && !rest.contains(crate::js_text::is_js_line_terminator)))
+        || (in_windows_temp(p) && !p.contains(crate::js_text::is_js_line_terminator))
 }
 
 fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
@@ -448,7 +449,7 @@ fn change_dir(args: &[Word], st: &mut St, name: &str) {
     st.cwd = match literal_word(first, st) {
         None => None,
         Some(d) if d == "-" => None,
-        Some(d) if d.starts_with('/') => Some(resolve_abs(&d)),
+        Some(d) if d.starts_with('/') => Some(resolve_abs(&from_bash(&d))),
         Some(d) => st.cwd.as_deref().map(|c| resolve(c, &d)),
     };
 }

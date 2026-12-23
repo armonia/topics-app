@@ -15,7 +15,7 @@ import { NativeProvider } from "./provider";
 import { runAgentTurn, type AgentMessage } from "./agent-loop";
 import { closeMcpFleet } from "./mcp-fleet";
 import type { StreamHandler } from "../types";
-import type { TurnSpec } from "./turn-host";
+import type { TurnSpec } from "./turn-spec";
 import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
 import { __resetAiBridgeClientForTests } from "../../lib/ai-bridge-client";
 
@@ -62,20 +62,19 @@ async function compactionsOver(workspace: string, continuation = false): Promise
 
 /** The spec the provider hands to the turn's own process, captured before it starts. */
 async function detachedSpecFor(workspace: string, continuation = false): Promise<TurnSpec> {
-  process.env.TOPICS_AI_BRIDGE = "1";
   delete process.env.TOPICS_NATIVE_DETACHED;
   globalThis.fetch = (async () => new Response(answer, { status: 200 })) as unknown as typeof fetch;
   const provider = new NativeProvider({ type: "native", defaultWorkspace: workspace, model: "claude-haiku-4-5-20251001" });
   let captured: TurnSpec | null = null;
-  // `null` = "the broker could not start it": the turn then runs in the server, as in production.
-  (provider as unknown as { runDetached: (k: string, s: unknown, spec: TurnSpec) => Promise<null> }).runDetached = async (_k, _s, spec) => {
+  // The spec is all this wants: the turn ends there, in error.
+  (provider as unknown as { runDetached: (k: string, s: unknown, spec: TurnSpec) => Promise<never> }).runDetached = async (_k, _s, spec) => {
     captured = spec;
-    return null;
+    throw new Error("captured");
   };
   try {
     await provider.sendChat(`topic:cap-spec-${workspace}-${continuation}`, "ciao", { onTextDelta: () => {}, onToolStart: () => {}, onToolResult: () => {}, onDone: () => {}, onError: () => {} }, continuation ? { continuation } : undefined);
   } finally {
-    delete process.env.TOPICS_AI_BRIDGE;
+    process.env.TOPICS_NATIVE_DETACHED = "0";
   }
   if (!captured) throw new Error("the provider never built a detached spec");
   return captured;
@@ -83,6 +82,8 @@ async function detachedSpecFor(workspace: string, continuation = false): Promise
 
 beforeAll(() => {
   for (const k of ENV_KEYS) { envBackup[k] = process.env[k]; delete process.env[k]; }
+  // The turns counted here run in the server, on this file's `fetch`.
+  process.env.TOPICS_NATIVE_DETACHED = "0";
   home = mkdtempSync(join(tmpdir(), "native-cap-home-"));
   agentWorkspace = mkdtempSync(join(tmpdir(), "native-cap-agent-"));
   otherWorkspace = mkdtempSync(join(tmpdir(), "native-cap-other-"));

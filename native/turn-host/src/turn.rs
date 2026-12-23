@@ -9,13 +9,9 @@
 //! (`compaction.rs`), images (`images.rs`), the prompt-cache marks (`cache.rs`),
 //! the schemas deferred behind `tool_search` (`deferral.rs`), the delegation
 //! counter (`delegation.rs`), the lifecycle hooks (`hooks.rs`), the guards
-//! (`guards.rs`) and the tools: files (`tools.rs`), `bash` (`bash.rs`), `grep`
+//! (`guards.rs`) and the tools: files (`tools.rs`), `bash` (`bash.rs`, with the line of heavy commands in `heavy.rs`), `grep`
 //! and `glob` (`search.rs`), `web_fetch` (`web.rs`), and through the server the
 //! MCP and Topics tools and `skill` (`mcp.rs`).
-//!
-//! NOT ported: the machine-wide queue of heavy commands (`bash.rs`). The Bun
-//! host (`turn-host.ts`) runs the turns this one is not given: `hostChoice` in
-//! `detached-turn.ts` decides.
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
@@ -84,8 +80,6 @@ pub struct Ctl {
     steer: Vec<Value>,
     /// Where freeze and thaw lines go while a command runs.
     cmd_tx: Option<mpsc::UnboundedSender<crate::bash::CmdControl>>,
-    /// Journal events about the plan, made away from the turn's own flow (`usage.rs`).
-    pub effects: (crate::usage::Effects, mpsc::UnboundedReceiver<Value>),
 }
 
 impl Ctl {
@@ -109,13 +103,6 @@ impl Ctl {
         }
     }
 
-    /// Writes out what the turn learnt about the plan meanwhile.
-    pub fn journal_effects(&mut self, emit: Emit<'_>) {
-        while let Ok(ev) = self.effects.1.try_recv() {
-            emit(ev);
-        }
-    }
-
     /// Takes what is already queued, without waiting.
     fn drain(&mut self) {
         while let Ok(c) = self.rx.try_recv() {
@@ -126,6 +113,13 @@ impl Ctl {
     pub fn aborted(&mut self) -> Option<String> {
         self.drain();
         self.abort_cause.clone()
+    }
+
+    /// The controls of a turn nobody stops or steers.
+    #[cfg(test)]
+    pub fn idle() -> Ctl {
+        let (abort_tx, _) = watch::channel::<Option<String>>(None);
+        Ctl { rx: mpsc::unbounded_channel().1, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None }
     }
 
     /// Runs `fut` while still listening to the pipe.
@@ -293,8 +287,10 @@ async fn agent_loop(
     }
     let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
     let home = auth::home();
-    // A `session-start` hook speaks once, on the first turn of a session.
-    if hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
+    // A `session-start` hook speaks once, on the first turn of a session. A call
+    // sent once is no session: a judge or a title would run it at every call,
+    // with the hook's words added to its prompt.
+    if !crate::cache::one_shot(spec) && hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
         let start = ctl.pumped(hooks::run(hooks::Event::SessionStart, spec["sessionKey"].as_str().unwrap_or(""), &workspace.to_string_lossy(), None)).await;
         if let Some(c) = start.additional_context {
             append_reminder(&mut history, &c);
@@ -339,7 +335,9 @@ async fn agent_loop(
             let sent = compaction::estimate_chars(&history, overhead);
             // After the estimate, as `buildRoundRequest` runs after it.
             crate::cache::mark_tools(spec, &history);
-            crate::cache::mark_history(&mut history);
+            if !crate::cache::one_shot(spec) {
+                crate::cache::mark_history(&mut history);
+            }
             let round = match round_with_retry(client, spec, &history, max_tokens, &mut token, ctl, emit).await {
                 Ok(r) => r,
                 Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause, usage: None },
@@ -356,8 +354,7 @@ async fn agent_loop(
                     }
                 }
             };
-            crate::usage::round_answered(client, &token, &ctl.effects.0);
-            ctl.journal_effects(&mut *emit);
+            crate::usage::round_answered(client, &token);
             total.add(&round.usage);
             let u = round.usage;
             compaction::calibrate_from(&mut window.cal, sent, u.input + u.cache_read + u.cache_write, &history);
@@ -449,7 +446,7 @@ async fn agent_loop(
                     (None, None) if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
                         ctl.cmd_tx = Some(cmd_tx);
-                        let work = crate::bash::run(id, &input, Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
+                        let work = crate::bash::run(id, &input, Path::new(&workspace), &home, spec, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
                         let out = ctl.pumped(work).await;
                         ctl.cmd_tx = None;
                         tools::ToolOut::new(out.content, out.is_error)
@@ -502,7 +499,6 @@ async fn agent_loop(
                 if !out.is_error {
                     crate::guards::record_created(&mut created, name, &t["input"], Path::new(&workspace), &bash_cwd(&t["input"], Path::new(&workspace)));
                 }
-                ctl.journal_effects(&mut *emit);
                 emit(if out.is_error {
                     json!({"e":"tool_result","id":id,"r":out.content,"err":true})
                 } else {
@@ -565,19 +561,22 @@ async fn agent_loop(
     ending
 }
 
-/// Runs the turn to its `end` line. Every line goes through `emit`.
+/// Runs the turn to its `end` line. Every line goes through `journal`.
 pub async fn run(
     client: &reqwest::Client,
     mut spec: Value,
     controls: mpsc::UnboundedReceiver<Control>,
-    emit: Emit<'_>,
+    journal: crate::usage::Journal,
 ) {
+    let mut write = |ev: Value| journal(&ev);
+    let emit: Emit<'_> = &mut write;
     let model = spec.get("model").cloned().unwrap_or(Value::Null);
     emit(json!({"e":"start","v":1,"pid":std::process::id(),"at":now_ms(),"model":model}));
 
     let (abort_tx, _) = watch::channel::<Option<String>>(None);
-    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None, effects: mpsc::unbounded_channel() };
+    let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None };
     crate::usage::seed(&spec["hold"]);
+    let listening = crate::usage::listen(journal.clone());
 
     let token = match ctl.pumped(auth::access_token(client)).await {
         Ok(Some(t)) => Some(t),
@@ -596,9 +595,24 @@ pub async fn run(
         }
     };
 
+    // A keep-alive is one request: no rounds, no history handed back.
+    if spec["keepAlive"] == true {
+        if let Some(token) = token {
+            match ctl.pumped(crate::round::keep_alive(client, &spec, &token)).await {
+                Ok(u) => {
+                    emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
+                    emit(json!({"e":"done"}));
+                }
+                Err(msg) => emit(json!({"e":"error","msg":msg})),
+            }
+        }
+        drop(listening);
+        emit(json!({"e":"end"}));
+        return;
+    }
+
     if let Some(token) = token {
         let ending = agent_loop(client, &mut spec, token, &mut ctl, &mut *emit).await;
-        ctl.journal_effects(&mut *emit);
         match ending {
             Ending::Done { text, end } => {
                 let usage = spec["__usage"].take();
@@ -615,6 +629,8 @@ pub async fn run(
             Ending::Failed(msg) => emit(json!({"e":"error","msg":msg})),
         }
     }
+    // Nothing may follow `end`.
+    drop(listening);
     // A steer or abort that arrived while the last events were written.
     ctl.drain();
 
