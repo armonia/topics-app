@@ -22,6 +22,7 @@ import { healthSentence } from '../System/healthSentence';
 import type { HealthProblem } from '../../../../shared/agents-health';
 import type { ConfigureSection } from './configureSections';
 import type { Registry } from '../../state/agentRegistry';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 type Agent = Registry['agents'][number];
 
@@ -124,11 +125,11 @@ function NewAgentCard({ onCreated }: { onCreated: () => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const [job, setJob] = useState('');
+  const [job, setJob, clearJob] = useTextDraft('new-agent:job');
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
     const r = await apiFetch('/api/agents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, job }) });
-    if (r.ok) { setOpen(false); setName(''); setJob(''); onCreated(); }
+    if (r.ok) { setOpen(false); setName(''); clearJob(job); onCreated(); }
     else { const b = await r.json().catch(() => ({})); setError(b.error ?? String(r.status)); }
   };
   if (!open) {
