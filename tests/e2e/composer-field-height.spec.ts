@@ -144,3 +144,32 @@ test("a reader further up is not moved while the field grows", async ({ page, re
     await deleteTopic(request, id);
   }
 });
+
+// A step short enough to stay within what counts as the bottom: Virtuoso took
+// the reader back to the last row by itself, and the guard that refuses it did
+// not know the bottom had moved by the height the field had gained.
+test("a reader one step up from the end is not taken back while the field grows", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-01" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const id = await openLongChat(page, request, "Trip to Braga");
+  const rowTop = async () => (await page.locator('[data-testid="chat-message"]:visible').filter({ hasText: "row 27:" }).boundingBox())!.y;
+  try {
+    await page.locator('[data-testid="chat-message"]:visible').last().hover();
+    const parked = await rowTop();
+    await page.mouse.wheel(0, -40);
+    await expect.poll(rowTop).toBeGreaterThan(parked + 20);
+    await nextFrames(page, 20);
+    const read = await rowTop();
+    await field(page).fill(lines(60));
+    await nextFrames(page, 20);
+    expect(Math.abs((await rowTop()) - read), "grown").toBeLessThanOrEqual(1);
+    await expand(page).click();
+    await nextFrames(page, 20);
+    expect(Math.abs((await rowTop()) - read), "enlarged").toBeLessThanOrEqual(1);
+    await expand(page).click();
+    await nextFrames(page, 20);
+    expect(Math.abs((await rowTop()) - read), "reduced").toBeLessThanOrEqual(1);
+  } finally {
+    await deleteTopic(request, id);
+  }
+});
