@@ -446,6 +446,8 @@ export interface TaskService {
     taskId: string;
     decision: ParkedChildrenDecision;
     by?: string;
+    /** Called for each child about to be archived, before any of them is: it refuses by throwing. */
+    beforeArchive?: (childId: string) => void;
   }): { task: Task; children: Task[] } | null;
   /**
    * Riscrive l'INTERO insieme di etichette di un task (PUT, non PATCH: la board

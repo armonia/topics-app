@@ -17,6 +17,7 @@
 import { isArchiveParkedLabel, isLandActionLabel, isPromoteParkedLabel, isRequeueParkedLabel, isTakeOverParkedLabel } from "../../shared/board";
 import type { ParkedChildrenDecision } from "../../shared/board";
 import { gateThenLoadBeforeLand } from "./land-gate";
+import type { ArchiveGate } from "./owner-request";
 import type { Actor, Task, UpdateTaskPatch } from "./tasks";
 
 /** The slice of the task service these five actions touch. */
@@ -26,7 +27,7 @@ export type BoardActionService = {
     taskId: string; actor: Actor; by: string; projectId?: string; patch: UpdateTaskPatch;
   }): Task;
   resolveParkedChildren(args: {
-    taskId: string; decision: ParkedChildrenDecision; by?: string;
+    taskId: string; decision: ParkedChildrenDecision; by?: string; beforeArchive?: (childId: string) => void;
   }): { task: Task; children: Task[] } | null;
 };
 
@@ -50,6 +51,8 @@ export type BoardActionDeps = {
    * fixtures): the boot sweep catches up.
    */
   teardownTaskBrowserState?: (taskId: string) => { taskIds: string[] };
+  /** Refuses an agent that archives what the owner asked for without quoting them. Absent = no check (tests). */
+  archiveGate?: ArchiveGate;
   /** Stop process groups for children actually archived by this action. */
   stopCardProcesses?: (cardId: string) => void | Promise<void>;
 };
@@ -113,7 +116,11 @@ export async function interceptBoardAction(
         descendantsByChild.set(child.id, collectDescendants(child.id));
       }
     }
-    const outcome = svc.resolveParkedChildren({ taskId, decision, by: deps.by });
+    const gate = decision === "archive" ? deps.archiveGate : undefined;
+    const outcome = svc.resolveParkedChildren({
+      taskId, decision, by: deps.by,
+      ...(gate ? { beforeArchive: (childId: string) => gate.check(childId, { withChildren: true }) } : {}),
+    });
     if (!outcome) {
       return json({
         error: "questo task non ha più sottotask parcheggiati: la domanda è già stata risolta", // allow-italian: message shown to whoever pressed, on the board
@@ -125,6 +132,7 @@ export async function interceptBoardAction(
     // on the parent does: without this, whoever is watching sees the parent
     // restart and the subtasks still parked until a reload.
     for (const c of outcome.children) broadcast({ type: "task:updated", projectId, task: c });
+    if (gate) for (const c of outcome.children) gate.record(c.id);
     // "Archive" archives the children with the same cascade as the DELETE, so
     // their tabs go the same way: without this they stayed in `ui_state`, and
     // alive behind the card, until the next boot sweep.
