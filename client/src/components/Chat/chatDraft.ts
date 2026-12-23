@@ -1,9 +1,9 @@
 /**
- * The composer's draft (`draft:<topicId>`) in `localStorage` — the only copy
- * of the text typed in a pane other than the focused one: `ChatPane` re-reads
- * it with `readDraft` on every topic switch, so a `setItem`/`removeItem` that
- * throws (private mode, a full quota) drops what was typed with no trace.
- * `saveDraft` keeps that failure visible instead of swallowing it silently.
+ * Typed-but-not-sent text in `localStorage`: the composer's (`draft:<topicId>`)
+ * and every other free-text field's (`draft:field:<key>`, see
+ * `hooks/useTextDraft.ts`). A `setItem`/`removeItem` that throws (private mode,
+ * a full quota) would drop what was typed with no trace, so the write keeps
+ * that failure visible instead of swallowing it silently.
  */
 let warnedOnce = false;
 
@@ -13,20 +13,30 @@ export function __resetDraftWarnOnce(): void {
 }
 
 export function readDraft(key: string): string {
+  return readStoredDraft(key) ?? '';
+}
+
+/** Like `readDraft`, but tells an emptied text (`''`) from no draft (`null`). */
+export function readStoredDraft(key: string): string | null {
   try {
-    return localStorage.getItem(key) || '';
+    return localStorage.getItem(key);
   } catch {
-    return '';
+    return null;
   }
 }
 
-export function saveDraft(key: string, message: string): void {
+/** `null` removes the draft; any string, the empty one included, is kept. */
+export function writeStoredDraft(key: string, text: string | null): void {
   try {
-    if (message) localStorage.setItem(key, message);
-    else localStorage.removeItem(key);
+    if (text === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, text);
   } catch (e) {
     if (warnedOnce) return;
     warnedOnce = true;
     console.warn('[ChatPane] draft could not be saved to localStorage, it will not survive a topic switch or reload', e);
   }
+}
+
+export function saveDraft(key: string, message: string): void {
+  writeStoredDraft(key, message || null);
 }
