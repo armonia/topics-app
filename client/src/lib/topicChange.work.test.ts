@@ -11,7 +11,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { OpenQuestion } from "../../../shared/open-questions";
-import { isAgentPath } from "../../../shared/agent-home";
+import { agentOfPath, isAgentPath } from "../../../shared/agent-home";
 import type { TerminalSessionInfo, Topic } from "../types";
 import { agentTopicIds, groupAgentSessions } from "./agentSessions";
 import { questionsOfLiveChats } from "./bellGroups";
@@ -113,6 +113,54 @@ describe("one topic change", () => {
     expect(copies).toBe(0);
     for (const own of [JARVIS, `${JARVIS}/`, String.raw`C:\Users\x\.topics\agents\jarvis\w`]) expect(isAgentPath(own)).toBe(true);
     for (const not of ["/Users/x/.topics/agents", "/work/agents/jarvis", "", null]) expect(isAgentPath(not)).toBe(false);
+  });
+
+  test("a path of an agent is read once, and right also past the paths kept", () => {
+    const own = "/Users/y/.topics/agents/gtm/work";
+    expect(isAgentPath(own)).toBe(true);
+    const replaced = String.prototype.replace;
+    let copies = 0;
+    String.prototype.replace = function (this: string, ...a: Parameters<typeof replaced>) { copies++; return replaced.apply(this, a); } as typeof replaced;
+    try { for (let i = 0; i < 100; i++) isAgentPath(own); } finally { String.prototype.replace = replaced; }
+    expect(copies).toBe(0);
+    for (let i = 0; i < 4_100; i++) {
+      expect(agentOfPath(`/Users/y/.topics/agents/a${i}/w`)).toBe(`a${i}`);
+      expect(agentOfPath(`/work/agents/${i}`)).toBeNull();
+    }
+    expect(agentOfPath(own)).toBe("gtm");
+  });
+
+  /** The ids of every row of the sidebar, nested ones included. */
+  const rowIds = (topics: Record<string, Topic>): Set<string> => {
+    const out = new Set<string>();
+    const walk = (items: ReturnType<typeof buildSidebarItems>) => {
+      for (const it of items) { out.add(it.id); walk(it.children ?? []); walk(it.subAgents ?? []); }
+    };
+    walk(buildSidebarItems({ topics, showArchived: false, openPanels: Object.keys(topics) }));
+    return out;
+  };
+  const chat = (id: string, over: Partial<Topic>): Topic => ({ ...map().t0, id, name: id, sessionKey: `topic:${id}`, subagentOf: undefined, ...over });
+
+  test("a chat moved from an agent to a project comes back in the sidebar, and leaves it the other way", () => {
+    const agents = { own: chat("own", { projectPath: JARVIS }), other: chat("other", { projectPath: JARVIS }), app: chat("app", { projectPath: "/work/app" }) };
+    expect(rowIds(agents)).not.toContain("own");
+    const moved = { ...agents, own: { ...agents.own, projectPath: "/work/app" } };
+    const ids = rowIds(moved);
+    expect(ids).toContain("own");
+    expect(ids).not.toContain("other");
+    expect(rowIds({ ...moved, own: agents.own, app: { ...agents.app, projectPath: JARVIS } })).not.toContain("app");
+  });
+
+  test("a chat moved by hand under an agent's chat keeps its own row: its parent has none here", () => {
+    const topics = {
+      agent: chat("agent", { projectPath: JARVIS }),
+      parent: chat("parent", { projectPath: "/work/app" }),
+      underAgent: chat("underAgent", { projectPath: "/work/app", adoptedBy: "topic:agent" }),
+      underChat: chat("underChat", { projectPath: "/work/app", adoptedBy: "topic:parent" }),
+    };
+    const ids = rowIds(topics);
+    expect(ids).not.toContain("agent");
+    expect([...ids].filter((id) => id in topics).sort()).toEqual(["parent", "underAgent", "underChat"]);
   });
 
   test("the agents' chats are the ones the parent lookup gives, on 60 random maps", () => {
