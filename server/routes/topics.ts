@@ -13,7 +13,7 @@ import { getSnapshotManager } from "../providers/snapshot-manager";
 import { declaredProviderName, fallbackModelFor } from "./commandRouting";
 import { createAutoNameRouter } from "./autoname";
 import { createTranscriptImportRouter } from "./transcript-import";
-import { createHistoryRouter, createHistoryFindRouter, createToolDetailRouter } from "./history";
+import { createHistoryRouter, createHistoryFindRouter, createHistoryPromptsRouter, createToolDetailRouter } from "./history";
 import { blocksForDisk, leanMessagesForWire, toolCallsColumnForRow } from "../../shared/lean-tool-call";
 import { redactDeep } from "../lib/secret-redaction";
 import { goalContinuationForChatRoute, type ChatGoalLoop } from "../services/goal-continuation";
@@ -309,6 +309,7 @@ export function createTopicsRouter(
   // testo svuotato e se lo riprende da qui, la prima volta che qualcuno la apre.
   const toolDetailRouter = createToolDetailRouter(ctx);
   const historyFindRouter = createHistoryFindRouter(ctx);
+  const historyPromptsRouter = createHistoryPromptsRouter(ctx);
   const editRouter = createEditRouter(ctx, { resolveProvider, updateUnreadCount });
   // «Fork into a new chat»: a branch in a chat of its own, next to the in-chat branches of edit.ts.
   const forkRouter = createForkRouter(ctx, { resolveProvider, stopTopicProcesses: extra.stopTopicProcesses });
@@ -1481,6 +1482,12 @@ export function createTopicsRouter(
     {
       const findResp = await historyFindRouter(req, url, pathname, method);
       if (findResp) return findResp;
+    }
+
+    // --- The person's prompts of one conversation --- (POST /api/history-prompts, CHAT-MYPROMPTS-01)
+    {
+      const promptsResp = await historyPromptsRouter(req, url, pathname, method);
+      if (promptsResp) return promptsResp;
     }
 
     // --- Media serving ---

@@ -61,6 +61,62 @@ export function placeRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, ind
   }
 }
 
+/** A jump is over once its row has rested this many frames, or after the cap on a machine that never settles. */
+const JUMP_REST_FRAMES = 8;
+const JUMP_MAX_FRAMES = 180;
+/** Frames Virtuoso gets to draw the target before it is asked again. */
+const JUMP_ASK_EVERY = 6;
+
+/**
+ * Puts a row `offset` px from the top and keeps it there until it rests, or
+ * until the reader touches the list. Returns the function that lets go earlier.
+ *
+ * Two hands, each where it is right. Far away only Virtuoso knows where it
+ * believes a row to be, and its belief changes as rows are measured: any other
+ * estimate (the sizes read once, the average of the rows on screen) bounced for
+ * ever between two places in a chat of 640 messages, or stopped ten messages
+ * off after a merge of the earlier ones. Once the row is drawn, its box says
+ * where it is, to the pixel, which `scrollToIndex` does not. It is read from the
+ * frame AFTER the one that drew it: moved in the same one, the new rows leave
+ * before Virtuoso has measured them, and the next frame starts from the old guess.
+ */
+export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, indexOf: () => number, offset: number): () => void {
+  let frame = 0;
+  let rested = 0;
+  let drawn = false;
+  let frameRequest = 0;
+  const gestures = ['wheel', 'touchstart', 'pointerdown'] as const;
+  const release = (): void => {
+    cancelAnimationFrame(frameRequest);
+    for (const g of gestures) el.removeEventListener(g, release);
+  };
+  const tick = (): void => {
+    const index = indexOf();
+    const row = index < 0 ? null : el.querySelector(`[data-testid="virtuoso-item-list"] > [data-index="${index}"]`);
+    const measured = drawn;
+    drawn = !!row;
+    if (!row) {
+      rested = 0;
+      if (index >= 0 && frame % JUMP_ASK_EVERY === 0) virtuoso?.scrollToIndex({ index, align: 'start', offset: -offset });
+    } else if (measured) {
+      const off = rowBody(row).getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+      // A row near the end cannot reach the top: the list stops at its bottom.
+      const atEnd = off > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 1;
+      if (Math.abs(off) < 1 || atEnd) rested++;
+      else {
+        rested = 0;
+        el.scrollTop += off;
+        el.dispatchEvent(new Event('scroll'));
+      }
+    }
+    if (++frame < JUMP_MAX_FRAMES && rested < JUMP_REST_FRAMES) frameRequest = requestAnimationFrame(tick);
+    else release();
+  };
+  for (const g of gestures) el.addEventListener(g, release, { passive: true });
+  tick();
+  return release;
+}
+
 /** How many frames after a merge the row being read is held (`rowHolder`): Virtuoso renders, measures and settles. */
 export const HOLD_ROW_FRAMES = 20;
 

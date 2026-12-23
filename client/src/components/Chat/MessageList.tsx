@@ -9,7 +9,7 @@ import { LoadOlderDivider } from './LoadOlderDivider';
 import { countItemsAddedAbove } from './itemsAddedAbove';
 import { readerGesture } from './readerGesture';
 import { mergeAtRest, type MergeAtRest } from './mergeAtRest';
-import { placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
+import { holdRowAt, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
 import { OLDER_MERGE_SCREENS, OLDER_STAGE_SCREENS } from '../../../../shared/history-paging';
 import { CompactionHoistContext } from './compactionHoist';
 import { splitCompactionSummary } from '../../lib/compactionSummary';
@@ -25,6 +25,7 @@ import {
   peekScrollToMessage,
   consumeScrollToMessage,
   markScrollToMessageFired,
+  scrollToMessageAlign,
 } from '../../state/scrollToMessage';
 import {
   reduceScroll,
@@ -62,6 +63,8 @@ import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
 import { endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
 import { visibleMessage } from './visibleMessage';
+import { PromptNav } from './PromptNav';
+import { promptLandingOffset } from './promptLanding';
 
 /**
  * La LISTA di Virtuoso, cappata alla misura di lettura.
@@ -1442,6 +1445,8 @@ export function MessageList({
   // bottom-anchor effects above so, in the same commit, this scrollToIndex
   // runs last and wins over the default "open at bottom".
   const [jumpHighlightId, setJumpHighlightId] = useState<string | null>(null);
+  /** Lets go of the row a jump is still placing (`holdRowAt`). */
+  const jumpPlaceRef = useRef<(() => void) | null>(null);
   const jumpHighlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tryScrollToTarget = useCallback(() => {
     // NEVER jump (or consume) while this pane is hidden: keep-alive keeps
@@ -1469,7 +1474,9 @@ export function MessageList({
       // (0 messages, loading=false — the palette event fires against exactly
       // that), and a slow-machine mount window holding a non-empty STALE set
       // before loadHistory even started (CI-only). The TTL covers leaks.
-      if (sawLoadCompleteRef.current && !currentLoading && filteredMessages.length > 0) {
+      // A turn in flight keeps `currentLoading` up to its end: a partial thread
+      // is known to be partial all the same, and the jump does not wait for it.
+      if ((sawLoadCompleteRef.current && !currentLoading || historyPartial) && filteredMessages.length > 0) {
         // ...and only when the thread is WHOLE: after a tail-first open the
         // target may simply be in the part that is not here yet. Ask for it
         // (a jump is the reader's request, so the merge it causes is theirs)
@@ -1489,19 +1496,40 @@ export function MessageList({
     // fired entry keeps those guards active for a short grace and lets the
     // post-reload pass re-run this jump; the store purges it afterwards.
     markScrollToMessageFired(topic.id);
+    // The jump is the reader's hand on the view, as a wheel is: the opening's
+    // forced pins and the end of a turn stand down, and the authority holds the
+    // place after the grace above is over.
+    userTouchedRef.current = true;
+    openingUntilRef.current = 0;
+    lastGestureAtRef.current = performance.now();
+    disclosure.release();
+    dispatchScroll({ type: 'jumped' });
     // Niente guardia da armare: il veto del salto vive in `shouldPin`, in un
     // posto solo, e vale finché la grazia del salto non scade.
     // rAF so we land AFTER any bottom-anchor rAF a prior effect queued in this
     // same frame (belt to the peek-guards' suspenders — event-path timing).
-    requestAnimationFrame(() => {
-      virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
-    });
+    if (scrollToMessageAlign(topic.id) === 'top') {
+      // Nothing reloads under a chat already open: the target is spent now, or
+      // the retries of its grace would pull back a reader who scrolls on.
+      if (!currentLoading || _currentStreaming) consumeScrollToMessage(topic.id);
+      jumpPlaceRef.current?.();
+      jumpPlaceRef.current = holdRowAt(
+        scroller,
+        virtuosoRef.current,
+        () => itemsRef.current.findIndex((m) => m.id === rowId),
+        promptLandingOffset(chatContainerRef.current, isMobile),
+      );
+    } else {
+      requestAnimationFrame(() => {
+        virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
+      });
+    }
     // Si evidenzia la RIGA, quindi l'id del portante: `jumpHighlightId` viene
     // confrontato con `msg.id` dell'item.
     setJumpHighlightId(rowId);
     if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
     jumpHighlightTimer.current = setTimeout(() => setJumpHighlightId(null), 2400);
-  }, [topic.id, topic.sessionKey, filteredMessages, currentLoading, historyPartial, carrierById]);
+  }, [topic.id, topic.sessionKey, filteredMessages, currentLoading, historyPartial, carrierById, _currentStreaming, chatContainerRef, isMobile, disclosure, dispatchScroll]);
   useEffect(() => {
     if (!currentLoading && filteredMessages.length > 0) tryScrollToTarget();
   }, [currentLoading, filteredMessages.length, tryScrollToTarget]);
@@ -1516,6 +1544,7 @@ export function MessageList({
   }, [topic.id, tryScrollToTarget]);
   useEffect(() => () => {
     if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
+    jumpPlaceRef.current?.();
   }, []);
   // Safety-net poll. The discrete triggers above (load transition, request
   // event) each have real race windows around a palette-driven open: the
@@ -2561,6 +2590,17 @@ export function MessageList({
       {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}
       <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0)} />
     </div>
+    <PromptNav
+      topicId={topic.id}
+      sessionKey={topic.sessionKey}
+      items={settledItems}
+      numbers={promptNumbers}
+      partial={historyPartial}
+      listRef={chatContainerRef}
+      scrollerEl={scrollerEl}
+      hidden={curtainUp || waitingForFirstRows || composerCentered}
+      isMobile={isMobile}
+    />
     </ChatFooterContext.Provider></TranscriptDisclosureContext.Provider></TranscriptRowResizeContext.Provider>
   );
 }

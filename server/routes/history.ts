@@ -10,7 +10,8 @@ import { leanMessagesForWire, leanMessagesForHistory } from "../../shared/lean-t
 import { isTurnStillLive, shouldConsultBroker, type BrokerTurnState } from "./historyCleanupPolicy";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { HISTORY_PAGE_MAX_BYTES } from "../../shared/history-paging";
-import { CONTEXT_PREFIX, MACHINE_ROW_SQL, promptNumbers } from "../../shared/prompt-number";
+import { promptExcerpt, promptText, type PromptEntry } from "../../shared/prompt-index";
+import { CONTEXT_PREFIX, NOT_PERSON_ROW_SQL, promptNumbers } from "../../shared/prompt-number";
 import { decodeCol } from "../../shared/message-blob";
 import { flushTurnBody } from "../lib/turn-body-flush";
 import { withLiveToolTails } from "../lib/stream-catchup-frame";
@@ -168,7 +169,7 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
       ? skeleton.map((n) => partialRows.get(n.id) ?? ({
           id: n.id,
           role: n.role ?? "assistant",
-          // Enough for `promptNumbers`: it only asks whether a user row opens with the context envelope.
+          // Enough for `promptNumbers`: it only asks whether a user row opens like a machine's.
           content: n.ctxPrefix ? CONTEXT_PREFIX : "",
           timestamp: "",
           siblingCount: n.siblingCount,
@@ -271,7 +272,7 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
       // the machine wrote are asked of SQLite by their marks (a few bytes of
       // plain JSON, below the blob compression threshold). See `prompt-number.ts`.
       const machineIds = new Set((ctx.db.prepare(
-        `SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND ${MACHINE_ROW_SQL}`,
+        `SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND ${NOT_PERSON_ROW_SQL}`,
       ).all(sessionKey) as Array<{ id: string }>).map((r) => r.id));
       const numbers = promptNumbers(completeMsgs, machineIds);
       const currentStream = isStreaming(sessionKey);
@@ -589,5 +590,44 @@ export function createHistoryFindRouter(ctx: AppContext): RouteHandler {
       if (i + HISTORY_FIND_BATCH < lean.length) await new Promise<void>((r) => setTimeout(r, 0));
     }
     return json(result);
+  };
+}
+
+/** Raw text read per prompt: past the composer's wrapping (attached paths, quotes) the excerpt still has words. */
+const PROMPT_HEAD_CHARS = 1_500;
+
+/**
+ * POST /api/history-prompts - `{ sessionKey }` -> `{ prompts: [{ id, at, n, text }] }`,
+ * the person's prompts on the active branch, oldest first (CHAT-MYPROMPTS-01).
+ * With `id`, that prompt's whole text instead: `{ text }`.
+ *
+ * The client opens a chat on its last page, so it cannot list what is above it;
+ * the full history of a long chat is megabytes, this is an excerpt per prompt.
+ * Numbered as `/api/history` numbers them: the list and the bubble say the same
+ * «#50». Guests never get here (`isGuestAllowedPath`), like `/api/history-find`.
+ */
+export function createHistoryPromptsRouter(ctx: AppContext): RouteHandler {
+  const { json, readJSON, loadThreadSkeleton } = ctx;
+  return async function historyPromptsRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
+    if (pathname !== "/api/history-prompts" || method !== "POST") return null;
+    const body = (await readJSON(req)) as { sessionKey?: unknown; id?: unknown } | null;
+    const sessionKey = typeof body?.sessionKey === "string" ? body.sessionKey : "";
+    if (!sessionKey) return json({ error: "sessionKey required" }, 400);
+    if (typeof body?.id === "string") {
+      const row = ctx.db.query(`SELECT content FROM messages WHERE id = ? AND session_key = ? AND role = 'user'`)
+        .get(body.id, sessionKey) as { content: string | null } | null;
+      return row ? json({ text: promptText(row.content ?? "") }) : json({ error: "prompt not found" }, 404);
+    }
+    const rows = ctx.db.query(
+      `SELECT id, timestamp, substr(content, 1, ${PROMPT_HEAD_CHARS}) AS head FROM messages
+        WHERE session_key = ? AND role = 'user' AND NOT ${NOT_PERSON_ROW_SQL}`,
+    ).all(sessionKey) as Array<{ id: string; timestamp: string; head: string | null }>;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const prompts: PromptEntry[] = [];
+    for (const node of loadThreadSkeleton(sessionKey, { forPrompts: true })) {
+      const row = node.role === "user" && !node.ctxPrefix ? byId.get(node.id) : undefined;
+      if (row) prompts.push({ id: row.id, at: Date.parse(row.timestamp) || 0, n: prompts.length + 1, text: promptExcerpt(row.head ?? "") });
+    }
+    return json({ prompts });
   };
 }

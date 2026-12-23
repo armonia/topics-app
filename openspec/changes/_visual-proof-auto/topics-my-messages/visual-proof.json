@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": {
+      "375": "messaggio-fissato-375.jpg",
+      "768": "messaggio-fissato-768.jpg",
+      "1440": "messaggio-fissato-1440.jpg",
+      "3440": "messaggio-fissato-3440.jpg"
+    },
+    "reference": "messaggio-fissato-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PromptNav.tsx",
+    "widths": {
+      "375": "messaggio-fissato-375.jpg",
+      "768": "messaggio-fissato-768.jpg",
+      "1440": "messaggio-fissato-1440.jpg",
+      "3440": "messaggio-fissato-3440.jpg"
+    },
+    "reference": "messaggio-fissato-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PromptList.tsx",
+    "widths": {
+      "375": "elenco-messaggi-375.jpg",
+      "768": "elenco-messaggi-768.jpg",
+      "1440": "elenco-messaggi-1440.jpg",
+      "3440": "elenco-messaggi-3440.jpg"
+    },
+    "reference": "messaggio-fissato-before-1440.jpg"
+  }
+]

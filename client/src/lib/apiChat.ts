@@ -2,6 +2,7 @@ import type { TopicsData, Topic, CreateTopicRequest, UpdateTopicRequest, LinkTop
 import { serverHttpBase, apiFetch } from './shell/net';
 import { HISTORY_FIRST_PAGE } from '../../../shared/history-paging';
 import type { ChatFindResult } from '../../../shared/chat-find';
+import type { PromptEntry } from '../../../shared/prompt-index';
 import { adoptWarmRead, warmRead } from './warmReads';
 import type { ResumablePage } from '../../../shared/resumable-sessions';
 import type { SEND_NOW_STOP_CAUSE } from '../../../shared/types';
@@ -369,6 +370,14 @@ export const searchApi = {
       body: JSON.stringify({ sessionKey, query, matchCase }),
       signal,
     });
+  },
+  /** The person's prompts of one conversation, an excerpt each (CHAT-MYPROMPTS-01). */
+  async historyPrompts(sessionKey: string): Promise<{ prompts: PromptEntry[] }> {
+    return request('/history-prompts', { method: 'POST', body: JSON.stringify({ sessionKey }) });
+  },
+  /** One prompt whole, when its row is not among the loaded ones. */
+  async promptText(sessionKey: string, id: string): Promise<{ text: string }> {
+    return request('/history-prompts', { method: 'POST', body: JSON.stringify({ sessionKey, id }) });
   },
 };
 
