@@ -17,9 +17,9 @@ import { generateUUID } from '../utils/uuid';
 const PREFIX = 'unsaved-text:';
 const CHANGED_HERE = 'topics:unsaved-text';
 const CHANNEL = 'unsaved-text';
-/** A living window answers in a few ms. One that is stuck longer still has its
- *  text in memory and writes it again when it sees its entry gone. */
-const ANSWER_MS = 400;
+/** Only for a page without Web Locks (plain http from another device). One that is
+ *  stuck longer still has its text in memory and writes it again. */
+const ANSWER_MS = 2000;
 /** A window that closes is alive when it says so and dead a moment later, with
  *  no word in between: whoever waits for its text looks again. */
 const LOOK_AGAIN_MS = 1500;
@@ -90,7 +90,24 @@ function drop(owner: string, openAs: string): void {
 
 // ── Who is alive ────────────────────────────────────────────────────────────
 
+// An editor holds a lock for as long as it is open, and the browser lets go of it
+// when its window dies. Asking and waiting for an answer took a slow window for a
+// dead one: its text was taken half typed, and stayed in two copies.
+const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 const livingHere = new Set<string>();
+
+/** Alive from now on. Returns how to end it. */
+function live(owner: string): () => void {
+  let end = () => {};
+  const ended = new Promise<void>((done) => { end = done; });
+  livingHere.add(owner);
+  locks()?.request(PREFIX + owner, () => ended).catch(() => { /* the page is going */ });
+  return () => {
+    livingHere.delete(owner);
+    end();
+  };
+}
+
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
 const waitingFor = new Map<string, Set<() => void>>();
 channel?.addEventListener('message', (e: MessageEvent<{ ask?: string; alive?: string }>) => {
@@ -101,6 +118,8 @@ channel?.addEventListener('message', (e: MessageEvent<{ ask?: string; alive?: st
 
 async function isAlive(owner: string): Promise<boolean> {
   if (livingHere.has(owner)) return true;
+  const held = locks();
+  if (held) return held.request(PREFIX + owner, { ifAvailable: true }, (lock) => lock === null);
   if (!channel) return false;
   return new Promise((done) => {
     const waiters = waitingFor.get(owner) ?? new Set();
@@ -163,7 +182,7 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
 
   return {
     hold() {
-      livingHere.add(owner);
+      const end = live(owner);
       // A window stuck for longer than another one waits finds its entry gone:
       // the text is still here, so it goes back.
       const onStorage = (e: StorageEvent) => {
@@ -173,8 +192,8 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       window.addEventListener('storage', onStorage);
       return () => {
         window.removeEventListener('storage', onStorage);
-        livingHere.delete(owner);
         for (const entry of [...mine.values()]) free(entry);
+        end();
         told();
       };
     },

@@ -11,10 +11,27 @@ const storage = {
   setItem: (k: string, v: string) => { if (full) throw new Error('quota'); store.set(k, v); },
   removeItem: (k: string) => { store.delete(k); },
 };
+/** The browser's locks: held until their work ends, or their window dies. */
+let held = new Set<string>();
+type Work = (lock: object | null) => unknown;
+const locks = {
+  request: async (name: string, how: Work | { ifAvailable: boolean }, work?: Work) => {
+    const run = typeof how === 'function' ? how : work!;
+    if (held.has(name)) return run(null);
+    held.add(name);
+    try { return await run({}); } finally { held.delete(name); }
+  },
+};
+const ownLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+const withLocks = (value: unknown) => Object.defineProperty(navigator, 'locks', { value, configurable: true });
 Object.assign(globalThis, { window: new EventTarget(), localStorage: storage });
 const { createUnsavedText, hasUnsavedText } = await import('./unsavedText');
-afterAll(() => { Object.assign(globalThis, before); });
-beforeEach(() => { store = new Map(); full = false; });
+afterAll(() => {
+  Object.assign(globalThis, before);
+  if (ownLocks) Object.defineProperty(navigator, 'locks', ownLocks);
+  else delete (navigator as { locks?: unknown }).locks;
+});
+beforeEach(() => { store = new Map(); full = false; held = new Set(); withLocks(locks); });
 
 const FILE = '/sito/appunti.txt';
 const entries = () => [...store.values()].map((v) => JSON.parse(v) as { text: string; base: string; free: boolean });
@@ -69,6 +86,25 @@ describe('text not saved yet', () => {
     const next = createUnsavedText();
     next.hold();
     expect(await next.takeOver(FILE, FILE)).toMatchObject({ text: 'last words' });
+  });
+
+  test('of a window too slow to answer stays its own, until the window dies', async () => {
+    createUnsavedText().typed(FILE, FILE, 'a', 'half a wor');
+    const [key] = [...store.keys()];
+    const lock = `unsaved-text:${key!.split(':')[1]}`;
+    held.add(lock);
+    const next = createUnsavedText();
+    next.hold();
+    expect(await next.takeOver(FILE, FILE)).toBeNull();
+    held.delete(lock);
+    expect(await next.takeOver(FILE, FILE)).toMatchObject({ text: 'half a wor' });
+    expect(entries()).toHaveLength(1);
+  });
+
+  test('without locks a window that does not answer is taken for gone', async () => {
+    withLocks(undefined);
+    createUnsavedText().typed(FILE, FILE, 'a', 'last words');
+    expect(await createUnsavedText().takeOver(FILE, FILE)).toMatchObject({ text: 'last words' });
   });
 
   test('of another file, even with the same name, is not touched', async () => {
