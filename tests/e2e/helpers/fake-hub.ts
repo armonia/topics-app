@@ -577,7 +577,7 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
       res.end(hub.rename ? json.split(`"${hub.rename.from}"`).join(`"${hub.rename.to}"`) : json);
     };
     // The icon of a project, the image the hub serves for the names it knows.
-    if (opts.jobs && req.method === "GET" && path === "project-icon") {
+    if ((opts.jobs || opts.automations) && req.method === "GET" && path === "project-icon") {
       res.writeHead(200, { "content-type": "image/png" });
       res.end(FAKE_ICON_PNG);
       return;

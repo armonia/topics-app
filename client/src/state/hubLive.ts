@@ -11,8 +11,8 @@
  * A topic carries either `data` or `error`, never both: when the hub stops
  * answering, the old numbers are dropped so nothing shows them as current.
  *
- * Reads of the hub's own routes go through `hubFetch`: a hub known to be down
- * is not asked (HUBBR-04).
+ * Reads of the hub's own routes, and of the usage it sums, go through
+ * `hubFetch`: a hub known to be down is not asked (HUBBR-04).
  */
 import { useSyncExternalStore } from 'react';
 import { subscribeFrames, subscribeReconnect } from '../lib/wsFrameBus';
@@ -108,6 +108,9 @@ export function hubIsSilent(live: HubLiveState): boolean {
   return entries.length > 0 && entries.every((e) => e.data === undefined);
 }
 
+/** The same question outside React. */
+export const isHubSilent = (): boolean => hubIsSilent(current);
+
 let checking: Promise<void> | null = null;
 
 /**
@@ -126,7 +129,8 @@ export async function hubFetch(path: string, init?: RequestInit): Promise<Respon
   return apiFetch(path, init);
 }
 
-function subscribe(cb: () => void): () => void {
+/** Every change of the live data, for a store outside React. */
+export function subscribeHubLive(cb: () => void): () => void {
   wire();
   if (!seeded) {
     seeded = true;
@@ -138,16 +142,13 @@ function subscribe(cb: () => void): () => void {
 
 /** Everything known so far, per topic. Empty until the first reading. */
 export function useHubLive(): HubLiveState {
-  return useSyncExternalStore(subscribe, () => current, () => current);
+  return useSyncExternalStore(subscribeHubLive, () => current, () => current);
 }
 
 /** True once any topic has carried data in this window: the hub is part of this installation. */
 export function useHubEverRead(): boolean {
-  return useSyncExternalStore(subscribe, () => everRead, () => everRead);
+  return useSyncExternalStore(subscribeHubLive, () => everRead, () => everRead);
 }
-
-/** @internal Test seam: subscribe as a mounted component would, without React. */
-export const _subscribeForTests = subscribe;
 
 /** @internal Test seam: feed a frame as the socket would. */
 export const _adoptForTests = adopt;
