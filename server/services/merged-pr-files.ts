@@ -8,11 +8,12 @@
  * recover work that was already there and a local branch kept forever.
  *
  * The rule: the branch has a pull request MERGED into the default branch, and
- * every file the branch changed is identical in the merge commit, or becomes so
- * once the branch is replayed on main as it was just before the merge (main had
- * edited other lines of the same file). Then the work reached main, whatever main
- * did around it. One differing file and the branch stays, with that file named.
- * A lookup that fails proves nothing.
+ * replaying the branch on main as it was just before the merge gives the tree of
+ * the merge commit: nothing on the branch is missing from it, whatever main did
+ * around it. The WHOLE tree is compared, not the paths the branch touched: main
+ * may have renamed a file or moved a folder, and the replay puts later work under
+ * the new name. A path the replay conflicts on counts too. One difference and the
+ * branch stays, with that file named. A lookup that fails proves nothing.
  */
 import { fetchMergedPullRequests } from "./merged-pr-proof";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
@@ -40,22 +41,45 @@ const lookupOnGithub: MergedPrLookup = async (repoPath, branch) => {
   return repo.ok ? fetchMergedPullRequests(repoPath, repo.value, branch) : repo;
 };
 
+// `core.precomposeunicode=false`: on macOS an NFD path passed back to git would match nothing.
+const RAW_PATHS = ["-c", "core.precomposeunicode=false"];
+
+const nulPaths = (out: string) => out.split("\0").filter((p) => p.length > 0);
+
 /** NUL-separated paths of `git diff`, or `null` when git failed (never an empty "no difference"). */
-async function diffNames(run: GitRunner, repoPath: string, range: string[], paths: string[] = []): Promise<string[] | null> {
-  // `core.precomposeunicode=false`: on macOS an NFD path passed back as a pathspec would match nothing.
-  const r = await run(repoPath, [
-    "-c", "core.precomposeunicode=false", "diff", "--name-only", "-z", "--no-renames", ...range,
-    "--", ...paths.map((p) => `:(literal)${p}`),
-  ]);
-  return r.code === 0 ? r.stdout.split("\0").filter((p) => p.length > 0) : null;
+async function diffNames(run: GitRunner, repoPath: string, range: string[]): Promise<string[] | null> {
+  const r = await run(repoPath, [...RAW_PATHS, "diff", "--name-only", "-z", "--no-renames", ...range, "--"]);
+  return r.code === 0 ? nulPaths(r.stdout) : null;
 }
 
-/** Of `files`, those the merge commit holds differently from the branch replayed on the commit before it. */
-async function stillDiffering(run: GitRunner, repoPath: string, tip: string, merge: string, files: string[]): Promise<string[]> {
-  // Exit 1 is a conflict: the conflicted file carries markers, so it still differs.
-  const replay = await run(repoPath, ["merge-tree", "--write-tree", `${merge}^`, tip]);
-  if (replay.code !== 0 && replay.code !== 1) return files;
-  return (await diffNames(run, repoPath, [replay.stdout.split("\n")[0]!.trim(), merge], files)) ?? files;
+/**
+ * The paths where the branch replayed on the commit before the merge is not what
+ * the merge commit holds, or `null` when git could not tell.
+ *
+ * A file that the tip and the merge commit both hold, identical, is on main even
+ * when the replay disagrees: a rebase merge puts the branch's earlier commits in
+ * `merge^`, and replaying them conflicts with the branch's own later lines.
+ */
+async function missingFromMerge(run: GitRunner, repoPath: string, tip: string, merge: string): Promise<string[] | null> {
+  // Exit 1 is a conflict. A modify/delete conflict can leave the tree equal to the
+  // merge commit, so the conflicted paths are read as well as the tree.
+  const replay = await run(repoPath, [...RAW_PATHS, "merge-tree", "--write-tree", "--name-only", "-z", `${merge}^`, tip]);
+  if (replay.code !== 0 && replay.code !== 1) return null;
+  // Tree id, conflicted paths, an empty field, then messages.
+  const [tree, ...rest] = replay.stdout.split("\0");
+  const conflicted = rest.slice(0, Math.max(0, rest.indexOf("")));
+  const offTree = await diffNames(run, repoPath, [tree!.trim(), merge]);
+  if (!offTree) return null;
+  const candidates = [...new Set([...offTree, ...conflicted])];
+  if (candidates.length === 0) return [];
+  const offTip = await diffNames(run, repoPath, [tip, merge]);
+  if (!offTip) return null;
+  const unlike = new Set(offTip);
+  // Not listed by the diff: identical on both sides, or absent from both.
+  const listed = await run(repoPath, [...RAW_PATHS, "ls-tree", "-r", "-z", "--name-only", tip]);
+  if (listed.code !== 0) return null;
+  const inTip = new Set(nulPaths(listed.stdout));
+  return candidates.filter((p) => unlike.has(p) || !inTip.has(p));
 }
 
 /** The merge commit is in this clone and on the published main; one fetch when it is not (yet). */
@@ -84,20 +108,8 @@ export async function checkMergedPr(
     if (pr.state !== "MERGED" || pr.intoDefault !== true || !pr.mergeCommit) continue;
     const merge = pr.mergeCommit;
     if (!(await mergeCommitOnMain(run, repoPath, merge))) continue;
-    const base = await run(repoPath, ["merge-base", `${merge}^`, tip]);
-    if (base.code !== 0) continue;
-    const from = base.stdout.trim();
-    const onBranch = await diffNames(run, repoPath, [from, tip]);
-    if (!onBranch) continue;
-    // Also what the merged head had changed: a commit added later that takes a change
-    // back leaves that file equal to the base, and absent from the list above.
-    const onHead = pr.headRefOid ? (await diffNames(run, repoPath, [from, pr.headRefOid])) ?? [] : [];
-    const changed = [...new Set([...onBranch, ...onHead])];
-    // An empty list is not a proof.
-    if (changed.length === 0) continue;
-    const atTip = await diffNames(run, repoPath, [tip, merge], changed);
-    if (!atTip) continue;
-    const files = atTip.length === 0 ? atTip : await stillDiffering(run, repoPath, tip, merge, atTip);
+    const files = await missingFromMerge(run, repoPath, tip, merge);
+    if (!files) continue;
     if (files.length === 0) return { state: "on-main", pr: pr.number, mergeCommit: merge };
     if (verdict.state === "unknown") verdict = { state: "differs", pr: pr.number, mergeCommit: merge, files };
   }

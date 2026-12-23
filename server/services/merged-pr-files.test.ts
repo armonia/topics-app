@@ -5,8 +5,8 @@
  * @covers WORKTREE-09
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createLeftoverBranchSweep } from "./leftover-branches";
 import { checkMergedPr } from "./merged-pr-files";
 import { squashRepo, type SquashRepo } from "./merged-pr.harness";
@@ -28,6 +28,63 @@ describe("merged pull request rule", () => {
     expect((await checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr) })).state).toBe("on-main");
     fx.commitOn(pr.branch, "c.txt", "added after the merge\n");
     expect(await checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr) })).toMatchObject({ state: "differs", files: ["c.txt"] });
+  });
+
+  const lines = (first: string, last: string) => `${first}\n2\n3\n4\n5\n6\n7\n${last}\n`;
+  const commit = (message: string, files: Record<string, string> = {}) => {
+    for (const [file, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(fx.repo, file)), { recursive: true });
+      writeFileSync(join(fx.repo, file), body);
+    }
+    fx.git("add", "-A");
+    fx.git("-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", message);
+    return fx.git("rev-parse", "HEAD");
+  };
+  /** A branch edits `edited`, main does `onMain`, the branch is squashed, then does `late`. */
+  async function lateWorkAfter(seed: Record<string, string>, edited: string, onMain: () => void, late: () => void) {
+    commit("seed", seed);
+    fx.git("checkout", "-qb", "topics/moved");
+    const tip = commit("card", { [edited]: lines("1", "from the card") });
+    fx.git("checkout", "-q", "main");
+    onMain();
+    commit("main moved on");
+    fx.git("merge", "-q", "--squash", "topics/moved");
+    const pr = { branch: "topics/moved", tip, mergeCommit: commit("card (#5063)") };
+    expect((await checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr) })).state).toBe("on-main");
+    fx.git("checkout", "-q", pr.branch);
+    late();
+    commit("card: late");
+    fx.git("checkout", "-q", "main");
+    return checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr) });
+  }
+
+  test("work added after the merge to a file main had renamed is not on main", async () => {
+    const verdict = await lateWorkAfter(
+      { "c.txt": lines("1", "8") }, "c.txt",
+      () => fx.git("mv", "c.txt", "renamed.txt"),
+      () => writeFileSync(join(fx.repo, "c.txt"), lines("late", "from the card")),
+    );
+    expect(verdict).toMatchObject({ state: "differs", files: ["renamed.txt"] });
+  });
+
+  test("a file added after the merge in a folder main had moved is not on main", async () => {
+    const verdict = await lateWorkAfter(
+      { "old/one.txt": lines("1", "8"), "old/two.txt": "two\n" }, "old/one.txt",
+      () => fx.git("mv", "old", "new"),
+      () => writeFileSync(join(fx.repo, "old", "late.txt"), "late\n"),
+    );
+    expect(verdict).toMatchObject({ state: "differs" });
+    expect(verdict.state === "differs" && verdict.files.some((f) => f.endsWith("late.txt"))).toBe(true);
+  });
+
+  // The replayed tree keeps main's version of the file: only the conflict tells.
+  test("a file deleted after the merge that main had edited is not on main", async () => {
+    const verdict = await lateWorkAfter(
+      { "c.txt": lines("1", "8"), "gone.txt": "keep\n" }, "c.txt",
+      () => writeFileSync(join(fx.repo, "gone.txt"), "edited on main\n"),
+      () => fx.git("rm", "-q", "gone.txt"),
+    );
+    expect(verdict).toMatchObject({ state: "differs", files: ["gone.txt"] });
   });
 
   test("a failed lookup, or a merge into another branch, proves nothing", async () => {
