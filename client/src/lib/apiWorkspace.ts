@@ -3,6 +3,7 @@ import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
 import type { ContextLayer } from '../../../shared/context-layers';
+import type { CloseState } from '../../../shared/close-state';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
 import { API_BASE, ApiError, readErrorBody, request, requestIfChanged } from './apiBase';
 
@@ -653,6 +654,21 @@ export const openQuestionApi = {
   },
   async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
     return request(`/topics/${topicId}/open-questions`);
+  },
+};
+
+export const closeStateApi = {
+  /** The close verdict of every open chat; a chat that is not in it has none. */
+  async listAll(): Promise<{ states: Record<string, CloseState> }> {
+    return request('/close-states');
+  },
+  /** Moves every wait of the chat to another one; the id is what undoes it. */
+  async handoff(topicId: string, toTopicId: string): Promise<{ handoffId: string }> {
+    return request(`/topics/${topicId}/close-handoff`, { method: 'POST', body: JSON.stringify({ toTopicId }) });
+  },
+  /** `missed`: waits that could not be brought back. */
+  async undoHandoff(topicId: string, handoffId: string): Promise<{ restored: number; missed: number }> {
+    return request(`/topics/${topicId}/close-handoff/${handoffId}`, { method: 'DELETE' });
   },
 };
 
