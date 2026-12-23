@@ -4,7 +4,7 @@
  * @covers KANBAN-132, KANBAN-CLOUD-PACE-01
  */
 import { describe, expect, test } from "bun:test";
-import { cloudPace, cloudPaceHoldReason, paceBypass, paceWaitReason } from "./cloud-pace";
+import { cloudPace, cloudPaceHoldReason, paceBypass } from "./cloud-pace";
 import type { QuotaHistorySample } from "./person-usage";
 
 const HOUR = 3_600_000;
@@ -32,41 +32,11 @@ describe("cloudPace", () => {
     expect(cloudPace(series("a", 10, 11, NOW + 24 * HOUR), NOW).over).toBe(false);
   });
 
-  const merge = (...parts: QuotaHistorySample[][]) => parts[0]!.map((x, i) => ({ t: x.t, s: Object.assign({}, ...parts.map((q) => q[i]!.s)), r: Object.assign({}, ...parts.map((q) => q[i]!.r)) }));
-
-  test("one account over, one under: the cloud goes on with the one under, in the rotation's order", () => {
-    const samples = merge(series("fast", 40, 60, NOW + 24 * HOUR), series("idle", 0, 0, NOW + 24 * HOUR));
-    const p = cloudPace(samples, NOW, ["fast", "idle"]);
-    expect(p.lead?.account).toBe("idle");
-    expect(p.over).toBe(false);
-  });
-
-  test("every open account over: the cloud waits and the reason names each", () => {
-    const samples = merge(series("fast", 40, 60, NOW + 24 * HOUR), series("quick", 50, 70, NOW + 24 * HOUR));
-    const p = cloudPace(samples, NOW, ["fast", "quick"]);
-    expect(p.over).toBe(true);
-    expect(paceWaitReason(p)).toContain("fast brucia 6.7");
-    expect(paceWaitReason(p)).toContain("quick brucia 6.7");
-  });
-
-  test("only one open account and it is over: the cloud waits, as before", () => {
-    // `spare` is read but not in the rotation (refused or spent): it must not open the gate.
-    const samples = merge(series("fast", 40, 60, NOW + 24 * HOUR), series("spare", 0, 0, NOW + 24 * HOUR));
-    const p = cloudPace(samples, NOW, ["fast"]);
-    expect(p.over).toBe(true);
-    expect(paceWaitReason(p)).not.toContain("spare");
-  });
-
-  test("an account with no reading neither opens nor shuts the gate", () => {
-    const p = cloudPace(series("fast", 40, 60, NOW + 24 * HOUR), NOW, ["unread", "fast"]);
-    expect(p.lead?.account).toBe("fast");
-    expect(p.over).toBe(true);
-  });
-
   test("a stale reading never leads, and an account at 100% still sets the horizon", () => {
+    const merge = (...parts: QuotaHistorySample[][]) => parts[0]!.map((x, i) => ({ t: x.t, s: Object.assign({}, ...parts.map((q) => q[i]!.s)), r: Object.assign({}, ...parts.map((q) => q[i]!.r)) }));
     const hi = series("hi@example.test", 0, 27, NOW + 72 * HOUR);
     const full = series("full@example.test", 100, 100, NOW + 24 * HOUR);
-    const p = cloudPace(merge(hi, full), NOW, ["hi@example.test"]);
+    const p = cloudPace(merge(hi, full), NOW);
     expect(p.lead?.account).toBe("hi@example.test");
     // 73 points left, spread to the full account's renewal in 24 h (not hi's own, 72 h).
     expect(p.lead?.allowedPerHour).toBe(3);
@@ -85,7 +55,7 @@ describe("a week reading older than a day", () => {
   test("does not throw and the gate still sees the fresh account", () => {
     const hi = series("hi@example.test", 0, 27, NOW + 72 * HOUR);
     const idle = series("idle@example.test", 0, 0, NOW + 24 * HOUR).map((x) => ({ ...x, t: x.t - 48 * 3600 }));
-    const p = cloudPace([...idle, ...hi], NOW, ["hi@example.test"]);
+    const p = cloudPace([...idle, ...hi], NOW);
     expect(p.accounts.map((a) => a.account)).toEqual(["hi@example.test"]);
     expect(p.over).toBe(true);
   });

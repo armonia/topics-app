@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { YOUNG_SESSION_MS } from "../../usage/cloud-pace";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
@@ -161,13 +162,14 @@ export interface CloudNodeDeps {
   bridge?: CloudBridge;
   /** All the vdm accounts, in priority order: a launch tries them in turn (`accounts.ts`). Absent = the one login. */
   rotation?: CloudAccountRotation;
-  /** The accounts of the rotation this card may launch on within their spending pace (`usage/cloud-pace.ts`). */
-  paceAccounts?: (taskId: string, accounts: string[]) => string[];
+  /** Of these accounts, the ones this card may launch on now, best first (`usage/cloud-pace.ts`). Unset = as given. */
+  chooseAccounts?: (taskId: string, accounts: string[], loadOf: (account: string) => { live: number; young: number }) => string[];
 }
 
 interface CloudRun {
   taskId: string;
   account?: string;
+  startedAt?: number;
   originUrl: string;
   branch: string;
   cursor?: string;
@@ -196,7 +198,7 @@ interface CloudRun {
 }
 
 /** `account`: the login folder that created the session; every later call goes through it. */
-interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string }
+interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSection = ""): string {
   return [
@@ -253,6 +255,24 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   function forget(sid: string) {
     const all = loadPersisted();
     if (sid in all) { delete all[sid]; savePersisted(all); }
+  }
+
+  /** Launches chosen and not yet registered: the next choice counts them. */
+  const pending = new Map<string, number>();
+
+  /** Sessions alive on an account (in flight and persisted included), and how many of them are young. */
+  function loadOf(account: string): { live: number; young: number } {
+    const persisted = loadPersisted();
+    let live = pending.get(account) ?? 0;
+    let young = live;
+    for (const sid of new Set([...Object.keys(persisted), ...runs.keys()])) {
+      const run = runs.get(sid);
+      if ((run?.account ?? persisted[sid]?.account) !== account || run?.done || run?.finished || run?.refused) continue;
+      live++;
+      const startedAt = run?.startedAt ?? persisted[sid]?.startedAt;
+      if (startedAt !== undefined && now() - startedAt < YOUNG_SESSION_MS) young++;
+    }
+    return { live, young };
   }
 
   function newRun(p: PersistedRun): CloudRun {
@@ -503,6 +523,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
   const client = {
+    loadOf,
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -570,24 +591,27 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         effort: body.effort ?? undefined,
         environmentId: environment,
       });
-      // Several accounts: the best one with quota, linked to GitHub and not just refused; each refusal
-      // moves to the next. Only when every account refused does the card see an error.
+      // Several accounts: chosen at every launch among those with quota, linked to GitHub and not just refused;
+      // each refusal moves to the next. Only when every account refused does the card see an error.
       const candidates = deps.rotation?.order() ?? [];
       if (candidates.length > 0) {
+        await deps.rotation!.refresh?.();
+        const open = deps.rotation!.order(); // after the fresh readings: a spent account is out
         let last: unknown = null;
         // An account that already refused this repository is not asked again until its refusal expires.
-        const skipped = slug ? candidates.filter((a) => repoRefusals.live(a, slug) !== null) : [];
-        // The same pace the queue's brake reads: a card it let through must not land on an account over it.
-        const usable = candidates.filter((a) => !skipped.includes(a));
-        const within = deps.paceAccounts?.(body.originTaskId, usable) ?? usable;
-        if (usable.length > 0 && within.length === 0) {
-          throw new CloudQuotaError("nessun account cloud sotto ritmo può prendere questa card adesso"); // allow-italian: the text a person reads
-        }
-        for (const account of within) {
+        const skipped = slug ? open.filter((a) => repoRefusals.live(a, slug) !== null) : [];
+        const tried = new Set<string>();
+        for (;;) {
+          const rest = open.filter((a) => !skipped.includes(a) && !tried.has(a));
+          // Chosen and reserved with no await in between: two launches never both take an account's last room.
+          const account = (deps.chooseAccounts?.(body.originTaskId, rest, loadOf) ?? rest)[0];
+          if (!account) break;
+          tried.add(account);
+          pending.set(account, (pending.get(account) ?? 0) + 1);
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);
-            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account };
+            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account, startedAt: now() };
             const fresh = newRun(p);
             fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${id}-${i}`, content));
             runs.set(id, fresh);
@@ -603,7 +627,12 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             } else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
+          } finally {
+            pending.set(account, (pending.get(account) ?? 1) - 1);
           }
+        }
+        if (tried.size === 0 && (open.length === 0 || open.some((a) => !skipped.includes(a)))) {
+          throw new CloudQuotaError("nessun account cloud può prendere questa card adesso (quota o ritmo)"); // allow-italian: the text a person reads
         }
         if (last === null && slug && skipped.length > 0) {
           // Every account is known to refuse this repository: the same answer as a fresh refusal, without asking.
