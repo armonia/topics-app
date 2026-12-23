@@ -1,11 +1,11 @@
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
-import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
+import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { PaneAddMenu } from '../Shared/PaneAddMenu';
 import type { Pane, PaneType, PaneGroupType, AttentionTier } from '../../types';
 import { getPaneConfig, getTerminalSessionFromPaneId, isDraftPaneId, pinKeyForPane, sessionKeyForPaneId, type PaneScope } from '../../state/pane/adapters';
-import { isUtilityPanelId } from '../../state/pane/adapters/utilityPanelId';
+import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/utilityPanelId';
 import { getProjectLabel } from '../../lib/buildSidebarItems';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
 import { attentionFillFor } from '../../state/signals';
@@ -129,7 +129,7 @@ function fromThisTab(e: React.SyntheticEvent): boolean {
 }
 
 const ICONS: Record<string, React.FC<{ size: number; className?: string; style?: React.CSSProperties }>> = {
-  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks,
+  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText,
 };
 
 function px(value: string): number {
@@ -609,7 +609,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // says the same words in that language.
       return raw === NEW_TAB_LABEL ? tr('browser.newTab.title') : raw;
     }
-    return (isUtilityPanelId(pane.id) ? config.label : pane.title)
+    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
       || (pane.type === 'chat' ? 'New Chat' : config.label);
   }, [tr]);
 

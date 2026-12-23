@@ -47,6 +47,7 @@ export type AddMenuItemId =
   | 'board'
   | 'dashboard'
   | 'profile'
+  | 'home-files'
   | 'open-project';
 
 export const ADD_MENU_MNEMONICS: Record<AddMenuItemId, string> = {
@@ -89,6 +90,8 @@ export const ADD_MENU_MNEMONICS: Record<AddMenuItemId, string> = {
   // (è la clausola del caso (b), la stessa per cui Codex ha preso la X). Resta
   // la I di pro-f-I-lo: dentro l'etichetta, quindi sottolineabile.
   profile: 'I',
+  // The F is reserved for Files and the I belongs to Profile: the next free letter of the name is the L.
+  'home-files': 'L',
   // UNA riga sola per il progetto: «Apri» e «Crea» chiamavano la stessa
   // funzione (`openProjectPicker`) e il pannello di sistema si intitola gia'
   // «Apri / Crea progetto» — erano due voci per un solo comportamento.

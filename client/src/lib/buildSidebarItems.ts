@@ -1,6 +1,6 @@
 import type { Topic, TerminalSessionInfo, PaneType } from '../types';
 import { isProjectPaneId, getProjectPathFromPaneId, projectPanesLocalKey, createPaneId, type BrowserOrigin } from '../state/pane/adapters';
-import { isUtilityPanelId, parseUtilityPanelType } from '../state/pane/adapters/utilityPanelId';
+import { isUtilityPanelId, parseUtilityPanelType, utilityPanelName } from '../state/pane/adapters/utilityPanelId';
 import { getPaneConfig } from '../state/pane/adapters/paneConfig';
 import { attentionOf, type AttentionRows } from '../state/attention';
 import { projectAttentionChildren } from '../state/attentionRollups';
@@ -949,7 +949,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     items.push({
       id: paneId,
       type: 'utility',
-      name: config.label,
+      name: utilityPanelName(paneId, config.label),
       icon: config.icon,
       lastActivity: 0,
       // No attention subject, like the tab: 0 on both surfaces.

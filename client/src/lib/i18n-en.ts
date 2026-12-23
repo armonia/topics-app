@@ -37,6 +37,12 @@ const EN = {
   ...PROCESSES_EN,
   ...IDENTITY_EN,
   ...BROWSER_TAB_EN,
+  'breadcrumb.empty': 'Empty',
+  'breadcrumb.beside': 'What stands beside {name}',
+  // The files of this computer (HOME-FILE-07); the page's own strings come with its chunk (`i18n-home-files-en.ts`).
+  'homeFiles.open.mac': 'Files on this Mac',
+  'homeFiles.open.other': 'Files on this computer',
+  'homeFiles.openHint': 'Your home folder: documents, desktop, downloads',
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-en.ts`).
   'accounts.open': 'Accounts and quotas',
