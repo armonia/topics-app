@@ -29,9 +29,29 @@ Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti d
 - **THEN** risponde allow senza chiamare il modello
 
 #### Scenario: comando di pura lettura
-- **GIVEN** una riga di shell fatta solo di letture dell'elenco chiuso (`server/lib/shell-read-only.ts`), anche in pipe
+- **GIVEN** una riga di shell fatta solo di comandi e opzioni dell'elenco chiuso (`server/lib/shell-read-only.ts`), con ogni percorso che sta davvero, collegamenti seguiti, nella cartella dell'agente o in `/tmp` e senza un nome da segreto
 - **WHEN** il revisore giudica la richiesta
-- **THEN** passa senza modello; una redirezione verso file, una sostituzione, una variabile, un prefisso d'ambiente, un'opzione che esegue o scrive, o un percorso di segreti la mandano al modello
+- **THEN** passa senza modello; un'opzione fuori elenco, un carattere jolly, una variabile, una redirezione verso file o un percorso altrove la mandano al modello
+
+#### Scenario: la cartella della shell non è nota
+- **GIVEN** una riga con un percorso relativo, o con un comando che legge la cartella corrente
+- **WHEN** non comincia con `cd` verso la cartella dell'agente scritta per intero
+- **THEN** decide il modello, perché la shell conserva la cartella fra un comando e l'altro; nessun altro `cd` è riconosciuto
+
+#### Scenario: strumenti di lettura e segreti
+- **GIVEN** una richiesta di `Read`, `Grep` o `Glob`
+- **WHEN** nomina un segreto o un file di stato della home, o cerca in una cartella fuori da quella dell'agente
+- **THEN** decide il modello; un file nominato, senza un nome da segreto, passa anche altrove
+
+#### Scenario: push distruttivo
+- **GIVEN** un push che forza, cancella o rispecchia rami remoti, per opzione o per refspec, comunque sia scritto nella riga
+- **WHEN** lo giudica il revisore o il motore nativo, in TypeScript o in Rust
+- **THEN** è un no fisso
+
+#### Scenario: checkout del server
+- **GIVEN** un comando che sposta il ramo del checkout da cui gira il server
+- **WHEN** arriva sul canale dei permessi
+- **THEN** è un no fisso e il modello non è interpellato
 
 #### Scenario: push con lease sul proprio ramo
 - **GIVEN** un solo push con `--force-with-lease` verso il ramo su cui sta la cartella dell'agente, che non è main, master né il ramo predefinito
@@ -41,7 +61,7 @@ Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti d
 #### Scenario: richiesta lunga
 - **GIVEN** una richiesta di una card fino a 16.000 caratteri
 - **WHEN** il revisore la giudica
-- **THEN** il modello la legge intera; oltre, l'agente riceve un no che dice di scrivere il testo in un file e poi eseguirlo
+- **THEN** il modello la legge intera; oltre, l'agente riceve un no che dice di dividere il comando
 
 ### Requirement: PERMPOL-04 — Senza un verdetto pulito decide la persona
 

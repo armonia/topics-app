@@ -18,7 +18,8 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkedOutBranch } from "./checked-out-branch";
-import { isReadOnlyCommand, plainCommandWords, simpleCommands, usesLongOption } from "./shell-read-only";
+import { lineCommands, usesLongOption } from "./shell-line";
+import { isReadOnlyCommand } from "./shell-read-only";
 
 const LEASE = "--force-with-lease";
 const PUSH_OPTIONS = new Set([LEASE, "--force-if-includes", "-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress"]);
@@ -38,6 +39,8 @@ function keepsBranch([verb, ...args]: string[]): boolean {
   if (!KEEPS_BRANCH.has(verb ?? "")) return false;
   // `rebase -x` and `fetch --upload-pack` or `ext::` run a command, which could switch branch.
   if (usesLongOption(args, ["--exec", "--upload-pack"]) || args.some((a) => a.includes("::"))) return false;
+  // It rewrites the upstream, which is where a push with no refspec goes.
+  if (verb === "fetch" && usesLongOption(args, ["--set-upstream"])) return false;
   if (verb !== "rebase") return true;
   // `git rebase <base> <branch>` checks that branch out first.
   return !args.some((a) => /^-[a-zA-Z]*x/.test(a)) && !usesLongOption(args, ["--onto"]) && args.filter((a) => !a.startsWith("-")).length <= 1;
@@ -45,7 +48,7 @@ function keepsBranch([verb, ...args]: string[]): boolean {
 
 function harmlessCompanion(words: string[], cwd: string): boolean {
   if (words[0] === "cd") return words.length === 2 && samePlace(resolve(cwd, words[1]!), cwd);
-  return (words[0] === "git" && keepsBranch(words.slice(1))) || isReadOnlyCommand(words);
+  return (words[0] === "git" && keepsBranch(words.slice(1))) || isReadOnlyCommand(words, { folder: cwd, located: true, fed: true });
 }
 
 const pushMode = (cwd: string): string => git(cwd, ["config", "--get", "push.default"]) ?? "simple";
@@ -84,6 +87,9 @@ function pushesOwnBranch(args: string[], cwd: string): boolean {
   // A remote by name, whose own settings neither redirect the push nor mirror every branch.
   if (!(git(cwd, ["remote"]) ?? "").split("\n").includes(target.remote)) return false;
   if (git(cwd, ["config", "--get-all", `remote.${target.remote}.push`]) || git(cwd, ["config", "--get", `remote.${target.remote}.mirror`])) return false;
+  // `pushurl` and `pushInsteadOf` send the push to another repository than the one the lease was read from.
+  const fetchUrl = git(cwd, ["remote", "get-url", "--all", target.remote]);
+  if (fetchUrl === null || git(cwd, ["config", "--get-all", `remote.${target.remote}.pushurl`]) || git(cwd, ["remote", "get-url", "--push", "--all", target.remote]) !== fetchUrl) return false;
   // Unknown default branch: it could be this one, so the refusal stays.
   const head = git(cwd, ["symbolic-ref", `refs/remotes/${target.remote}/HEAD`]);
   return head !== null && head !== `refs/remotes/${target.remote}/${branch}`;
@@ -91,8 +97,8 @@ function pushesOwnBranch(args: string[], cwd: string): boolean {
 
 export function isLeasedPushToOwnBranch(line: string, cwd: string | null | undefined): boolean {
   if (!cwd || !line.includes(LEASE)) return false;
-  const lines = simpleCommands(line)?.map(plainCommandWords);
-  if (!lines || !lines.every((words): words is string[] => words !== null)) return false;
+  const lines = lineCommands(line)?.map((command) => command.words);
+  if (!lines) return false;
   const pushes = lines.filter((w) => w[0] === "git" && w[1] === "push");
   const others = lines.filter((w) => w[0] !== "git" || w[1] !== "push");
   return pushes.length === 1 && others.every((w) => harmlessCompanion(w, cwd)) && pushesOwnBranch(pushes[0]!.slice(2), cwd);

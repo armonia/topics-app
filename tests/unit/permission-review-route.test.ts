@@ -7,6 +7,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createPermissionRouter } from "../../server/routes/permission";
 import { cancelPermission } from "../../server/lib/permission-bridge";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gitEnv } from "../setup/bun-test-preload";
 import { insertCard, insertProject, insertTopic, openPolicyTestDb, type TestDb } from "../helpers/permission-policy-db";
 
 let t: TestDb;
@@ -29,7 +34,7 @@ beforeAll(() => {
 });
 afterAll(() => t.close());
 
-function router() {
+function router(productionRoot?: string) {
   const ctx = {
     db: t.db,
     json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } }),
@@ -55,17 +60,18 @@ function router() {
   return createPermissionRouter(ctx, {
     reviewAsk: async (prompt: string) => { modelCalls++; lastPrompt = prompt; return reviewerSays; },
     comment: () => "c-1",
+    ...(productionRoot ? { productionRoot } : {}),
   });
 }
 
-async function ask(sk: string, toolName: string, input: unknown, toolUseId: string) {
+async function ask(sk: string, toolName: string, input: unknown, toolUseId: string, productionRoot?: string) {
   const req = new Request(`http://localhost/api/sessions/${sk}/permission`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ toolName, input, toolUseId, legMs: 50 }),
   });
   const url = new URL(req.url);
-  const res = (await router()(req, url, url.pathname, "POST"))!;
+  const res = (await router(productionRoot)(req, url, url.pathname, "POST"))!;
   return res.json() as Promise<Record<string, unknown>>;
 }
 
@@ -111,6 +117,23 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
     const out = await ask("sk-chat", "Bash", { command: "pkill node -f" }, "tu-fixed");
     expect(out.cancelled).toBe(true);
     expect(modelCalls).toBe(before);
+  });
+
+  test("a branch move in the checkout the server runs from is denied on the route, the model is never asked", async () => {
+    const live = realpathSync(mkdtempSync(join(tmpdir(), "live-checkout-")));
+    try {
+      const git = (...args: string[]) => spawnSync("git", ["-C", live, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv() });
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "first");
+      reviewerSays = "ALLOW";
+      const before = modelCalls;
+      for (const [i, command] of [`cd ${live} && git checkout other`, `git -C ${live} switch other`].entries()) {
+        const out = await ask("sk-card", "Bash", { command }, `tu-live-${i}`, live);
+        expect(out.cancelled).toBe(true);
+        expect(String(out.reason)).toContain("the checkout the Topics server runs from");
+      }
+      expect(modelCalls).toBe(before);
+    } finally { rmSync(live, { recursive: true }); }
   });
 
   test("a flag on a board card becomes a deny that names the reviewer's reason", async () => {
