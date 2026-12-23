@@ -95,6 +95,8 @@ export interface AttentionStoreDeps {
   now: () => number;
   /** The chat's unread counter. */
   unreadOf: (topicId: string) => number;
+  /** The chats with unread messages, in one read; null = ask `unreadOf` chat by chat. */
+  unreadTopics: () => ReadonlySet<string> | null;
   /** The chat seen: its unread goes to zero (same write as `markTopicSeen`). */
   resetUnread: (topicId: string) => void;
   /** Writes one history row; `null` when it was not written (dedup, archived topic). */
@@ -130,6 +132,7 @@ const DEFAULT_DEPS: AttentionStoreDeps = {
   broadcast: () => {},
   now: () => Date.now(),
   unreadOf: () => 0,
+  unreadTopics: () => null,
   resetUnread: () => {},
   recordRow: (input) => recordNotificationRow(input),
   markRowsSeen: (subject, before) => markGroupNotificationsSeen(subject, before),
@@ -513,16 +516,43 @@ export function getAttention(subject: string): AttentionSnapshot {
   return snapshotOf({ row: blankRow(subject), live: { holds: {} }, graceTimer: null, sentKey: null });
 }
 
+/** Does a window draw and remember the same with this row and with no row at all? The client drops it too. */
+function isQuiet(s: AttentionSnapshot): boolean {
+  return s.state === "idle" && !s.lit && !s.unread && !s.turnUnseen && s.background.length === 0;
+}
+
 /**
- * The snapshot a new socket of the person receives (section 7): every subject
- * that is not idle (a `finished` one is always unseen). The client REPLACES
- * its store with it, so a seen lost while a phone slept is not lost for good.
+ * The rows a window holds, the one list behind every whole snapshot: each
+ * subject that is not idle, and the idle ones that still say something (a
+ * chat at rest with unread messages, which «Mark all as read» looks for here).
  */
-export function attentionInitFrame(): OutboundMessage {
+function windowRows(): Map<Entry, AttentionSnapshot> {
   ensureLoaded();
-  const rows: AttentionSnapshot[] = [];
-  for (const e of entries.values()) if (e.row.state !== "idle") rows.push(snapshotOf(e));
-  return { type: "attention:init", rows } as OutboundMessage;
+  let unread: ReadonlySet<string> | null = null;
+  try { unread = deps.unreadTopics(); } catch { /* asked chat by chat below */ }
+  const rows = new Map<Entry, AttentionSnapshot>();
+  for (const e of entries.values()) {
+    // Nearly every subject is an idle one of the archive: told without its snapshot, which reads the database.
+    if (e.row.state === "idle" && unread && !unread.has(topicIdOfSubject(e.row.subject) ?? "")
+      && !isTurnUnseen(e.row.lastTurn, e.row.seenAt) && Object.keys(e.row.background).length === 0) continue;
+    const snap = snapshotOf(e);
+    if (!isQuiet(snap)) rows.set(e, snap);
+  }
+  return rows;
+}
+
+/**
+ * The snapshot a new socket of the person receives (section 7), and the one
+ * frame of a start with much to say (`sendBootNews`). The client REPLACES its
+ * store with it, so a seen lost while a phone slept is not lost for good, and
+ * a row left out is forgotten.
+ */
+function initFrameOf(rows: ReadonlyMap<Entry, AttentionSnapshot>): OutboundMessage {
+  return { type: "attention:init", rows: [...rows.values()] } as OutboundMessage;
+}
+
+export function attentionInitFrame(): OutboundMessage {
+  return initFrameOf(windowRows());
 }
 
 /**
@@ -680,15 +710,10 @@ function frameKey(s: AttentionSnapshot): string {
 }
 
 /**
- * What a window holds for an idle subject: nothing, `attention:init` leaves it
- * out. Kept apart from `null` (this process never said anything about it).
+ * What a window holds for a quiet subject: nothing, `windowRows` leaves it out.
+ * Kept apart from `null` (this process never said anything about it).
  */
 const NOT_LISTED = "not-listed";
-
-/** Does a window draw the same with this row and with no row at all? */
-function isQuiet(s: AttentionSnapshot): boolean {
-  return s.state === "idle" && !s.lit && !s.unread && !s.turnUnseen && s.background.length === 0;
-}
 
 function alreadySaid(e: Entry, snap: AttentionSnapshot, key: string): boolean {
   return key === e.sentKey || (e.sentKey === NOT_LISTED && isQuiet(snap));
@@ -701,8 +726,8 @@ const BOOT_FRAMES_MAX = 20;
 
 /**
  * The news of a start. Many of them go as ONE `attention:init`, the frame every
- * client already takes as the whole state, with the idle rows that say something.
- * Read again here: what a live event said meanwhile is not said twice.
+ * client already takes as the whole state. Read again here: what a live event
+ * said meanwhile is not said twice.
  */
 function sendBootNews(subjects: ReadonlySet<string>): void {
   const news = new Map<Entry, AttentionSnapshot>();
@@ -717,14 +742,9 @@ function sendBootNews(subjects: ReadonlySet<string>): void {
   if (news.size <= BOOT_FRAMES_MAX) {
     for (const row of news.values()) frames.push({ type: "attention:updated", row, live: false } as OutboundMessage);
   } else {
-    const rows: AttentionSnapshot[] = [];
-    for (const e of entries.values()) {
-      const snap = news.get(e) ?? (e.row.state !== "idle" ? snapshotOf(e) : null);
-      if (!snap || isQuiet(snap)) continue;
-      news.set(e, snap);
-      rows.push(snap);
-    }
-    frames.push({ type: "attention:init", rows } as OutboundMessage);
+    const rows = windowRows();
+    for (const [e, snap] of rows) news.set(e, snap);
+    frames.push(initFrameOf(rows));
   }
   for (const [e, snap] of news) e.sentKey = frameKey(snap);
   for (const frame of frames) {
@@ -1402,9 +1422,12 @@ function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, voi
   }
   // What the windows hold now: the last frame, or the row their `attention:init`
   // gave them. A subject that recomposes to the same thing is not news.
-  ensureLoaded();
+  const given = windowRows();
   const held = new Map<string, string>();
-  for (const [subject, e] of entries) held.set(subject, e.sentKey ?? (e.row.state === "idle" ? NOT_LISTED : frameKey(snapshotOf(e))));
+  for (const [subject, e] of entries) {
+    const row = given.get(e);
+    held.set(subject, e.sentKey ?? (row ? frameKey(row) : NOT_LISTED));
+  }
   loadedFrom = null;
   ensureLoaded();
   for (const [subject, e] of entries) {
