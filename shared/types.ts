@@ -1453,6 +1453,11 @@ export interface Topic {
    */
   forkedFrom?: { topicId: string | null; name: string; atMessageId: string };
   /**
+   * CHAT-FORK-06: the only tools this chat may use, fixed at its birth; empty =
+   * none. Absent = no limit. Read-only: projected from `chat_tool_limits`.
+   */
+  tools?: string[];
+  /**
    * Phase 30 BROWSER-CHAT-01 — last-known browser state for this topic.
    * Populated by BrowserService on every navigation. Restored on server
    * boot via browserService.restoreAllContexts(topics). NULL = topic has
