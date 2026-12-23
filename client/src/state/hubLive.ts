@@ -10,6 +10,9 @@
  *
  * A topic carries either `data` or `error`, never both: when the hub stops
  * answering, the old numbers are dropped so nothing shows them as current.
+ *
+ * Reads of the hub's own routes go through `hubFetch`: a hub known to be down
+ * is not asked (HUBBR-04).
  */
 import { useSyncExternalStore } from 'react';
 import { subscribeFrames, subscribeReconnect } from '../lib/wsFrameBus';
@@ -46,7 +49,7 @@ function entryOf(raw: { data?: unknown; error?: unknown; at?: unknown }): HubLiv
 }
 
 function adopt(frame: unknown): void {
-  const f = frame as { type?: string; topic?: unknown; data?: unknown; error?: unknown; at?: unknown } | null;
+  const f = frame as { type?: string; topic?: unknown; data?: unknown; error?: unknown; down?: unknown; at?: unknown } | null;
   if (!f || f.type !== 'hub:live' || !isTopic(f.topic)) return;
   const entry = entryOf(f);
   if (!entry) return;
@@ -54,6 +57,14 @@ function adopt(frame: unknown): void {
   const prev = current[f.topic];
   if (prev && prev.at > entry.at) return;
   current = { ...current, [f.topic]: entry };
+  // The hub itself is down: its topics go together. One frame at a time, the
+  // page still believed in the topics whose frame had not arrived, and asked a dead hub.
+  if (f.down === true) {
+    for (const t of TOPICS) {
+      const other = current[t];
+      if (other?.data !== undefined && other.at <= entry.at) current[t] = entry;
+    }
+  }
   if (entry.data !== undefined) everRead = true;
   announce();
 }
@@ -89,6 +100,30 @@ function wire(): void {
  */
 export function refreshHubLive(): Promise<void> {
   return seed();
+}
+
+/** Every topic read so far is in error: the hub does not answer. Nothing read yet is not silence. */
+export function hubIsSilent(live: HubLiveState): boolean {
+  const entries = Object.values(live);
+  return entries.length > 0 && entries.every((e) => e.data === undefined);
+}
+
+let checking: Promise<void> | null = null;
+
+/**
+ * GET one of the hub's routes (`/api/hub/...`). A hub known to be silent is not
+ * asked: the browser writes every failed request in the console, whoever
+ * catches it. Topics is asked first whether the hub is back (one question for
+ * all the reads waiting), so a «Retry» finds it at once; still silent, the
+ * read gets the answer the bridge would have given.
+ */
+export async function hubFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (hubIsSilent(current)) {
+    checking ??= seed().finally(() => { checking = null; });
+    await checking;
+    if (hubIsSilent(current)) return new Response(JSON.stringify({ error: 'hub not answering' }), { status: 502 });
+  }
+  return apiFetch(path, init);
 }
 
 function subscribe(cb: () => void): () => void {
