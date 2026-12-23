@@ -13,7 +13,7 @@ import type { Database } from "bun:sqlite";
 import { isRepeatedWallTime, nextOccurrence, zoneUsedBy, type JobSchedule } from "../../shared/schedule";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import { recordWouldRun } from "./shadow";
-import { parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
+import { OPEN_RUNS, parseJob, parseRun, type ScheduledJobRow, type RunRow, type ScheduledJob, type ScheduledRun, type RunStatus, type MissedCause, type JobAction } from "./store";
 
 export const TICK_INTERVAL_MS = 15_000;
 /** A job whose action never reported a process or a turn this long after `starting` did not start. */

@@ -14,7 +14,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
-import { parseJob, parseRun, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
+import { OPEN_RUNS, parseJob, parseRun, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { normalizeCommandAction } from "./command-spec";
 import type { CommandLife } from "./command-life";
 

@@ -34,7 +34,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { ActionExecutor } from "./engine";
-import { parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
+import { OPEN_RUNS, parseJob, parseRun, type AgentJobAction, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
 import { sleep } from "../lib/unref-sleep";
 import { dispatchBrakes } from "../lib/provider-hold";
 import { providerHoldKey } from "../../shared/provider-hold";
