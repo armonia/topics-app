@@ -11,7 +11,7 @@
  * that removes only regenerable files is shown and never cleared, with the
  * reason.
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { spawnBounded } from "./bounded-spawn";
 
@@ -32,7 +32,10 @@ type ShownOnlyReason =
   | "own-rule";
 
 interface ToolAnswer { ok: boolean; stdout: string }
-export type RunTool = (argv: string[]) => Promise<ToolAnswer>;
+export type RunTool = (argv: string[], opts?: { cwd?: string; timeoutMs?: number }) => Promise<ToolAnswer>;
+
+/** What one clearing left behind on purpose, and whether the tool said it worked. */
+export interface ClearOutcome { ok: boolean; keptInUse: number }
 
 export interface SpaceEntry {
   id: string;
@@ -50,23 +53,31 @@ export interface SpaceEntry {
   locate: () => Promise<string[]>;
   /** A reason found on this machine that turns a clearable entry into a shown one. */
   blockedHere?: (paths: readonly string[]) => ShownOnlyReason | null;
+  /**
+   * For a cache made of independent pieces: the pieces a process holds stay, the
+   * others go. Without it one piece in use keeps the whole cache.
+   */
+  clearPieces?: (paths: readonly string[], held: (dir: string) => boolean) => Promise<ClearOutcome>;
 }
+
+/** Clearing hundreds of thousands of files on a busy disk takes minutes. */
+export const CLEAR_TIMEOUT_MS = 15 * 60 * 1000;
 
 export function homeDir(): string {
   return process.env.HOME || process.env.USERPROFILE || "/";
 }
 
 /** Runs a tool with a deadline. A missing binary or a timeout is "no answer", never an exception. */
-const runTool: RunTool = async (argv) => {
+export const runTool: RunTool = async (argv, opts = {}) => {
   const binary = Bun.which(argv[0]!, { PATH: process.env.PATH ?? "" });
   if (!binary) return { ok: false, stdout: "" };
   try {
     const child = spawnBounded([binary, ...argv.slice(1)], {
       // A question about the machine must not pick up a project's configuration.
-      cwd: homeDir(),
+      cwd: opts.cwd ?? homeDir(),
       // A corepack shim must answer from what is installed, not download a tool only to measure it.
       env: { ...process.env, COREPACK_ENABLE_NETWORK: "0" },
-      timeoutMs: 20_000,
+      timeoutMs: opts.timeoutMs ?? 20_000,
     });
     const stdout = await new Response(child.stdout).text();
     return { ok: (await child.exited) === 0, stdout: stdout.trim() };
@@ -109,7 +120,16 @@ export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): Sp
     { ...cache, id: "npm", label: "npm", effect: "redownload", command: ["npm", "cache", "clean", "--force"],
       locate: ask(["npm", "config", "get", "cache"], "_cacache") },
     { ...cache, id: "npx", label: "npx", effect: "redownload", command: ["npm", "cache", "npx", "rm"],
-      locate: ask(["npm", "config", "get", "cache"], "_npx") },
+      locate: ask(["npm", "config", "get", "cache"], "_npx"),
+      clearPieces: async (paths, held) => {
+        const keys = paths.flatMap((dir) => readdirSync(dir, { withFileTypes: true })
+          .filter((e) => e.isDirectory() && /^[0-9a-f]{8,}$/.test(e.name))
+          .map((e) => ({ key: e.name, held: held(join(dir, e.name)) })));
+        const free = keys.filter((k) => !k.held).map((k) => k.key);
+        // `npm cache npx rm` with no key removes EVERY entry, the ones in use included.
+        const ok = free.length === 0 || (await run(["npm", "cache", "npx", "rm", ...free], { timeoutMs: CLEAR_TIMEOUT_MS })).ok;
+        return { ok, keptInUse: keys.length - free.length };
+      } },
     { ...cache, id: "pnpm", label: "pnpm", effect: "redownload", command: ["pnpm", "store", "prune"],
       locate: ask(["pnpm", "store", "path"]) },
     { ...cache, id: "bun", label: "bun", effect: "redownload", command: ["bun", "pm", "cache", "rm"],
