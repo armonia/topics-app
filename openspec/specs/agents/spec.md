@@ -402,16 +402,32 @@ Spawning SHALL be refused (429) past any of these limits:
 
 - depth 2: a child may spawn, a grandchild may not (choice 3 of
   `subagent-nativi`);
-- no fixed number of live children, per parent or across the machine;
+- no fixed number of live children while this machine's memory is measured;
 - a child that runs on this machine SHALL be refused when the dispatcher's
   admission, priced for one sub-agent, holds it on memory (the RAM/disk floor or
   memory pressure). The CPU axis and the free-memory quota SHALL NOT hold a
-  child. The floor's first-seat exemption SHALL count the live local sub-agents
-  as our own work: with no card running, the first child goes through below the
-  floor and the next one does not. A memory window still warming up SHALL NOT
-  hold a child that the exemption would let through;
+  child. The floor's first-seat exemption SHALL count as our own work the live
+  local sub-agents and the newborn ones: with no card running, the first child
+  goes through below the floor and the next one does not;
+- every local admission (a spawn or a resume) SHALL reserve one child's price for
+  2 minutes, the memory window, since the reading does not show it yet. The
+  reservation is taken when the gate says yes, before the child exists, it is one
+  list for the machine (grandchildren included), and it is added to the reserve
+  the dispatcher already keeps for its cards. A native child is priced at
+  `NATIVE_CHILD_PRICE_GB` (0.5 GB, a declared price: no per-child measure
+  exists), a CLI one like a card with no local check;
+- with no usable reading (no gate, no probe, a window still warming up) each
+  parent SHALL be held to 5 local children, live or starting. Never no brake;
+- a memory refusal SHALL say how many GB are missing and in how many seconds to
+  retry;
 - a child that goes to a paired node SHALL take a free seat on that node's
   `machines.slots` (SUBAGENT-27), not this machine's memory.
+
+What this brake is: a forecast that holds for 2 minutes, then the memory reading.
+Children that grow later than that, or weigh more than the price, are seen only
+by the reading, which refuses the next one and stops none already running. The
+reservations live in memory: a restart drops them, and the empty window that
+follows falls back to the cap of 5.
 
 The fixed numbers (6 machine-wide, removed on 15/11; 5 per parent, removed on
 23/12, Attilio: «non ha senso sto limite») dated from CLI children of ~300 MB.
@@ -444,6 +460,16 @@ Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1).
 - **GIVEN** memory below the floor, no card running and one live local sub-agent
 - **WHEN** a chat calls `spawn_agent`
 - **THEN** the route SHALL answer 429 with the memory reason
+
+#### Scenario: a burst is held by what it will take
+- **GIVEN** 20 GB held free, no card running and a native engine
+- **WHEN** 250 `spawn_agent` calls arrive at once
+- **THEN** 37 children SHALL start and the rest SHALL be refused with the missing GB and the retry delay
+
+#### Scenario: unmeasured memory is not no brake
+- **GIVEN** no usable memory reading
+- **WHEN** a chat asks for 60 children at once
+- **THEN** 5 SHALL start
 
 ### Requirement: SUBAGENT-16 — A `spawn_agent` call has the sub-agent card in chat
 

@@ -187,6 +187,14 @@ export function countRunningLocalChildren(db: Db): number {
   });
 }
 
+/** Local children of this parent whose row is younger than `since`, ended ones too. */
+export function countLocalChildrenBornSince(db: Db, parentSessionKey: string, since: string): number {
+  return attempt(0, () => {
+    const r = db.query("SELECT COUNT(*) AS n FROM subagents WHERE parent_session_key = ? AND remote_machine_id IS NULL AND created_at >= ?").get(parentSessionKey, since) as { n: number } | null;
+    return r?.n ?? 0;
+  });
+}
+
 export function countRunningRemoteChildren(db: Db, machineId: string): number {
   return attempt(0, () => {
     const r = db.query("SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id = ? AND state = 'running'").get(machineId) as { n: number } | null;
