@@ -93,6 +93,29 @@ describe("cosa non è un voto", () => {
     expect(m.measuredGB(B)).toBeNull();
   });
 
+  it("without a baseline the session's own measured peak still votes (a queue that is never idle)", () => {
+    const peaks: Record<string, number> = { a: 0.6, b: 0.7, c: 0.8 };
+    const m = createCardWeightMeter({ livePeakGB: (id) => peaks[id] ?? null });
+    for (const id of ["a", "b", "c", "unread"]) {
+      m.sample(3, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    // "unread" has no peak and no baseline: no vote, so the median stays that of a, b and c.
+    expect(m.measuredGB(B)).toBeCloseTo(0.7, 6);
+  });
+
+  it("a later turn with no baseline keeps the tree reading the card already has", () => {
+    const { m, clock } = meter();
+    m.sample(1, []);
+    for (const id of ["a", "b", "c"]) m.sample(3, [{ taskId: id, projectId: B }]);
+    clock.t += 7 * 60 * 60_000; // the idle reading expired
+    for (const id of ["a", "b", "c"]) {
+      m.sample(5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeCloseTo(2, 6);
+  });
+
   it("una lettura assente o rotta non tocca né la base né le card", () => {
     const { m, card } = meter();
     m.sample(null, []);

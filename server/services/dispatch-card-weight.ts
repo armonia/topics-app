@@ -16,7 +16,8 @@
  * agents live inside it, CLI agents and every command and check of a card are
  * its children. With no local turn in flight the reading is the BASELINE; with
  * N local turns in flight, `(tree - baseline) / N` is what each one adds, and
- * every card keeps the highest it reached in its life. A card that ran its
+ * every card keeps the highest it reached in its life. With no baseline the
+ * tree weighs nothing and only the session's own measured peak can vote. A card that ran its
  * pre-review checks also has their peak (`card-memory-peaks.ts`, sampled much
  * more often than once a minute): its weight is the higher of the two, read
  * when the price is asked, since the checks can end after the turn.
@@ -111,7 +112,8 @@ export function createCardWeightMeter(deps: {
 } = {}) {
   const now = deps.now ?? Date.now;
   const idle: { gb: number; at: number }[] = [];
-  const running = new Map<string, { projectId: string; gb: number }>();
+  /** `gb` is the card's highest tree reading, or null while no baseline let the tree weigh it. */
+  const running = new Map<string, { projectId: string; gb: number | null }>();
   const boards = parseVotes(deps.store?.load() ?? null);
 
   function persist(): void {
@@ -157,16 +159,17 @@ export function createCardWeightMeter(deps: {
         if (idle.length > BASELINE_KEPT) idle.shift();
         return;
       }
+      // No baseline (restart with cards in flight, a queue never idle): the tree
+      // weighs nothing, but the card is still tracked so its session peak can vote.
       const base = baselineGB(at);
-      if (base == null) return;
-      const each = Math.max(0, treeGB - base) / turns.length;
+      const each = base == null ? null : Math.max(0, treeGB - base) / turns.length;
       for (const { taskId, projectId } of turns) {
-        const seen = running.get(taskId);
-        running.set(taskId, { projectId, gb: Math.max(seen?.gb ?? 0, each) });
+        const seen = running.get(taskId)?.gb ?? null;
+        running.set(taskId, { projectId, gb: each == null ? seen : Math.max(seen ?? 0, each) });
       }
     },
 
-    /** The turn ended: its highest reading becomes one vote on its board. A turn never read is no vote. */
+    /** The turn ended: its highest reading becomes one vote on its board. A turn never measured is no vote. */
     finish(taskId: string): void {
       const card = running.get(taskId);
       if (!card) return;
@@ -175,7 +178,9 @@ export function createCardWeightMeter(deps: {
       // measured peak, when read, is the vote too.
       let live: number | null = null;
       try { live = deps.livePeakGB?.(taskId) ?? null; } catch { /* unread: the tree alone */ }
-      const gb = Math.max(card.gb, live != null && Number.isFinite(live) ? live : 0);
+      const session = live != null && Number.isFinite(live) && live > 0 ? live : null;
+      if (card.gb == null && session == null) return;
+      const gb = Math.max(card.gb ?? 0, session ?? 0);
       const list = (boards.get(card.projectId) ?? []).filter((c) => c.taskId !== taskId);
       list.push({ taskId, gb, at: now() });
       if (list.length > MEASURED_WEIGHT_KEPT) list.splice(0, list.length - MEASURED_WEIGHT_KEPT);
