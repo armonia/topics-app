@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useT } from '../../hooks/useT';
+import { usePaneHold } from '../../state/pane/residency/holds';
 import { uploadApi } from '../../lib/api';
 import {
   transcribeAudio,
@@ -38,6 +39,8 @@ export function useVoiceRecording(
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
   const [uploading, setUploading] = useState(false);
+  // The audio lives only here: an unmount would drop it.
+  usePaneHold(isRecording || uploading);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);

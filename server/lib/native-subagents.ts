@@ -431,6 +431,12 @@ export async function sendToNativeChild(row: SubagentRow, input: string): Promis
   // The unarchive's own door: the flag alone left the retirement fact, and the
   // next boot's reconcile archived the child again under its live turn.
   if (topic?.archived) {
+    // No stop or sweep archives a chat holding a project, so this one was removed
+    // by the person: a resume does not put the project back.
+    if (holdsProject(topic)) {
+      topic.listed = false;
+      deps.saveTopic(topic, false);
+    }
     if (deps.reopen) deps.reopen(topic);
     else deps.saveTopic({ ...topic, archived: false, updatedAt: new Date().toISOString() }, false);
   }
@@ -527,7 +533,8 @@ async function stopTree(tree: LiveTree): Promise<void> {
  * every Stop is, and its result goes out once, as `stopped` by the parent. A
  * stopped child yields no other result (SUBAGENT-11), and neither does the
  * tree below it. `archive` takes the chat out of view, as the CLI closed its
- * pane; `send_to_agent` reopens it.
+ * pane; `send_to_agent` reopens it. A chat holding a project stays: only the
+ * person takes a project out of the sidebar (TOPIC-LISTED-01).
  */
 export async function stopNativeChild(row: SubagentRow, opts: { archive: boolean }): Promise<void> {
   if (!deps || !row.sessionKey) return;
@@ -536,7 +543,7 @@ export async function stopNativeChild(row: SubagentRow, opts: { archive: boolean
   await stopTree(tree);
   if (opts.archive) {
     const topic = deps.getTopicBySessionKey(row.sessionKey);
-    if (topic && !topic.archived) {
+    if (topic && !topic.archived && !holdsProject(topic)) {
       if (deps.archive) deps.archive(topic);
       else deps.saveTopic({ ...topic, archived: true, updatedAt: new Date().toISOString() }, false);
     }
@@ -796,7 +803,7 @@ function closeTurn(id: string, completed: boolean): void {
   }
   setChildPhase(id, "finished");
   const topic = retiredNow && completed ? deps?.getTopicBySessionKey(row.sessionKey) : null;
-  if (deps && topic && !topic.archived && !isSubagentEngaged(db, id)) {
+  if (deps && topic && !topic.archived && !holdsProject(topic) && !isSubagentEngaged(db, id)) {
     // The state above is already `retired`, so no later tick would come back
     // for the archive: a busy refusal is retried on its own.
     // A retry reads the topic again, so a late one never writes back a stale copy.
@@ -807,11 +814,16 @@ function closeTurn(id: string, completed: boolean): void {
       const now = first ? topic : d.getTopicBySessionKey(sessionKey);
       first = false;
       // No row any more: moved out from under its parent while this waited, it is the person's.
-      if (!now || now.archived || !getSubagent(getDatabase(), id) || isSubagentEngaged(getDatabase(), id)) return;
+      if (!now || now.archived || holdsProject(now) || !getSubagent(getDatabase(), id) || isSubagentEngaged(getDatabase(), id)) return;
       if (d.archive) d.archive(now);
       else d.saveTopic({ ...now, archived: true, updatedAt: new Date().toISOString() }, false);
     });
   }
+}
+
+/** A listed chat in a project is that project's row in the sidebar (TOPIC-LISTED-01). */
+function holdsProject(topic: Topic): boolean {
+  return !!topic.listed && !!topic.projectPath;
 }
 
 /**
@@ -840,7 +852,7 @@ export function archiveEndedChildChats(now = Date.now()): number {
     if (driving.has(row.id) || adopting.has(row.id) || openTurn.has(row.id) || reportChains.has(row.id)) continue;
     if (d.isBusy(sessionKey) || unreportedTurnWithin(row.id, now)) continue;
     const topic = d.getTopicBySessionKey(sessionKey);
-    if (!topic || topic.archived) continue;
+    if (!topic || topic.archived || holdsProject(topic)) continue;
     const endedAt = row.endedAt ? Date.parse(row.endedAt) : NaN;
     const pastWindow = Number.isFinite(endedAt) && now - endedAt > SUBAGENT_RESUME_WINDOW_MS;
     const parentArchived = d.getTopicBySessionKey(row.parentSessionKey)?.archived === true;

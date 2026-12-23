@@ -90,6 +90,12 @@ PROBE_MAX = int(os.environ.get("CI_PROBE_MAX", "1"))          # riprese per dato
 # The broker's empty long-poll answer is 236-244 bytes; a real message (a job, a label change) is 326 or more (measured
 # on 1240 and 120 wakes, 22-25/11). A real one is never held to the probe budget: see wake_on_data().
 REAL_MSG_MIN = int(os.environ.get("CI_REAL_MSG_MIN", "300"))
+# DATA UNDER HEAVY LOAD (21/12/2026, card 3d0803f9): a real message (326+ bytes) woke a paused Listener even at load1 40+, the
+# job then ran on top of the overload (01:42:47 pause, 01:43:02 wake for 328 bytes). Above DATA_LOAD_CAP a data wake waits
+# DATA_DEFER_S after the pause (a job assigned to a frozen Listener waits ~10 min before GitHub gives up, measured 23/11),
+# then wakes anyway so the job is never lost. Annulla: CI_DATA_LOAD_CAP=100000 nel drop-in, o cp del .bak-20261221.
+DATA_LOAD_CAP = float(os.environ.get("CI_DATA_LOAD_CAP", "32"))
+DATA_DEFER_S = int(os.environ.get("CI_DATA_DEFER_S", "240"))
 HOLD_S = int(os.environ.get("CI_HOLD_S", "12"))               # dopo una ripresa per dato in arrivo non si ferma per 12 s (il Worker parte in 1-3 s)
 QUIET_S = int(os.environ.get("CI_QUIET_S", "8"))              # un Listener che ha scritto nel log meno di cosi' fa non si ferma
 # An acknowledged job holds its Listener this long even with a silent log (17/12): on 15/12 16:42:50Z hetzner-runner@org
@@ -409,7 +415,7 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
 
 
 def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_max=PROBE_MAX, real_min=REAL_MSG_MIN,
-                 queue_known=False):
+                 queue_known=False, load1=0.0, data_load_cap=DATA_LOAD_CAP, defer_s=DATA_DEFER_S):
     """Does data waiting in a paused Listener's socket wake it? A real message always does; the empty long-poll answer
     only once per pause and inside the probe window, or every paused Listener would wake each minute for nothing.
     QUEUE KNOWN (12/12, verifier of #3227): with a fresh view of GitHub's queue the empty answer never wakes. It carries
@@ -418,6 +424,8 @@ def wake_on_data(nbytes, since_pause, probes, probe_window=PROBE_WINDOW, probe_m
     12 s later: 374 of 482 data wakes in 24 h (11-12/12) were empty answers, 303 re-paused within a minute."""
     if not nbytes:
         return False
+    if load1 > data_load_cap and since_pause < defer_s:
+        return False                        # overloaded node: the data waits, see DATA_LOAD_CAP
     if nbytes >= real_min:
         return True
     return not queue_known and since_pause <= probe_window and probes < probe_max
@@ -855,6 +863,8 @@ def selftest():
     assert wake_on_data(568, 10, 1), "a job message after the one probe must wake the Listener"
     assert wake_on_data(328, 600, 3), "a real message outside the probe window must wake the Listener"
     assert not wake_on_data(0, 10, 0)
+    assert not wake_on_data(328, 15, 0, load1=40) and not wake_on_data(570, 239, 0, load1=40), "load alto: il dato aspetta"
+    assert wake_on_data(570, 241, 0, load1=40) and wake_on_data(328, 15, 0, load1=20), "scaduta l'attesa o load basso: sveglia"
     # YIELD (15/12, 17/12): only worse tiers than the best waiting unit yield, urgent or not; no queue view, nobody
     Ty = {"ci-runner@1": 2, "hetzner-runner@org2": 0, "zenocms-runner@1": 0, "quadra-runner@1": 1}.get
     assert yielding({"ci-runner@1", "zenocms-runner@1", "quadra-runner@1"}, ["hetzner-runner@org2"], set(), Ty) == {"ci-runner@1", "quadra-runner@1"}
@@ -1746,7 +1756,7 @@ def main():
                 probes.pop(u, None)
             elif r["stopped"]:                      # congelato: un dato arrivato dopo la pausa e' la risposta del broker
                 r["pending"] = wake_on_data(pending_data(r["listener"]), now - paused_at.get(u, 0), probes.get(u, 0),
-                                            queue_known=wanted is not None)
+                                            queue_known=wanted is not None, load1=load1)
             else:
                 r["pending"] = pending_data(r["listener"]) or busy_check(u in yields)(r["listener"])
         extra = manual_suites()
@@ -1775,6 +1785,8 @@ def main():
             elif r["stopped"] and r["pending"]:
                 n = pending_data(r['listener'])
                 motivo = f" per {n} byte arrivati dopo la pausa (puo' essere un job)"
+                if load1 > DATA_LOAD_CAP:
+                    motivo = f" per {n} byte in attesa da {int(now - paused_at.get(u, now))} s, limite di attesa col carico alto"
                 hold_until[u] = now + HOLD_S
                 if n < REAL_MSG_MIN:                # only the empty answer spends the probe budget
                     probes[u] = probes.get(u, 0) + 1

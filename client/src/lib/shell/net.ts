@@ -128,8 +128,14 @@ export function apiFetch(path: string, init?: GestureInit): Promise<Response> {
  */
 async function signOnPhone(first: Response, path: string, init: GestureInit | undefined, send: typeof apiFetch): Promise<Response> {
   if (!(await mayAskThePerson(first, init))) return first;
-  const passkey = await import('./passkey').catch(() => null);
-  return passkey ? passkey.retryWithPasskey(first, path, init, send) : first;
+  try {
+    // Destructured: any other form hides the module's unused exports from the dead code check.
+    const { retryWithPasskey } = await import('./passkey');
+    // Not awaited: only a failed load is caught here, a retry that fails on the network still throws.
+    return retryWithPasskey(first, path, init, send);
+  } catch {
+    return first;
+  }
 }
 
 let shimInstalled = false;
