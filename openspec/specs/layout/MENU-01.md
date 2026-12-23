@@ -39,7 +39,7 @@ della finestra, o il punto se è aperto verso l'alto) e da lì scorre dentro.
 #### Scenario: una voce che arriva in ritardo
 - **GIVEN** il menu di un progetto aperto a 1440x900 e a 1440x700, col limite e una voce ancora in lettura
 - **WHEN** arrivano
-- **THEN** `top` e `left` sono quelli dell'apertura, e l'ultima scelta si raggiunge scorrendo il menu
+- **THEN** `top` e `left` sono quelli dell'apertura, nessuna voce già disegnata si sposta (quella in ritardo teneva il suo posto, spenta), e l'ultima scelta si raggiunge scorrendo il menu
 
 #### Scenario: le scelte del profilo predefinito
 - **WHEN** apro il menu di un progetto

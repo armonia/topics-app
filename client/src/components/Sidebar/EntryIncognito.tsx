@@ -17,9 +17,10 @@ import { useToast } from '../Shared/Toast';
  * the menu opens, not a moment earlier. A fetch per drawn project row would be
  * an idle request on every app start.
  *
- * Until it is known, the entry is NOT drawn. Drawing it on a guessed state
- * would offer «Make incognito» on a project that already is, a gesture that
- * does not do what it says.
+ * Until it is known, the entry holds its place but cannot be pressed. Pressable
+ * on a guessed state, it would offer «Make incognito» on a project that already
+ * is. Absent, it came in a moment later in the middle of the menu and moved the
+ * rows below it under the pointer: «Archive» where «Close» was.
  *
  * A failed toggle says so in a toast: the menu closes on click, and a swallowed
  * error left the project visible to the group while the person believed it
@@ -38,19 +39,20 @@ export function EntryIncognito({ projectPath, onDone }: { projectPath: string; o
     return () => { alive = false; };
   }, [projectPath]);
 
-  if (!project) return null;
   return (
     <button
+      disabled={!project}
       onClick={() => {
+        if (!project) return;
         projectsApi.update(project.id, { incognito: !project.incognito }).catch(() => {
           toast.error(t(project.incognito ? 'sidebar.incognito.showFailed' : 'sidebar.incognito.hideFailed'));
         });
         onDone();
       }}
-      className={POPOVER_ITEM}
+      className={`${POPOVER_ITEM} disabled:pointer-events-none disabled:opacity-50`}
     >
-      {project.incognito ? <Eye size={14} /> : <EyeOff size={14} />}
-      <span>{t(project.incognito ? 'sidebar.incognito.show' : 'sidebar.incognito.hide')}</span>
+      {project?.incognito ? <Eye size={14} /> : <EyeOff size={14} />}
+      <span>{t(project?.incognito ? 'sidebar.incognito.show' : 'sidebar.incognito.hide')}</span>
     </button>
   );
 }
