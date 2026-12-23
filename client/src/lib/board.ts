@@ -1057,6 +1057,16 @@ export interface GlobalSettings {
    *  pretend to be complete. */
   agentUnpricedCostTokens24h: number;
   agentUnpricedCostTokensTotal: number;
+  /** The default engine of a board with none of its own ('auto' = not set). */
+  dispatchModel?: string;
+  /** The default fallback order of a board with none of its own; `null` = built-in. */
+  dispatchFallbackOrder?: string[] | null;
+}
+
+/** The two global defaults as the client holds and writes them. */
+export interface DispatchDefaults {
+  dispatchModel: string;
+  dispatchFallbackOrder: string[] | null;
 }
 
 /** One commit that a publish (push) would ship. */
@@ -1484,6 +1494,9 @@ export const boardApi = {
         ...(patch.checksMemFloorGB !== undefined ? { checksMemFloorGB: patch.checksMemFloorGB } : {}),
       }),
     }),
+  /** Write the default engine and fallback order every board inherits (row '*'). */
+  setDispatchDefaults: (patch: Partial<DispatchDefaults>) =>
+    req<GlobalSettings>('/all-boards/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   /** Write the SPEND caps (a person, from the settings). Zero clears a cap: it
    *  is the same door as the concurrency cap, row '*'. */
   setSpendCaps: (patch: { perTaskCents?: number; perDayCents?: number }) =>
