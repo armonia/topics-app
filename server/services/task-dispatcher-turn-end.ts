@@ -183,6 +183,8 @@ export function createTurnEnd(ctx: DispatcherCtx) {
         if (answering) {
           try { reopened = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject" }); }
           catch { reopened = null; }
+          // The bounce cap can leave the card in review.
+          if (reopened && reopened.status !== "in_progress") reopened = null;
         }
         try {
           deps.svc.addComment({
