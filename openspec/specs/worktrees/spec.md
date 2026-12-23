@@ -320,6 +320,20 @@ that folder has (`own-ignored-file.ts`), because git deletes them without a word
 them SHALL keep the folder with the file named in the plan. A file identical to the main
 checkout's, or output that a command rebuilds, SHALL NOT count. A read that fails SHALL
 keep. A folder whose registration git lost SHALL be read through the main checkout.
+A tracked file hidden from git (`skip-worktree`, `assume-unchanged`) and present on
+disk SHALL keep the folder too.
+
+The same passes, the quarantine and its purge included, SHALL keep a folder that
+somebody holds (`worktree-gc-holders.ts`), and the plan SHALL say who:
+- ANY process of the machine whose working directory is the folder or below it, compared
+  by real path, whoever started it;
+- a chat that is not archived, bound to the row or working inside the folder;
+- a list of processes (or of chats) that failed, timed out or is partial. Windows
+  cannot give that list, so there no pass removes a folder.
+The processes SHALL be read once per pass, off the event loop, and read again only for a
+folder about to go: before anything is archived, parked or committed for it, and inside
+the manager's queue right before the removal. Without root the system hides where the
+processes of OTHER users work: those are not seen, and do not make the list partial.
 
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
@@ -331,6 +345,15 @@ server down with it.
 - **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
 - **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
 - **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
+
+#### Scenario: a process nobody registered works in the folder
+- **GIVEN** a clean folder already on main, no card, and a shell or a script started outside Topics in one of its subfolders
+- **THEN** the folder SHALL stay and the plan SHALL read `processo nella cartella: <command>`
+- **AND** the same if it walks in after the pass began; once it ends the folder SHALL go
+
+#### Scenario: nobody can say who is inside
+- **GIVEN** a process list that fails, expires, or lacks a living process of the same user
+- **THEN** the folder SHALL stay with `processi non leggibili: nel dubbio resta`
 
 #### Scenario: an ignored file only the folder has
 - **GIVEN** a closed card, or no card, and a clean folder with a `.env` that the main checkout lacks or has with other contents

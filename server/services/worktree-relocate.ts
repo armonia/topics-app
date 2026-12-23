@@ -63,7 +63,7 @@ export interface RelocateDeps {
   /** Removes the row and its folder through the worktree manager (foreign folders: `git worktree remove`, branch kept). */
   removeRow: (id: string) => Promise<boolean>;
   /** A terminal, a sub-agent or a Topics process has its working directory in this folder. */
-  liveInside: (absPath: string) => boolean;
+  liveInside: (absPath: string) => boolean | Promise<boolean>;
   /** A card is working in this row right now. */
   taskActive: (rowId: string) => boolean;
   /** `ok: false` means git could not say, which counts as dirty. */
@@ -145,7 +145,7 @@ async function checkWith(deps: RelocateDeps, action: RelocateAction, facts: Relo
     if (!dirt.ok || dirt.paths.length > 0) refusals.push("dirty");
     if (await hasInitializedSubmodules(deps.git, from)) refusals.push("submodules");
     if (listed?.locked) refusals.push("locked");
-    if (deps.liveInside(from)) refusals.push("live-session");
+    if (await deps.liveInside(from)) refusals.push("live-session");
     if (row && deps.taskActive(row.id)) refusals.push("active-task");
     if (action === "move" && project) {
       const slugDir = join(deps.root(), project.slug);
@@ -272,7 +272,7 @@ async function checkInsideRoot(
     if (!root) refusals.push("not-a-ghost");
     else if (surelyAbsent(from)) refusals.push("missing");
     else if (!(await isLooseFolder(deps, from))) refusals.push("not-a-ghost");
-    else if (deps.liveInside(from)) refusals.push("live-session");
+    else if (await deps.liveInside(from)) refusals.push("live-session");
   }
   const check: RelocateCheckPayload = {
     action, from, to, projectId: null, projectName: null, rowId: null,

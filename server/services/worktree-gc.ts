@@ -397,7 +397,13 @@ export interface WorktreeGcDeps {
    * useful run (boot + 2 minutes). The question is asked first, and the only
    * answer it can give is "keep it".
    */
-  liveInside?: (wt: GcWorktree) => boolean;
+  liveInside?: (wt: GcWorktree) => boolean | string | null;
+  /**
+   * Why somebody still holds the folder, READ AGAIN right before it goes (a process,
+   * an open chat, a process list nobody could read), or null. `liveInside` answers
+   * from the start of the pass, minutes old by the time the last folder is judged.
+   */
+  heldNow?: (wt: GcWorktree) => Promise<string | null>;
   /**
    * NOT OURS TO REMOVE. A folder outside Topics' worktree root was registered
    * by adopting a session that already worked there (Claude Desktop's
@@ -605,6 +611,9 @@ export interface WorktreeGcSummary {
   keptReasons: Record<string, number>;
 }
 
+/** Followed by the command's name, shown as it is (`python3`). */
+export const PROCESS_INSIDE_REASON = "processo nella cartella: ";
+
 /**
  * Toglie le parti variabili da una ragione, così motivi uguali si sommano.
  *
@@ -615,7 +624,7 @@ export interface WorktreeGcSummary {
  * due azioni diverse.
  */
 export function normalizeKeepReason(reason: string): string {
-  if (namesOwnFile(reason)) return reason;
+  if (namesOwnFile(reason) || reason.startsWith(PROCESS_INSIDE_REASON)) return reason;
   return reason.replace(/\d+/g, "N").trim();
 }
 
@@ -706,13 +715,18 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
   const ownFile = async (wt: GcWorktree): Promise<string | null> =>
     deps.diskPresent(wt.absPath) ? deps.ownIgnored(wt).catch(() => "file ignorati illeggibili") : null;
 
+  /** Somebody holds the folder right now; a question that fails keeps it, a missing folder holds nobody. */
+  const heldNow = async (wt: GcWorktree): Promise<string | null> =>
+    deps.heldNow && deps.diskPresent(wt.absPath) ? deps.heldNow(wt).catch(() => "processi non leggibili: nel dubbio resta") : null;
+
   for (const wt of worktrees) {
     try {
       // Before everything else, before even asking whose it is: who is standing
       // in it right now. It holds with no task at all, and it is the only reason
       // a sub-agent's worktree survives the pass that would find it orphaned,
       // clean and already on main.
-      if (deps.liveInside?.(wt)) { keep("sessione viva nella cartella"); continue; }
+      const inside = deps.liveInside?.(wt);
+      if (inside) { keep(typeof inside === "string" ? inside : "sessione viva nella cartella"); continue; }
       if (deps.foreign?.(wt)) { keep("cartella fuori dai worktree di Topics"); continue; }
       if (deps.lockedByOthers?.(wt)) { keep("worktree bloccato da un altro (git worktree lock)"); continue; }
       if (registeredLately(wt)) { keep("made by another tool less than 24 h ago"); continue; }
@@ -731,8 +745,8 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       // nothing — the disk dir (if any) is a leftover, the row is dead weight.
       // Reap directly (the manager prunes the missing dir + deletes the row).
       if (wt.mode === "branch" && branch === "gone") {
-        const own = await ownFile(wt);
-        if (own) { keep(own); continue; }
+        const stays = await heldNow(wt) ?? await ownFile(wt);
+        if (stays) { keep(stays); continue; }
         // …unless a task still claims to be working in it. Deleting the row
         // under a live binding leaves the task pointing at a cwd that no longer
         // resolves, and its next resume would run in the base repo. Slegarlo
@@ -818,8 +832,11 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
         abandonAfterDays: deps.abandonAfterDays,
       });
 
-      // Every action but `keep` ends with the folder gone: one question here covers
+      // Every action but `keep` ends with the folder gone: the questions here cover
       // them all, asked before anything is committed, archived or parked for it.
+      // Held by somebody: not even slimmed, its `node_modules` are in use.
+      const holder = decision.action === "keep" ? null : await heldNow(wt);
+      if (holder) { keep(holder); continue; }
       const own = decision.action === "keep" ? null : await ownFile(wt);
       if (own) decision = { action: "keep", reason: own };
 

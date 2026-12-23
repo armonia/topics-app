@@ -10,6 +10,7 @@
  * One difference on purpose: `wt-concluse` lists the Tauri sidecars as regenerable, here they
  * must be a copy of the main checkout's (WORKTREE-19).
  */
+import { existsSync } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { worktreeHasNoGit, worktreeRegistrationLost } from "../services/worktree-registration";
@@ -175,8 +176,24 @@ export async function findOwnIgnoredFile(worktreePath: string, mainPath: string 
 
 const OWN_FILE_REASON = "file ignorato suo: ";
 
+const HIDDEN_FILE_REASON = "file nascosto a git: ";
+
 /** A keep reason that names a file: shown as it is, digits included. */
-export const namesOwnFile = (reason: string): boolean => reason.startsWith(OWN_FILE_REASON);
+export const namesOwnFile = (reason: string): boolean => reason.startsWith(OWN_FILE_REASON) || reason.startsWith(HIDDEN_FILE_REASON);
+
+/**
+ * A tracked file git was told not to look at (`skip-worktree`, `assume-unchanged`):
+ * its changes never show in `git status`, so nothing else would notice them.
+ * A sparse checkout marks the files it left out: only one on disk counts.
+ */
+async function hiddenFileReason(worktreePath: string): Promise<string | null> {
+  // Without its registration the folder has no index of its own to ask.
+  if (worktreeRegistrationLost(worktreePath)) return null;
+  const r = await runBounded(["git", "--no-optional-locks", "-C", worktreePath, "ls-files", "-v", "-z"], { stderr: "pipe", timeoutMs: 30_000 });
+  if (r.exitCode !== 0) return "file nascosti a git illeggibili";
+  const hidden = r.stdout.split("\0").find((l) => /^[a-zS] /.test(l) && existsSync(join(worktreePath, l.slice(2))));
+  return hidden ? HIDDEN_FILE_REASON + hidden.slice(2) : null;
+}
 
 /** The reason the GC plan shows when a folder stays for this check. */
 export function ownIgnoredReason(r: OwnIgnoredResult): string | null {
@@ -186,5 +203,5 @@ export function ownIgnoredReason(r: OwnIgnoredResult): string | null {
 
 /** `findOwnIgnoredFile` turned into the GC's keep reason, or null when the folder may go. */
 export async function ownIgnoredAt(worktreePath: string, mainPath: string | null): Promise<string | null> {
-  return ownIgnoredReason(await findOwnIgnoredFile(worktreePath, mainPath));
+  return ownIgnoredReason(await findOwnIgnoredFile(worktreePath, mainPath)) ?? await hiddenFileReason(worktreePath);
 }

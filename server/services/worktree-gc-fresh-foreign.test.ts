@@ -67,6 +67,7 @@ describe("the day another tool's checkout gets", () => {
       isInFlight: () => false,
       liveInside: () => false,
       busyInside: () => false,
+      refreshHolders: async () => {},
       slim: async () => {},
       sweepOne: async (w: GcWorktree) => {
         seen.push(w);
