@@ -58,6 +58,5 @@ test('a finished turn folds the work and keeps the view in sight, before the ans
     { kind: 'text', idx: 4, text: 'Nautilus, per la suite tutta vostra.' },
   ];
   const fold = foldFinishedTurn(groups, false)!;
-  expect(fold.tools.map((t) => t.id)).toEqual(['r1', 'r2', 'r3']);
-  expect(fold.shown.map((g) => g.kind)).toEqual(['view', 'text']);
+  expect(fold.map((p) => (p.folded ? p.tools.map((t) => t.id) : p.group.kind))).toEqual([['r1', 'r2', 'r3'], 'view', 'text']);
 });
