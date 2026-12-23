@@ -17,6 +17,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { automationHead, openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -66,16 +67,20 @@ test.describe("convert an agent job to a recurring card", () => {
     await createJob(page, "Pulizia", { kind: "command", argv: ["echo", "ciao"], cwd: canonicalTmpRoot() });
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
-    await page.getByTestId("sidebar-automations").click();
-    const section = page.getByTestId("automations-pane").getByTestId("scheduled-jobs");
-    const agentRow = section.locator('[data-testid="sj-row"][data-action="agent"]');
+    await openAutomations(page);
+    const section = page.getByTestId("automations-pane");
+    const agentRow = section.locator('[data-testid="automation-row"][data-kind="agent"]');
     await expect(agentRow).toHaveCount(1, { timeout: 20_000 });
 
     // A command job never offers the conversion.
-    await expect(section.locator('[data-testid="sj-row"][data-action="command"]').getByTestId("sj-convert")).toHaveCount(0);
+    const commandRow = section.locator('[data-testid="automation-row"][data-kind="command"]');
+    await automationHead(commandRow).click();
+    await expect(commandRow.getByTestId("sj-run")).toBeVisible();
+    await expect(commandRow.getByTestId("sj-convert")).toHaveCount(0);
 
     // Offers the action; nothing is asked of the server until the person confirms.
-    await agentRow.getByTestId("sj-convert").getByRole("button").click();
+    await automationHead(agentRow).click();
+    await agentRow.getByTestId("sj-convert").click();
     const form = agentRow.getByTestId("sj-convert-form");
     await expect(form).toBeVisible();
     await expect(form.getByTestId("sj-convert-confirm").locator("button")).toBeDisabled();
@@ -85,11 +90,11 @@ test.describe("convert an agent job to a recurring card", () => {
     await form.getByTestId("sj-convert-confirm").click();
 
     // The same job is now a recurring card, with no further conversion on offer.
-    const cardRow = section.locator('[data-testid="sj-row"][data-action="card"]');
+    const cardRow = section.locator('[data-testid="automation-row"][data-kind="card"]');
     await expect(cardRow).toHaveCount(1, { timeout: 15_000 });
-    await expect(cardRow.getByTestId("sj-name")).toHaveText("Rassegna del lunedì");
+    await expect(cardRow.getByTestId("automation-name")).toHaveText("Rassegna del lunedì");
     await expect(cardRow).toContainText("Card ricorrente");
     await expect(cardRow.getByTestId("sj-convert")).toHaveCount(0);
-    await expect(section.locator('[data-testid="sj-row"][data-action="agent"]')).toHaveCount(0);
+    await expect(section.locator('[data-testid="automation-row"][data-kind="agent"]')).toHaveCount(0);
   });
 });

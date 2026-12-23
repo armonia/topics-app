@@ -269,14 +269,14 @@ test.describe("agents and jobs", () => {
     await level.getByTestId("agents-jobs-filter-waiting").click();
     const gate = level.getByTestId("agents-jobs-decide-card").filter({ hasText: "Pubblica la landing di acme-web" });
     await gate.getByTestId("agents-jobs-open-hub").click();
-    const pane = page.getByTestId("automations-pane");
+    const pane = page.getByTestId("agents-pane");
     await expect(pane).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("agents-jobs-level")).toHaveCount(0);
 
     // The footer's «Automazioni» opens it on its Calendar tab.
     const again = await openLevel(page);
     await again.level.getByTestId("agents-jobs-automations").click();
-    await expect(pane.getByTestId("automations-tab-calendar")).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await expect(pane.getByTestId("now-week")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
     const cal = pane.getByTestId("automations-calendar");
     const items = cal.getByTestId("automations-calendar-item");
     await expect(items).toHaveCount(3, { timeout: 20_000 });

@@ -124,7 +124,7 @@ export interface AutomationRow {
   /** Where it runs, as the hub labels it («Mac (launchd)», «GitHub Actions»). */
   where: string | null;
   flow: AutomationFlow | null;
-  /** A workflow step waiting for your ok: not something «Risolvi tu» can fix. */
+  /** A workflow step waiting for your ok: not something «Get it fixed» can fix. */
   gate: boolean;
   /** The computer's own apps: shown, never counted among the problems. */
   own: boolean;
@@ -149,7 +149,7 @@ export interface CronJob {
 const EMPTY_FEEDBACK: AutomationFeedback = { vote: null, changedSinceVote: false, mute: null, open: 0, notes: [] };
 
 /** A row with nothing known but its key, system and title: every reader starts from here. */
-function blankRow(key: string, system: AutomationSystem, title: string): AutomationRow {
+export function blankRow(key: string, system: AutomationSystem, title: string): AutomationRow {
   return {
     key, system, title, level: 'va', reason: null, since: null, when: null, next: null, what: null,
     last: { at: null, outcome: null, exit: null, error: null }, day: [], runsToday: 0, feedback: EMPTY_FEEDBACK, fp: null,
@@ -673,7 +673,7 @@ export function refusalOf(status: number): 'gateway' | 'notRun' | 'refused' {
   return 'refused';
 }
 
-/** The keys a «Risolvi tu» agent is already on, from the hub's queue. */
+/** The keys a «Get it fixed» agent is already on, from the hub's queue. */
 export function fixingKeys(queue: unknown): Set<string> {
   const items = asRecord(queue)?.items;
   const out = new Set<string>();

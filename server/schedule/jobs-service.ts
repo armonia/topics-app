@@ -66,6 +66,8 @@ export interface ScheduledJobView {
   /** Never switched on since it was made, and only the person can do it: the view lists these first (SCHED-15). */
   waitsForSwitchOn: boolean;
   lastRun: RunView | null;
+  /** In a list only: the rounds of the last 24 hours, newest first. */
+  day?: Array<{ at: number; outcome: "ok" | "error" | "skipped" }>;
 }
 export interface RunView {
   id: string; jobId: string; occurrenceKey: string; scheduledFor: string; status: string; cause: string | null; reason: string | null;
@@ -181,12 +183,19 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     return JSON.stringify(value);
   };
 
+  function dayOf(jobId: string): NonNullable<ScheduledJobView["day"]> {
+    const since = new Date(now().getTime() - 86_400_000).toISOString();
+    const runs = db.query("SELECT status, coalesce(started_at, created_at) AS at FROM scheduled_job_runs WHERE job_id = ? AND created_at >= ? AND status NOT IN ('pending', 'starting', 'running') ORDER BY created_at DESC LIMIT 1440")
+      .all(jobId, since) as Array<{ status: string; at: string }>;
+    return runs.map((run) => ({ at: Date.parse(run.at), outcome: run.status === "ok" ? "ok" : run.status === "skipped" || run.status === "would_run" ? "skipped" : "error" }));
+  }
+
   const service = {
     list(filter: { projectId?: string } = {}): ScheduledJobView[] {
       const rows = filter.projectId
         ? db.query("SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND project_id = ? ORDER BY created_at, id").all(filter.projectId)
         : db.query("SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL ORDER BY created_at, id").all();
-      return (rows as ScheduledJobRow[]).map(view);
+      return (rows as ScheduledJobRow[]).map((row) => ({ ...view(row), day: dayOf(row.id) }));
     },
 
     get(id: string): ScheduledJobView { return view(live(id)); },

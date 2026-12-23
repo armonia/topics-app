@@ -13,9 +13,9 @@ import { ChatPanel } from './ChatPanel';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadBrowser, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
-import { AutomationsPhoneBell, AutomationsPhoneGlyph } from '../Sidebar/AutomationsRow';
+import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
 import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS, TITLE_LABEL } from '../../lib/selectionStyles';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
@@ -91,8 +91,8 @@ const KanbanBoardPane = lazyWarm(loadBoard, (m) => m.KanbanBoardPane);
 const ProfilePane = lazyWarm(loadProfile, (m) => m.ProfilePane);
 const MachineProcessesPane = lazyWarm(loadMachineProcesses, (m) => m.MachineProcessesPane);
 const AccountQuotasPane = lazyWarm(loadAccountQuotas, (m) => m.AccountQuotasPane);
-const AutomationsPane = lazyWarm(loadAutomations, (m) => m.AutomationsPane);
 const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
+const AUTOMATIONS_PLACE = { view: 'automations' } as const;
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
 
@@ -475,8 +475,8 @@ export function StandaloneChatGroup({
   // nome in cima e quello nella colonna non possono divergere: sono la stessa
   // stringa passata per due strade.
   const surfaceInFront = panes.find((p) => p.id === activePaneId);
-  // The Automations view carries its glyph and the bell in the phone's header (HUBBR-14).
-  const automationsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && parseUtilityPanelType(activePaneId) === 'automations';
+  // The Agents page carries its glyph and the bell in the phone's header (HUBBR-14).
+  const agentsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && ['agents', 'automations'].includes(parseUtilityPanelType(activePaneId) ?? '');
   // A browser pane's `title` is now the RAW page title, so the same rule the
   // tab applies has to be applied here too, or the phone's header would go
   // blank on a page that declares no title.
@@ -1041,7 +1041,8 @@ export function StandaloneChatGroup({
           {utilityType === 'profile' && <ProfilePane />}
           {utilityType === 'processes' && <MachineProcessesPane />}
           {utilityType === 'accounts' && <AccountQuotasPane />}
-          {utilityType === 'automations' && <AutomationsPane />}
+          {/* A tab saved when Automations was a page of its own. */}
+          {utilityType === 'automations' && <AgentsPane start={AUTOMATIONS_PLACE} />}
           {utilityType === 'agents' && <AgentsPane />}
           {utilityType === 'system-page' && <SystemPane />}
           {utilityType === 'features' && <FeaturesPane />}
@@ -1162,13 +1163,13 @@ export function StandaloneChatGroup({
               {surfaceInFront?.type === 'chat' && surfaceInFront.topicId && (
                 <TopicColorDot color={topics[surfaceInFront.topicId]?.color} className="mr-2" />
               )}
-              {automationsInFront && <AutomationsPhoneGlyph />}
+              {agentsInFront && <AgentsPhoneGlyph />}
               <span data-testid="mobile-pane-title-text" className={`min-w-0 ${TITLE_LABEL}`}>{titleSurface}</span>
               {/* The phone's find and bell: on a desktop ⌘F and the view's own
                   bell are already there. */}
               <MobileFindButton paneId={activePaneId} />
               {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
-              {automationsInFront && <AutomationsPhoneBell />}
+              {agentsInFront && <AgentsPhoneBell />}
               {surfaceInFront && titleSheetKey && (
                 <TabSheet
                   sheetKey={titleSheetKey}

@@ -230,7 +230,7 @@ test.describe("sidebar: an open project is one card", () => {
       }
 
       // Both badges drawn before the picture and the measures.
-      await expect(page.getByTestId("sidebar-automations-tail")).toHaveAttribute("data-notification-count", "4", { timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("data-notification-count", "4", { timeout: 20_000 });
       await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(REVIEW_CARDS), { timeout: 20_000 });
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       const m = await readIsland(page, OPEN);
@@ -309,7 +309,7 @@ test.describe("sidebar: an open project is one card", () => {
         }),
       );
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
-      expect(nav.map((n) => n.id).sort(), "all three nav tiles drawn").toEqual(["sidebar-agents", "sidebar-automations", "sidebar-board-generale"]);
+      expect(nav.map((n) => n.id).sort(), "both nav tiles drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
       for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
       for (const n of nav) {
@@ -582,8 +582,8 @@ test.describe("sidebar: an open project is one card", () => {
       // Under a finger the closing button keeps its 44px target; only the circle in it is small.
       if (vp.touch) for (const t of tiles) if (t.closeTarget !== null) expect(t.closeTarget, `${t.id} closing target: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(43.5);
       for (const t of tiles) expect(t.marks.filter((m) => m.overlap > 0), `${t.id}: a badge or indicator covers the glyph: ${JSON.stringify(t)}`).toEqual([]);
-      const badged = tiles.filter((t) => t.marks.some((m) => m.id === "board-count-review" || m.id === "sidebar-automations-tail")).map((t) => t.id).sort();
-      expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-automations", "sidebar-board-generale"]);
+      const badged = tiles.filter((t) => t.marks.some((m) => m.id === "board-count-review" || m.id === "sidebar-agents-waiting")).map((t) => t.id).sort();
+      expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       const labelTops = tiles.map((t) => t.labelTop).filter((v): v is number => v !== null);
       if (labelTops.length) expect(spread(labelTops), `names at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       // A 44px tile with no line under the name holds glyph and name in its middle.

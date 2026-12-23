@@ -36,7 +36,7 @@ function splitStatusSign(label: string): { name: string; status: string | null }
   return m ? { name: label.slice(m[0].length) || label, status: m[0].trim() || null } : { name: label, status: null };
 }
 
-interface ChatNode { chat: Chat; label: string; threads: { id: string; label: string }[] }
+export interface ChatNode { chat: Chat; label: string; threads: { id: string; label: string }[] }
 interface GroupNode { key: string; label: string; categories: Map<string, ChatNode[]> }
 interface ChannelNode { channel: string; wildcard: Chat | null; groups: Map<string, GroupNode> }
 
@@ -104,7 +104,7 @@ function InheritedSwitch({ on, label, testId, baseline, parentLabel, onChange }:
   );
 }
 
-function ChatLeaf({
+export function ChatLeaf({
   node, channel, parentLabel, baseline, selected, onSelect, post, allAgents,
 }: {
   node: ChatNode; channel: string; parentLabel: string; baseline: Chat | null; selected: boolean; onSelect: () => void; post: Post;

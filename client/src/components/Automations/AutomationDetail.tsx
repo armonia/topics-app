@@ -1,7 +1,7 @@
 /**
  * ONE AUTOMATION, OPENED: its state and the sources behind it, what it is and
  * when it runs with every fact the hub knows (AutomationFacts), the commands
- * of a Jarvis job, «Risolvi tu» on what is broken or waits on you, your
+ * of a Jarvis job, «Get it fixed» on what is broken or waits on you, your
  * vote and your notes (HUBBR-15), its scheme step by step, its runs and the
  * technical details. Beside the list on a wide pane, as a sheet from the
  * bottom on a narrow one.
@@ -16,25 +16,23 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, BellOff, CircleCheck, CircleX, Hand, MessageCircle, MessageSquare, Play, ThumbsDown, ThumbsUp, Trash2, Undo2, WandSparkles, X, Flag, PenLine,
+  AlertTriangle, BellOff, CircleCheck, CircleX, Hand, MessageCircle, MessageSquare, Play, ThumbsDown, ThumbsUp, Trash2, Undo2, WandSparkles, Flag, PenLine,
 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { automationJarvisText, jarvisHref } from '../../lib/hubSystem';
 import { useJarvisLinks } from '../../hooks/useJarvisLinks';
-import { Switch } from '../Shared/Switch';
 import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { FEEDBACK_NEEDS_TEXT, feedbackBody, type AutomationRow, type FeedbackAction, type JobCommand } from '../../lib/automations';
+import { FEEDBACK_NEEDS_TEXT, feedbackBody, type AutomationRow, type FeedbackAction } from '../../lib/automations';
 import type { FeedbackResult } from './useAutomationsData';
 import { BUTTON, BUTTON_ON, BUTTON_PRIMARY, SYSTEM_ICON, type Clock } from './automationsUi';
 import { Facts, TechPart } from './AutomationFacts';
 import { GraphPart } from './AutomationGraphPart';
 import { RunsPart } from './AutomationRunsPart';
-import { ProjectMark } from './AutomationMarks';
 
 /** How long the undo button stays after a vote, a note or a silence. */
 const UNDO_MS = 5_000;
 
-const PART = 'border-b border-app-border-subtle px-4 py-3 last:border-b-0';
+const PART = 'border-b border-app-border-subtle py-3 last:border-b-0';
 const PART_TITLE = 'mb-2 flex items-center gap-1.5 text-mini font-semibold uppercase tracking-[0.04em] text-app-text-tertiary';
 const PART_REST = 'ml-auto font-normal normal-case tracking-normal text-app-text-muted tabular-nums';
 
@@ -43,18 +41,17 @@ interface DetailProps {
   now: number;
   clock: Clock;
   hubDown: boolean;
-  gatewayDown: boolean;
   fixing: boolean;
   /** The gate's sentence when it holds an agent sent on this automation. */
   brake: string | null;
-  onClose(): void;
-  onCommand(c: JobCommand): void;
+  /** «Run now» and delete; null for a row nothing here can command. */
+  commands: { off: boolean; run(): void; remove(): void } | null;
   feedback(body: Record<string, unknown>): Promise<FeedbackResult>;
   undo(ref: string): Promise<string | null>;
   fix(key: string): Promise<{ ok: boolean; already: boolean; why: string | null }>;
 }
 
-export function AutomationDetail({ row, now, clock, hubDown, gatewayDown, fixing, brake, onClose, onCommand, feedback, undo, fix }: DetailProps) {
+export function AutomationDetail({ row, now, clock, hubDown, fixing, brake, commands, feedback, undo, fix }: DetailProps) {
   const tr = useT();
   const Icon = SYSTEM_ICON[row.system];
   const status = row.enabled === false
@@ -71,7 +68,6 @@ export function AutomationDetail({ row, now, clock, hubDown, gatewayDown, fixing
   const chip = row.level === 'rotto' ? { cls: `bg-red-500/10 ${DANGER_TEXT}`, text: tr('auto.level.rotto') }
     : row.level === 'te' ? { cls: `bg-amber-500/10 ${WARNING_TEXT}`, text: tr('auto.level.te') }
       : { cls: `bg-emerald-500/10 ${SUCCESS_TEXT}`, text: tr('auto.level.va') };
-  const off = gatewayDown || row.enabled === null;
   return (
     <div data-testid="automation-detail" data-key={row.key} className="flex min-h-0 flex-col">
       <div className={PART}>
@@ -79,26 +75,18 @@ export function AutomationDetail({ row, now, clock, hubDown, gatewayDown, fixing
           <span className={`rounded-xs px-1.5 py-px text-mini font-medium ${chip.cls}`} data-testid="automation-level">{chip.text}</span>
           <Icon size={13} aria-hidden="true" />
           <span data-testid="automation-source">{tr(`auto.source.${row.system}`)}{row.sources.length > 1 ? ` · ${tr('auto.sources', { n: row.sources.length })}` : ''}</span>
-          <button type="button" onClick={onClose} aria-label={tr('auto.close')} title={tr('auto.close')} className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-xs text-app-text-muted hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11" data-testid="automation-detail-close">
-            <X size={14} />
-          </button>
         </div>
-        <h2 className="m-0 mb-0.5 mt-2 flex items-center gap-1.5 text-title font-semibold text-app-text-heading"><ProjectMark project={row.project} />{row.title}</h2>
         <div className={`flex items-start gap-1.5 text-compact ${status.tone}`} data-testid="automation-status">
           <span className="mt-0.5 flex-none">{status.icon}</span><span>{status.text}</span>
         </div>
         {brake && <p className="m-0 mt-1 text-mini text-primary" data-testid="automation-detail-brake">{brake}</p>}
         <Facts row={row} now={now} clock={clock} />
-        {row.jobId !== null && (
+        {commands && (
           <div className="mt-3 flex flex-wrap gap-1.5" data-testid="automation-detail-commands">
-            <button type="button" className={`${BUTTON} @max-2xl:flex-1`} disabled={off} onClick={() => onCommand({ kind: 'run' })} data-testid="automation-detail-run">
+            <button type="button" className={`${BUTTON} @max-2xl:flex-1`} disabled={commands.off} onClick={commands.run} data-testid="automation-detail-run">
               <Play size={13} />{tr('auto.cmd.run')}
             </button>
-            <span className={`${BUTTON} gap-1 @max-2xl:flex-1 ${off ? 'opacity-50' : ''}`}>
-              <Switch checked={row.enabled !== false} disabled={off} label={tr('auto.cmd.toggle', { title: row.title })} testId="automation-detail-toggle" onChange={(on) => onCommand({ kind: 'enable', on })} />
-              {row.enabled === false ? tr('auto.cmd.offLabel') : tr('auto.cmd.on')}
-            </span>
-            <button type="button" className={`${BUTTON} @max-2xl:flex-1 ${DANGER_TEXT}`} disabled={off} onClick={() => onCommand({ kind: 'remove' })} data-testid="automation-detail-remove">
+            <button type="button" className={`${BUTTON} @max-2xl:flex-1 ${DANGER_TEXT}`} disabled={commands.off} onClick={commands.remove} data-testid="automation-detail-remove">
               <Trash2 size={13} />{tr('auto.cmd.remove')}
             </button>
           </div>

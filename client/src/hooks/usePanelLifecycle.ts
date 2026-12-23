@@ -30,6 +30,7 @@
  * happen via stable callbacks or pure helpers.
  */
 
+import { setAgentsPlace } from '../components/Agents/agentsNav';
 import {
   findEmptyDraftPane, forgetDraft, isDraftDisposable, draftTextKey,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
@@ -1162,7 +1163,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     const VALID = new Set<UtilityPageType>(UTILITY_PANEL_TYPES);
     const onOpenUtility = (e: Event) => {
       const type = (e as CustomEvent<{ type?: string }>).detail?.type as UtilityPageType | undefined;
-      if (type && VALID.has(type)) handleOpenAsPage(type);
+      // The old Automations page is a place of Agents: every link to it lands there.
+      if (type === 'automations') {
+        setAgentsPlace({ view: 'automations' });
+        handleOpenAsPage('agents');
+      } else if (type && VALID.has(type)) handleOpenAsPage(type);
     };
     window.addEventListener('topics:open-utility', onOpenUtility as EventListener);
     return () => window.removeEventListener('topics:open-utility', onOpenUtility as EventListener);

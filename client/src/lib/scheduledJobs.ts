@@ -42,6 +42,8 @@ export interface ScheduledJob {
   nextRunAt: string | null;
   createdBy: string;
   lastRun: JobRun | null;
+  /** The rounds of the last 24 hours, newest first; absent on an older server. */
+  day?: Array<{ at: number; outcome: 'ok' | 'error' | 'skipped' }>;
   /** Made without the person and never switched on: it waits for them. */
   waitsForSwitchOn: boolean;
 }

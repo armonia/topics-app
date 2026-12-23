@@ -1,0 +1,67 @@
+/** @covers AGENTS-ONE-DOOR-02 */
+import { describe, expect, test } from 'bun:test';
+import { automationList, groupItems, matchesItem, needsLook, upNext, type ListSources } from './automationList';
+import { blankRow } from './automations';
+import type { ScheduledJob } from './scheduledJobs';
+
+const NOW = Date.parse('2026-12-23T12:00:00.000Z');
+const job = (id: string, over: Partial<ScheduledJob> = {}): ScheduledJob => ({
+  id, name: id, projectId: null, schedule: { kind: 'cron', expr: '0 9 * * *', tz: 'UTC' }, action: { kind: 'command', argv: ['true'] }, deliver: null,
+  enabled: true, nextRunAt: '2026-12-24T09:00:00.000Z', createdBy: 'user', lastRun: null, waitsForSwitchOn: false, ...over,
+});
+const run = (status: string) => ({ id: 'r', scheduledFor: '', status, cause: null, reason: null, missedCount: 0, startedAt: '2026-12-23T09:00:00.000Z', finishedAt: null, exitCode: 1, stdout: null, stderr: null, delivery: null });
+const sources = (over: Partial<ListSources> = {}): ListSources => ({ rows: [], own: [], jobs: [], projects: new Map([['p1', 'Harbor']]), agents: new Map([['ada', 'Ada']]), jobAgents: new Map([['cron-1', 'Ada']]), ...over });
+
+describe('one list of automations', () => {
+  test('the hub rows and the jobs of Topics are the same kind of row, each once', () => {
+    const list = automationList(sources({
+      rows: [{ ...blankRow('cron:cron-1', 'jarvis', 'Morning brief'), jobId: 'cron-1', enabled: true }],
+      own: [blankRow('app:x', 'mac', 'Backup app')],
+      jobs: [job('a', { projectId: 'p1', action: { kind: 'agent', agentId: 'ada' } }), job('cron-1')],
+    }));
+    expect(list.map((i) => [i.id, i.kind, i.project, i.agent])).toEqual([
+      ['cron:cron-1', 'agent', null, 'Ada'], ['app:x', 'app', null, null], ['job:a', 'agent', 'Harbor', 'Ada'],
+    ]);
+    // Both engines know it: the hub's row keeps its history, the job keeps its commands.
+    expect(list[0]!.job?.id).toBe('cron-1');
+  });
+
+  test('what waits for you and what is broken is told apart from what is fine or off', () => {
+    const list = automationList(sources({ jobs: [
+      job('wait', { enabled: false, waitsForSwitchOn: true }), job('bad', { lastRun: run('error') }), job('off', { enabled: false, lastRun: run('error') }), job('ok', { lastRun: run('ok') }), job('live', { lastRun: run('running') }),
+    ] }));
+    expect(list.map((i) => i.level)).toEqual(['te', 'rotto', 'va', 'va', 'va']);
+    expect(list.filter(needsLook).map((i) => i.title)).toEqual(['wait', 'bad']);
+    expect(list.filter((i) => matchesItem(i, 'off', '')).map((i) => i.title)).toEqual(['wait', 'off']);
+    expect(list.find((i) => i.title === 'live')!.running).toBe(true);
+  });
+
+  test('the search reads the name, the project and the agent', () => {
+    const list = automationList(sources({ jobs: [job('a', { projectId: 'p1' }), job('b', { action: { kind: 'agent', agentId: 'ada' } })] }));
+    expect(list.filter((i) => matchesItem(i, 'all', 'HARB')).map((i) => i.title)).toEqual(['a']);
+    expect(list.filter((i) => matchesItem(i, 'all', 'ada')).map((i) => i.title)).toEqual(['b']);
+  });
+
+  test('by project: named projects first, then no project, the one-time jobs and this computer last', () => {
+    const list = automationList(sources({
+      own: [blankRow('app:x', 'mac', 'App')],
+      jobs: [job('loose'), job('once', { schedule: { kind: 'at', at: '2026-12-25T09:00:00.000Z' } }), job('home', { projectId: 'p1' })],
+    }));
+    expect(groupItems(list, 'project').map((g) => [g.id, g.items.map((i) => i.title)])).toEqual([
+      ['name:Harbor', ['home']], ['none', ['loose']], ['once', ['once']], ['computer', ['App']],
+    ]);
+  });
+
+  test('a group with something to look at comes before the others, whatever its name', () => {
+    const list = automationList(sources({ jobs: [job('home', { projectId: 'p1' }), job('fine'), job('wait', { enabled: false, waitsForSwitchOn: true })] }));
+    expect(groupItems(list, 'project').map((g) => [g.id, g.items.map((i) => i.title)])).toEqual([['none', ['wait', 'fine']], ['name:Harbor', ['home']]]);
+  });
+
+  test('what comes next is in time order, only what is on, inside the window', () => {
+    const list = automationList(sources({ jobs: [
+      job('late', { nextRunAt: '2026-12-23T18:00:00.000Z' }), job('soon', { nextRunAt: '2026-12-23T12:30:00.000Z' }),
+      job('off', { enabled: false, nextRunAt: '2026-12-23T13:00:00.000Z' }), job('tomorrow'),
+    ] }));
+    expect(upNext(list, NOW, Date.parse('2026-12-24T00:00:00.000Z')).map((i) => i.title)).toEqual(['soon', 'late']);
+  });
+});

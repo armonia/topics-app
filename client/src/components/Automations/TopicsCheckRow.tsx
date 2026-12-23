@@ -1,62 +1,19 @@
 /**
  * The «Verifica di Topics» row: the three voices of the server's self-check allow-italian: the quoted UI label is the subject
- * round, each with what was measured and its most likely cause. Read from
- * `/api/topics-check` when the view opens and every minute after (the round
- * itself runs every 5 minutes, so a faster read shows nothing new).
+ * round, each with what was measured and its most likely cause. Read by
+ * `useTopicsCheck`.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronRight, HeartPulse } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { apiFetch } from '../../lib/shell/net';
 import { DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { SECTION, SECTION_COUNT, SECTION_REST } from './automationsUi';
+import type { TopicsCheck } from './useTopicsCheck';
 
-interface Voice { id: 'cards' | 'seats' | 'proofs'; red: boolean; hoursLost: number; detail: string; cause: string | null }
-
-interface Cures { investigated: string[]; capped: string[]; notes: string[] }
-
-type RoundState = 'waiting' | 'stale' | 'live';
-
-/** The daily reading as the server stores it: colour and reason codes, the words are ours (`auto.check.daily.*`). */
-interface Daily {
-  day: string; old: boolean; color: 'green' | 'red' | 'unread';
-  reason: 'reading' | 'interrupted' | 'unreachable' | 'unreadable' | null;
-  line: string; cardId: string | null; cardNote: 'capped' | 'failed' | null;
-}
-
-const READ_EVERY_MS = 60_000;
-
-export function TopicsCheckRow() {
+export function TopicsCheckRow({ check }: { check: TopicsCheck }) {
   const tr = useT();
-  const [voices, setVoices] = useState<Voice[] | null>(null);
-  const [round, setRound] = useState<{ state: RoundState; ageMin: number | null }>({ state: 'waiting', ageMin: null });
-  const [daily, setDaily] = useState<Daily | null>(null);
-  const [cures, setCures] = useState<Cures>({ investigated: [], capped: [], notes: [] });
+  const { voices, round, daily, cures, red, state } = check;
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const read = async () => {
-      try {
-        const r = await apiFetch('/api/topics-check');
-        const body = (await r.json()) as { voices?: Voice[]; state?: RoundState; ageMin?: number | null; cures?: Partial<Cures>; daily?: Daily | null };
-        if (alive && r.ok && Array.isArray(body.voices)) {
-          setVoices(body.voices);
-          setDaily(body.daily ?? null);
-          setCures({ investigated: body.cures?.investigated ?? [], capped: body.cures?.capped ?? [], notes: body.cures?.notes ?? [] });
-          setRound({ state: body.state ?? 'live', ageMin: body.ageMin ?? null });
-        }
-      } catch { /* the row keeps what it last read */ }
-    };
-    void read();
-    const id = setInterval(() => void read(), READ_EVERY_MS);
-    return () => { alive = false; clearInterval(id); };
-  }, []);
-
-  if (!voices) return null;
-  const red = voices.filter((v) => v.red).length;
-  // A check that has not run, or has stopped, is never shown green.
-  const state = round.state !== 'live' ? round.state : red > 0 ? 'red' : 'green';
   const label = state === 'waiting' ? tr('auto.check.waiting') : state === 'stale' ? tr('auto.check.stale', { n: round.ageMin ?? 0 }) : red > 0 ? tr('auto.check.red', { n: red }) : tr('auto.check.green');
   const dailyState = !daily ? null : daily.old ? 'old' : daily.color === 'unread' ? 'unread' : daily.color;
   const dailyText = !daily ? '' : daily.color === 'unread'
