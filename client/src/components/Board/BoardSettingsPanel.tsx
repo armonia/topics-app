@@ -330,6 +330,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         </div>
         <DelegatedSightOkList projectId={projectId} />
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
+        <KickoffRulesField value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField
           value={s.deployCommand}
           suggestion={(s as { deployCommandSuggestion?: string | null }).deployCommandSuggestion ?? null}
@@ -338,6 +339,40 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
       </SettingsSection>
       </div>
       </details>
+    </div>
+  );
+}
+
+/**
+ * The working rules of this board, carried into the kickoff of every agent it
+ * starts. Free text, one rule per line; saved on blur like the checks above.
+ */
+function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const tr = useT();
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? value;
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    if (draft.trim() !== value.trim()) onSave(draft.trim());
+  };
+  return (
+    <div className="space-y-1">
+      <label className="block" title={tr('board.settings.kickoffRulesTitle')}>
+        <span>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></span>
+      </label>
+      <textarea
+        data-testid="board-kickoff-rules"
+        aria-label={tr('board.settings.kickoffRules')}
+        value={text}
+        maxLength={8000}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
+        rows={Math.min(8, Math.max(2, text.split('\n').length))}
+        className="w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-mini text-app-text outline-none focus:bg-white/10"
+      />
+      {draft !== null && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </div>
   );
 }

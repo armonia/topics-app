@@ -2286,8 +2286,8 @@ describe("turn host pool protocol, grep, glob and web_fetch", () => {
  * session's count as `delegation: { inline, next }`. Every tool round counts
  * its inline work calls (shell, reads, searches) and resets on a hand-off
  * (`spawn_agent`, `Agent`, `Task`); past `next` with a context of at least
- * 120k tokens the nudge rides in the next user message, after the results and
- * before the reminder, and `next` moves 25 calls on; below that context it
+ * 120k tokens the nudge rides in the next user message, after the results
+ * (the language reminder stays on the person's message), and `next` moves 25 calls on; below that context it
  * looks again 5 calls later. `end` hands the state back whenever the spec
  * carried one, and never when it did not.
  *
@@ -2322,10 +2322,10 @@ describe("turn host pool protocol, delegation counter", () => {
     return last.content.map((b) => (b.type === "text" ? b.text : b.type));
   };
 
-  test("past the threshold with a large context the nudge follows the results and precedes the reminder; end carries the moved threshold", async () => {
+  test("past the threshold with a large context the nudge follows the results, with no reminder on a bare round; end carries the moved threshold", async () => {
     const ev = await run("deleg-nudge", { delegation: { inline: 24, next: 25 }, reminder: "REMINDER" });
-    const nudge = delegationNudgeText(25, 150);
-    expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge, "REMINDER"]);
+    const nudge = delegationNudgeText(25);
+    expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge]);
     const end = ev.at(-1)!;
     expect(end.delegation).toEqual({ inline: 25, next: 50 });
     // The conversation handed back keeps the nudge where the model read it.

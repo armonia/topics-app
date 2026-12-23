@@ -16,6 +16,7 @@
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
+import { takeTurnEnd } from "../providers/turn-end-registry";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, Topic } from "../types";
 
@@ -154,6 +155,20 @@ describe("a turn cut by the output cap says so on the done leg", () => {
     // the empty-turn notice that gives it must not be written on top.
     expect(row.content).not.toContain("Nessuna risposta");
     expect(row.content).not.toContain("Riprova");
+  });
+
+  /** @covers CHAT-EMPTY-01 */
+  test("a turn closed with thinking only is recorded as an empty response", async () => {
+    const h = await harness();
+    const sk = "topic:empty-response";
+    const handler = await h.startTurn(sk);
+
+    handler.onThinkingDelta?.("hm");
+    handler.onDone({ result: "", turnEnd: { end: "end_turn" } });
+    await settle();
+
+    expect(takeTurnEnd(sk)).toMatchObject({ end: "error", detail: "empty response: no text and no tool call" });
+    expect(h.assistantRows(sk)[0]!.blocks.filter((b) => b.kind === "error").length).toBe(1);
   });
 
   test("a turn that finished normally keeps no notice at all", async () => {

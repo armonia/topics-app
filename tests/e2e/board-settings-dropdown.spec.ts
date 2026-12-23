@@ -39,7 +39,7 @@
  * default load threshold and under the memory one, which is exactly the state
  * that tells the verdict line's two axes apart.
  *
- * @covers KANBAN-75, KANBAN-12
+ * @covers KANBAN-75, KANBAN-12, KANBAN-KICKOFF-RULES-01
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -512,5 +512,34 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await again.scrollIntoViewIfNeeded();
     await panel(page).getByTestId("board-workflow-rules").screenshot({ path: join(SHOTS, "workflow-regole.png") });
     await page.screenshot({ path: join(SHOTS, "workflow-pannello.png") });
+  });
+
+  test("DROP-10: the rules for the agents are written from the panel and come back after a reload", async ({ page }) => {
+    // NO STUB: the claim is that the text reaches this board's row and returns.
+    await page.goto("/");
+    await openBoard(page);
+    await gear(page).click();
+    await openThisBoard(page);
+    const rules = panel(page).getByTestId("board-kickoff-rules");
+    await rules.scrollIntoViewIfNeeded();
+    // The field commits on blur without awaiting: wait for the write before reloading.
+    const written = page.waitForResponse(
+      (r) => /\/boards\/[^/]+\/settings/.test(r.url()) && r.request().method() === "PATCH" && r.ok(),
+      { timeout: 15000 },
+    );
+    await rules.fill("Run the unit tests before delivering.\nKeep the public API unchanged.");
+    await rules.blur();
+    await written;
+    await page.reload();
+    await openBoard(page);
+    await gear(page).click();
+    await openThisBoard(page);
+    const again = panel(page).getByTestId("board-kickoff-rules");
+    await again.scrollIntoViewIfNeeded();
+    await expect(again).toHaveValue("Run the unit tests before delivering.\nKeep the public API unchanged.");
+    await panel(page).screenshot({ path: join(SHOTS, "kickoff-rules.png") });
+    // Put the board back as it was born.
+    await again.fill("");
+    await again.blur();
   });
 });

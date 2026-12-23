@@ -228,12 +228,11 @@ export interface AgentTurnOptions {
    */
   compactAtTokens?: number | null;
   /**
-   * A line appended, as its own text block, to the person's message and to
-   * every round of tool results: the last thing the model reads before it
-   * writes. The chat passes the language here (`languageReminder`), because
-   * the system prompt alone lost to long runs of English tool output.
-   * Appended to the history and never removed, so each round's cached prefix
-   * stays the next round's prefix. Absent = the rounds are what they were.
+   * A line appended, as its own text block, to the person's message only (the
+   * one that opens the turn, and any they write while it runs), never to a bare
+   * round of tool results. The chat passes the language here
+   * (`languageReminder`). Appended to the history and never removed, so each
+   * round's cached prefix stays the next round's prefix. Absent = no line.
    */
   reminder?: string;
   /**
@@ -1513,7 +1512,9 @@ export async function runAgentTurn(
         ...results,
         ...steered.map((text): Block => ({ type: "text", text })),
         ...(nudge ? [{ type: "text", text: nudge } as Block] : []),
-        ...(opts.reminder ? [{ type: "text", text: opts.reminder }] : []),
+        // A round of results is not the person speaking: the reminder goes back
+        // in only when something they wrote rides on this message.
+        ...(opts.reminder && steered.length > 0 ? [{ type: "text", text: opts.reminder }] : []),
       ],
     });
   }

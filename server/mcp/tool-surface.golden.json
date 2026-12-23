@@ -884,7 +884,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -1193,7 +1193,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -3627,7 +3627,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -3936,7 +3936,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -6361,7 +6361,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -6481,7 +6481,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -8648,7 +8648,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -8768,7 +8768,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -10973,7 +10973,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -11093,7 +11093,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -13176,7 +13176,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -13296,7 +13296,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",

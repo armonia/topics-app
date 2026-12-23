@@ -159,12 +159,22 @@ describe("la forma della richiesta", () => {
     };
     const bare = (msgs: unknown) => JSON.parse(JSON.stringify(msgs, (k, v) => (k === "cache_control" ? undefined : v)));
 
-    test("chiude il messaggio della persona e ogni giro di risultati", async () => {
-      const { sent } = await turn({ reminder: R }, readRound, healthyRound);
+    /** @covers CHAT-LANG-REMIND-01 */
+    test("three tool rounds carry the reminder once, on the person's message", async () => {
+      const { sent, history } = await turn({ reminder: R }, readRound, readRound, readRound, healthyRound);
+      expect(sent.length).toBe(4);
       expect(lastBlock(sent[0]!).text).toBe(R);
-      const results = (sent[1]!.messages as AgentMessage[]).at(-1)!.content as Block[];
-      expect(results.map((b) => b.type)).toEqual(["tool_result", "text"]);
-      expect(results[1]!.text).toBe(R);
+      expect(JSON.stringify(sent[3]!.messages).split(R).length - 1).toBe(1);
+      expect(JSON.stringify(history).split(R).length - 1).toBe(1);
+      expect(((sent[3]!.messages as AgentMessage[]).at(-1)!.content as Block[]).map((b) => b.type)).toEqual(["tool_result"]);
+    });
+
+    /** @covers CHAT-LANG-REMIND-01 */
+    test("words the person adds while the turn runs carry the reminder after them", async () => {
+      let asked = 0;
+      const { sent } = await turn({ reminder: R, takeSteer: () => (asked++ === 0 ? ["also this"] : []) }, readRound, healthyRound);
+      const last = (sent[1]!.messages as AgentMessage[]).at(-1)!.content as Block[];
+      expect(last.map((b) => (b.type === "text" ? b.text : b.type))).toEqual(["tool_result", "also this", R]);
     });
 
     test("resta dove l'ha messo: il giro dopo rimanda lo stesso prefisso, e la cache regge", async () => {
