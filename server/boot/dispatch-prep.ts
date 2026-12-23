@@ -11,7 +11,7 @@ import { claudeReadingOf } from "../usage/quota-readings";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
-import { cloudLaunchAccounts, cloudSeats, currentCloudPace, readCloudPace, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
+import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
 import { runtimeStatePath } from "../lib/runtime-state";
 import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
@@ -518,7 +518,12 @@ export function bootDispatchPrep(scope: AfterRouters1) {
       resetCloudPaceCache(); // a session is about to start: the brake must look again
       const task = dispatcherSvc.get(taskId)?.task;
       const seats = cloudSeats(cloudRotation?.rows(() => 0) ?? [], loadOf).filter((s) => accounts.includes(s.name));
-      return cloudLaunchAccounts(readCloudPace(), seats, task?.priority, task ? isClientFolder(projectPathForNode(task.projectId)) : false);
+      return cloudLaunchAccounts(currentCloudPace(), seats, task?.priority, task ? isClientFolder(projectPathForNode(task.projectId)) : false);
+    },
+    // The words of the brake for a normal card, over what this launch has just learned.
+    waitReason: (slug) => {
+      resetCloudPaceCache();
+      return cloudPaceHoldReason(null, Date.now(), false, slug);
     },
     api: new CloudApi(credentialsFor(process.env.TOPICS_CLAUDE_CLOUD_ACCOUNT || undefined)),
     repoPathOfTask: (taskId) => {
@@ -549,7 +554,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
-  setCloudPaceSeats(() => cloudSeats(cloudRotation?.rows(() => 0) ?? [], (name) => cloudNode.loadOf(name)));
+  setCloudPaceSeats((slug) => cloudSeats(cloudRotation?.rows(() => 0) ?? [], cloudNode.loadOf, (name) => (slug ? cloudNode.repoRefusedUntil(name, slug) : null)));
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
   // Re-read at every heartbeat while it is off: a login Keychain not yet available at boot must not switch the cloud off until the next restart.

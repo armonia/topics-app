@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudSeats } from "../../usage/cloud-pace";
 import type { QuotaHistorySample } from "../../usage/person-usage";
-import { setCloudApiBase } from "./api";
+import { CloudRepoAccessError, setCloudApiBase } from "./api";
 import { createCloudAccountRotation, type AccountQuota } from "./accounts";
 import { createCloudNodeClient } from "./node";
 
@@ -16,6 +16,7 @@ afterAll(() => setCloudApiBase(null));
 
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-11-26T12:00:00Z");
+const SLUG = "armonia/topics-app";
 const body = (n: number) => ({ originTaskId: `${n}`.padStart(8, "0"), text: "t", description: "", model: "claude-code:sonnet", effort: "low", originUrl: "https://github.com/armonia/topics-app", baseBranch: "main" });
 
 interface Account {
@@ -23,27 +24,47 @@ interface Account {
   history?: [number, number];
   /** What the account's own token reads now; null = unreadable. */
   live: AccountQuota | null;
+  /** The history of this account stopped this many hours ago. */
+  stoppedHoursAgo?: number;
 }
 
 const flat = (used: number): Account => ({ history: [used, used], live: { fiveHour: 10, sevenDay: used } });
 const burning = (from: number, to: number): Account => ({ history: [from, to], live: { fiveHour: 10, sevenDay: to } });
 
-function setup(accounts: Record<string, Account>, opts: { priority?: number; resetInHours?: number } = {}) {
+interface Options {
+  priority?: number;
+  resetInHours?: number;
+  /** The shape the real history has: readings with no `r` (reset) field. */
+  noResets?: boolean;
+  /** Sessions alive on an account since before the test, too old to be young. */
+  oldSessions?: Record<string, number>;
+}
+
+function setup(accounts: Record<string, Account>, opts: Options = {}) {
   const names = Object.keys(accounts);
   const resetsAtMs = NOW + (opts.resetInHours ?? 100) * HOUR;
-  const samples: QuotaHistorySample[] = [3, 2, 1, 0].map((h) => {
-    const read = names.flatMap((n) => (accounts[n]!.history ? [[`claude|${n}|7d`, accounts[n]!.history!] as const] : []));
-    return {
-      t: Math.floor((NOW - h * HOUR) / 1000),
-      s: Object.fromEntries(read.map(([key, [from, to]]) => [key, from + ((to - from) * (3 - h)) / 3])),
-      r: Object.fromEntries(read.map(([key]) => [key, Math.floor(resetsAtMs / 1000)])),
-    };
-  });
+  const samples: QuotaHistorySample[] = names.flatMap((n) => {
+    const { history, stoppedHoursAgo = 0 } = accounts[n]!;
+    if (!history) return [];
+    const [from, to] = history;
+    const key = `claude|${n}|7d`;
+    return [3, 2, 1, 0].map((h) => ({
+      t: Math.floor((NOW - (h + stoppedHoursAgo) * HOUR) / 1000),
+      s: { [key]: from + ((to - from) * (3 - h)) / 3 },
+      ...(opts.noResets ? {} : { r: { [key]: Math.floor(resetsAtMs / 1000) } }),
+    }));
+  }).sort((x, y) => x.t - y.t);
   let clock = NOW;
   const launches: string[] = [];
+  /** Accounts whose GitHub app does not reach the repository: they say so at the launch. */
+  const refusing = new Set<string>();
   const api = {
     defaultEnvironmentId: async (account?: string) => ({ id: `env-${account}`, account: account ?? null }),
-    createSession: async (_s: unknown, account?: string) => { launches.push(account ?? "?"); return `session-${launches.length}`; },
+    createSession: async (_s: unknown, account?: string) => {
+      if (refusing.has(account ?? "")) throw new CloudRepoAccessError(`GitHub repository access check failed for ${SLUG}`, account ?? null);
+      launches.push(account ?? "?");
+      return `session-${launches.length}`;
+    },
   };
   const rotation = createCloudAccountRotation({
     accounts: () => names.map((name, i) => ({ name, label: null, priority: 10 - i })),
@@ -51,18 +72,25 @@ function setup(accounts: Record<string, Account>, opts: { priority?: number; res
     now: () => clock,
   });
   const pace = () => cloudPace(samples, NOW);
+  type LoadOf = (name: string) => { live: number; young: number };
+  const withOld = (loadOf: LoadOf): LoadOf => (name) => {
+    const load = loadOf(name);
+    return { ...load, live: load.live + (opts.oldSessions?.[name] ?? 0) };
+  };
+  // The brake, wired as `boot/dispatch-prep.ts` wires it.
+  const hold = (): string | null => cloudHoldReason(pace(), cloudSeats(rotation.rows(() => 0), withOld(node.loadOf), (name) => node.repoRefusedUntil?.(name, SLUG) ?? null), NOW);
   const node = createCloudNodeClient({
     api: api as never, repoPathOfTask: () => null, rotation, now: () => clock,
     chooseAccounts: (_taskId, candidates, loadOf) =>
-      cloudLaunchAccounts(pace(), cloudSeats(rotation.rows(() => 0), loadOf).filter((s) => candidates.includes(s.name)), opts.priority ?? 2, false, NOW),
+      cloudLaunchAccounts(pace(), cloudSeats(rotation.rows(() => 0), withOld(loadOf)).filter((s) => candidates.includes(s.name)), opts.priority ?? 2, false, NOW),
+    waitReason: () => hold(),
   });
   let n = 0;
   return {
-    node, launches,
+    node, launches, refusing, hold,
     launch: () => node.createRun({ body: body(++n) }),
     tick: (ms: number) => { clock += ms; },
     count: () => Object.fromEntries(names.map((name) => [name, launches.filter((l) => l === name).length])),
-    hold: () => cloudHoldReason(pace(), cloudSeats(rotation.rows(() => 0), node.loadOf), NOW),
   };
 }
 
@@ -88,7 +116,7 @@ describe("the account of each cloud launch", () => {
     t.tick(31 * 60_000);
     for (let i = 0; i < 3; i++) await t.launch();
     const err = await t.launch().catch((e) => e);
-    expect(err.reason).toBe("cloud_quota");
+    expect(err.reason).toBe("cloud_wait");
     expect(t.launches).toEqual(["a", "a", "a", "a"]);
     expect(t.hold()).toContain("a: al limite del ritmo con 3 sessioni appena partite");
   });
@@ -117,14 +145,26 @@ describe("the account of each cloud launch", () => {
     expect(t.launches).toEqual(["idle"]);
   });
 
-  test("an account nobody can measure is never preferred, and opens nothing when the measured ones are held", async () => {
+  test("an account nobody can measure is used only after the measured ones", async () => {
     const unread: Account = { live: null };
     const preferred = setup({ unread, b: flat(90) });
     await preferred.launch();
     expect(preferred.launches).toEqual(["b"]);
-    const held = setup({ unread, b: burning(40, 60) });
-    expect(held.hold()).toContain("unread: uso non misurabile");
-    expect((await held.launch().catch((e) => e)).reason).toBe("cloud_quota");
+    const alone = setup({ unread, b: burning(40, 60) });
+    expect(alone.hold()).toBeNull();
+    await alone.launch();
+    expect(alone.launches).toEqual(["unread"]);
+  });
+
+  test("a history stopped for hours cannot judge the pace: the account comes after the judged ones", async () => {
+    const stale: Account = { history: [10, 10], stoppedHoursAgo: 4, live: { fiveHour: 0, sevenDay: 0 } };
+    const t = setup({ stale, b: flat(80) });
+    await t.launch();
+    expect(t.launches).toEqual(["b"]);
+    // The usage read answering 429 too: still usable when nobody judged can take the card.
+    const dark = setup({ dark: { ...stale, live: null }, b: burning(40, 60) });
+    await dark.launch();
+    expect(dark.launches).toEqual(["dark"]);
   });
 
   test("nothing measurable at all: the rotation's order, as before", async () => {
@@ -137,7 +177,7 @@ describe("the account of each cloud launch", () => {
   test("only one open account and it is over: the cloud waits", async () => {
     const t = setup({ a: burning(40, 60), spent: { history: [99, 99], live: { fiveHour: 10, sevenDay: 99 } } });
     expect(t.hold()).toContain("a: sopra il ritmo");
-    expect((await t.launch().catch((e) => e)).reason).toBe("cloud_quota");
+    expect((await t.launch().catch((e) => e)).reason).toBe("cloud_wait");
     expect(t.launches).toEqual([]);
   });
 
@@ -153,5 +193,60 @@ describe("the account of each cloud launch", () => {
     const t = setup({ a: burning(50, 70), b: burning(40, 60) }, { priority: 4 });
     await t.launch();
     expect(t.launches).toEqual(["b"]);
+  });
+
+  test("a history with no reset field is judged against the renewal the account reports", () => {
+    const t = setup({ a: burning(40, 60) }, { noResets: true, resetInHours: 24 });
+    expect(t.hold()).toContain("a: sopra il ritmo");
+  });
+
+  test("the renewal the account reports beats the one deduced from the history", async () => {
+    // The history says both renew in 150 h; the token of `b` says 20 h.
+    const t = setup({ a: flat(50), b: { history: [50, 50], live: { fiveHour: 10, sevenDay: 50, weekResetsAtMs: NOW + 20 * HOUR } } }, { resetInHours: 150 });
+    await t.launch();
+    expect(t.launches).toEqual(["b"]);
+  });
+});
+
+describe("the brake and the launch see the same candidates", () => {
+  test("an account that refuses the repository is out for the brake too, and the wait says both reasons", async () => {
+    const t = setup({ x: flat(10), y: burning(40, 60) });
+    t.refusing.add("x");
+    // The first launch learns the refusal: `y` is held by its pace, so the card waits, it does not leave the cloud.
+    expect((await t.launch().catch((e) => e)).reason).toBe("cloud_wait");
+    expect(t.hold()).toContain("y: sopra il ritmo");
+    expect(t.hold()).toContain("x: l'app GitHub non raggiunge il repository");
+    const again = await t.launch().catch((e) => e);
+    expect(again.reason).toBe("cloud_wait");
+    expect(again.message).toBe(t.hold()!);
+    expect(t.launches).toEqual([]);
+  });
+
+  test("every account refusing the repository is not a wait: the launch still answers that", async () => {
+    const t = setup({ x: flat(10), y: flat(20) });
+    t.refusing.add("x").add("y");
+    expect((await t.launch().catch((e) => e)).reason).toBe("cloud_repo");
+    expect(t.hold()).toBeNull();
+  });
+
+  test("a session is priced on the same accounts for both, the spent ones included", async () => {
+    // `e` is out on its 5-hour window, but its four old sessions are what makes a session cheap.
+    const e: Account = { history: [10, 14], live: { fiveHour: 97, sevenDay: 14 } };
+    const t = setup({ a: burning(10, 13), e }, { resetInHours: 40, oldSessions: { a: 1, e: 4 } });
+    await t.launch();
+    expect(t.hold()).toBeNull();
+    await t.launch();
+    expect(t.launches).toEqual(["a", "a"]);
+  });
+
+  test("room gone between the brake and the launch: the card waits with the real reason", async () => {
+    const accounts = { a: flat(10), b: burning(40, 60) };
+    const t = setup(accounts);
+    expect(t.hold()).toBeNull();
+    accounts.a.live = { fiveHour: 97, sevenDay: 10 };
+    const err = await t.launch().catch((e) => e);
+    expect(err.reason).toBe("cloud_wait");
+    expect(err.message).toContain("a: quota di 5 ore esaurita");
+    expect(err.message).toContain("b: sopra il ritmo");
   });
 });

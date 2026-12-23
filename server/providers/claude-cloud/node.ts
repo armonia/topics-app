@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
-import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { CloudQuotaError, CloudWaitError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { createAccountLoad } from "./account-load";
 import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
@@ -165,6 +165,8 @@ export interface CloudNodeDeps {
   rotation?: CloudAccountRotation;
   /** Of these accounts, the ones this card may launch on now, best first (`usage/cloud-pace.ts`). Unset = as given. */
   chooseAccounts?: (taskId: string, accounts: string[], loadOf: (account: string) => { live: number; young: number }) => string[];
+  /** Why no account may take a card of this repository now, as the queue's brake says it. */
+  waitReason?: (slug: string | null) => string | null;
 }
 
 interface CloudRun {
@@ -484,6 +486,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
 
   const client = {
     loadOf: load.of,
+    /** Until when this account does not reach the repository, or null: the brake counts it out, as the launch does. */
+    repoRefusedUntil: (account: string, slug: string): number | null => repoRefusals.live(account, slug),
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -561,10 +565,11 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         // An account that already refused this repository is not asked again until its refusal expires.
         const skipped = slug ? open.filter((a) => repoRefusals.live(a, slug) !== null) : [];
         const tried = new Set<string>();
+        // Chosen over ALL the accounts, as the brake does (the spent ones price a session too), then narrowed.
+        const ranked = () => deps.chooseAccounts?.(body.originTaskId, deps.rotation!.rows(() => 0).map((r) => r.account), load.of) ?? open;
         for (;;) {
-          const rest = open.filter((a) => !skipped.includes(a) && !tried.has(a));
           // Chosen and reserved with no await in between: two launches never both take an account's last room.
-          const account = (deps.chooseAccounts?.(body.originTaskId, rest, load.of) ?? rest)[0];
+          const account = ranked().find((a) => open.includes(a) && !skipped.includes(a) && !tried.has(a));
           if (!account) break;
           tried.add(account);
           const release = load.reserve(account);
@@ -591,18 +596,18 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             release();
           }
         }
-        if (tried.size === 0 && (open.length === 0 || open.some((a) => !skipped.includes(a)))) {
-          throw new CloudQuotaError("nessun account cloud può prendere questa card adesso (quota o ritmo)"); // allow-italian: the text a person reads
-        }
-        if (last === null && slug && skipped.length > 0) {
+        // Accounts nobody asked are held, not refused: the card waits for them instead of leaving the cloud.
+        const waits = open.length === 0 || open.some((a) => !skipped.includes(a) && !tried.has(a));
+        if (!waits && last === null && slug && skipped.length > 0) {
           // Every account is known to refuse this repository: the same answer as a fresh refusal, without asking.
           throw Object.assign(new Error(repoRefusedMessage(slug, skipped.join(", "))), { reason: "cloud_repo" });
         }
         if (last instanceof CloudRepoAccessError && slug) {
           const words = repoRefusedMessage(slug, last.account);
           announce(`repo:${last.account ?? "?"}:${slug}`, "Il cloud di Claude non raggiunge un repository", words);
-          throw Object.assign(new Error(words), { reason: last.reason });
+          if (!waits) throw Object.assign(new Error(words), { reason: last.reason });
         }
+        if (waits) throw new CloudWaitError(deps.waitReason?.(slug) ?? "nessun account cloud può prendere questa card adesso"); // allow-italian: the text a person reads
         if (isQuotaRefusal(last) || last instanceof CloudRepoAccessError || last instanceof CloudSetupError) {
           const why = last instanceof Error ? last.message : String(last);
           if (isQuotaRefusal(last)) cloudSlots.quotaRefused(why);

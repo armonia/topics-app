@@ -1,6 +1,6 @@
 ### Requirement: KANBAN-CLOUD-PACE-01 — L'account cloud si sceglie a ogni partenza fra tutti, per margine reale
 
-A ogni sessione cloud nuova il server SHALL scegliere fra tutti gli account aperti (login valido, quota di 5 ore e settimanale disponibile, sotto ritmo), con letture vecchie al più di un minuto. SHALL vincere quello con più margine: quota settimanale rimasta per ora fino al suo rinnovo, divisa per le sessioni vive su quell'account più una, partenze in volo comprese. La priorità dell'account vale solo come spareggio. Un account sopra ritmo, o che ci andrebbe con le sessioni partite da meno di 30 minuti, NON SHALL ricevere una card normale. Un account con uso non misurabile NON SHALL essere preferito né aprire un cloud fermo per gli altri. Il freno della coda SHALL essere la stessa scelta: il cloud si ferma solo se nessun account è utilizzabile, e il motivo SHALL dire il perché di ciascuno e quando il primo si riapre. Una card ad alta priorità o di un cliente passa comunque, per ultimo anche sugli account trattenuti. Se nessun uso è misurabile vale l'ordine della rotazione.
+A ogni sessione cloud nuova il server SHALL scegliere fra tutti gli account aperti (login valido, quota di 5 ore e settimanale disponibile, sotto ritmo), con letture vecchie al più di un minuto. SHALL vincere quello con più margine: quota settimanale rimasta per ora fino al suo rinnovo, divisa per le sessioni vive su quell'account più una, partenze in volo comprese. La priorità dell'account vale solo come spareggio. Un account sopra ritmo, o che ci andrebbe con le sessioni partite da meno di 30 minuti, NON SHALL ricevere una card normale. Un account di cui non si può giudicare il ritmo (storico fermo, mai campionato, lettura dell'uso rifiutata) è usabile ma viene dopo quelli giudicati: prima quelli con l'uso appena letto, per ultimi quelli illeggibili. Il rinnovo letto col token dell'account SHALL prevalere su quello dedotto dallo storico, per il margine e per il ritmo. Il freno della coda SHALL essere la stessa scelta sugli stessi account, rifiuti del repository e costo per sessione compresi: il cloud si ferma solo se nessun account è utilizzabile, e il motivo SHALL dire il perché di ciascuno e quando il primo si riapre. Una card ad alta priorità o di un cliente passa comunque, per ultimo anche sugli account trattenuti. Se nessun uso è leggibile vale l'ordine della rotazione. Se il margine sparisce fra il freno e l'avvio, la card SHALL restare in attesa col motivo vero, sulla macchina che aveva. Se tutti gli account rifiutano il repository non è un'attesa: l'avvio lo dice e la card va altrove.
 
 #### Scenario: sei partenze su tre account
 - **GIVEN** tre account con 60, 40 e 20 punti rimasti e lo stesso rinnovo
@@ -24,4 +24,12 @@ A ogni sessione cloud nuova il server SHALL scegliere fra tutti gli account aper
 - **GIVEN** ogni account sopra ritmo o con una finestra esaurita
 - **THEN** la card normale SHALL aspettare, col motivo di ciascuno e l'ora della prima riapertura
 
-> Tests: `server/usage/cloud-pace.test.ts`, `server/providers/claude-cloud/node-pace-rotation.test.ts`.
+#### Scenario: l'account con margine rifiuta il repository
+- **GIVEN** un account libero che non raggiunge il repository e l'altro sopra ritmo
+- **THEN** la card SHALL aspettare con entrambi i motivi, senza fallire l'avvio e senza perdere la macchina
+
+#### Scenario: storico senza rinnovi
+- **GIVEN** letture di storico senza data di rinnovo e il rinnovo letto dall'account
+- **THEN** il ritmo SHALL essere giudicato contro il rinnovo letto
+
+> Tests: `server/usage/cloud-pace.test.ts`, `server/providers/claude-cloud/node-pace-rotation.test.ts`, `server/services/task-dispatcher-remote-node-wait.test.ts`.

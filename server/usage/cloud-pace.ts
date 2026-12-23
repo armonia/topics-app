@@ -9,8 +9,10 @@
  * WHICH ACCOUNT takes a session is decided at every launch, over all of them
  * (`chooseCloudSeats`): the one with the most weekly quota per hour left to its
  * own renewal, divided by the sessions already alive on it, so several accounts
- * work together in proportion to their room. The brake is the same function: the
- * cloud waits only when no account may take a session.
+ * work together in proportion to their room. The brake is the same function over
+ * the same accounts (repository refusals included): the cloud waits only when no
+ * account may take a session. One whose pace cannot be judged comes after the
+ * judged ones.
  */
 import { latestReadings } from "./quota-readings";
 import { accountsFromHistory, MAX_READING_AGE_MS } from "./account-weeks";
@@ -45,6 +47,8 @@ export interface AccountPace {
   over: boolean;
   /** When an over account is back under pace at the latest, if it burns nothing more; null when not over. */
   reopensAtMs: number | null;
+  /** Points burnt over the window and since when, to judge the pace again against another renewal. */
+  burn: { points: number; fromMs: number; hours: number } | null;
 }
 
 export interface CloudPace {
@@ -73,27 +77,33 @@ function windowBurn(samples: QuotaHistorySample[], key: string, nowMs: number): 
   return { points: last.v - first.v, fromMs: first.t * 1000, hours };
 }
 
+/** One account against its own renewal and the first renewal of another: the horizon, and whether it burns past it. */
+function judgePace(usedPct: number, burn: AccountPace["burn"], resetsAtMs: number | null, otherResets: number[], nowMs: number) {
+  const upcoming = otherResets.filter((r) => r > nowMs);
+  const nextOther = upcoming.length ? Math.min(...upcoming) : null;
+  const horizon = resetsAtMs === null ? nextOther : nextOther === null ? resetsAtMs : Math.min(resetsAtMs, nextOther);
+  const left = Math.max(0, 100 - usedPct);
+  const hours = horizon === null ? null : Math.max(1, (horizon - nowMs) / HOUR_MS);
+  const allowed = hours === null ? Number.POSITIVE_INFINITY : left / hours;
+  const rate = burn ? burn.points / burn.hours : 0;
+  const over = hours !== null && rate > allowed + PACE_SLACK;
+  return {
+    ratePerHour: Math.round(rate * 10) / 10,
+    allowedPerHour: Number.isFinite(allowed) ? Math.round(allowed * 10) / 10 : 0,
+    resetsAtMs, horizonMs: horizon, over,
+    // With no further burn the average since the window's first reading falls to the allowed one; past the window it is zero.
+    reopensAtMs: over && burn ? Math.min(nowMs + PACE_WINDOW_HOURS * HOUR_MS, burn.fromMs + (burn.points / (allowed + PACE_SLACK)) * HOUR_MS) : null,
+  };
+}
+
 export function cloudPace(samples: QuotaHistorySample[], nowMs: number): CloudPace {
   const weeks = accountsFromHistory(samples, nowMs);
   const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week && nowMs - r.week.t * 1000 <= MAX_READING_AGE_MS); // same filter as accountsFromHistory: rows and weeks line up by index
   const rows: AccountPace[] = readings.map((r, i) => {
     const week = weeks[i]!;
-    const others = weeks.filter((_, j) => j !== i && weeks[j]!.resetsAtMs !== null && weeks[j]!.resetsAtMs! > nowMs);
-    const nextOther = others.length ? Math.min(...others.map((o) => o.resetsAtMs!)) : null;
-    const horizon = week.resetsAtMs === null ? nextOther : nextOther === null ? week.resetsAtMs : Math.min(week.resetsAtMs, nextOther);
-    const left = Math.max(0, 100 - week.usedPct);
-    const hours = horizon === null ? null : Math.max(1, (horizon - nowMs) / HOUR_MS);
-    const allowed = hours === null ? Number.POSITIVE_INFINITY : left / hours;
+    const others = weeks.flatMap((w, j) => (j !== i && w.resetsAtMs !== null ? [w.resetsAtMs] : []));
     const burn = windowBurn(samples, `claude|${r.account}|7d`, nowMs);
-    const rate = burn ? burn.points / burn.hours : 0;
-    const over = hours !== null && rate > allowed + PACE_SLACK;
-    return {
-      account: r.account, usedPct: week.usedPct, ratePerHour: Math.round(rate * 10) / 10,
-      allowedPerHour: Number.isFinite(allowed) ? Math.round(allowed * 10) / 10 : 0,
-      resetsAtMs: week.resetsAtMs, horizonMs: horizon, over,
-      // With no further burn the average since the window's first reading falls to the allowed one; past the window it is zero.
-      reopensAtMs: over && burn ? Math.min(nowMs + PACE_WINDOW_HOURS * HOUR_MS, burn.fromMs + (burn.points / (allowed + PACE_SLACK)) * HOUR_MS) : null,
-    };
+    return { account: r.account, usedPct: week.usedPct, burn, ...judgePace(week.usedPct, burn, week.resetsAtMs, others, nowMs) };
   });
   // A reading nobody refreshed lately is an account the sampler no longer follows: it must not lead.
   const fresh = new Set(readings.filter((r) => r.week!.t >= nowMs / 1000 - STALE_READING_HOURS * 3600).map((r) => r.account));
@@ -109,7 +119,7 @@ export interface CloudSeat {
   /** The key its history readings carry. */
   account: string;
   /** Why it cannot open a session at all (spent window, refused, not linked), and until when. */
-  blocked: { why: string; untilMs: number | null } | null;
+  blocked: { why: string; untilMs: number | null; repo?: boolean } | null;
   /** Sessions alive on it, launches in flight included; `young` are those the burn rate cannot show yet. */
   live: number;
   young: number;
@@ -127,12 +137,23 @@ export interface CloudChoice {
   held: { account: string; why: string; reopensAtMs: number | null }[];
 }
 
-/** The seats out of the rotation's rows: `loadOf` counts the sessions alive on an account. */
-export function cloudSeats(rows: CloudAccountRow[], loadOf: (name: string) => { live: number; young: number }): CloudSeat[] {
+/**
+ * The seats out of the rotation's rows: `loadOf` counts the sessions alive on an account, `refusedUntil`
+ * says until when it does not reach the repository of the card being decided.
+ */
+export function cloudSeats(
+  rows: CloudAccountRow[],
+  loadOf: (name: string) => { live: number; young: number },
+  refusedUntil: (name: string) => number | null = () => null,
+): CloudSeat[] {
+  const repoBlock = (name: string) => {
+    const untilMs = refusedUntil(name);
+    return untilMs === null ? null : { why: "l'app GitHub non raggiunge il repository", untilMs, repo: true }; // allow-italian: text a person reads
+  };
   return rows.map((r) => ({
     name: r.account,
     account: r.label ?? r.account,
-    blocked: r.state === "ok" ? null : {
+    blocked: r.state === "ok" ? repoBlock(r.account) : {
       why: r.state === "github" ? "GitHub non collegato" // allow-italian: text a person reads
         : r.state === "refused" ? "avvio rifiutato" // allow-italian: text a person reads
           : (r.fiveHour ?? 0) >= ACCOUNT_QUOTA_THRESHOLD ? "quota di 5 ore esaurita" // allow-italian: text a person reads
@@ -146,13 +167,28 @@ export function cloudSeats(rows: CloudAccountRow[], loadOf: (name: string) => { 
 }
 
 /**
+ * The open rows, judged again with the renewals the accounts' own tokens just read: the history rarely
+ * carries them, and one deduced from a past drop can be days off.
+ */
+function rowsWithReadResets(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): Map<string, AccountPace> {
+  const resets = new Map<string, number>();
+  for (const a of pace?.accounts ?? []) if (a.resetsAtMs !== null) resets.set(a.account, a.resetsAtMs);
+  for (const s of seats) if (s.weekResetsAtMs !== null && s.weekResetsAtMs > nowMs) resets.set(s.account, s.weekResetsAtMs);
+  return new Map((pace?.open ?? []).map((a) => {
+    const others = [...resets].filter(([account]) => account !== a.account).map(([, at]) => at);
+    return [a.account, { ...a, ...judgePace(a.usedPct, a.burn, resets.get(a.account) ?? null, others, nowMs) }];
+  }));
+}
+
+/**
  * Who takes the next session. Room = weekly points left per hour to the account's own renewal, over the
  * sessions already alive on it plus one (ties keep the rotation's order, i.e. its priority). An account
  * over its pace takes none; one whose young sessions would push it over takes none either. An account
- * nobody can measure is never preferred, and does not open a cloud that the measured ones hold.
+ * whose pace cannot be judged (history stopped, or never sampled) is usable, after the judged ones: first
+ * those whose usage was just read, last those nobody can read.
  */
 export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): CloudChoice {
-  const rows = new Map((pace?.open ?? []).map((r) => [r.account, r]));
+  const rows = rowsWithReadResets(pace, seats, nowMs);
   // What one session burns in an hour: the cheapest observed, so the projection holds only what clearly will not fit.
   const costs = seats.flatMap((s) => {
     const rate = rows.get(s.account)?.ratePerHour ?? 0;
@@ -162,11 +198,12 @@ export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], now
   const cost = costs.length ? Math.min(...costs) : null;
   const usable = seats.filter((s) => !s.blocked).map((seat) => {
     const row = rows.get(seat.account);
-    const measured = !!row || seat.sevenDay !== null;
+    // 2 = the pace is judged, 1 = only the usage is known, 0 = nothing is.
+    const known = row ? 2 : seat.sevenDay !== null ? 1 : 0;
     const used = Math.max(row?.usedPct ?? 0, seat.sevenDay ?? 0);
-    const reset = row?.resetsAtMs ?? seat.weekResetsAtMs;
+    const reset = seat.weekResetsAtMs ?? row?.resetsAtMs;
     const hours = reset && reset > nowMs ? Math.max(1, (reset - nowMs) / HOUR_MS) : WEEK_HOURS;
-    const room = measured ? Math.max(0, 100 - used) / hours / (1 + seat.live) : 0;
+    const room = known ? Math.max(0, 100 - used) / hours / (1 + seat.live) : 0;
     let why: string | null = null;
     let reopensAtMs: number | null = null;
     if (row?.over) {
@@ -176,17 +213,14 @@ export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], now
       why = `al limite del ritmo con ${seat.young} sessioni appena partite`; // allow-italian: text a person reads
       reopensAtMs = nowMs + YOUNG_SESSION_MS;
     }
-    return { seat, measured, room, why, reopensAtMs };
-  }).sort((a, b) => Number(b.measured) - Number(a.measured) || b.room - a.room);
-  const fits = usable.filter((u) => u.why === null);
-  // Nothing measurable at all leaves the rotation's order, as before.
-  const open = usable.some((u) => u.measured) && !fits.some((u) => u.measured) ? [] : fits;
-  const shut = usable.filter((u) => !open.includes(u));
+    return { seat, known, room, why, reopensAtMs };
+  }).sort((a, b) => b.known - a.known || b.room - a.room);
+  const shut = usable.filter((u) => u.why !== null);
   return {
-    open: open.map((u) => u.seat.name),
+    open: usable.filter((u) => u.why === null).map((u) => u.seat.name),
     over: shut.map((u) => u.seat.name),
     held: [
-      ...shut.map((u) => ({ account: u.seat.account, why: u.why ?? "uso non misurabile", reopensAtMs: u.reopensAtMs })), // allow-italian: text a person reads
+      ...shut.map((u) => ({ account: u.seat.account, why: u.why!, reopensAtMs: u.reopensAtMs })),
       ...seats.filter((s) => s.blocked).map((s) => ({ account: s.account, why: s.blocked!.why, reopensAtMs: s.blocked!.untilMs ?? s.weekResetsAtMs })),
     ],
   };
@@ -205,6 +239,8 @@ const clockLabel = (ms: number): string =>
 export function cloudHoldReason(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): string | null {
   // One login, no rotation: that account's pace alone.
   if (seats.length === 0) return pace?.over ? paceWaitReason(pace) : null;
+  // Every account refuses this repository: waiting fixes nothing, the launch answers that and the card goes elsewhere.
+  if (seats.every((s) => s.blocked?.repo)) return null;
   const c = chooseCloudSeats(pace, seats, nowMs);
   if (c.open.length > 0) return null;
   const times = c.held.flatMap((h) => (h.reopensAtMs && h.reopensAtMs > nowMs ? [h.reopensAtMs] : []));
@@ -240,10 +276,10 @@ export function currentCloudPace(nowMs: number = Date.now()): CloudPace | null {
   return cached.pace;
 }
 
-let seatsNow: () => CloudSeat[] = () => [];
-let seatsCached: { at: number; seats: CloudSeat[] } | null = null;
-/** The rotation's accounts, for the brake; unset or empty = one login. */
-export function setCloudPaceSeats(seats: () => CloudSeat[]): void {
+let seatsNow: (slug: string | null) => CloudSeat[] = () => [];
+const seatsCached = new Map<string | null, { at: number; seats: CloudSeat[] }>();
+/** The rotation's accounts as they stand for a repository, for the brake; unset or empty = one login. */
+export function setCloudPaceSeats(seats: (slug: string | null) => CloudSeat[]): void {
   seatsNow = seats;
   resetCloudPaceCache();
 }
@@ -251,14 +287,15 @@ export function setCloudPaceSeats(seats: () => CloudSeat[]): void {
 /** Drop the kept reads: an account was refused or a session started, so the brake must look again. */
 export function resetCloudPaceCache(): void {
   cached = null;
-  seatsCached = null;
+  seatsCached.clear();
 }
 
 /** The reason a card of this priority waits on the cloud right now, or null when it may go. */
-export function cloudPaceHoldReason(priority: number | null | undefined, nowMs: number = Date.now(), isClient = false): string | null {
+export function cloudPaceHoldReason(priority: number | null | undefined, nowMs: number = Date.now(), isClient = false, slug: string | null = null): string | null {
   // A client's card passes like an urgent one: the hub marks the project, the priority says nothing.
   if (isClient || paceBypass(priority)) return null;
   // Seats read files and the run registry: kept a couple of seconds, a round asks for every card.
-  if (!seatsCached || nowMs - seatsCached.at >= 2_000) seatsCached = { at: nowMs, seats: seatsNow() };
-  return cloudHoldReason(currentCloudPace(nowMs), seatsCached.seats, nowMs);
+  let kept = seatsCached.get(slug);
+  if (!kept || nowMs - kept.at >= 2_000) seatsCached.set(slug, kept = { at: nowMs, seats: seatsNow(slug) });
+  return cloudHoldReason(currentCloudPace(nowMs), kept.seats, nowMs);
 }

@@ -64,3 +64,14 @@ describe("a card pinned on the cloud and held by the pace for too long", () => {
     expect(h.task().machineId).toBe(MACHINE);
   });
 });
+
+describe("a cloud launch that finds no account after the brake let the card through", () => {
+  it("waits with the real reason and keeps the machine chosen by hand", async () => {
+    const h = harness({ createRun: async () => { throw Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" }); } });
+    h.seed();
+    await dispatch(h);
+    expect(h.task()).toMatchObject({ status: "todo", machineId: MACHINE });
+    const row = h.db.query("SELECT dispatch_error AS err FROM tasks WHERE id = ?").get(TASK) as { err: string | null };
+    expect(row.err).toBe("x: spent; y: over pace");
+  });
+});

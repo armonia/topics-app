@@ -1101,6 +1101,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
+      // Room gone between the brake and the launch: the card waits for the cloud as the brake would hold it,
+      // on the machine it was given.
+      if (reason === "cloud_wait") {
+        const why = err instanceof Error ? err.message : String(err);
+        deferForSilentNode(task, why, Date.now() + 30 * 60_000, why);
+        return;
+      }
       if (reason === "cloud_quota") {
         // The account is out of allowance for now: the seats are already lowered, the card goes back to the queue.
         const why = err instanceof Error ? err.message : String(err);
