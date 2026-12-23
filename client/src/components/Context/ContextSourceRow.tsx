@@ -7,9 +7,12 @@ import { useTokenText } from '../../hooks/useTokenText';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useToast } from '../Shared/Toast';
 import { LAYER_COLOR, LAYER_ICON, sourceName } from './contextSourceView';
+import { useDraft } from '../../hooks/useDraft';
 
 interface ContextSourceRowProps {
   source: ContextSource;
+  /** Stable name of this source in this chat: the key of the text being edited. */
+  draftId: string;
   onToggle?: (id: string, enabled: boolean) => void;
   /**
    * How the row edits its source. `read` answers the WHOLE text: `preview` is
@@ -21,14 +24,15 @@ interface ContextSourceRowProps {
   emptyText?: string;
 }
 
-export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextSourceRowProps) {
+export function ContextSourceRow({ source, draftId, onToggle, edit, emptyText }: ContextSourceRowProps) {
   const tr = useT();
   const tokens = useTokenText();
   const toast = useToast();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [editContent, setEditContent] = useState('');
+  const [original, setOriginal] = useState('');
+  const [editContent, setEditContent, dropEdit] = useDraft(`context:${draftId}`, original);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -44,7 +48,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
     if (!edit || busy) return;
     setBusy(true);
     try {
-      setEditContent(await edit.read());
+      setOriginal(await edit.read());
       setEditing(true);
       setExpanded(true);
     } catch {
@@ -60,7 +64,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
     const saved = await edit.save(editContent).catch(() => false);
     setBusy(false);
     // A failed save keeps the editor open: closing it would throw the text away.
-    if (saved) setEditing(false);
+    if (saved) { dropEdit(editContent); setEditing(false); }
     else toast.error(tr('system.harness.saveFailed'));
   };
 
@@ -168,7 +172,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
                 <button
                   type="button"
                   data-testid="context-source-cancel"
-                  onClick={() => setEditing(false)}
+                  onClick={() => { dropEdit(); setEditing(false); }}
                   className="flex items-center gap-1 px-2 py-1 text-mini text-app-text-secondary hover:bg-app-hover rounded transition-colors"
                 >
                   <X size={10} /> {tr('common.cancel')}

@@ -331,7 +331,7 @@ function QuestionsForm({
           >
             {tr('plan.edit.label')}
           </label>
-          <textarea
+          <textarea /* draft-held: ToolInputForm (writeAskDraft, per question) */
             id={`${toolCallId}-plan-edit`}
             value={editedPlan}
             onChange={(e) => setEditedPlan(e.target.value)}
@@ -403,7 +403,7 @@ function QuestionsForm({
                 return (
               <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className={optionsInRow(q) ? 'shrink-0 @md:w-min @md:min-w-40' : undefined}>
               <label className={`flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1 ${opt.image ? 'flex-wrap' : ''}`}>
-                <input
+                <input /* draft-exempt: a radio or checkbox, its type is chosen at run time */
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
                   value={opt.label}
@@ -460,7 +460,7 @@ function QuestionsForm({
                 (`answerFromText`): qui la si prende premendo. */}
             {!isPlanApprovalSchema({ kind: 'questions', questions: [q] }) && (
             <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
-              <input
+              <input /* draft-exempt: a radio or checkbox, its type is chosen at run time */
                 type={inputType}
                 name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
                 value={OTHER}
@@ -471,7 +471,7 @@ function QuestionsForm({
               />
               <div className="flex-1 min-w-0">
                 <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
-                <textarea
+                <textarea /* draft-held: ToolInputForm (writeAskDraft, per question) */
                   value={otherText[q.question] || ''}
                   onChange={(e) => writeOther(q, e.target.value)}
                   disabled={submitting}
@@ -552,7 +552,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
         className="space-y-2 bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
       >
         {message && <div className="text-prose leading-snug text-app-text">{message}</div>}
-        <textarea
+        <textarea /* draft-held: ToolInputForm (writeAskDraft, per question) */
           value={jsonText}
           onChange={(e) => setJsonText(e.target.value)}
           disabled={submitting}
@@ -623,7 +623,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
               />
             </div>
           ) : (
-            <input
+            <input /* draft-held: ToolInputForm (writeAskDraft, per question) */
               type={f.type === 'number' ? 'number' : 'text'}
               value={(values[f.name] as string | number) ?? ''}
               onChange={(e) => {
@@ -717,7 +717,7 @@ function RawForm({
         <HelpCircle size={12} />
         <span>{tr('tool.agentWaits')}</span>
       </div>
-      <textarea
+      <textarea /* draft-held: ToolInputForm (writeAskDraft, per question) */
         value={text}
         onChange={(e) => setText(e.target.value)}
         disabled={submitting}

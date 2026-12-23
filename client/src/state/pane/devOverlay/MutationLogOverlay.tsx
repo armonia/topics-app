@@ -176,7 +176,7 @@ export function MutationLogOverlay(): JSX.Element | null {
               flexShrink: 0,
             }}
           >
-            <input
+            <input /* draft-exempt: a search or filter box, nothing is sent */
               type="text"
               placeholder="Filter by action or group…"
               value={filter}

@@ -246,7 +246,7 @@ export function ProfileHeader({ persona, onChanged, onOpenFollowers, onOpenFollo
           editingLogin ? (
             <div className="flex items-center gap-2">
               <Github size={13} className="flex-shrink-0 text-app-text-tertiary" />
-              <input
+              <input /* draft-exempt: a short name, retyped in seconds */
                 autoFocus
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}

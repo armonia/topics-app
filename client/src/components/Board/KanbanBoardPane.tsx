@@ -1024,7 +1024,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       const created = await boardApi.create(projectId, { text, status: aim.status });
       if (aim.redirectedFrom === 'in_progress') setDropNotice(tr('board.drop.inProgressRedirected'));
       onCreatedHere(created.id);
-    } catch (e) { setError(e instanceof Error ? e.message : 'create failed'); }
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : 'create failed'); return false; }
   }, [projectId, onCreatedHere, tr]);
 
   // Il task che il drawer mostra quando l'id NON è nel feed. Il feed è

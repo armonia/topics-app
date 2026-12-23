@@ -150,7 +150,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
         {/* Title — FULL width (the dispatch state moved up to the project
             eyebrow row, so nothing competes with it here). */}
         {editingTitle ? (
-          <textarea
+          <textarea /* draft-held: TaskDetail (useDraft, the card title) */
             autoFocus value={titleDraft} rows={1} ref={autoGrow}
             onChange={(e) => { setTitleDraft(e.target.value); autoGrow(e.currentTarget); }}
             onBlur={saveTitle}
@@ -159,7 +159,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
           />
         ) : (
           <p
-            onClick={() => { if (task) { setTitleDraft(task.text); setEditingTitle(true); } }}
+            onClick={() => { if (task) { setEditingTitle(true); } }}
             title={tr('board.task.editTitleTitle')}
             className="-mx-1.5 line-clamp-2 cursor-text break-words rounded px-1.5 py-1 text-body-lg leading-5 text-app-text hover:bg-black/5 dark:hover:bg-white/5"
           >{task ? <MorphText text={task.text} /> : initialTitle != null ? <MorphText text={initialTitle} /> : null}</p>

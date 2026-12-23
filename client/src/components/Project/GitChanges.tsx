@@ -37,6 +37,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { shortcut } from '../../lib/shortcutLabel';
 import { errMessage } from '../../lib/errMessage';
 import { isConflicted } from '../../../../shared/git-conflict';
+import { useDraft } from '../../hooks/useDraft';
 
 interface GitChangesProps {
   projectPath: string;
@@ -130,7 +131,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
   const historyPopRef = useRef<HTMLDivElement>(null);
   const [pulling, setPulling] = useState(false);
   const [pushing, setPushing] = useState(false);
-  const [commitMessage, setCommitMessage] = useState('');
+  const [commitMessage, setCommitMessage, dropCommitMessage] = useDraft(`commit:${projectPath}`, '');
   const [committing, setCommitting] = useState(false);
   /**
    * L'ultimo commit rifiutato, finché non se ne prova un altro.
@@ -612,7 +613,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     } finally {
       setGeneratingMsg(false);
     }
-  }, [projectPath, toast]);
+  }, [projectPath, toast, setCommitMessage]);
 
   const handleCommit = useCallback(async () => {
     if (!commitMessage.trim()) return;
@@ -620,7 +621,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
       setCommitting(true);
       setCommitError(null);
       await gitApi.commit(projectPath, commitMessage);
-      setCommitMessage('');
+      dropCommitMessage(commitMessage);
       await loadStatus();
       toast.success('Committed!');
     } catch (err: unknown) {
@@ -633,7 +634,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
     } finally {
       setCommitting(false);
     }
-  }, [commitMessage, projectPath, loadStatus, toast]);
+  }, [commitMessage, dropCommitMessage, projectPath, loadStatus, toast]);
 
   /**
    * Aggiorna: lo stato locale subito, il remote in sottofondo.

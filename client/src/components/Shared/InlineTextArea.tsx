@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useDraft } from '../../hooks/useDraft';
 import { autoGrow } from '../../lib/autoGrow';
 
 /**
@@ -8,19 +9,24 @@ import { autoGrow } from '../../lib/autoGrow';
  * is compared with the one the person STARTED from, not with the value of now:
  * a field opened and left alone must not undo what an agent wrote meanwhile.
  *
+ * Until the save is confirmed (or Esc gives it up) the text is a draft under
+ * `draftId`: opening the field again, after a restart too, brings it back.
+ *
  * Esc is claimed here (`preventDefault`), or the surface around the field takes
  * the same key and closes: it listens on the window, and by then this field is
  * already gone.
  */
-export function InlineTextArea({ value, onDone, label, placeholder }: {
+export function InlineTextArea({ draftId, value, onDone, label, placeholder }: {
+  draftId: string;
   value: string;
-  onDone: (next: string | null) => void;
+  /** Answers whether the server has the text; `false` keeps the draft. */
+  onDone: (next: string | null) => Promise<boolean> | undefined;
   /** Accessible name: in place, nothing around the field names it. */
   label: string;
   placeholder: string;
 }) {
   const [start] = useState(() => value.trim());
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft, dropText] = useDraft(draftId, value);
   const cancelled = useRef(false);
   return (
     <textarea
@@ -28,7 +34,12 @@ export function InlineTextArea({ value, onDone, label, placeholder }: {
       onChange={(e) => { setDraft(e.target.value); autoGrow(e.currentTarget); }}
       onBlur={() => {
         const next = draft.trim();
-        onDone(cancelled.current || next === start ? null : next);
+        if (cancelled.current || next === start || next === value.trim()) {
+          dropText();
+          void onDone(null);
+          return;
+        }
+        void onDone(next)?.then((ok) => { if (ok) dropText(draft); });
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;

@@ -127,7 +127,7 @@ export function FeaturesPane() {
               </div>
               <label className="ml-auto inline-flex h-6.5 w-50 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:h-9 @max-2xl:w-full">
                 <Search size={13} aria-hidden="true" />
-                <input
+                <input /* draft-exempt: a search or filter box, nothing is sent */
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={tr('feat.search')}

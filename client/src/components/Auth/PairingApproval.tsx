@@ -252,7 +252,7 @@ export function PairingApproval() {
               {altrui && altrui.id === r.id ? (
                 <div className="mt-2 space-y-1.5">
                   {altrui.create ? (
-                    <input
+                    <input /* draft-exempt: a short name, retyped in seconds */
                       autoFocus
                       value={altrui.name}
                       onChange={(event) => setAltrui({ ...altrui, name: event.target.value })}

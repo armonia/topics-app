@@ -244,7 +244,7 @@ export function TabSheetBody({
     <>
       <div className="px-2 pt-1 pb-1.5 flex items-center gap-2">
         <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={14} className="shrink-0 ml-1" />
-        <input
+        <input /* draft-exempt: a path or address, not a sentence */
           ref={inputRef}
           data-testid="browser-tab-address-input"
           value={draft}

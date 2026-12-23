@@ -741,7 +741,7 @@ export function CommandPalette({
               text so iOS does not zoom on focus). On the desktop the header is
               the box, so the field is bare, and plain text: WebKit's native
               clear cross would sit next to the ESC hint. */}
-          <TextField
+          <TextField /* draft-exempt: a search or filter box, nothing is sent */
             inputRef={inputRef}
             type={isMobile ? 'search' : 'text'}
             bare={!isMobile}

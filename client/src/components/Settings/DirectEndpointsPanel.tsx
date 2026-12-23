@@ -60,7 +60,7 @@ export function EndpointForm({ onCancel, onSaved }: { onCancel: () => void; onSa
       <label className="block text-mini text-app-text-secondary" htmlFor={`${id}-label`}>
         {tr('ai.endpoints.label')}
       </label>
-      <input
+      <input /* draft-exempt: a short name, retyped in seconds */
         id={`${id}-label`}
         data-testid="direct-endpoint-label"
         value={label}
@@ -72,7 +72,7 @@ export function EndpointForm({ onCancel, onSaved }: { onCancel: () => void; onSa
       <label className="block text-mini text-app-text-secondary" htmlFor={`${id}-url`}>
         {tr('ai.endpoints.url')}
       </label>
-      <input
+      <input /* draft-exempt: a path or address, not a sentence */
         id={`${id}-url`}
         data-testid="direct-endpoint-url"
         value={baseUrl}

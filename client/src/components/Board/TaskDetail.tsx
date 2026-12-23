@@ -58,6 +58,8 @@ import { ReviewDecisionDock, TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
+import { useTaskDraft } from '../../hooks/useTaskDraft';
+import { useDraft } from '../../hooks/useDraft';
 
 /** One shared empty array: a new one per read would loop `useSyncExternalStore`. */
 const EMPTY_CHAT_MESSAGES: ChatMessage[] = [];
@@ -141,34 +143,25 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const taskTabsState = useTaskBrowserTabs(taskId);
   const liveTaskTabs = useMemo(() => liveTabs(taskTabsState), [taskTabsState]);
   const [task, setTask] = useState<BoardTask | null>(null);
+  const [titleDraft, setTitleDraft, dropTitle] = useDraft(`task-title:${taskId}`, task?.text ?? '');
   const [comments, setComments] = useState<TaskComment[]>([]);
   const acknowledgedComments = useRef(new Map<string, TaskComment>());
   const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved' } | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft, dropReply] = useTaskDraft(taskId);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   const commentCursorKey = `board:task:${taskId}`;
   const saveCommentCursor = () => { const ta = commentRef.current; if (ta) writeCursor(commentCursorKey, ta.selectionStart, ta.selectionEnd); };
-  // Per-task server draft (bounded map in ui-state): restore once per task,
-  // save debounced while typing, cleared on successful send.
-  const taskDraftLoaded = useRef(false);
+  // Per-task server draft (bounded map in ui-state), shared with the card's face.
+  // The caret comes back after the draft text commits (hot-reload continuity).
   useEffect(() => {
-    taskDraftLoaded.current = false;
     let alive = true;
-    boardDrafts.getTaskDraft(taskId).then((t) => {
-      if (alive) {
-        setDraft((cur) => cur || t);
-        taskDraftLoaded.current = true;
-        // Restore caret after the draft text commits (hot-reload continuity).
-        requestAnimationFrame(() => restoreCursor(`board:task:${taskId}`, commentRef.current));
-      }
-    }).catch(() => { taskDraftLoaded.current = true; });
+    void boardDrafts.getTaskDraft(taskId).then(() => {
+      if (alive) requestAnimationFrame(() => restoreCursor(`board:task:${taskId}`, commentRef.current));
+    });
     return () => { alive = false; };
   }, [taskId]);
-  useEffect(() => {
-    if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
-  }, [draft, taskId]);
-  const [subDraft, setSubDraft] = useState('');
+  const [subDraft, setSubDraft] = useDraft(`subtask:${taskId}`, '');
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [addingSub, setAddingSub] = useState(false);
@@ -176,7 +169,6 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // the edit surface at every depth). Esc cancels via the ref so the blur-save
   // that follows becomes a no-op.
   const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
   const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
   // behind the drawer. The 409 open_subtasks on Approva is the load-bearing
@@ -555,7 +547,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     const v = draft.trim(); if ((!v && attachments.length === 0) || sending || busy || uploading) return;
     setSending(true);
     const ok = await deliverAnswer(v, attachments.map((a) => a.path), opts);
-    if (ok) { setDraft(''); setAttachments([]); } // cleared on success only
+    if (ok) { dropReply(v); setAttachments([]); } // cleared on success only
     setSending(false);
   };
 
@@ -684,16 +676,17 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     finally { setAddingSub(false); }
   };
 
-  const saveField = async (patch: UpdateTaskBody) => {
-    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
+  /** `true` once the server has the change. */
+  const saveField = async (patch: UpdateTaskBody): Promise<boolean> => {
+    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); return true; }
+    catch (e) { showError(e); return false; }
   };
   const saveTitle = async () => {
     setEditingTitle(false);
-    if (editCancelled.current) { editCancelled.current = false; return; }
+    if (editCancelled.current) { editCancelled.current = false; dropTitle(); return; }
     const v = titleDraft.trim();
-    if (!task || !v || v === task.text) return;
-    await saveField({ text: v });
+    if (!task || !v || v === task.text) { dropTitle(); return; }
+    if (await saveField({ text: v })) dropTitle(titleDraft);
   };
   const cancelKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }

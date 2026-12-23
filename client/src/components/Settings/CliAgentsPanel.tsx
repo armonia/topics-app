@@ -140,7 +140,7 @@ export function CliAgentRow({
       {editing && (
         <div className="mt-1.5 space-y-1.5">
           <div className="flex items-center gap-2">
-            <input
+            <input /* draft-exempt: a path or address, not a sentence */
               ref={fieldRef}
               data-testid="cli-agent-path-input"
               value={value}

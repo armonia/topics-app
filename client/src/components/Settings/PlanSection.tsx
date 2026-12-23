@@ -208,7 +208,7 @@ export function PlanSection() {
         <div className="space-y-1.5 border-t border-app-border pt-2.5">
           <div className="text-mini text-app-text-tertiary">{t('plan.tokenHint')}</div>
           <div className="flex gap-1.5">
-            <input
+            <input /* draft-exempt: a secret or one-time code: never stored */
               value={gettone}
               onChange={(e) => setGettone(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void installa(); }}

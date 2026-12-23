@@ -270,7 +270,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 className={`flex ${COMPOSER_ICON_BUTTON} shrink-0 items-center justify-center rounded-lg text-app-text-secondary hover:bg-app-hover disabled:opacity-40`}>
                 {uploading ? <Spinner size="md" tone="current" /> : <Paperclip className="h-4 w-4" />}
               </button>
-              <textarea
+              <textarea /* draft-held: TaskDetail (useTaskDraft, the reply to the card) */
                 ref={commentRef}
                 data-testid="task-reply-input"
                 value={draft} onChange={(e) => {

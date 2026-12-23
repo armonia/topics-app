@@ -70,15 +70,15 @@ function AddConnectionForm({ onAdded }: { onAdded: (row: ConnectionRow) => void 
   return (
     <form className="flex flex-col gap-2 p-3" data-testid="connection-add-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <h3 className="text-prose font-medium">{t('connections.add.title')}</h3>
-      <TextField label={t('connections.add.name')} value={name} onChange={setName} testId="connection-add-name" />
+      <TextField /* draft-exempt: a short name, retyped in seconds */ label={t('connections.add.name')} value={name} onChange={setName} testId="connection-add-name" />
       <div className="flex flex-col gap-0.5 text-mini text-app-text-secondary">{t('connections.add.kind')}
         <Select ariaLabel={t('connections.add.kind')} value={kind} onChange={(v) => setKind(v as ConnectionRow['kind'])} testId="connection-add-kind"
           options={KINDS.map((k) => ({ value: k, label: t(`connections.kind.${k}`) }))} />
       </div>
-      {kind === 'browser-session' && <TextField label={t('connections.add.site')} value={site} onChange={setSite} hint={t('connections.add.siteHint')} testId="connection-add-site" />}
-      <TextField label={t('connections.add.check')} value={check} onChange={setCheck} hint={t('connections.add.commandHint')} testId="connection-add-check" />
-      <TextField label={t('connections.add.renew')} value={renewCmd} onChange={setRenewCmd} testId="connection-add-renew" />
-      <TextField label={t('connections.add.account')} value={account} onChange={setAccount} testId="connection-add-account" />
+      {kind === 'browser-session' && <TextField /* draft-exempt: a path or address, not a sentence */ label={t('connections.add.site')} value={site} onChange={setSite} hint={t('connections.add.siteHint')} testId="connection-add-site" />}
+      <TextField /* draft-exempt: a command or config value, not a sentence */ label={t('connections.add.check')} value={check} onChange={setCheck} hint={t('connections.add.commandHint')} testId="connection-add-check" />
+      <TextField /* draft-exempt: a command or config value, not a sentence */ label={t('connections.add.renew')} value={renewCmd} onChange={setRenewCmd} testId="connection-add-renew" />
+      <TextField /* draft-exempt: a short name, retyped in seconds */ label={t('connections.add.account')} value={account} onChange={setAccount} testId="connection-add-account" />
       {error && <p className="text-mini text-red-500" role="alert">{t('connections.add.failed')}</p>}
       <div>
         <Button size="sm" variant="primary" icon={Plus} onClick={ready && !saving ? () => void submit() : false} testId="connection-add-submit">

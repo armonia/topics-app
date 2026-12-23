@@ -570,7 +570,7 @@ function CapField({ value, label, testId, disabled, onSave }: { value: number | 
   };
   return (
     <span className="flex flex-none items-center gap-1">
-      <input
+      <input /* draft-exempt: a number, not a sentence */
         data-testid={testId}
         aria-label={label}
         aria-invalid={parsed === 'invalid'}
@@ -604,7 +604,7 @@ function RateField({ value, disabled, onSave }: { value: number; disabled: boole
     else setText(rateText(value, locale));
   };
   return (
-    <input
+    <input /* draft-exempt: a number, not a sentence */
       data-testid="accounts-rule-usdEur"
       aria-label={tr('accounts.rule.usdEur')}
       inputMode="decimal"

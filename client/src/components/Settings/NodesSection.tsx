@@ -159,7 +159,7 @@ export function NodesSection() {
               {t('settings.machines.pair.address')}
             </label>
             <div className="flex items-center gap-1.5">
-              <input
+              <input /* draft-exempt: a path or address, not a sentence */
                 id="node-pair-url"
                 value={nodeAddress}
                 onChange={(e) => setNodeAddress(e.target.value)}

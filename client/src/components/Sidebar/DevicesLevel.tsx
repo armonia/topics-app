@@ -355,7 +355,7 @@ function DeviceRow({ device: d, people, locale, run }: {
     return (
       <div data-testid="device-row" data-connected={d.connected} className={ROW}>
         <Smartphone size={12} className="flex-shrink-0 text-app-text-muted" />
-        <input
+        <input /* draft-exempt: a short name, retyped in seconds */
           autoFocus
           value={name}
           maxLength={60}

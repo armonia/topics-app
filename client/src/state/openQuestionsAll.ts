@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { OpenQuestion } from '../types';
 import { openQuestionApi } from '../lib/api';
+import { draftIds, dropDraft } from '../hooks/useDraft';
 
 let all: readonly OpenQuestion[] = [];
 const listeners = new Set<() => void>();
@@ -22,10 +23,16 @@ function publish(next: readonly OpenQuestion[]): void {
   for (const l of listeners) l();
 }
 
+/** A question the server no longer holds open leaves no half-written answer behind. */
+function dropAnswerDrafts(ids: readonly string[]): void {
+  for (const id of ids) dropDraft(`question:${id}`);
+}
+
 /** The frame of one chat replaces that chat's questions and leaves the others. */
 export function setChatOpenQuestions(topicId: string, questions: readonly OpenQuestion[]): void {
   frames += 1;
   lastFrameOf.set(topicId, frames);
+  dropAnswerDrafts(all.filter((q) => q.topicId === topicId && !questions.some((n) => n.id === q.id)).map((q) => q.id));
   publish([...all.filter((q) => q.topicId !== topicId), ...questions]);
 }
 
@@ -35,6 +42,12 @@ export function loadAllOpenQuestions(): void {
   openQuestionApi.listAll().then((data) => {
     const read = (data?.questions ?? []).filter((q) => !framedSince(q.topicId));
     publish([...read, ...all.filter((q) => framedSince(q.topicId))]);
+    // Closed while this window was not listening. Only on a real list: an
+    // answer without one must not wipe what the person is writing.
+    if (Array.isArray(data?.questions)) {
+      const open = new Set(all.map((q) => `question:${q.id}`));
+      dropAnswerDrafts(draftIds('question:').filter((id) => !open.has(id)).map((id) => id.slice('question:'.length)));
+    }
   }).catch(() => { /* the socket keeps it current */ });
 }
 

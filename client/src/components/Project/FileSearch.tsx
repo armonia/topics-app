@@ -350,7 +350,7 @@ export function FileSearch({ projectPaths, mode, onModeChange, onOpenFile, onClo
           ) : (
             <Search size={16} className="text-app-text-muted flex-shrink-0" />
           )}
-          <input
+          <input /* draft-exempt: a search or filter box, nothing is sent */
             ref={inputRef}
             // Ancora stabile per chi guarda da fuori. Il `placeholder` non lo è:
             // è testo, e per giunta testo che cambia col MODO e con lo scope

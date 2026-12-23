@@ -6,6 +6,7 @@
  * answer here leaves at once, so it takes the button, never a picture.
  */
 import { useState } from 'react';
+import { useDraft } from '../../hooks/useDraft';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion } from '../../types';
 import { Button } from '../../ui/primitives/Button';
@@ -33,12 +34,15 @@ interface Props {
 export function OpenQuestionAnswer({ question, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true }: Props) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
-  const [other, setOther] = useState('');
+  // Keyed by the question: the strip and the bell show the same draft. It is
+  // NOT dropped here on send: `onAnswer` also resolves for an answer that is
+  // only queued. It goes when the server closes the question (`openQuestionsAll`).
+  const [other, setOther] = useDraft(`question:${question.id}`, '');
   const send = (answer: string) => {
     const text = answer.trim();
     if (busy || disabled || !text) return;
     setBusy(true);
-    onAnswer(text).then(() => setOther('')).catch(() => { /* the caller already told the person */ }).finally(() => setBusy(false));
+    onAnswer(text).catch(() => { /* the caller already told the person */ }).finally(() => setBusy(false));
   };
   const pictured = pictures && question.options.some((o) => o.image);
   const inRow = pictured && optionsInRow(question);

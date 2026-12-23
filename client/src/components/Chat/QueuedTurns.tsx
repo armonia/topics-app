@@ -37,6 +37,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Send, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { QueuedTurn } from '../../state/chatQueue';
+import { useDraft } from '../../hooks/useDraft';
 
 export interface QueuedTurnsProps {
   turns: QueuedTurn[];
@@ -131,7 +132,7 @@ function QueuedBubble({
 }) {
   const t = useT();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(turn.content);
+  const [draft, setDraft, dropDraftText] = useDraft(`queued:${turn.id}`, turn.content);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-grow: una riga lunga si corregge per intero, senza uno scroller dentro
@@ -145,7 +146,6 @@ function QueuedBubble({
 
   useEffect(() => {
     if (!editing) return;
-    setDraft(turn.content);
     // Il focus va in fondo al testo: si corregge la fine molto più spesso
     // dell'inizio.
     const ta = taRef.current;
@@ -154,28 +154,22 @@ function QueuedBubble({
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }
     resize();
-    // `turn.content` fuori dalle dipendenze di proposito: mentre stai scrivendo,
-    // un aggiornamento della coda da un'altra finestra non deve strapparti via
-    // la bozza.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, resize]);
 
   useEffect(() => { if (editing) resize(); }, [draft, editing, resize]);
 
-  // Fuori edit, il testo di questa riga può cambiare da un'altra finestra.
-  useEffect(() => { if (!editing) setDraft(turn.content); }, [turn.content, editing]);
-
   const commit = useCallback(() => {
     const next = draft.trim();
     setEditing(false);
+    dropDraftText();
     if (!next) { onRemove?.(turn.id); return; }
     if (next !== turn.content) onUpdate?.(turn.id, next);
-  }, [draft, onRemove, onUpdate, turn.content, turn.id]);
+  }, [draft, dropDraftText, onRemove, onUpdate, turn.content, turn.id]);
 
   const cancel = useCallback(() => {
-    setDraft(turn.content);
+    dropDraftText();
     setEditing(false);
-  }, [turn.content]);
+  }, [dropDraftText]);
 
   return (
     <div className="group flex items-start justify-end gap-1 mt-1.5">

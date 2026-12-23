@@ -192,7 +192,7 @@ function TerminalPeek({ terminal }: { terminal: LiveTerminal }) {
         className="flex items-center gap-1.5"
         onSubmit={(e) => { e.preventDefault(); if (text.trim() && !sending) void send(text); }}
       >
-        <input
+        <input /* draft-exempt: a terminal line, which may answer a password prompt: never stored */
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={tr('liveTerminals.inputPlaceholder')}

@@ -11,6 +11,7 @@ import { ChangedFileEntry } from '../Git/ChangedFileList';
 import { rowFromDiffStat } from '../Git/changedFiles';
 import { shortcut } from '../../lib/shortcutLabel';
 import { SpinnerFallback } from '../Shared/Spinner';
+import { useDraft } from '../../hooks/useDraft';
 
 /**
  * GitHub-style unified diff for a raw `git diff` patch (a card's delivery, one
@@ -49,6 +50,8 @@ function rowClass(row: DiffRow): string {
 
 /** The handlers that turn review mode on; absent = a read-only diff. */
 export interface DiffReview {
+  /** Whose review this is (a card id): part of the key of a note being written. */
+  scope: string;
   notes: DiffNote[];
   onAddNote: (note: Omit<DiffNote, 'id'>) => void;
   onRemoveNote: (id: string) => void;
@@ -65,9 +68,11 @@ const GUTTER = 'sticky shrink-0 select-none bg-app-inset px-1 text-right text-mi
  */
 const OVERLAY = 'sticky left-0 w-[min(34rem,100%)] max-w-[calc(100vw-5rem)]';
 
-function NoteComposer({ onSave, onCancel }: { onSave: (body: string) => void; onCancel: () => void }) {
+function NoteComposer({ draftId, onSave: add, onCancel: close }: { draftId: string; onSave: (body: string) => void; onCancel: () => void }) {
   const tr = useT();
-  const [text, setText] = useState('');
+  const [text, setText, dropText] = useDraft(`diff-note:${draftId}`, '');
+  const onSave = (body: string) => { dropText(); add(body); };
+  const onCancel = () => { dropText(); close(); };
   return (
     <div className={`${OVERLAY} border-y border-app-border bg-app-inset p-1.5`}>
       <textarea
@@ -196,6 +201,7 @@ export function DiffLines({ path, body, review }: { path: string; body: string; 
             ))}
             {composingAt === key && anchor && (
               <NoteComposer
+                draftId={`${review!.scope}:${key}`}
                 onCancel={() => setComposingAt(null)}
                 onSave={(body) => {
                   review!.onAddNote({ path, line: anchor.line, side: anchor.side, code: row.raw, body });

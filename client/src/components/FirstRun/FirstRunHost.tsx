@@ -174,7 +174,7 @@ export function FirstRunHost() {
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><UserRound size={18} />{t('firstRun.identity')}</h2>
             <label className="mb-1 block text-mini text-app-text-muted" htmlFor="first-run-name">{t('firstRun.name')}</label>
             <div className="flex gap-2">
-              <input id="first-run-name" data-testid="first-run-name" value={name} onChange={(event) => setName(event.target.value)} className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-3 py-2 text-compact" maxLength={80} />
+              <input /* draft-exempt: a short name, retyped in seconds */ id="first-run-name" data-testid="first-run-name" value={name} onChange={(event) => setName(event.target.value)} className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-3 py-2 text-compact" maxLength={80} />
               <button type="button" data-testid="first-run-save-name" onClick={() => void saveName()} disabled={busy || !name.trim()} className="rounded-md bg-primary px-3 py-2 text-compact text-white disabled:opacity-50">{t('firstRun.saveName')}</button>
             </div>
           </article>

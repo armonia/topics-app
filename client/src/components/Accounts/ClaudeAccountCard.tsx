@@ -188,8 +188,8 @@ function CapEditor({ account: a, onDone, run }: { account: ClaudeAccount; onDone
   return (
     <div data-testid="account-cap-editor" className="mb-2 flex flex-col gap-1.5 rounded-sm border border-app-border-subtle bg-surface p-2">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5">{tr('accounts.cap.fiveH')}<input data-testid="account-cap-5h" inputMode="numeric" className={field} value={five} placeholder={a.cap.fiveH === null ? '-' : String(a.cap.fiveH)} onChange={(e) => setFive(e.target.value)} />%</label>
-        <label className="flex items-center gap-1.5">{tr('accounts.cap.week')}<input data-testid="account-cap-week" inputMode="numeric" className={field} value={week} placeholder={a.cap.week === null ? '-' : String(a.cap.week)} onChange={(e) => setWeek(e.target.value)} />%</label>
+        <label className="flex items-center gap-1.5">{tr('accounts.cap.fiveH')}<input /* draft-exempt: a number, not a sentence */ data-testid="account-cap-5h" inputMode="numeric" className={field} value={five} placeholder={a.cap.fiveH === null ? '-' : String(a.cap.fiveH)} onChange={(e) => setFive(e.target.value)} />%</label>
+        <label className="flex items-center gap-1.5">{tr('accounts.cap.week')}<input /* draft-exempt: a number, not a sentence */ data-testid="account-cap-week" inputMode="numeric" className={field} value={week} placeholder={a.cap.week === null ? '-' : String(a.cap.week)} onChange={(e) => setWeek(e.target.value)} />%</label>
       </div>
       <div className={`text-mini ${invalid ? DANGER_TEXT : 'text-app-text-secondary'}`}>{invalid ? tr('accounts.cap.invalid') : tr('accounts.cap.hint')}</div>
       <div className="flex gap-1.5">

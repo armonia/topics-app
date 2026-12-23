@@ -170,6 +170,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       // Keyed by chat too: the panel is not remounted when the chat changes, and
       // an editor left open would save one chat's text into the other.
       key={`${topic.id}:${source.id}`}
+      draftId={`${topic.id}:${source.id}`}
       source={source}
       onToggle={source !== emptyPrompt && canSwitch(source) ? handleToggleSource : undefined}
       edit={editorOf(source)}

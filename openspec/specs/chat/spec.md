@@ -1216,6 +1216,32 @@ effects, which is the order of the run that lost its message.
 - **WHEN** its tab is clicked, text is typed into its composer in the commit that first shows it, and Enter is pressed
 - **THEN** the message SHALL appear in the transcript and reach the engine
 
+### Requirement: CHAT-DRAFT-01 - What a person writes survives a restart
+
+Every field a person writes a sentence in SHALL keep what is typed as a draft
+under a stable key, written on every change, and SHALL remove it only when the
+server has confirmed the send or the person gives the text up. A failed send
+SHALL keep the text. Two places showing the same thing (one open question in the
+strip and in the bell) SHALL show the same draft, and a question that was
+answered or withdrawn SHALL leave none behind. Passwords, codes and keys are
+never stored. `bun run check:field-drafts` SHALL fail on a text field that has
+no draft and declares no reason.
+
+#### Scenario: A half answer survives a reload and a chat switch
+- **GIVEN** an open question above the chat with a free answer half written
+- **WHEN** the page is reloaded, or another chat is opened and then this one again
+- **THEN** the field SHALL hold the same text
+
+#### Scenario: A refused send keeps the text
+- **GIVEN** a free answer in the field
+- **WHEN** it is sent and the server refuses it
+- **THEN** the field SHALL still hold it, after a reload too
+
+#### Scenario: A closed question leaves no draft
+- **GIVEN** a draft for an open question
+- **WHEN** the question is answered or withdrawn
+- **THEN** its draft SHALL be removed
+
 ### Requirement: CHAT-RND-01 — Syntax Highlighting In Code Blocks
 
 > Promoted from `2026-07-10-chat-rendering-parity` and translated into English. The safe-degradation scenario (unknown language, blocks over 50 000 characters, tokenizer failure) is not restated: no test exercises it. The behaviour is in `highlightCode`, which returns null in those cases and leaves the block plain.

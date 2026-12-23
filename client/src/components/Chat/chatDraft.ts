@@ -12,21 +12,34 @@ export function __resetDraftWarnOnce(): void {
   warnedOnce = false;
 }
 
-export function readDraft(key: string): string {
+/** The stored text, or `null` when nothing is stored: an emptied field and an untouched one differ. */
+export function readStoredDraft(key: string): string | null {
   try {
-    return localStorage.getItem(key) || '';
+    return localStorage.getItem(key);
   } catch {
-    return '';
+    return null;
   }
 }
 
-export function saveDraft(key: string, message: string): void {
+/** Writes (or, with `null`, removes) a draft. `false` when the storage refused it. */
+export function storeDraft(key: string, value: string | null): boolean {
   try {
-    if (message) localStorage.setItem(key, message);
-    else localStorage.removeItem(key);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    return true;
   } catch (e) {
-    if (warnedOnce) return;
-    warnedOnce = true;
-    console.warn('[ChatPane] draft could not be saved to localStorage, it will not survive a topic switch or reload', e);
+    if (!warnedOnce) {
+      warnedOnce = true;
+      console.warn('[ChatPane] draft could not be saved to localStorage, it will not survive a topic switch or reload', e);
+    }
+    return false;
   }
+}
+
+export function readDraft(key: string): string {
+  return readStoredDraft(key) || '';
+}
+
+export function saveDraft(key: string, message: string): void {
+  storeDraft(key, message || null);
 }
