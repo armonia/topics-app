@@ -7,7 +7,7 @@
       "fixes": [
         {
           "it": "Su un computer molto carico Topics non blocca più per qualche secondo altre app, per esempio Discord",
-          "en": "On a very busy computer Topics no longer freezes other apps, Discord for example, for a few seconds",
+          "en": "On a very busy computer, Topics no longer makes other apps, such as Discord, freeze for a few seconds",
           "scope": null,
           "breaking": false
         }
