@@ -43,6 +43,7 @@ import { filesToCompress, transcriptCompressDays, type TranscriptFileStat } from
 import { backupKeepCount } from "../server/lib/backup-retention";
 import { pruneOldBackups, pruneRestartCopies, purgeTrash, TRASH_DAYS } from "../server/lib/backup-prune";
 import { expiredMediaFiles, mediaRetentionDays, type MediaFileStat } from "../server/lib/media-retention";
+import { filesStillThere } from "./lib/files-still-there";
 
 /** `--dry-run`: every prune only lists, so the first run of a freshly installed job can be read beforehand. */
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -116,18 +117,6 @@ function walkFiles(dir: string): string[] {
 }
 
 /**
- * The mtime, or null when the file vanished after the walk listed it. Live folders lose files while a long scan
- * runs: on 2026-12-23 one deleted screenshot threw ENOENT and the whole check, caps and report included, died there.
- */
-function mtimeOf(path: string): number | null {
-  try {
-    return statSync(path).mtimeMs;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Gzips every `.jsonl` under `agentsRoot/<agent>/sessions` older than the configured
  * cutoff, in place: the original is removed only after its `.gz` is written.
  * Only the `sessions` folders: the rest of `agentsRoot` is each agent's own
@@ -139,13 +128,11 @@ function mtimeOf(path: string): number | null {
 function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv): string[] {
   let agents: string[] = [];
   try { agents = readdirSync(agentsRoot); } catch { /* no agents folder, nothing to compress */ }
-  const files: TranscriptFileStat[] = agents
+  const transcripts = agents
     .flatMap((agent) => walkFiles(join(agentsRoot, agent, "sessions")))
-    .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"))
-    .flatMap((path) => {
-      const mtimeMs = mtimeOf(path);
-      return mtimeMs === null ? [] : [{ id: path, mtimeMs, compressed: path.endsWith(".gz") }];
-    });
+    .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"));
+  const files: TranscriptFileStat[] = filesStillThere(transcripts)
+    .map((file) => ({ ...file, compressed: file.id.endsWith(".gz") }));
   const compressDays = transcriptCompressDays(env);
   const toCompress = filesToCompress(files, Date.now(), compressDays);
   if (DRY_RUN) return toCompress;
@@ -163,10 +150,7 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
 function pruneExpiredMedia(mediaDir: string, env: NodeJS.ProcessEnv): string[] {
   const retentionDays = mediaRetentionDays(env);
   if (retentionDays <= 0) return [];
-  const files: MediaFileStat[] = walkFiles(mediaDir).flatMap((path) => {
-    const mtimeMs = mtimeOf(path);
-    return mtimeMs === null ? [] : [{ id: path, mtimeMs }];
-  });
+  const files: MediaFileStat[] = filesStillThere(walkFiles(mediaDir));
   const expired = expiredMediaFiles(files, Date.now(), retentionDays);
   if (DRY_RUN) return expired;
   for (const path of expired) {
