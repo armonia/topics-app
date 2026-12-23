@@ -37,8 +37,9 @@ import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
-import { BoardDoorRow, BoardTileBadge, BoardTileWork, ProjectBoardCounts } from './BoardTileCounts';
+import { BoardDoorRow, BoardTileBadge, BoardTileWork } from './BoardTileCounts';
 import { TileGlyph } from './TileCount';
+import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { openCardsByTopic } from './topicCards';
@@ -98,6 +99,7 @@ import { ProjectQuotaMenu } from './ProjectQuotaMenu';
 import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
 import { useFoldMergedProjects } from './useFoldMergedProjects';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
+import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
@@ -612,7 +614,7 @@ export function TopicTree({
     });
   }, []);
 
-  // Open cards per board project id: a project with any of them gets its Board sub-tab.
+  // Open cards per board project id: a project with any of them gets its board chip.
   const boardTasks = useBoardTasks();
   const openCardsByBoardProject = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1482,17 +1484,20 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
-    // The project's own Board sub-tab: only when the board holds open cards
-    // for it (a project with no tasks shows none).
+    // The project's own board, as a chip on the name's line, open or folded:
+    // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
-    const hasKanban = kanbanOpenCards > 0;
+    const boardChipShown = kanbanOpenCards > 0 && !!onAddProjectPane;
+    // The empty stretches of the row answer like the name.
+    const pressName = (e: React.MouseEvent<HTMLElement>) =>
+      e.currentTarget.closest(`.${ROW_CARD}`)?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click();
     // Open, the project and its tabs are ONE card, like the panels of the
     // project sidebar (`sectionIsland`). Its header is flush with the card, no
     // margin, the way a section header sits in its island there (card
     // 76c69af7: same left, padding and height, pinned by the island e2e). The
     // rows inside take their inset and their one gap from index.css
     // (`[data-project-island]`), and that gap is the column's own, handed over here.
-    const islandOpen = isExpanded && (children.length > 0 || hasKanban);
+    const islandOpen = isExpanded && children.length > 0;
 
     return (
       <div
@@ -1683,11 +1688,11 @@ export function TopicTree({
           >
             <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
           </button>
-          <span
-            aria-hidden
-            className="flex-1 self-stretch min-w-0"
-            onClick={(e) => e.currentTarget.parentElement?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click()}
-          />
+          {boardChipShown ? (
+            <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} onPressRow={pressName} onFill={projOnFill} />
+          ) : (
+            <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
+          )}
           {/* Window-position mini-map: where THIS project's window sits in the
               tiled top-level split (PanelGrid publishes it keyed by project
               path). Only present when more than one window is open — a single
@@ -1788,26 +1793,6 @@ export function TopicTree({
                 column (`rowIndent`, index.css), and only deeper levels step in. */}
             {renderProjectChildren(children, pp, 1)}
           </div>
-        )}
-
-        {/* The project's Kanban, one row under its tabs: opens the board
-            already filtered on this project (its project-scoped Kanban tab). */}
-        {isExpanded && hasKanban && onAddProjectPane && (
-          <button
-            type="button"
-            data-testid={`project-board-${item.name}`}
-            data-sidebar-flip=""
-            onClick={() => onAddProjectPane(pp, 'kanban')}
-            // A child row of the project, so the child rows' arithmetic and card (as TopicItem): no own numbers.
-            className={`${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} text-left ${TAB_LABEL} ${sidebarRowCard({})}`}
-            style={{ marginLeft: rowIndent(1) }}
-          >
-            <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-              <Kanban size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden />
-            </span>
-            <span className="truncate flex-1">{BOARD_LABEL}</span>
-            <ProjectBoardCounts projectPath={pp} />
-          </button>
         )}
 
         {/* Pinned active topic when collapsed */}
@@ -2205,7 +2190,7 @@ export function TopicTree({
           >
             {/* A tile of the nav row (NAV_TILE): glyph over name. The per-status
                 summary and the project chips left with the row: each project's
-                own Board sub-tab now says whose tasks they are. */}
+                own board chip now says whose tasks they are. */}
             {/* The same two layers as Automazioni and Agenti (card 76c69af7): the glyph with its figures
                 beside it, then the name. */}
             <TileGlyph glyph={<BoardGlyph size={ROW_GLYPH} className="text-app-text-secondary" />}>
@@ -2557,6 +2542,7 @@ export function TopicTree({
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}
         >
+          <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.unseenSubjects.length > 0 && (
             <button
               onClick={() => {
