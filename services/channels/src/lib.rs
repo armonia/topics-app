@@ -31,6 +31,7 @@ pub mod prod_guard;
 pub mod promises;
 pub mod quiet;
 pub mod quota;
+pub mod retro;
 pub mod route;
 pub mod runlog;
 pub mod rules;

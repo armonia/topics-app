@@ -30,6 +30,8 @@ struct Config {
     // la chat dei job senza destinazione fissa e degli avvisi; senza, la chat WhatsApp del primo proprietario
     #[serde(rename = "main", alias = "principale")]
     main_chat: Option<jarvis_channels::cron::Deliver>,
+    #[serde(default)]
+    retrospectives: jarvis_channels::retro::Config,
 }
 
 #[derive(Deserialize, Default)]
@@ -1104,6 +1106,10 @@ async fn run(home: &Path) {
     let outbox = Arc::new(Outbox::new(db.clone(), channels.clone(), None));
     *outbox.owner_dm.lock().unwrap() = main_chat(&cfg).map(|d| (d.channel, d.chat));
     outbox.shadow.store(cfg.shadow, Ordering::SeqCst);
+    let retro_cfg = Arc::new(cfg.retrospectives.clone());
+    if retro_cfg.enabled && !cfg.shadow && opens {
+        let _ = outbox.diary.set(jarvis_channels::retro::diary::Diary::new(db.clone(), Arc::clone(&retro_cfg)));
+    }
     let main_chat = main_chat(&cfg);
     let turn_queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), cfg.turn, cfg.rules);
     turn_queue.set_probe(Arc::new(jarvis_channels::launch::HttpProbe::new(home.to_path_buf())));
@@ -1276,9 +1282,10 @@ async fn run(home: &Path) {
 
     // lo storico non cresce senza fine: una pulizia all'avvio e poi una al giorno, 30 giorni di memoria
     let pdb = db.clone();
+    let diary_days = cfg.retrospectives.keep_days;
     tokio::spawn(async move {
         loop {
-            let n = store::prune(&pdb, 30);
+            let n = store::prune(&pdb, 30) + jarvis_channels::retro::diary::prune(&pdb, diary_days, store::now_ms());
             jarvis_channels::media::prune();
             if n > 0 {
                 note(&pdb, "pulizia", &format!("{n} righe oltre 30 giorni"));

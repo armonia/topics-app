@@ -505,17 +505,21 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
 /// background job, whose turn is `bg_jobs.turn_id` (until 16/12 the job id was read as a turn id: job 7 looked at turn
 /// 7, whatever turn had started it).
 pub fn origin_walled(db: &Db, origin: &str) -> bool {
-    let mut parts = origin.split(':');
-    let (Some(prefix), Some(Ok(id))) = (parts.next(), parts.next().map(str::parse::<i64>)) else { return false };
     let c = db.lock().unwrap();
-    let turn = match prefix {
+    let Some(turn) = origin_turn(&c, origin) else { return false };
+    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
+    meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
+}
+
+/// The turn a queued message comes from, if its origin names one.
+pub fn origin_turn(c: &rusqlite::Connection, origin: &str) -> Option<i64> {
+    let mut parts = origin.split(':');
+    let (prefix, id) = (parts.next()?, parts.next()?.parse::<i64>().ok()?);
+    match prefix {
         "turno" | "invio" | "ripresa" | "segue" | "rimando" | "manda" | "conferma" => Some(id),
         "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok(),
         _ => None,
-    };
-    let Some(turn) = turn else { return false };
-    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
-    meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
+    }
 }
 
 /// Il turno è di un ospite murato e lavora ancora (la riga si chiude a `done` o `failed` a fine turno).
@@ -1637,7 +1641,9 @@ impl TurnQueue {
             note_text.is_some()
         };
         let prompt = with_quote(&m.text, m.quoted_text.as_deref());
-        self.submit(Submit {
+        let (heard_at, walled, owner) = (now_ms(), a.walled, a.owner);
+        let conv = crate::engine::conv_key(&key, owner, m.chat_type).to_string();
+        let turn_id = self.submit(Submit {
             key,
             channel: &channel,
             chat: &m.chat,
@@ -1668,6 +1674,10 @@ impl TurnQueue {
                 ..Default::default()
             },
         });
+        if let Some(d) = self.outbox.diary.get() {
+            let author = m.user_name.as_deref().filter(|n| !n.trim().is_empty()).unwrap_or(&m.user);
+            d.heard(crate::retro::diary::Heard { turn_id, conv: &conv, channel: &channel, chat: &m.chat, thread: m.thread.as_deref(), author, text: &m.text, quote: m.quoted_text.as_deref(), walled, t: heard_at });
+        }
         true
     }
 
@@ -1776,7 +1786,8 @@ impl TurnQueue {
     }
 
     /// Anche i turni senza messaggio in ingresso: i cron con agente.
-    pub fn submit(self: &Arc<Self>, m: Submit) {
+    /// Returns the id of the turn.
+    pub fn submit(self: &Arc<Self>, m: Submit) -> i64 {
         let meta = serde_json::to_string(&m.meta).unwrap();
         let id = {
             let c = self.db.lock().unwrap();
@@ -1809,6 +1820,7 @@ impl TurnQueue {
             self.steer(&r);
         }
         self.schedule(r);
+        id
     }
 
     /// The message joins the turn in flight on Topics at its next round, instead of waiting for its end in the queue

@@ -329,6 +329,8 @@ pub struct Outbox {
     /// The primary lease (primary_lease.rs), set only when it is configured and this machine opens the channels:
     /// a row leaves only after a read of the lease confirms that this machine holds it.
     pub lease: std::sync::OnceLock<Arc<crate::primary_lease::Reader>>,
+    /// The lines kept for the retrospectives (retro/diary.rs), set only when the feature is on.
+    pub diary: std::sync::OnceLock<crate::retro::diary::Diary>,
     // the refusal last written in the notes: one line per change, not one per row and tick
     lease_refused: std::sync::Mutex<Option<String>>,
 }
@@ -361,7 +363,7 @@ impl Outbox {
 
     fn writer_with(db: Db, channels: HashMap<String, Arc<dyn Channel>>, now: Clock) -> Self {
         let line = Box::new(|| (crate::voice::line_busy(), crate::voice::line_free_at()));
-        Self { db, channels, now, busy: AsyncMutex::new(()), wake: Notify::new(), shadow: AtomicBool::new(false), stopping: AtomicBool::new(false), line, owner_dm: Default::default(), lease: Default::default(), lease_refused: Default::default() }
+        Self { db, channels, now, busy: AsyncMutex::new(()), wake: Notify::new(), shadow: AtomicBool::new(false), stopping: AtomicBool::new(false), line, owner_dm: Default::default(), lease: Default::default(), diary: Default::default(), lease_refused: Default::default() }
     }
 
     /// Passa dalle regole d'uscita e scrive su disco. Ritorna l'id, o None se il messaggio è annullato.
@@ -453,6 +455,9 @@ impl Outbox {
             let now = (self.now)();
             crate::promises::record_sent(&self.db, m.channel, m.chat, m.thread, m.text, m.origin, now, now);
             crate::store::chat_said(&self.db, m.channel, m.chat, m.thread, said_by(m.origin, m.text), m.text);
+            if let Some(d) = self.diary.get() {
+                d.said(m.channel, m.chat, m.thread, m.origin, m.text, is_service_notice(m.origin, m.text));
+            }
         }
         let c = self.db.lock().unwrap();
         let done = c.execute("UPDATE outbox SET status = 'sent' WHERE origin = ?1 AND channel = ?2 AND chat = ?3 AND status = 'streaming'", (m.origin, m.channel, m.chat)).unwrap();
@@ -1098,6 +1103,9 @@ impl Outbox {
             // e cosa ha visto la chat: il turno dopo, in un'altra sessione, sa cosa abbiamo già detto (store::chat_said)
             let said = if r.text.trim().is_empty() && r.media.is_some() { "[file]" } else { r.text.as_str() };
             crate::store::chat_said(&self.db, &r.channel, &r.chat, r.thread.as_deref(), said_by(&r.origin, &r.text), said);
+            if let Some(d) = self.diary.get() {
+                d.said(&r.channel, &r.chat, r.thread.as_deref(), &r.origin, said, is_service_notice(&r.origin, &r.text));
+            }
             self.exec("UPDATE outbox SET status = 'sent', digest = ?4, text = '', sent_at = ?1, remote_id = ?2 WHERE id = ?3", ((self.now)(), &res.remote_id, r.id, text_digest(&r.text)));
             return true;
         }
