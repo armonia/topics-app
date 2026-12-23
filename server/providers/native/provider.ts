@@ -86,9 +86,10 @@ import {
   type DetachedTurnResult,
   type ReattachOutcome,
 } from "./detached-turn";
-import type { TurnSpec } from "./turn-host";
-import type { RustHostExtras } from "./turn-spec";
+import type { TurnSpec } from "./turn-spec";
+import { TurnHostStartError } from "./turn-host-binary";
 import { hostGuards } from "./host-guards";
+import { runChatReply } from "./chat-reply-turn";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -1050,7 +1051,7 @@ export class NativeProvider implements AIProvider {
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
       if (nativeDetachedEnabled()) {
-        const spec: TurnSpec & RustHostExtras = {
+        const spec: TurnSpec = {
           v: 1,
           sessionKey,
           model: turnModel,
@@ -1081,26 +1082,23 @@ export class NativeProvider implements AIProvider {
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));
         });
-        if (r) {
-          // The conversation comes back whole: compaction and the language
-          // reminder rewrite it in place inside the turn.
-          if (r.end) {
-            const kept = endHistory(r.end);
-            if (kept) session.history = kept;
-            if (r.end.calibration) session.calibration = r.end.calibration as Calibration;
-            if (r.end.delegation) session.delegation = createDelegationTracker(undefined, r.end.delegation);
-            // No conversation came back: the session keeps its own, and a ping on it would be a guess.
-            if (kept) this.keepCacheWarm(sessionKey, session, { model: turnModel, effort: turnEffort, maxTokens: turnMaxTokens, system: turnOpts.system, history: session.history, tools: turnOpts.tools }, r.lastRequestAt ?? requestedAt);
-          } else {
-            // No `end`: the process died and its history went with it. The
-            // next turn rebuilds the conversation from the DB.
-            detachedJournalLost = true;
-            this.sessions.delete(sessionKey);
-          }
-          recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
-          return {};
+        // The conversation comes back whole: compaction and the language
+        // reminder rewrite it in place inside the turn.
+        if (r.end) {
+          const kept = endHistory(r.end);
+          if (kept) session.history = kept;
+          if (r.end.calibration) session.calibration = r.end.calibration as Calibration;
+          if (r.end.delegation) session.delegation = createDelegationTracker(undefined, r.end.delegation);
+          // No conversation came back: the session keeps its own, and a ping on it would be a guess.
+          if (kept) this.keepCacheWarm(sessionKey, session, { model: turnModel, effort: turnEffort, maxTokens: turnMaxTokens, system: turnOpts.system, history: session.history, tools: turnOpts.tools }, r.lastRequestAt ?? requestedAt);
+        } else {
+          // No `end`: the process died and its history went with it. The
+          // next turn rebuilds the conversation from the DB.
+          detachedJournalLost = true;
+          this.sessions.delete(sessionKey);
         }
-        // null = the broker could not start it: the turn runs here, as before.
+        recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
+        return {};
       }
       const out = await runAgentTurn(turnOpts, handler);
       // Only what a request body is made of: the turn's handler and signal
@@ -1166,8 +1164,10 @@ export class NativeProvider implements AIProvider {
    * lasciarle raccontare una bugia plausibile.
    */
   /**
-   * The turn in its own process. Null when the broker could not start it, so
-   * the caller runs it in-process instead of failing a turn for the broker.
+   * The turn in its own process, the only place a turn runs in when native
+   * turns are detached. A process that cannot start, for its binary
+   * (`TurnHostStartError`) or for the broker, throws: the turn fails in the chat
+   * with the reason, never moves into the server.
    */
   private async runDetached(
     sessionKey: string,
@@ -1177,7 +1177,7 @@ export class NativeProvider implements AIProvider {
     abort: AbortController,
     model: string,
     onStarted?: () => void,
-  ): Promise<DetachedTurnResult | null> {
+  ): Promise<DetachedTurnResult> {
     session.detached = true;
     this.detachedLive.add(sessionKey);
     try {
@@ -1189,8 +1189,10 @@ export class NativeProvider implements AIProvider {
         onStarted,
       });
     } catch (err) {
-      console.warn(`[native] ${sessionKey}: could not start the turn in its own process, running it in the server:`, err instanceof Error ? err.message : err);
-      return null;
+      const why = err instanceof Error ? err.message : String(err);
+      console.error(`[native] ${sessionKey}: ${why}`);
+      if (err instanceof TurnHostStartError) throw err;
+      throw new Error(`The turn could not start: the process that hosts the turns did not answer (${why}). Try again in a minute. If it keeps happening, that process is stuck: end the one with "ai-bridge" in its command line and Topics starts a new one at the next message. Restarting the server does not replace it.`);
     } finally {
       session.detached = false;
       // `stop()` clears the set on shutdown: a turn still running stays in
@@ -1336,20 +1338,25 @@ export class NativeProvider implements AIProvider {
     // so the sum of the rounds is the bill, the price of their total is not.
     // Null as soon as one round cannot be priced.
     const priced: { usd: number | null } = { usd: 0 };
-    const out = await runAgentTurn(
+    const signal = options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined;
+    const onRoundUsage = (round: RoundUsage) => {
+      const usd = apiCallCostUsd(model, round);
+      priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
+    };
+    const workspace = this.config.defaultWorkspace ?? "";
+    // An answer to a person runs in the turn host; judges and titles stay here.
+    const inHost = options?.purpose === "chat-reply" && nativeDetachedEnabled();
+    const out = inHost ? await runChatReply({ history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
       {
         model,
         effort: options?.reasoningEffort,
-        signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
+        signal,
         history,
         tools: () => [],
         // Sent once, never continued: no cache write on the last message.
         cacheMode: "oneShot",
-        toolContext: { workspace: this.config.defaultWorkspace ?? "" },
-        onRoundUsage: (round) => {
-          const usd = apiCallCostUsd(model, round);
-          priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
-        },
+        toolContext: { workspace },
+        onRoundUsage,
       },
       {
         onTextDelta: (c) => { text += c; },
