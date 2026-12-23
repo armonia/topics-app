@@ -473,6 +473,7 @@ export const TOOLS = [
         options: { type: "array", items: { type: "string" }, description: `Answer choices for a human decision (renders quick-reply buttons on the board card). Omit for a plain comment. ${RECOMMENDED_OPTION_RULE}` },
         media: { type: "array", items: { type: "string" }, description: "Absolute file paths to attach (screenshots, artifacts you produced) — rendered inline on the board." },
         mentions: { type: "array", items: { type: "string" }, description: "Optional @-mentions." },
+        for_person: { type: "boolean", description: "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»." },
       },
       required: ["task_id", "content"],
     },

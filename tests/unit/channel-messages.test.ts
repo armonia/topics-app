@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -65,4 +65,12 @@ test("a job that ran to its end and left the list keeps its Rust tests", () => {
   expect(file).toContain("fn a_finished_command_that_left_the_list_is_not_announced_as_lost");
   expect(file).toContain("fn a_finished_third_attempt_that_left_the_list_gets_no_final_notice");
   expect(file).toContain("fn a_lost_relaunch_is_checked_first_and_stays_silent_when_it_had_its_effect");
+});
+
+test("the resume after lost access to Claude keeps its Rust tests", () => {
+  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
+  const quota = readFileSync(join(SRC, "../tests/quota.rs"), "utf8");
+  expect(wake).toContain("fn a_job_stopped_by_lost_access_is_handed_over_again_when_access_returns_without_a_nudge");
+  expect(quota).toContain("fn lost_access_holds_the_owners_message_and_resumes_without_a_nudge");
+  expect(quota).toContain("fn lost_access_never_waits_for_the_hubs_reset_time");
 });

@@ -56,7 +56,7 @@ export function freshDb(): Database {
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_auto_merge INTEGER NOT NULL DEFAULT 0,
     delegate_sight_ok INTEGER NOT NULL DEFAULT 0,
-    max_agents_auto INTEGER, review_checks TEXT
+    max_agents_auto INTEGER, review_checks TEXT, dispatch_model TEXT, dispatch_fallback_order TEXT
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
@@ -66,7 +66,9 @@ export function freshDb(): Database {
     message_id TEXT,
     origin TEXT CHECK (origin IN ('interface', 'mcp', 'api', 'system')),
     -- migration 20260912081500: this row is a NOTE, not a reply.
-    quiet INTEGER CHECK (quiet IN (0, 1))
+    quiet INTEGER CHECK (quiet IN (0, 1)),
+    -- migration 20261222185629: a note between agents.
+    agent_note INTEGER CHECK (agent_note IN (0, 1)) DEFAULT NULL
   )`);
   db.run(`CREATE TABLE approvals (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, requested_by TEXT NOT NULL,

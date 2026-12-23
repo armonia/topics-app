@@ -1274,7 +1274,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         const untilMs = Date.parse(until);
         if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
         const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
-        try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
+        try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
         let branchKept: string | null = null;
         try {
           const root = row.assigned_topic_id
@@ -1336,7 +1336,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       const note = waitNote(detto, mins, streak);
       // Note first (author = the agent by default) so the "perché è fermo" trail
       // survives clearing the topic link.
-      try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
+      try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
       // Back to todo, slot freed (topic/agent cleared), chip `waiting`, and a
       // deferral window that keeps it out of the claim until it elapses.
       // The slot is freed and the topic link with it: the worktree's branch, if

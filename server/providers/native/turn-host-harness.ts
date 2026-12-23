@@ -59,7 +59,7 @@ export const events = (payloads: string[]) => payloads.filter((p) => !p.startsWi
 
 /**
  * One turn in a process of its own, as a broker with no pool starts it
- * (protocol 4, or `TOPICS_NATIVE_HOST_POOL=0`): the same command without
+ * (protocol 4, or `TOPICS_TURN_HOST_POOL=0`): the same command without
  * `--pool`, the spec as one untagged stdin line, controls after it, the journal
  * untagged on stdout, exit 0 when the turn is over.
  */

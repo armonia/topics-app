@@ -406,6 +406,7 @@ def recipe():
     with open(os.path.join(HERE, "logind-stale-sessions")) as f:
         guard = f.read().rstrip("\n")
     return (t.replace("@LOGIND_GUARD@", guard).replace("@LOSSLESS_DROPIN@", lossless_dropin().rstrip("\n"))
+             .replace("@CLAUDE_UPDATE@", claude_update_install().rstrip("\n"))
              .replace("@APT@", " ".join(apt)).replace("@NPM@", " ".join(npm))
              .replace("@NODE_MAJOR@", node_major).replace("@COMMIT@", commit_of_mac()))
 
@@ -414,7 +415,8 @@ def from_snapshot_user_data():
     """Il nodo da snapshot ha già tutto: si allinea al commit del Mac e riparte."""
     c = commit_of_mac()
     return f"""#!/bin/bash
-su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q -B main {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
+# a snapshot keeps the CLI it was taken with
+{claude_update_install()}su - topics -c 'cd topics-app && git fetch -q origin && git checkout -q -B main {c} && export PATH="$HOME/.topics/bun/$(tr -d "[:space:]" < .bun-version):$PATH" && bun install >/dev/null 2>&1' > /var/log/topics-align.log 2>&1
 systemctl restart topics.service
 touch /var/lib/topics-node-ready
 """
@@ -798,6 +800,7 @@ def ensure_permanent(state, fx):
             log(f"posto {key}: card del nodo permanente a {want} (CI {'al lavoro' if ci_busy else 'ferma'})")
         except Exception as e:
             log(f"posto {key}: slots del nodo permanente non impostati: {e}")
+    ensure_claude_updater(ip)
     # make the restart lossless BEFORE trusting it: the drop-in is idempotent and never restarts anything
     dropin = ensure_lossless_dropin(ip, pending=bool(sl.get("lossless_pending")))
     if dropin == "written":
@@ -853,6 +856,53 @@ echo {b64} | base64 -d > $n
 if cmp -s $n $f; then echo unchanged
 else install -m 644 $n $f; systemctl daemon-reload; echo written; fi
 """
+
+
+CLAUDE_UPDATE_FILE = os.path.join(HERE, "claude-update")
+CLAUDE_UPDATE_SERVICE = """[Unit]
+Description=Keep the Claude Code CLI on the latest release
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/topics-claude-update
+"""
+# A timer on the node, not a step of a card's hook: a node whose CLI is behind gets no card.
+CLAUDE_UPDATE_TIMER = """[Unit]
+Description=Claude Code CLI update check
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+[Install]
+WantedBy=timers.target
+"""
+
+
+def claude_update_install(root=""):
+    """Root shell script that installs the CLI updater and its timer. Idempotent: it rewrites a file
+    and reloads systemd only when the content differs. `root` prefixes the paths (tests)."""
+    with open(CLAUDE_UPDATE_FILE) as f:
+        updater = f.read()
+    files = (("/usr/local/sbin/topics-claude-update", updater, "755"),
+             ("/etc/systemd/system/topics-claude-update.service", CLAUDE_UPDATE_SERVICE, "644"),
+             ("/etc/systemd/system/topics-claude-update.timer", CLAUDE_UPDATE_TIMER, "644"))
+    lines = ["changed=0", "n=$(mktemp)"]
+    for path, text, mode in files:
+        b64 = base64.b64encode(text.encode()).decode()
+        dest = shlex.quote(root + path)
+        lines.append(f"echo {b64} | base64 -d > $n")
+        lines.append(f"cmp -s $n {dest} || {{ install -m {mode} $n {dest}; changed=1; }}")
+    lines += ["rm -f $n",
+              '[ "$changed" = 0 ] || systemctl daemon-reload',
+              "systemctl enable --now -q topics-claude-update.timer"]
+    return "\n".join(lines) + "\n"
+
+
+def ensure_claude_updater(ip):
+    """The permanent node was created before the recipe had the updater: every lap checks it is there."""
+    r = ssh(ip, f"bash -c {shlex.quote(claude_update_install())}", timeout=60)
+    if r.returncode != 0:
+        log(f"Claude CLI updater not installed (exit {r.returncode}): {(r.stderr or '').strip()[-200:]}")
 
 
 def ensure_lossless_dropin(ip, pending=False):

@@ -20,10 +20,15 @@
  *   switch mid-work throws the prompt cache away); so does a choice for the
  *   Claude Code runtime while that CLI does not name the new id. Both are kept
  *   as `pending` and move at a later check;
- * - a chat or card hidden at a follow (archived, done) and visible again
- *   later, any number of releases on, still owes the move to the newest: the
- *   follow never saw it ({@link unseenChoices}). One moved from that version
- *   and back on it was set back by a person and stays.
+ * - archived chats follow like visible ones (channel chats keep answering while
+ *   archived, and a chat reopened weeks later should not wake up on an old
+ *   model), quietly: no frame, no updated_at. Only the chat of a closed card
+ *   (done or archived) waits for its card, so the two never disagree;
+ * - a choice a follow never saw (the chat of a closed card, a closed card,
+ *   anything an earlier version of this rule skipped), any number of releases
+ *   on, still owes the move to the newest ({@link unseenChoices}). One moved
+ *   from that version and back on it was set back by a person and stays;
+ * - a scheduled job's fixed model is a saved choice too.
  *
  * Pure planning plus one transaction; the network (live list, probe), the
  * clock and the broadcasts are injected (`model-follow-wiring.ts`).
@@ -104,10 +109,19 @@ export interface Pin {
   /** Choices that share one verdict (a card, its chat, its blocker's chat, its fallback row). Absent = its own. */
   group?: string;
   /**
-   * Creation time (ISO) of the chat or card that holds the choice: only those can
-   * be hidden at a follow and visible later. Absent on settings, always visible.
+   * Creation time (ISO) of the chat, card or job that holds the choice: one
+   * created after a line left a version and set to it is a deliberate pick.
+   * Absent on settings, which always follow.
    */
   createdAt?: string;
+  /** For a chat: how the wiring tells its session. An archived chat gets no frame. */
+  chat?: FollowedChat;
+}
+
+export interface FollowedChat {
+  sessionKey: string;
+  provider: string | null;
+  archived: boolean;
 }
 
 export type PinTable =
@@ -118,7 +132,8 @@ export type PinTable =
   | "agent_profiles"
   | "board_workflow_rules"
   | "readable_view_settings"
-  | "task_fallback_moves";
+  | "task_fallback_moves"
+  | "scheduled_jobs";
 
 export interface Move {
   pin: Pin;
@@ -298,12 +313,12 @@ export function readMovedFrom(db: Database): Map<string, Map<string, string[]>> 
 }
 
 /**
- * The choices a follow never saw. `collectPins` reads only what may run now, so
- * a chat archived (or a card done or archived) at a follow kept its version,
- * and once reopened it looked like a deliberate pick. Per line and per
- * version V the line followed away from, a visible chat or card on V is owed
- * the move to the line's current version when it was created before the line
- * left V and has no move row from V. A move row from V with the choice back on
+ * The choices a follow never saw: the chat of a closed card or a closed card,
+ * which `collectPins` leaves out until the card reopens, and the archived chats
+ * an earlier version of this rule skipped. Per line and per version V the line
+ * followed away from, a collected choice on V is owed the move to the line's
+ * current version when it was created before the line left V and has no move
+ * row from V. A move row from V with the choice back on
  * V means a person set it back: it stays. A version the line never left
  * (an older pick) is never matched. Known blind spot, accepted: a chat that
  * was on another version when the line left V and is set to V by hand later
@@ -335,9 +350,10 @@ export function unseenChoices(
 }
 
 /**
- * Every saved model choice that may follow. Archived chats and done or
- * archived cards are left out: they never run again as they are (once one is
- * visible again, {@link unseenChoices} catches it up).
+ * Every saved model choice that may follow, archived chats included. Done or
+ * archived cards are left out (a closed card never runs as it is), and so is an
+ * archived chat that only a closed card runs in: card and chat must agree when
+ * the card reopens, and {@link unseenChoices} then moves them together.
  */
 export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<string>): Pin[] {
   const pins: Pin[] = [];
@@ -359,6 +375,7 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
     cardsOfTopic.set(topic, list);
   };
   for (const r of db.query("SELECT id, status, assigned_topic_id AS topic FROM tasks WHERE archived = 0 AND status != 'done' AND assigned_topic_id IS NOT NULL").all() as Array<{ id: string; status: string; topic: string }>) link(r.topic, r.id, r.status);
+  const closedCardChats = new Set((db.query("SELECT DISTINCT assigned_topic_id AS topic FROM tasks WHERE (archived = 1 OR status = 'done') AND assigned_topic_id IS NOT NULL").all() as Array<{ topic: string }>).map((r) => r.topic));
   for (const r of db.query(
     `SELECT t.id, t.status, b.assigned_topic_id AS topic FROM tasks t JOIN tasks b ON b.id = t.blocked_by_task_id
       WHERE t.archived = 0 AND t.status != 'done' AND t.reuse_blocker_context = 1 AND b.assigned_topic_id IS NOT NULL`,
@@ -368,15 +385,15 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
   const topics = db.query("SELECT id, model, provider, session_key, archived, created_at FROM topics WHERE model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; provider: string | null; session_key: string; archived: number; created_at: string }>;
   for (const t of topics) {
     const cards = cardsOfTopic.get(t.id) ?? [];
-    // An archived chat counts only as the chat of an open card.
-    if (t.archived && cards.length === 0) continue;
+    // An archived chat that only a closed card runs in waits for that card.
+    if (t.archived && cards.length === 0 && closedCardChats.has(t.id)) continue;
     const prefixRuntime = runtimeOfPrefix(splitPin(t.model).prefix);
     const runtime: PinRuntime = prefixRuntime !== "any" ? prefixRuntime
       : t.provider === "claude-code" ? "cli" : t.provider === "topics" ? "native" : t.provider === "codex" ? "codex" : "any";
     const busy = inFlightSessionKeys.has(t.session_key) ? "turn_in_flight" as const
       : cards.some((c) => c.status === "in_progress") ? "card_in_progress" as const : undefined;
     for (const c of cards) groups.union(`topics:${t.id}`, `card:${c.task}`);
-    push({ table: "topics", key: t.id, value: t.model, runtime, busy, createdAt: t.created_at });
+    push({ table: "topics", key: t.id, value: t.model, runtime, busy, createdAt: t.created_at, chat: { sessionKey: t.session_key, provider: t.provider, archived: Boolean(t.archived) } });
   }
 
   const tasks = db.query("SELECT id, model, status, created_at FROM tasks WHERE archived = 0 AND status != 'done' AND model IS NOT NULL AND model != ''").all() as Array<{ id: string; model: string; status: string; created_at: string }>;
@@ -412,6 +429,13 @@ export function collectPins(db: Database, inFlightSessionKeys: ReadonlySet<strin
       if (typeof value === "string") push({ table: "board_workflow_rules", key: r.scope, field, value, runtime: runtimeOfPrefix(splitPin(value).prefix) });
     }
   }
+  // A scheduled agent or card job may fix the model of every run (`AgentJobAction.model`, `CardJobAction.model`).
+  for (const j of db.query(
+    `SELECT id, json_extract(action_json, '$.model') AS model, created_at FROM scheduled_jobs
+      WHERE deleted_at IS NULL AND json_extract(action_json, '$.kind') IN ('agent', 'card') AND json_type(action_json, '$.model') = 'text'`,
+  ).all() as Array<{ id: string; model: string; created_at: string }>) {
+    push({ table: "scheduled_jobs", key: j.id, field: "model", value: j.model, runtime: runtimeOfPrefix(splitPin(j.model).prefix), createdAt: j.created_at });
+  }
   const readable = db.query("SELECT model FROM readable_view_settings WHERE id = 1").get() as { model: string } | null;
   if (readable?.model) push({ table: "readable_view_settings", key: "1", value: readable.model, runtime: runtimeOfPrefix(splitPin(readable.model).prefix) });
   return pins.map((pin) => ({ ...pin, group: groups.find(pin.ref) }));
@@ -441,28 +465,73 @@ export interface AppliedMove {
   ref: string;
   from: string;
   to: string;
+  /** Set on a chat: the wiring sends no frame for an archived one. */
+  chat?: FollowedChat;
 }
 
 /**
- * One transaction: the moves (compare-and-set: a choice changed since it was
- * read is left alone), one `model_follow_moves` row per moved choice (its
- * from/to, so it can be undone), the state of every line, and a summary with
- * the counts in `activity_log`, which is capped and drops old rows. `updated_at` of the
- * moved rows is not touched: a model that follows is not an edit by anyone.
+ * Moves written per transaction. Measured on a copy of the live database
+ * (2.8 GB, 11,226 archived chats owed at once, 22/12/2026): every move in one
+ * transaction holds the write lock about 1.4 s; lots of 400 held it 261 ms at
+ * most, under the 500 ms a chat turn may wait for its own write.
  */
-export function applyFollow(db: Database, steps: readonly FollowStep[], plan: MovePlan, nowIso: string): { counts: MoveCounts; applied: AppliedMove[] } {
+export const LOT_SIZE = 400;
+
+/** The moves cut in lots of about `size`, a group (a card and its chats) never split. */
+export function lotsOf(moves: readonly Move[], size: number): Move[][] {
+  const byGroup = new Map<string, Move[]>();
+  for (const m of moves) {
+    const key = m.pin.group ?? m.pin.ref;
+    byGroup.set(key, [...(byGroup.get(key) ?? []), m]);
+  }
+  const lots: Move[][] = [];
+  let lot: Move[] = [];
+  for (const group of byGroup.values()) {
+    if (lot.length > 0 && lot.length + group.length > size) { lots.push(lot); lot = []; }
+    lot.push(...group);
+  }
+  if (lot.length > 0) lots.push(lot);
+  return lots;
+}
+
+/**
+ * The moves in lots, one transaction each: a choice and its `model_follow_moves`
+ * row (its from/to, so it can be undone) land together, and so does a group.
+ * Every move is a compare-and-set: a choice changed since it was read is left
+ * alone. The last lot also writes the state of every line and one summary row
+ * with the counts in `activity_log` (capped, drops old rows); a check cut
+ * between lots leaves its state unwritten and the next one redoes the rest.
+ * `updated_at` of the moved rows is not touched: a model that follows is not
+ * an edit by anyone, and an archived chat keeps its place in the list.
+ */
+export async function applyFollow(
+  db: Database,
+  steps: readonly FollowStep[],
+  plan: MovePlan,
+  nowIso: string,
+  between: () => Promise<void> = () => new Promise((r) => setTimeout(r, 0)),
+): Promise<{ counts: MoveCounts; applied: AppliedMove[] }> {
   const counts: MoveCounts = {};
   const applied: AppliedMove[] = [];
-  const write = db.transaction(() => {
-    const record = db.prepare("INSERT INTO model_follow_moves (line, ref, from_value, to_value, moved_at) VALUES (?, ?, ?, ?, ?)");
-    for (const { pin, line, to } of plan.moves) {
+  const record = db.prepare("INSERT INTO model_follow_moves (line, ref, from_value, to_value, moved_at) VALUES (?, ?, ?, ?, ?)");
+  const writeLot = (lot: readonly Move[]) => {
+    for (const { pin, line, to } of lot) {
       const next = movedValue(pin.value, to);
       if (moveOne(db, pin, next)) {
         counts[pin.table] = (counts[pin.table] ?? 0) + 1;
-        applied.push({ ref: pin.ref, from: pin.value, to: next });
+        applied.push({ ref: pin.ref, from: pin.value, to: next, ...(pin.chat ? { chat: pin.chat } : {}) });
         record.run(line, pin.ref, pin.value, next, nowIso);
       }
     }
+  };
+  const lots = lotsOf(plan.moves, LOT_SIZE);
+  for (const lot of lots.slice(0, -1)) {
+    db.transaction(writeLot)(lot);
+    // Other writers (a chat turn, the board) get the lock between lots.
+    await between();
+  }
+  db.transaction(() => {
+    writeLot(lots.at(-1) ?? []);
     const upsert = db.prepare(
       `INSERT INTO model_follow_state (line, followed, pending, history, updated_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(line) DO UPDATE SET followed = excluded.followed, pending = excluded.pending, history = excluded.history, updated_at = excluded.updated_at`,
@@ -476,12 +545,11 @@ export function applyFollow(db: Database, steps: readonly FollowStep[], plan: Mo
         [crypto.randomUUID(), nowIso, "saved model choices followed the successor model", describeCounts(counts), JSON.stringify({ counts })],
       );
     }
-  });
-  write();
+  })();
   return { counts, applied };
 }
 
-const COLUMN: Record<Exclude<PinTable, "board_workflow_rules" | "app_settings" | "task_fallback_moves">, { col: string; key: string }> = {
+const COLUMN: Record<Exclude<PinTable, "board_workflow_rules" | "app_settings" | "task_fallback_moves" | "scheduled_jobs">, { col: string; key: string }> = {
   topics: { col: "model", key: "id" },
   tasks: { col: "model", key: "id" },
   board_settings: { col: "dispatch_model", key: "project_id" },
@@ -497,6 +565,14 @@ function moveOne(db: Database, pin: Pin, next: string): boolean {
     if (!models || models[pin.field!] !== pin.value) return false;
     models[pin.field!] = next;
     return db.run("UPDATE board_workflow_rules SET reviewer_models = ? WHERE scope = ?", [JSON.stringify(models), pin.key]).changes > 0;
+  }
+  if (pin.table === "scheduled_jobs") {
+    const row = db.query("SELECT action_json FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL").get(pin.key) as { action_json: string } | null;
+    let action: Record<string, unknown>;
+    try { action = JSON.parse(row?.action_json ?? "") as Record<string, unknown>; } catch { return false; }
+    if (!action || action.model !== pin.value) return false;
+    action.model = next;
+    return db.run("UPDATE scheduled_jobs SET action_json = ? WHERE id = ?", [JSON.stringify(action), pin.key]).changes > 0;
   }
   if (pin.table === "task_fallback_moves") {
     // The field is one of two literal columns, never a name read from a row.
@@ -588,7 +664,7 @@ export async function runModelFollow(deps: FollowDeps): Promise<FollowResult> {
   // A refused line still counts for the groups: a card whose chat could not move keeps its model too.
   const refusedLines = new Set(refused.map((r) => r.line));
   const plan = refusedLines.size === 0 ? first : planMoves(steps, pins, cliHas, refusedLines);
-  const { counts, applied } = applyFollow(deps.db, kept, plan, new Date(now).toISOString());
+  const { counts, applied } = await applyFollow(deps.db, kept, plan, new Date(now).toISOString());
   if (applied.length > 0) {
     const lines = [...new Set(applied.map((a) => `${splitPin(a.from).bare} -> ${splitPin(a.to).bare}`))].join(", ");
     log(`[model-follow] ${lines}: moved ${describeCounts(counts)}`);

@@ -11,6 +11,7 @@ import type { AppContext, Topic } from "../types";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { matchProjectRefAll, type ProjectRefCandidate } from "../lib/project-ref";
 import { projectIdForPath } from "../../shared/board";
+import { listIfOnlyProjectChat } from "../lib/project-listing";
 import { moveTerminalPaneToProject as relocateTerminalPaneToProject, moveTopicToProject } from "../lib/relocate-pane";
 
 /** What the router (and the route groups split out of it) share about binding a chat to a project folder. */
@@ -215,8 +216,10 @@ export function createProjectBinding(ctx: AppContext) {
         return false;
       }
     } catch { /* stat fallito: si lascia passare, come per un path assente */ }
-    if (t.projectPath !== targetDir) {
-      t.projectPath = targetDir;
+    const moved = t.projectPath !== targetDir;
+    t.projectPath = targetDir;
+    // Also with the folder unchanged: an adopted session is born already in it.
+    if (listIfOnlyProjectChat(ctx, t) || moved) {
       t.updatedAt = new Date().toISOString();
       saveSingleTopic(t);
       broadcastToAll({ type: "topic:updated", topic: t });
