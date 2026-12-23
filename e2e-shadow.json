@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "agents-navigation.spec.ts",
-      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TypeError: Cannot read properties of null (reading 'x')",
-      "sha": "c334dd5dd5d20aa0b27b76a1db51ddc004d4cfbf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688470133",
-      "shard": "5",
-      "at": "2026-12-20T22:43:05.285Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "c334dd5dd5d20aa0b27b76a1db51ddc004d4cfbf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688470133",
-      "shard": "5",
-      "at": "2026-12-20T22:43:05.285Z"
-    },
-    {
-      "file": "ask-user-question.spec.ts",
-      "title": "tre domande insieme si rispondono A STEP, una alla volta",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: locator.check: Clicking the checkbox did not change its state\nCall log:\n  - waiting for locator('[data-testid=\"tool-input-form-toolu_ask_steps\"]').locator('input[type=\"radio\"][value=\"Cloud\"]')\n    - locator resolved to <input type=\"radio\" value=\"Cloud\" class=\"mt-0.75\" name=\"toolu_ask_steps-q-2\"/>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action\n    - click action done\n    - waiting for scheduled navigations to finish\n …",
-      "sha": "72ffcf06619505093718f0e1bb2950b222a72551",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688472153",
-      "shard": "7",
-      "at": "2026-12-20T22:43:58.541Z"
-    },
-    {
-      "file": "dictation-realtime.spec.ts",
-      "title": "a partial appears while speaking, the committed segment lands in the composer",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: an audio chunk arrived with no samples\n\nexpect(received).toBeTruthy()\n\nReceived: \"\"",
-      "sha": "72ffcf06619505093718f0e1bb2950b222a72551",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688472153",
-      "shard": "7",
-      "at": "2026-12-20T22:43:58.541Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"2eb1f88a-276f-40e7-92f9-e29464b9a6f7\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797806163808\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "72ffcf06619505093718f0e1bb2950b222a72551",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688472153",
-      "shard": "3",
-      "at": "2026-12-20T22:44:43.059Z"
-    },
-    {
-      "file": "board-columns-scroll-edges.spec.ts",
-      "title": "the flat columns row keeps room at both ends and a band for its scrollbar",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: webkit flat 1440: startRoom=12.0 endRoom=12.0 band=16.0 padRight=12 padBottom=16 barLayout=0 maxScroll=600\nat the end the left edge should fade and the right not: {\"s\":false,\"e\":true,\"fades\":true}\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"at the end the left edge should fade and the right not: {\\\"s\\\":false,\\\"e\\\":true,\\\"fades\\\":true}\",\n+ ]",
-      "sha": "72ffcf06619505093718f0e1bb2950b222a72551",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688472153",
-      "shard": "5",
-      "at": "2026-12-20T22:46:53.950Z"
-    },
-    {
-      "file": "chat-silent-tool-live.spec.ts",
-      "title": "the sender whose reply was cut short without [DONE] keeps the Stop while the server runs the turn",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "72ffcf06619505093718f0e1bb2950b222a72551",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50688472153",
-      "shard": "5",
-      "at": "2026-12-20T22:46:53.950Z"
-    },
-    {
       "file": "project-tabs.spec.ts",
       "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51282131542",
       "shard": "5",
       "at": "2026-12-23T08:24:08.975Z"
+    },
+    {
+      "file": "chat-slash-local-answers.spec.ts",
+      "title": "bare /model opens the model picker, bare /effort the same profile panel, /context the inspector",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByRole('textbox', { name: /Campo del messaggio|Message input for/ })\n    - locator resolved to <textarea rows=\"1\" placeholder=\"Messaggio…\" data-testid=\"chat-message-input\" aria-describedby=\"chat-input-hint\" aria-label=\"Campo del messaggio per slash-local-1798016033458\" class=\"flex-1 min-w-[4rem] px-1.5 py-1.5 coarse:py-3 leading-5 bg-transparent text-app-text placeholder-app-placeholder resize-none overflow-y-auto focus:outline-none focus-visible:outline-none @max-[16rem]:placeholder:whitespace-nowrap @max-[16r…",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "2",
+      "at": "2026-12-23T08:58:30.929Z"
+    },
+    {
+      "file": "sidebar-motion.spec.ts",
+      "title": "archiving a chat from the column: the row slides out as it fades",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: it fades (1,1,1,0.613411)\n\nexpect(received).toBeLessThan(expected)\n\nExpected: < 0.6\nReceived:   0.613411",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "8",
+      "at": "2026-12-23T09:03:04.618Z"
+    },
+    {
+      "file": "board-frenato.spec.ts",
+      "title": "Claude past the line: the chip, the column, the cards, the sidebar, the popover; then Codex with no card of its own",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('[data-task-card=\"95f553d1-f5fb-4629-aad0-d6378d0de0ea\"]').getByTestId('board-brake-card')\nExpected: \"Aspetta il freno · Claude\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for locator('[data-task-card=\"95f553d1-f5fb-4629-aad0-d6378d0de0ea\"]').getByTestId('board-brake-card')",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "4",
+      "at": "2026-12-23T09:02:51.099Z"
+    },
+    {
+      "file": "hub-off.spec.ts",
+      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13910/api/hub/contesto\",\n+   \"request http://localhost:13910/api/hub/hub-config\",\n+ ]",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "4",
+      "at": "2026-12-23T09:02:51.099Z"
+    },
+    {
+      "file": "grid-split.spec.ts",
+      "title": "no duplicate tabs in initial state",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.textContent: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[role=\"main\"] [data-testid=\"pane-tab-label\"]').nth(1)",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "7",
+      "at": "2026-12-23T08:59:33.759Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"efd597cb-428a-4263-b337-e8a20832a282\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798016114220\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "5",
+      "at": "2026-12-23T09:03:32.034Z"
+    },
+    {
+      "file": "sidebar-project-island.spec.ts",
+      "title": "desktop-1440: children stay inside the card, arrow right of the title",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-testid=\"project-window\"][data-project-path=\"/tmp/e2e-sidebar-island-1798015814465-fvsdr1/sito-armonia\"]').getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for locator('[data-testid=\"project-window\"][data-project-path=\"/tmp/e2e-sidebar-island-1798015814465-fvsdr1/sito-armonia\"]').getByTestId('kanban-board')",
+      "sha": "6bc4f31cf4ca8da6db5a36454e65c4f4f5402684",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51288877243",
+      "shard": "6",
+      "at": "2026-12-23T08:59:02.045Z"
     }
   ]
 }
