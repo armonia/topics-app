@@ -53,7 +53,7 @@ function script(bodies: string[]) {
   return sent;
 }
 
-async function run(maxTokens = 1024) {
+async function run(maxTokens = 1024, model = "claude-sonnet-4-5") {
   const history: AgentMessage[] = [{ role: "user", content: "fai" }];
   const tools: string[] = [];
   const started: string[] = [];
@@ -67,7 +67,7 @@ async function run(maxTokens = 1024) {
     onError: () => {},
   } as StreamHandler;
   const out = await runAgentTurn(
-    { model: "claude-sonnet-4-5", maxTokens, history, toolContext: { workspace: ws }, autonomy: "auto-apply" },
+    { model, maxTokens, history, toolContext: { workspace: ws }, autonomy: "auto-apply" },
     handler,
   );
   return { out, history, tools, started, results, text: () => text };
@@ -125,6 +125,36 @@ describe("max_tokens resumes the turn", () => {
     expect(JSON.stringify(history)).not.toContain("toolu_3");
     expect(JSON.stringify(history).split("Provo cosi.").length - 1).toBe(1);
     expect(out.text).toBe("Provo cosi. finito");
+  });
+
+  test.each([
+    ["claude-opus-4-1", 32_000],
+    ["claude-opus-4-5", 64_000],
+    ["claude-sonnet-4-5", 64_000],
+    ["claude-haiku-4-5-20251001", 64_000],
+    ["claude-opus-4-6", 128_000],
+    ["claude-haiku-5-5", 128_000],
+    ["claude-opus-5-6[1m]", 128_000],
+  ])("%s: the raised cap stops at what that model accepts (%i)", async (model, ceiling) => {
+    const sent = script([cutToolUse, goodToolUse, textRound("fatto", "end_turn")]);
+    await run(ceiling - 1_000, model);
+    expect(sent[1]!.max_tokens).toBe(ceiling);
+  });
+
+  test("cut text, then prose with a tool, then the end: the turn text keeps the middle piece", async () => {
+    const proseAndTool = sse([
+      start,
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: " poi eseguo." } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_4", name: "bash", input: {} } },
+      { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{\"command\": \"echo ok\"}" } },
+      { type: "content_block_stop", index: 1 },
+      { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 20 } },
+    ]);
+    script([textRound("prima parte,", "max_tokens"), proseAndTool, textRound(" fatto.", "end_turn")]);
+    const { out } = await run();
+    expect(out.text).toBe("prima parte, poi eseguo. fatto.");
   });
 
   test("truncated text: the turn goes on with a resume message", async () => {
