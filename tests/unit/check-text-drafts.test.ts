@@ -28,6 +28,15 @@ describe('check:text-drafts', () => {
     expect(findings(scanSource('probe.tsx', BARE), { 'probe.tsx': { note: 'why' } }).bare).toEqual([]);
   });
 
+  test('a drafted name in another component of the file does not cover a bare field', () => {
+    const twin = `${BARE}
+export function Other() {
+  const [note, setNote] = useTextDraft('other');
+  return <textarea value={note} onChange={(e) => setNote(e.target.value)} />;
+}`;
+    expect(findings(scanSource('probe.tsx', twin), {}).bare.map((f) => f.line)).toEqual([3]);
+  });
+
   test('a field that is read only for a while still needs a draft', () => {
     const later = BARE.replace('<textarea ', '<textarea readOnly={!loaded} ');
     expect(findings(scanSource('probe.tsx', later), {}).bare).toHaveLength(1);

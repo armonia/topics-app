@@ -52,16 +52,21 @@ export const questionDraftKey = (q: Pick<OpenQuestion, 'id' | 'topicId'>): strin
 export function pruneQuestionDrafts(open: readonly Pick<OpenQuestion, 'id' | 'topicId'>[], topicId: string | null): void {
   const keep = new Set(open.map(questionDraftKey));
   const scope = topicId === null ? QUESTION : `${QUESTION}${topicId}:`;
-  const stored: string[] = [];
+  for (const key of fieldDraftKeys(scope)) {
+    if (!keep.has(key)) setFieldDraft(key, null);
+  }
+}
+
+/** Every key with a draft that starts with `prefix`. */
+export function fieldDraftKeys(prefix: string): string[] {
+  const keys = new Set(cache.keys());
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k?.startsWith(PREFIX)) stored.push(k.slice(PREFIX.length));
+      if (k?.startsWith(PREFIX)) keys.add(k.slice(PREFIX.length));
     }
-  } catch { /* no storage: only the memory map to prune */ }
-  for (const key of new Set([...stored, ...cache.keys()])) {
-    if (key.startsWith(scope) && !keep.has(key)) setFieldDraft(key, null);
-  }
+  } catch { /* no storage: only the memory map */ }
+  return [...keys].filter((key) => key.startsWith(prefix) && getFieldDraft(key) !== null);
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

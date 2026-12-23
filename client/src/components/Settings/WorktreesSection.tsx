@@ -45,7 +45,7 @@ export function WorktreesSection() {
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
   const [phrases, setPhrases, clearPhrases] = useTextDraft('worktrees:phrases', settings?.finishedSessionPhrases ?? '');
-  const [deletable, setDeletable] = useState('');
+  const [deletable, setDeletable, clearDeletable] = useTextDraft('worktrees:deletable', settings?.agentDeletableFolders ?? '');
   const [error, setError] = useState<string | null>(null);
   // The refusal of the deletable-folders field sits under that field, not at the top of the form.
   const [deletableError, setDeletableError] = useState<string | null>(null);
@@ -57,7 +57,6 @@ export function WorktreesSection() {
       if (!alive.current) return;
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
-      setDeletable(s.agentDeletableFolders ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
@@ -67,7 +66,7 @@ export function WorktreesSection() {
     setDeletableError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); if ('finishedSessionPhrases' in body) clearPhrases(); setDeletable(next.agentDeletableFolders ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); if ('finishedSessionPhrases' in body) clearPhrases(); if ('agentDeletableFolders' in body) clearDeletable(); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
@@ -78,7 +77,7 @@ export function WorktreesSection() {
       if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : failure ?? t('worktrees.saveFailed'));
       return false;
     }
-  }, [t, clearPhrases]);
+  }, [t, clearPhrases, clearDeletable]);
 
   const saved = settings?.worktreeRoot ?? '';
   const dirty = root.trim() !== saved;
