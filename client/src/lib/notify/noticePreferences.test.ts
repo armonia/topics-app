@@ -29,6 +29,11 @@ describe('the banner', () => {
   test('without preferences keeps the tone it always had', () => {
     expect(bannerOn('mac')?.sound).toEqual(CLASSIC);
   });
+  test('an incomplete route never loses the notice', () => {
+    for (const route of [{}, { sound: null }, { phone: false }, { mac: undefined }]) expect(bannerOn('mac', route)).not.toBeNull();
+    expect(bannerOn('mac', {})?.sound).toEqual(CLASSIC);
+    expect(bannerOn('mac', { sound: null })?.sound).toBeNull();
+  });
 });
 
 describe('the sound', () => {

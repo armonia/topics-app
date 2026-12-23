@@ -1,0 +1,35 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { noticesApi } from './apiNotices';
+
+/**
+ * What the server reads to know the person, and what lets the app ask for a signature.
+ * @covers NOTIF-ROUTE-02
+ */
+describe('noticesApi', () => {
+  const real = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = real; });
+  function record() {
+    const seen: { url: string; init: RequestInit & { personGesture?: boolean } }[] = [];
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      seen.push({ url: String(url), init: init ?? {} });
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+    return seen;
+  }
+
+  test('a choice carries the interface mark and is a gesture of the person', async () => {
+    const seen = record();
+    await noticesApi.choose('finished', { mac: false });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toEndWith('/api/notifications/preferences/finished');
+    expect([seen[0].init.method, seen[0].init.body, seen[0].init.personGesture]).toEqual(['PUT', '{"mac":false}', true]);
+    expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
+  });
+
+  test('a test notice carries the mark and never asks for a signature', async () => {
+    const seen = record();
+    await noticesApi.sendTest('decide');
+    expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
+    expect(seen[0].init.personGesture).toBeUndefined();
+  });
+});

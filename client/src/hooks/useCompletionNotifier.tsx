@@ -84,7 +84,7 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
           play: playNoticeSound,
         });
         await apiFetch(`/api/notifications/test/${msg.id}/answer`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(outcome),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' }, body: JSON.stringify(outcome),
         });
       }).catch(() => { /* no answer: the server says no device heard it */ });
       return;

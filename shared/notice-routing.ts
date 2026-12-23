@@ -2,7 +2,8 @@
  * WHERE A NOTICE GOES: the words server and client share.
  *
  * The five types are the bell's own groups (`client/src/lib/bellGroups.ts`
- * reads them from here), so a notice has one classification. The bell always
+ * reads them from here), so a notice has one classification
+ * (`noticeTypeOfSubject` names the one exception). The bell always
  * lists everything; a preference only decides the banner on the Mac, the push
  * to the phone and the sound. The decision itself is the server's
  * (`server/notices/routing.ts`).
@@ -17,8 +18,13 @@ export function isNoticeType(v: unknown): v is NoticeType {
   return typeof v === "string" && (NOTICE_TYPES as readonly string[]).includes(v);
 }
 
-/** The type of an attention subject: what waits is to decide, a failed scheduled job is broken, the rest finished. */
-export function noticeTypeOfSubject(subject: string, state: AttentionState): NoticeType {
+/**
+ * The type of an attention subject: what waits is to decide, a failed scheduled job is broken, the rest finished.
+ * `failed`: its turn ended in an error, so the notice is broken too, or turning «finished» off would hide it. The
+ * bell does not pass it: there a chat that failed keeps its row among the finished, with its own mark.
+ */
+export function noticeTypeOfSubject(subject: string, state: AttentionState, failed = false): NoticeType {
+  if (failed) return "broken";
   if (state === "needs-you") return "decide";
   return subject.startsWith(JOB_SUBJECT_PREFIX) ? "broken" : "finished";
 }
