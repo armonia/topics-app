@@ -190,6 +190,8 @@ export function createCardPrices(deps: {
   /**
    * A check that stays here unmeasured: the median of the check peaks this
    * machine recorded (a measure), and only with none recorded the card's price.
+   * A light card runs no check here, so those peaks (other boards', or older
+   * than the move of the checks to CI) say nothing about it: its price.
    */
   function unknownBurstGB(taskId: string): number {
     let task: CardPriceTask | null | undefined = null;
@@ -202,6 +204,7 @@ export function createCardPrices(deps: {
       try { measured = deps.measured?.(task.projectId) ?? null; } catch { /* unmeasured */ }
       if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
     }
+    if (weightFor(task?.projectId, task?.dispatchWeight) === "light") return priceFor(task?.projectId, task?.dispatchWeight);
     const peaks = safePeaks().filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
     // Never under the 4 GB floor: a bare median of a few light rounds would reserve less than main did.
     if (peaks.length > 0) return Math.max(AGENT_COST_FLOOR, peaks[Math.floor(peaks.length / 2)]!);
