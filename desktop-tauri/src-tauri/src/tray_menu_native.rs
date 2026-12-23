@@ -496,3 +496,7 @@ pub fn symbol_mask(name: &str) -> Option<crate::tray_menu_pic::Mask> {
 #[cfg(test)]
 #[path = "tray_menu_native_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tray_menu_width_tests.rs"]
+mod width_tests;
