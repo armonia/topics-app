@@ -264,6 +264,13 @@ type Release = { round: symbol; name: string; at: number; running: boolean };
 let lastRelease: Release | null = null;
 /** Rounds waiting right now, with the moment their current wait began: the turn reads it. */
 const waitingSince = new Map<symbol, number>();
+/**
+ * Waiting rounds the load holds right now. They keep their place only among
+ * rounds the load holds too: one whose load budget is spent can start, and it
+ * must not queue behind one that cannot (23/12/2026, card 86a333b0: up to
+ * thirty more minutes for a command of a few seconds).
+ */
+const heldByLoad = new Set<symbol>();
 /** The card each waiting round belongs to, for the board's queue weight. */
 const waitingTask = new Map<symbol, string | undefined>();
 
@@ -472,7 +479,9 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
         const floorGB = read(floor.floorGB, CHECKS_MEM_FLOOR_DEFAULT_GB);
         const loadPerCore = floor.loadPerCore ? read(floor.loadPerCore, undefined as number | undefined) : undefined;
         const other = lastRelease && lastRelease.round !== round ? lastRelease : null;
-        const olderWaiter = [...waitingSince].some(([r, since]) => r !== round && since < from);
+        // Only while the load is over: once it drops, whoever came first goes first again.
+        const loadHolds = loadPerCore != null && loadPerCore > LOAD_CEILING_PER_CORE;
+        const olderWaiter = [...waitingSince].some(([r, since]) => r !== round && since < from && !(loadHolds && heldByLoad.has(r)));
         const bootedAt = floor.bootedAt ? read(floor.bootedAt, undefined as number | undefined) : undefined;
         const sinceBootMs = bootedAt == null ? undefined : t - bootedAt;
         const d = releaseDecision({ held, swap, floorGB, loadPerCore, otherRoundRelease: other, olderWaiter, now: t, spent, maxWaitMs, sinceBootMs });
@@ -486,6 +495,7 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
           lastRelease = mine;
           return () => { mine.running = false; };
         }
+        if (d.wait === "load") heldByLoad.add(round); else heldByLoad.delete(round);
         spending = budgetOf(d.wait);
         if (d.wait !== said) {
           said = d.wait;
@@ -495,6 +505,7 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
       }
     } finally {
       waitingSince.delete(round);
+      heldByLoad.delete(round);
       waitingTask.delete(round);
     }
   };
@@ -504,6 +515,7 @@ export function memoryWaiter(floor: MemoryFloor | undefined, signal?: AbortSigna
 export function _resetReleaseSpacing(): void {
   lastRelease = null;
   waitingSince.clear();
+  heldByLoad.clear();
   waitingTask.clear();
 }
 
@@ -528,8 +540,10 @@ export function _resetReleaseSpacing(): void {
  */
 let stopping = false;
 
-export function throwIfStopping(): void {
+/** `signal` is the round's own: aborted when the gate cancels it (`ChecksGate.cancel`). */
+export function throwIfStopping(signal?: AbortSignal): void {
   if (stopping) throw new ChecksInterruptedError();
+  if (signal?.aborted) throw new ChecksInterruptedError("cancelled");
 }
 
 /** The server is on its way out: a delivery that would start a new round (and

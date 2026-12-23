@@ -260,7 +260,9 @@ export function mount(element: React.ReactNode): Harness {
       return;
     }
     if (Array.isArray(node)) {
-      node.forEach((child, i) => walk(child as React.ReactNode, `${path}.${i}`, fiber, pass));
+      // As in React, a `key` is the child's identity and its position is not: a row that
+      // leaves a list must not hand its state to the one that slides into its place.
+      node.forEach((child, i) => walk(child as React.ReactNode, React.isValidElement(child) && child.key !== null ? `${path}.$` : `${path}.${i}`, fiber, pass));
       return;
     }
     // A portal (`createPortal`, a popover drawn into <body>) is still this
@@ -270,6 +272,7 @@ export function mount(element: React.ReactNode): Harness {
       return;
     }
     if (!React.isValidElement(node)) return;
+    if (node.key !== null) path += `[${node.key}]`;
     const props = node.props as { children?: React.ReactNode; value?: unknown };
     // A `memo` component is its inner component, called on every pass like
     // every other one here (no bailout, see above). Unwrapped, it used to fall

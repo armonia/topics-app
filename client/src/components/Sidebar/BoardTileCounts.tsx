@@ -4,7 +4,7 @@ import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
 import { useAttentionRows } from '../../state/attention';
 import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
-import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useDispatchBrakes } from '../../state/dispatchBrakes';
@@ -12,6 +12,7 @@ import { brakeHeldText, holdingBrakes } from '../Board/brakeText';
 import { BoardBrakeTag } from './BoardBrakeTag';
 import { DoorRow } from './DoorRow';
 import { TileCount } from './TileCount';
+import { workCountText } from './workCountText';
 
 /** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
 function useTileCounts() {
@@ -52,7 +53,7 @@ export function BoardTileWork({ className }: { className: string }) {
       tone={working ? 'working' : 'pending'}
       state={working ? 'working' : 'pending'}
       testId={`board-${TEST_ID[work.kind]}`}
-      title={tr(COUNT_TEXT[work.kind], { n: work.n })}
+      title={workCountText(tr, work)}
       className={className}
     >
       {work.n}
@@ -65,24 +66,8 @@ export function BoardDoorRow({ title, ...row }: ComponentProps<typeof DoorRow>) 
   const tr = useT();
   const counts = useTileCounts();
   const brake = brakeHeldText(useDispatchBrakes(), tr);
-  const words = counts.map((c) => tr(COUNT_TEXT[c.kind], { n: c.n }));
+  const words = counts.map((c) => workCountText(tr, c));
   return <DoorRow {...row} title={[title, ...words, brake].filter(Boolean).join(' · ')} />;
-}
-
-/** Each number in words. */
-const COUNT_TEXT: Record<WorkCountKind, string> = {
-  needsYou: 'attention.board.waiting',
-  working: 'board.counts.working',
-  pending: 'board.counts.pending',
-};
-
-/**
- * The same three numbers for ONE project's Board sub-tab, read through the
- * hooks the project's board tab uses, so the sub-tab and the tab say the same.
- */
-export function ProjectBoardCounts({ projectPath }: { projectPath: string }) {
-  const lit = useBoardAttention(projectPath).count;
-  return <WorkCountChips counts={useBoardWorkCounts(projectPath, lit)} />;
 }
 
 /** The test id of each number: `review` and `in_progress` are the ids the first two always had. */
@@ -92,14 +77,23 @@ const TEST_ID: Record<WorkCountKind, string> = {
   pending: 'count-pending',
 };
 
+/** The glyph of one state of work, alone. */
+export function WorkCountGlyph({ kind, size = 12, onFill = false }: { kind: WorkCountKind; size?: number; onFill?: boolean }) {
+  return kind === 'needsYou'
+    ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${onFill ? '' : STATUS_INK.wait}`} aria-hidden />
+    : <SparkLoader size={size} state={kind} onFill={onFill} className="shrink-0" />;
+}
+
 /**
  * One glyph and a number per state of work, the glyphs of `loaderState.ts`:
  * needs you is the still amber "your turn" mark, working the working loader,
  * pending the slow indigo orbit. The tab Board draws the same chips.
  */
-export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board' }: {
+export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board', onFill = false }: {
   counts: WorkCount[];
   size?: number;
+  /** On an attention fill the glyphs and numbers take the fill's ink. */
+  onFill?: boolean;
   /** `board` in the sidebar (`board-count-review`), `tab-board` on the tab. */
   testIdPrefix?: string;
 }) {
@@ -114,12 +108,10 @@ export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board' }: {
           data-loader-state={kind === 'needsYou' ? 'waiting' : kind}
           data-count={n}
           data-notification-count={kind === 'needsYou' ? n : undefined}
-          title={kind === 'needsYou' ? tr('attention.board.waiting', { n }) : tr(kind === 'working' ? 'board.counts.working' : 'board.counts.pending', { n })}
-          className="flex items-center gap-0.5 tabular-nums text-mini text-app-text-secondary"
+          title={workCountText(tr, { kind, n })}
+          className={`flex items-center gap-0.5 tabular-nums text-mini ${onFill ? '' : 'text-app-text-secondary'}`}
         >
-          {kind === 'needsYou'
-            ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${STATUS_INK.wait}`} aria-hidden />
-            : <SparkLoader size={size} state={kind} className="shrink-0" />}
+          <WorkCountGlyph kind={kind} size={size} onFill={onFill} />
           {n}
         </span>
       ))}

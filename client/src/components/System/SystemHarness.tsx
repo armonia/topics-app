@@ -7,17 +7,19 @@
  * Between the contradictions and the outside harnesses, the startup of a real
  * Claude Code session, measured layer by layer with its switches (`SystemStartup`).
  */
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Scale } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { readJson } from '../../lib/readJson';
 import { shortTokens } from '../../lib/formatTokens';
+import { useTokenText } from '../../hooks/useTokenText';
 import { useAgentRegistry } from '../../state/agentRegistry';
 import { HUB_CONTEXT_DOC, useHubDoc } from '../../state/hubDocs';
 import { contextView } from '../../lib/hubContext';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BTN } from '../Agents/AgentConfigPieces';
 import { harnessLayers, memoryIndexTokens, type PersonaWeights } from './harnessLayers';
+import { HarnessLayer } from './HarnessLayer';
 import { openAgentPlace, openSystemPlace } from './systemNav';
 import { SystemStartup } from './SystemStartup';
 import { ToolSourceList } from './ToolSourceList';
@@ -30,26 +32,10 @@ const ContextLevel = lazy(async () => {
 interface ToolsWeight { tokenWeight?: { alwaysOn?: number; onDemand?: number } }
 interface StoresAnswer { stores?: { index: { chars: number } | null; receivedBy: string[] }[] }
 
-function Layer({ id, title, hint, weight, where, children }: { id: string; title: string; hint: string; weight: string; where: ReactNode; children?: ReactNode }) {
-  const tr = useT();
-  return (
-    <li data-testid={`harness-layer-${id}`} className="rounded border border-app-border p-3">
-      <div className="flex items-baseline gap-2">
-        <span className="text-prose font-medium text-app-text">{title}</span>
-        <span data-testid={`harness-weight-${id}`} className="ml-auto text-mini tabular-nums text-app-text-secondary">{weight}</span>
-      </div>
-      <p className="mt-0.5 text-mini text-app-text-muted">{hint}</p>
-      {children}
-      <p className="mt-1.5 text-mini text-app-text-muted">
-        {tr('system.harness.changeAt')}: <span data-testid={`harness-where-${id}`}>{where}</span>
-      </p>
-    </li>
-  );
-}
-
 export function SystemHarness() {
   const tr = useT();
   const locale = useLocale();
+  const tokens = useTokenText();
   const { reg } = useAgentRegistry();
   const [personas, setPersonas] = useState<PersonaWeights[] | null>(null);
   const [tools, setTools] = useState<{ alwaysOn: number; onDemand: number } | null>(null);
@@ -81,7 +67,6 @@ export function SystemHarness() {
 
   if (!reg || !personas) return <p className="text-prose text-app-text-muted">{tr('system.reading')}</p>;
   const layers = harnessLayers(personas, tools, memory);
-  const tokens = (n: number) => tr('system.harness.tokens', { n: shortTokens(n, locale) });
   const link = (label: string, go: () => void, id: string) => (
     <button type="button" data-testid={`harness-where-link-${id}`} onClick={go} className="underline hover:text-primary">{label}</button>
   );
@@ -91,9 +76,9 @@ export function SystemHarness() {
       <h2 className="text-body font-semibold text-app-text">{tr('system.harness.title')}</h2>
       <p className="text-prose text-app-text-secondary">{tr('system.harness.intro')}</p>
       <ol className="space-y-2">
-        <Layer id="base" title={tr('system.harness.base')} hint={tr('system.harness.baseHint')} weight={tokens(layers.base)} where={tr('system.harness.where.base')} />
-        <Layer id="rules" title={tr('system.harness.rules')} hint={tr('system.harness.rulesHint')} weight={tokens(layers.rules)} where={tr('system.harness.where.rules')} />
-        <Layer id="agent" title={tr('system.harness.agent')} hint={tr('system.harness.agentHint')} weight={tr('system.harness.perAgent')} where={link(tr('system.harness.where.agent'), () => (layers.agents[0] ? openAgentPlace(layers.agents[0].id) : window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))), 'agent')}>
+        <HarnessLayer id="base" title={tr('system.harness.base')} hint={tr('system.harness.baseHint')} weight={tokens(layers.base)} where={tr('system.harness.where.base')} />
+        <HarnessLayer id="rules" title={tr('system.harness.rules')} hint={tr('system.harness.rulesHint')} weight={tokens(layers.rules)} where={tr('system.harness.where.rules')} />
+        <HarnessLayer id="agent" title={tr('system.harness.agent')} hint={tr('system.harness.agentHint')} weight={tr('system.harness.perAgent')} where={link(tr('system.harness.where.agent'), () => (layers.agents[0] ? openAgentPlace(layers.agents[0].id) : window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))), 'agent')}>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {layers.agents.length === 0 && <span className="text-mini text-app-text-muted">{tr('system.harness.noAgents')}</span>}
             {layers.agents.map((a) => (
@@ -102,14 +87,14 @@ export function SystemHarness() {
               </button>
             ))}
           </div>
-        </Layer>
-        <Layer
+        </HarnessLayer>
+        <HarnessLayer
           id="tools" title={tr('system.harness.tools')} hint={tr('system.harness.toolsHint')}
           weight={layers.tools ? tr('system.harness.toolsWeight', { on: shortTokens(layers.tools.alwaysOn, locale), demand: shortTokens(layers.tools.onDemand, locale) }) : tr('system.harness.unknown')}
           where={link(tr('system.harness.where.tools'), () => openSystemPlace('tools'), 'tools')}
         />
-        <Layer id="memory" title={tr('system.harness.memory')} hint={tr('system.harness.memoryHint')} weight={layers.memory === null ? tr('system.harness.unknown') : tokens(layers.memory)} where={link(tr('system.harness.where.memory'), () => openSystemPlace('memory'), 'memory')} />
-        <Layer id="turn" title={tr('system.harness.turn')} hint={tr('system.harness.turnHint')} weight={tr('system.harness.grows')} where={tr('system.harness.where.turn')} />
+        <HarnessLayer id="memory" title={tr('system.harness.memory')} hint={tr('system.harness.memoryHint')} weight={layers.memory === null ? tr('system.harness.unknown') : tokens(layers.memory)} where={link(tr('system.harness.where.memory'), () => openSystemPlace('memory'), 'memory')} />
+        <HarnessLayer id="turn" title={tr('system.harness.turn')} hint={tr('system.harness.turnHint')} weight={tr('system.harness.grows')} where={tr('system.harness.where.turn')} />
       </ol>
 
       <div>
