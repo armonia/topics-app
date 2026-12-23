@@ -72,7 +72,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
    * 31be77d3). The approaching-limit early warning stays Claude-only: it
    * comes from the five-hour usage window, which only Claude's plan reports.
    */
-  function taskPlanWait(task: Task, model?: string | null, starting = false, quiet = false): { untilMs?: number; reason: string; asksAPerson?: true; slot?: string; provider: "claude" | "codex"; brake?: true } | null {
+  function taskPlanWait(task: Pick<Task, "priority" | "projectId" | "assignedTopicId" | "reuseBlockerContext" | "blockedByTaskId" | "model" | "topicsRouting" | "createdAt">, model?: string | null, starting = false, quiet = false): { untilMs?: number; reason: string; asksAPerson?: true; slot?: string; provider: "claude" | "codex"; brake?: true } | null {
     const claudeHold = providerHold() ?? providerHold(Date.now(), BOARD_HOLD_KEY);
     const codexHold = providerHold(Date.now(), "codex");
     // The early stop at PLAN_DISPATCH_HOLD_AT, unless a person lifted it for this window.
@@ -95,7 +95,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
     if (!claudeHold && !codexHold && !nearLimit) return null;
     let topicId = task.assignedTopicId;
     if (!topicId && task.reuseBlockerContext && task.blockedByTaskId) {
-      topicId = deps.svc.get(task.blockedByTaskId)?.task.assignedTopicId ?? null;
+      topicId = deps.svc.queueCards([task.blockedByTaskId])[0]?.assignedTopicId ?? null;
     }
     const session = topicId ? deps.topicModelSelection?.(topicId) : null;
     let provider = session?.provider;

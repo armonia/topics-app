@@ -19,7 +19,6 @@
  * screen shows.
  */
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveInheritedMcp, type McpServerDef } from "../mcp-inheritance";
 import {
   connectMcpServer,
@@ -229,8 +228,6 @@ export async function remountMcpFleet(): Promise<void> {
  * the API refuses the whole turn for exceeding the cap.
  */
 export function mcpToolSpecs(): ToolSpec[] {
-  const proxy = activeRemote();
-  if (proxy) return proxy.specs().map((t) => ({ ...t }));
   return [...toolsByName.values()]
     .map((t) => ({ ...t.spec }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -300,35 +297,6 @@ export function mcpFleetStatus(): McpFleetStatus {
 }
 
 /**
- * A fleet that lives in ANOTHER process.
- *
- * A detached native turn (`turn-host.ts`) runs outside the server, but the
- * machine's MCP servers stay mounted in the server: starting the fleet once
- * per turn would pay every stdio server's cold start on every message. In that
- * process the fleet is this proxy: the specs it was handed (refreshed by each
- * call's answer, so a child mounted mid-turn is callable on the next round)
- * and a call that goes to the server's `/api/mcp/call`.
- */
-export interface RemoteFleet {
-  specs: () => ToolSpec[];
-  call: (name: string, input: Record<string, unknown>) => Promise<ToolResult>;
-}
-
-/**
- * The proxy is scoped to ONE turn, never to the process. A host serves several
- * turns at once (`turn-host.ts`, pool mode), and each has its own tool list and
- * its own Stop signal. The scope follows the turn's async calls; outside any
- * scope the real fleet answers (the server).
- */
-const remoteScope = new AsyncLocalStorage<RemoteFleet>();
-export function runWithRemoteMcpFleet<T>(fleet: RemoteFleet, fn: () => T): T {
-  return remoteScope.run(fleet, fn);
-}
-function activeRemote(): RemoteFleet | null {
-  return remoteScope.getStore() ?? null;
-}
-
-/**
  * Run one MCP tool.
  *
  * Never throws: the agent loop turns a result into a `tool_result` block, and an
@@ -336,8 +304,6 @@ function activeRemote(): RemoteFleet | null {
  * reads the reason and can go another way.
  */
 export async function executeMcpTool(name: string, input: Record<string, unknown>): Promise<ToolResult> {
-  const proxy = activeRemote();
-  if (proxy) return proxy.call(name, input);
   const mounted = toolsByName.get(name);
   if (!mounted) {
     return { content: `unknown MCP tool: ${name}`, isError: true };

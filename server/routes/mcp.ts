@@ -127,7 +127,7 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
     }
     /**
      * One call on the machine's MCP fleet, for a native turn running in its own
-     * process (`providers/native/turn-host.ts`, or the Rust host, `native/turn-host/src/mcp.rs`). The fleet stays mounted here;
+     * process (`native/turn-host/src/mcp.rs`). The fleet stays mounted here;
      * the answer carries the fleet's current specs, so a child the call just
      * mounted is offered to the turn's next round.
      */
@@ -142,11 +142,10 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
       return json({ result, specs: mcpToolSpecs() });
     }
     /**
-     * One Topics tool (`TOOL_HANDLERS`), for a native turn whose host does not
-     * carry the table: the Rust one (`native/turn-host/src/mcp.rs`). The Bun
-     * host runs the same `executeTopicsTool` in-process, with the context the
-     * provider builds (`topicsContext`): this server's own origin and home, the
-     * turn's session key and profile. The two come from the spec through the
+     * One Topics tool (`TOOL_HANDLERS`), for a native turn in its own process,
+     * which does not carry the table (`native/turn-host/src/mcp.rs`). Run with the
+     * context the provider builds (`topicsContext`): this server's own origin and
+     * home, the turn's session key and profile. The two come from the spec through the
      * body; origin and home are this server's, never the caller's, so the
      * route cannot be pointed at another host. The answer is
      * `{ result: { content, isError?, images? } }`, the shape of
@@ -154,7 +153,7 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
      */
     if (pathname === "/api/topics-tools/call" && method === "POST") {
       if (!agentAuthOk(req)) return errorResponse(401, "daemon token required");
-      const body = await readJSON(req) as { name?: unknown; input?: unknown; sessionKey?: unknown; profile?: unknown } | null;
+      const body = await readJSON(req) as { name?: unknown; input?: unknown; sessionKey?: unknown; profile?: unknown; callId?: unknown } | null;
       if (typeof body?.name !== "string") return errorResponse(400, "name required");
       if (typeof body.sessionKey !== "string" || !body.sessionKey) return errorResponse(400, "sessionKey required");
       const name = body.name;
@@ -164,6 +163,7 @@ export function createMcpRouter(ctx: AppContext, opts: { home?: string } = {}): 
         sessionKey: body.sessionKey,
         topicsHome: topicsHome(),
         ...(typeof body.profile === "string" ? { profile: body.profile } : {}),
+        ...(typeof body.callId === "string" && body.callId ? { callId: body.callId } : {}),
       };
       return heldJson(req, async (signal) => ({ result: await executeTopicsTool(name, input, topics, signal) }));
     }
