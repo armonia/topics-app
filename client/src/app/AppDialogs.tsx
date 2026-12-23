@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import { Suspense, useEffect, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
 import type { useTopics } from '../hooks/useTopics';
 import type { useChat } from '../hooks/useChat';
@@ -43,8 +43,8 @@ interface AppDialogsProps {
   themeMode: ReturnType<typeof useTheme>['themeMode'];
   splitLayoutAvailable: boolean;
   searchProjectPaths: string[];
-  showFileSearch: false | { projectPaths: string[]; mode: 'name' | 'content' };
-  setShowFileSearch: Dispatch<SetStateAction<false | { projectPaths: string[]; mode: 'name' | 'content' }>>;
+  showFileSearch: false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string };
+  setShowFileSearch: Dispatch<SetStateAction<false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string }>>;
   focusedProjectPath: string | undefined;
   focusedPanelId: string | null;
   closedTabs: ReturnType<typeof useClosedTabs>['closedTabs'];
@@ -64,6 +64,16 @@ export function AppDialogs({
   showFileSearch, setShowFileSearch, focusedProjectPath, focusedPanelId, closedTabs,
   handleReopenClosedTab, openHistoryUrl, showShortcuts, setShowShortcuts,
 }: AppDialogsProps) {
+  // «Search inside the files» from the new tab, with the words already typed.
+  useEffect(() => {
+    const onSearch = (e: Event) => {
+      const { projectPath, query } = (e as CustomEvent<{ projectPath?: string; query?: string }>).detail ?? {};
+      if (projectPath) setShowFileSearch({ projectPaths: [projectPath], mode: 'content', query });
+    };
+    window.addEventListener('topics:search-files', onSearch);
+    return () => window.removeEventListener('topics:search-files', onSearch);
+  }, [setShowFileSearch]);
+
   return (
     <>
       {/* The "New" sidebar header menu used to live here as a hand-rolled
@@ -186,6 +196,7 @@ export function AppDialogs({
           <FileSearch
             projectPaths={showFileSearch.projectPaths}
             mode={showFileSearch.mode}
+            initialQuery={showFileSearch.query}
             onModeChange={(mode) => setShowFileSearch((prev) => (prev ? { ...prev, mode } : prev))}
             onOpenFile={(path, lineNumber) => {
               // The file opens in the window of the project THAT CONTAINS IT, not

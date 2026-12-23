@@ -607,7 +607,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // The constant is English by construction (`lib/` has no translator); the
       // tab is read in the app's language, next to a new-tab page that already
       // says the same words in that language.
-      return raw === NEW_TAB_LABEL ? tr('browser.newTab.title') : raw;
+      return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
     }
     return (isUtilityPanelId(pane.id) ? config.label : pane.title)
       || (pane.type === 'chat' ? 'New Chat' : config.label);
@@ -1213,7 +1213,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               url: pane.url || getBrowserPaneUrl(pane.id),
             };
             const raw = browserTabLabel(input);
-            const name = raw === NEW_TAB_LABEL ? tr('browser.newTab.title') : raw;
+            const name = raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
             const address = browserTabSubtitle(input);
             return [name, address, browserKind].filter(Boolean).join('\n');
           })()

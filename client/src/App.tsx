@@ -243,7 +243,7 @@ function App() {
   // drawn by `HomePanelHost` below; the user menu keeps who you are and how the
   // app looks, and ⌘, opens it (`openUserMenu`).
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; mode: 'name' | 'content' }>(false);
+  const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string }>(false);
   // The sidebar header "New" button used to track its dropdown via a
   // local `showNewMenu` boolean and a `newMenuBtnRef`. Both moved into
   // <PaneAddMenu> when we unified the three add-menu implementations

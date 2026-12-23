@@ -960,6 +960,7 @@ export function StandaloneChatGroup({
             // A chat-driven pane's context IS its topic: a new-tab note lands
             // in that topic's folder, when it has one (NEWTAB-ARC-04).
             projectPath={topics[ctx]?.projectPath}
+            newTab={{ paneId }}
           />
           </BrowserIsland>
         </LazyPane>

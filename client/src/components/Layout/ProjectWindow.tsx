@@ -603,8 +603,8 @@ export function ProjectWindowPane({
               // Same convention as the chat pane above: focused group AND this
               // project window is the focused panel.
               hasFocus={onScreen && isFocused && focusedPanelId === wrapperPaneId}
-              // A new-tab note lands in this window's own folder (NEWTAB-ARC-04).
               projectPath={projectPath}
+              newTab={{ paneId: pane.id, projectPath, replace: (next) => layout.handlers.replacePane(pane.id, next) }}
             />
             </BrowserIsland>
           </LazyPane>
@@ -673,7 +673,7 @@ export function ProjectWindowPane({
     topics, focusedPanelId, projectPath, wrapperPaneId,
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
+    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane, layout.handlers.replacePane,
     windowVisible, startMission, browserIsland, sidebarCollapsed,
   ]);
 

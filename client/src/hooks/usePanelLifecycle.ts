@@ -132,6 +132,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { apiFetch } from '../lib/shell/net';
 import { setPendingTerminalPaste } from '../lib/pendingTerminalPaste';
+import { useNewTabLauncher } from './useNewTabLauncher';
 import { isAgentOwnedTopic } from '../lib/agentTabs';
 
 /**
@@ -2966,6 +2967,24 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     announcePresenceRef.current();
     announceSubscriptionRef.current();
   }), [announcePresenceRef, announceSubscriptionRef]);
+
+  // The new tab becomes what was asked, where it stands (NEWTAB-ARC-05).
+  useNewTabLauncher({
+    createTopic, sendMessage, promoteDraft, terminalOps, focusedPanelIdRef, settleOtherEmptyChats,
+    setOpenPanels, setFocusedPanelId, setDraftMeta,
+    openProject: handleProjectClick,
+    openNewChat: handleQuickCreateTopic,
+    reopenClosedTab: handleReopenClosedTab,
+    focusChatInProject: (projectPath, topicId) => setPendingProjectFocus({ projectPath, topicId }),
+    showTerminalInProject: (projectPath, sessionId) => setPendingProjectPane({ projectPath, type: 'terminal', terminalSessionId: sessionId }),
+    showTerminal: (sessionId) => {
+      const id = createPaneId('terminal', sessionId);
+      ensurePaneRegistered({ id, type: 'terminal', terminalSessionId: sessionId });
+      setOpenPanels(prev => prev.includes(id) ? prev : [...prev, id]);
+      setFocusedPanelId(id);
+    },
+    openView: handleAddProjectPane,
+  });
 
   return {
     state: {

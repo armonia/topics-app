@@ -392,12 +392,10 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     await resetPaneStore(request, [`browser:motion-${Date.now()}`]);
     try {
       await installRecorder(page);
-      // The sheet opens by itself as the empty pane is born, so the watch is
-      // armed before the app boots.
-      await page.addInitScript(() => {
-        (window as unknown as { __motionWatch: string }).__motionWatch = '[data-testid="tab-sheet"]';
-      });
       await goToApp(page);
+      await expect(page.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
+      await watch(page, '[data-testid="tab-sheet"]');
+      await page.locator('[data-testid^="pane-tab-browser:"]').first().getByTestId("pane-tab-label").click();
       const sheet = page.getByTestId("tab-sheet");
       await expect(sheet).toBeVisible({ timeout: 15_000 });
       await expectEntrance(page, "tab sheet", POPOVER_MAX_MS, COMPOSITOR_PROPS);

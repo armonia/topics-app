@@ -18,7 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_IT from './i18n-spend-it';
 import CHAT_IT from './i18n-chat-it';
 import CHAT_MOVE_IT from './i18n-chat-move-it';
-import FIND_IT from './i18n-find-it'; import SESSION_DEFAULTS_IT from './i18n-session-defaults-it';
+import FIND_IT from './i18n-find-it'; import NEW_TAB_IT from './i18n-new-tab-it'; import SESSION_DEFAULTS_IT from './i18n-session-defaults-it';
 import ATTENTION_IT from './i18n-attention-it';
 import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
@@ -29,7 +29,7 @@ const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
   ...CHAT_MOVE_IT,
-  ...FIND_IT, ...SESSION_DEFAULTS_IT,
+  ...FIND_IT, ...NEW_TAB_IT, ...SESSION_DEFAULTS_IT,
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
@@ -3005,17 +3005,6 @@ const IT: Dict = {
   // RAM genuinely occupied is the smaller figure.
   'perf.verdict.mostlySwapped': 'Il {pct}% e\' gia\' compresso o in swap: in RAM adesso {mb} MB.',
   'perf.verdict.loaded': 'Processo Topics sotto carico',
-  // ── Scheda vuota del browser (NewTabPage).
-  'browser.newTab.title': 'Nuova scheda',
-  'browser.newTab.searchPlaceholder': 'Cerca o digita un indirizzo',
-  'browser.newTab.topSites': 'I tuoi siti',
-  'browser.newTab.empty': 'I siti che apri più spesso compaiono qui.',
-  'browser.newTab.forget': 'Togli {host} dai tuoi siti',
-  'browser.newTab.openTabs': 'Schede aperte',
-  'browser.newTab.recent': 'Recenti',
-  'browser.newTab.commands': 'Comandi',
-  'browser.newTab.createFile': 'Crea nota con questo testo',
-  'browser.newTab.createFailed': 'Non riesco a creare la nota',
   // -- Development bar of the browser pane: zoom, device and the console
   //    dropdown. The per level chip labels live in
   //    `Browser/consoleLogModel.ts` next to the rule they filter by, and that

@@ -18,7 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
-import FIND_EN from './i18n-find-en';
+import FIND_EN from './i18n-find-en'; import NEW_TAB_EN from './i18n-new-tab-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
@@ -30,7 +30,7 @@ const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
-  ...FIND_EN,
+  ...FIND_EN, ...NEW_TAB_EN,
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
@@ -2741,17 +2741,6 @@ const EN = {
   'perf.verdict.compressed': '{gb} GB compressed or swapped out. Close a few browser panes.',
   'perf.verdict.mostlySwapped': '{pct}% is already compressed or swapped: {mb} MB in RAM right now.',
   'perf.verdict.loaded': 'The Topics process is under load',
-  // ── Empty browser tab (NewTabPage).
-  'browser.newTab.title': 'New tab',
-  'browser.newTab.searchPlaceholder': 'Search or type an address',
-  'browser.newTab.topSites': 'Your sites',
-  'browser.newTab.empty': 'The sites you open most often show up here.',
-  'browser.newTab.forget': 'Remove {host} from your sites',
-  'browser.newTab.openTabs': 'Open tabs',
-  'browser.newTab.recent': 'Recent',
-  'browser.newTab.commands': 'Commands',
-  'browser.newTab.createFile': 'Create note with this text',
-  'browser.newTab.createFailed': 'Could not create the note',
   // ── Dev bar of the browser pane: zoom, device, console drop-down. The
   //    per-level chip labels stay in `Browser/consoleLogModel.ts`, next to the
   //    rule they filter by.
