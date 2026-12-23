@@ -25,15 +25,13 @@ fn rig(name: &str, keys: &str, secrets: &str) -> Rig {
     write(&tmp.join("api-accounts.json"), keys);
     write(&tmp.join("api-keys.json"), secrets);
     let port = free_port();
-    let s = Proc(
+    let s = Proc(spawn(
         Command::new(env!("CARGO_BIN_EXE_hub-service"))
             .args(["--port", &port.to_string(), "--state"])
             .arg(&tmp)
             .args(["--upstream", &format!("http://127.0.0.1:{fake}"), "--oauth-url", &format!("http://127.0.0.1:{fake}/v1/oauth/token")])
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+            .stderr(Stdio::null()),
+    ));
     wait_up(port);
     Rig { port, fake, tmp, _procs: vec![f, s] }
 }
