@@ -5,7 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
+import { COMMENT_AUDIENCE_RULE, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
@@ -18,7 +18,7 @@ import { lessonsBlock } from "./kickoff-lessons";
 const PREVIEW_KICKOFF_LINE =
   "- REVIEW EVIDENCE = a DURABLE PREVIEW: update_task(preview_image=<absolute path under ~/.topics/media/ or the task workspace>): a .png screenshot (≤1440×900) for a rendered surface; a ≤20s video when it takes TWO OR MORE STATES; a diagram when nothing is rendered (plan, architecture, migration), never a photo of a document. Take it from the project's e2e spec. A UI card delivered from a node with no screenshot goes back: pin it to the machine that can take the photo before review. Criteria: `preview_image` tool description."; // allow-italian: reserved labels quoted verbatim
 const REVIEW_CARD_KICKOFF_LINE =
-  `- THE DELIVERY SUMMARY IS THE REVIEW CARD: the \`summary\` of status="review" is five lines, each starting with its bold heading verbatim, in order: ${REVIEW_CARD_FIELDS.join(" · ")} ("${REVIEW_CARD_NO_DECISION}" on a technical card). The server refuses a review without it.`; // allow-italian: headings quoted verbatim
+  `- THE DELIVERY SUMMARY IS THE REVIEW CARD: the \`summary\` of status="review" is five lines, each starting with its bold heading verbatim, in order: ${REVIEW_CARD_FIELDS.join(" · ")} ("${REVIEW_CARD_NO_DECISION}" on a technical card). ${REVIEW_CARD_FIELDS[0]} is the only line in view: plain words, no hashes, PR numbers, commands or file names, plus any risk that changes the choice. The server refuses a review without it.`; // allow-italian: headings quoted verbatim
 const RECOMMENDED_OPTION_KICKOFF_LINE =
   "  YOUR PICK GOES FIRST in `options`, its label ending \" (consigliata)\" (\" (recommended)\" in English), plus why. NEVER mark a label the board executes by value (`Landa su main`, `Landa e pubblica`, `Approva il piano`, `Da rivedere`, `Rimetti in coda i sottotask`, `Archivia i sottotask`, `Promuovi i sottotask a task`, `La prendo in mano io`): offer them verbatim."; // allow-italian: reserved labels quoted verbatim
 
@@ -245,6 +245,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         "- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.",
         // One line, not the full rule: PREVIEW_RULE lives in the `preview_image` tool description (and the resume).
         PREVIEW_KICKOFF_LINE,
+        `- ${COMMENT_AUDIENCE_RULE}`,
         `- On delivery, BEFORE moving to review: ONE summary comment with comment_task for THIS turn. The server refuses the review if you have not commented in this turn.`,
         ...(task.bar ? [`- ${ACCEPTANCE_BAR_RULE}`] : []),
         REVIEW_CARD_KICKOFF_LINE,
