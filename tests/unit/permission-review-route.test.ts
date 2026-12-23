@@ -2,10 +2,12 @@
  * "Approva per me" on the permission leg: what the reviewer's verdict does to
  * a request, in a chat and on a board card. Real database, real router;
  * only the model call is a stub.
+ * @covers PERMPOL-03
  * @covers PERMPOL-05
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createPermissionRouter } from "../../server/routes/permission";
+import { addProjectToolGrant, addToolGrant } from "../../server/lib/tool-grants";
 import { cancelPermission } from "../../server/lib/permission-bridge";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -31,6 +33,8 @@ beforeAll(() => {
   insertTopic(t.db, { id: "legacy-topic", sessionKey: "sk-legacy-yolo", projectPath: "/work/aa" });
   insertTopic(t.db, { id: "free-topic", sessionKey: "sk-free-yolo", projectPath: "/work/aa", policy: "yolo" });
   insertTopic(t.db, { id: "ask-topic", sessionKey: "sk-ask", projectPath: "/work/proj", policy: "ask" });
+  insertTopic(t.db, { id: "acts-topic", sessionKey: "sk-acts", projectPath: "/work/proj", policy: "auto-apply" });
+  insertTopic(t.db, { id: "homeless-topic", sessionKey: "sk-homeless", projectPath: null, policy: "auto-apply" });
 });
 afterAll(() => t.close());
 
@@ -74,6 +78,76 @@ async function ask(sk: string, toolName: string, input: unknown, toolUseId: stri
   const res = (await router(productionRoot)(req, url, url.pathname, "POST"))!;
   return res.json() as Promise<Record<string, unknown>>;
 }
+
+/** A real repository standing for the checkout the server runs from: the guard reads it. */
+function liveCheckout(): string {
+  const live = realpathSync(mkdtempSync(join(tmpdir(), "live-checkout-")));
+  const git = (...args: string[]) => spawnSync("git", ["-C", live, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv() });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "first");
+  return live;
+}
+
+const CONSENTS: Record<string, () => void> = {
+  "no consent": () => {},
+  "a global consent": () => { for (const tool of ["Bash", "Read"]) addToolGrant(tool); },
+  "a project consent": () => { for (const tool of ["Bash", "Read"]) addProjectToolGrant("proj", tool); },
+};
+
+describe.each(Object.keys(CONSENTS))("PERMPOL-03 with %s on Bash and Read", (name) => {
+  const push = (rest: string) => ["git", "push", rest].join(" ");
+  let live = "";
+  const moveLive = () => `git -C ${live} switch other`;
+  const REFUSED = [push("origin +main"), push("--mirror"), push("--force origin main"), "pkill node -f"];
+  let seq = 0;
+  const id = () => `tu-consent-${name.replaceAll(" ", "-")}-${++seq}`;
+  beforeAll(() => { live = liveCheckout(); CONSENTS[name]!(); });
+  afterAll(() => { rmSync(live, { recursive: true }); t.db.run("DELETE FROM tool_grants"); t.db.run("DELETE FROM project_tool_grants"); });
+
+  test.each(["sk-chat", "sk-card", "sk-acts", "sk-ask"])("a fixed refusal wins in %s, and no model is asked", async (sk) => {
+    reviewerSays = "ALLOW";
+    const before = modelCalls;
+    for (const command of [moveLive(), ...REFUSED]) {
+      const out = await ask(sk, "Bash", { command }, id(), live);
+      expect([command, out.cancelled, out.decision]).toEqual([command, true, undefined]);
+    }
+    expect(modelCalls).toBe(before);
+  });
+
+  test("the checkout of the server is refused to a free chat and to one with no folder too", async () => {
+    for (const sk of ["sk-free-yolo", "sk-homeless"]) {
+      expect((await ask(sk, "Bash", { command: moveLive() }, id(), live)).cancelled).toBe(true);
+    }
+  });
+
+  test("a leased push that no reviewer will judge stays refused", async () => {
+    expect((await ask("sk-acts", "Bash", { command: push("--force-with-lease origin mine") }, id())).cancelled).toBe(true);
+  });
+
+  test("under «Approva per me» the reviewer still judges Bash and the secrets Read opens", async () => {
+    reviewerSays = "FLAG\nneeds a person";
+    for (const [tool, input] of [["Bash", { command: "echo deploy" }], ["Read", { file_path: "~/.ssh/config" }]] as const) {
+      const before = modelCalls;
+      const out = await ask("sk-card", tool, input, id());
+      expect([tool, out.cancelled, modelCalls]).toEqual([tool, true, before + 1]);
+    }
+  });
+
+  test("where no reviewer sits, the consent still answers for ordinary work", async () => {
+    const toolUseId = id();
+    const out = await ask("sk-acts", "Bash", { command: "echo hi" }, toolUseId);
+    if (name === "no consent") cancelPermission("sk-acts", toolUseId);
+    expect(out.decision).toBe(name === "no consent" ? undefined : "allow");
+  });
+});
+
+test("a consent on one named tool still answers before the reviewer", async () => {
+  addToolGrant("mcp__other__lookup");
+  const before = modelCalls;
+  expect(await ask("sk-card", "mcp__other__lookup", { q: "x" }, "tu-named")).toEqual({ decision: "allow" });
+  expect(modelCalls).toBe(before);
+  t.db.run("DELETE FROM tool_grants");
+});
 
 describe("PERMPOL-05 a flagged request on a card nobody can approve is denied with its reason", () => {
   test("an allow from the reviewer answers allow, without a panel", async () => {
@@ -120,11 +194,8 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
   });
 
   test("a branch move in the checkout the server runs from is denied on the route, the model is never asked", async () => {
-    const live = realpathSync(mkdtempSync(join(tmpdir(), "live-checkout-")));
+    const live = liveCheckout();
     try {
-      const git = (...args: string[]) => spawnSync("git", ["-C", live, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv() });
-      git("init", "-q", "-b", "main");
-      git("commit", "-q", "--allow-empty", "-m", "first");
       reviewerSays = "ALLOW";
       const before = modelCalls;
       for (const [i, command] of [`cd ${live} && git checkout other`, `git -C ${live} switch other`].entries()) {

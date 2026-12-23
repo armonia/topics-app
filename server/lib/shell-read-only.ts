@@ -71,8 +71,8 @@ function inRepository(operands: string[], { folder }: Place): boolean {
   }));
 }
 
-// `%G…` in a format runs the configured gpg program.
-const FORMAT = String.raw`--(format|pretty)=(?!.*%G).*`;
+// `%G…`, also with a modifier (`%+GK`), runs the configured gpg program.
+const FORMAT = String.raw`--(format|pretty)=(?!.*%[-+ ]?G).*`;
 const DIFF = String.raw`--stat|--shortstat|--numstat|--name-only|--name-status|--summary|--check|--no-color|--no-ext-diff|--no-textconv|--diff-filter=[A-Za-z]+|-U\d+|--unified=\d+|-w|-b|-M`;
 const words = (list: string): RegExp => new RegExp(`^(${list})$`);
 const GIT: Record<string, Reader> = {

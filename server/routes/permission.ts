@@ -19,7 +19,7 @@ import {
 } from "../lib/permission-bridge";
 import { decideGrantForToolInProject, addProjectToolGrant, addToolGrant, listToolGrants, removeToolGrant } from "../lib/tool-grants";
 import { effectivePolicyForTopic, permissionRulesForPath, projectForPath } from "../lib/permission-policy";
-import { reviewPermission, type ReviewResult } from "../lib/permission-reviewer";
+import { fixedRefusal, reviewPermission, type ReviewResult } from "../lib/permission-reviewer";
 import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import { decidePermissionPaint, toolNameOnRow as toolNameOnPaintRow } from "../lib/permission-paint";
@@ -388,7 +388,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
           if (decided !== undefined) return json({ decision: decided });
         }
 
-        // 1. Una regola lo copre già? Allora non si disturba nessuno. Qui dentro
+        // 1. Una regola lo copre già (e nessun divieto fisso lo ferma)? Allora non si disturba nessuno. Qui dentro
         //    c'è anche `mcp__topics__*`: sono le mani di Topics, e il 7 agosto
         //    una richiesta di permesso è arrivata proprio su
         //    `ask_user_question` — serviva il permesso di mostrare un pannello
@@ -399,11 +399,6 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
               .get(sk) as { permission_policy: string | null; project_path: string | null } | undefined;
           } catch { return undefined; }
         })();
-        const projectId = projectForPath(ctx.db as never, topicRow?.project_path)?.id ?? null;
-        if (decideGrantForToolInProject(toolName, projectId) === "allow") {
-          return json({ decision: "allow" });
-        }
-
         // 1-bis. Questa CHAT è passata a libera? Allora non c'è niente da
         //    chiedere: si consente e basta, senza aprire un pannello.
         //
@@ -425,6 +420,23 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         // The effective policy decides, not a leftover legacy level: a card that follows an
         // «auto-apply» default must not be freed by an old `yolo` still stored on its row.
         const sessionFree = effectivePolicy ? effectivePolicy === "yolo" : sessionIsFree(liveTopic?.autonomyLevel);
+        // Fixed refusals come before any consent, saved or free: none of them can overrule one.
+        const judged = {
+          toolName,
+          input: body?.input,
+          scope: { productionRoot: options.productionRoot ?? PRODUCTION_CHECKOUT_ROOT },
+          // Where the CLI actually runs: a card's worktree sits outside the project folder.
+          cwd: ctx.resolveTopicCwd(liveTopic) ?? topicRow?.project_path,
+        };
+        const refusal = fixedRefusal(judged, { free: !reviewing && sessionFree, reviewed: reviewing });
+        if (refusal) return json({ cancelled: true, reason: `permission for ${toolName} refused by a fixed rule: ${refusal}` });
+
+        // A saved consent names a tool, never a command: on Bash and Read it would switch the reviewer off.
+        const projectId = projectForPath(ctx.db as never, topicRow?.project_path)?.id ?? null;
+        const tooBroad = reviewing && (toolName === "Bash" || toolName === "Read");
+        if (!tooBroad && decideGrantForToolInProject(toolName, projectId) === "allow") {
+          return json({ decision: "allow" });
+        }
         if (!reviewing && sessionFree) {
           return json({ decision: "allow" });
         }
@@ -441,12 +453,8 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
           const onCard = readDispatchBinding(ctx.db as never, sk).dispatched;
           if (!reviewed) {
             reviewed = await reviewPermission({
-              toolName,
-              input: body?.input,
+              ...judged,
               onCard,
-              scope: { productionRoot: options.productionRoot ?? PRODUCTION_CHECKOUT_ROOT },
-              // Where the CLI actually runs: a card's worktree sits outside the project folder.
-              cwd: ctx.resolveTopicCwd(liveTopic) ?? topicRow.project_path,
               projectRules: permissionRulesForPath(ctx.db as never, topicRow.project_path),
             }, options.reviewAsk ? { ask: options.reviewAsk } : {});
             if (reviewedRequests.size >= MAX_REVIEWED_REQUESTS) reviewedRequests.delete(reviewedRequests.keys().next().value as string);
