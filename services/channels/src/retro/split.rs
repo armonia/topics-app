@@ -281,8 +281,8 @@ impl Retro {
             None => {
                 let name = crate::engine::conversation(&self.home, &d.conv).map_or_else(|| d.conv.clone(), |c| c.1);
                 let name = format!("Divisione in lavori: {name}, {}", crate::fuso::Zone::Device.format_ms(d.from, "%d/%m/%Y"));
-                let (cfg, model, prompt) = (engine.clone(), self.cfg.model.clone(), self.cfg.split_prompt.clone());
-                let t = blocking(move || crate::engine::side_chat(&cfg, &name, &model, &prompt)).await?;
+                let (home, cfg, model, prompt) = (self.home.clone(), engine.clone(), self.cfg.model.clone(), self.cfg.split_prompt.clone());
+                let t = blocking(move || crate::engine::side_chat(&home, &cfg, &name, &model, &prompt)).await?;
                 // what people wrote goes in there: this chat must not reach a channel either
                 let mut c = self.c();
                 let tx = c.transaction().map_err(sql)?;

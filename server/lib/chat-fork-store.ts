@@ -21,16 +21,14 @@ export interface ChatForkRow {
   parentRef: string | null;
   parentAt: string | null;
   branchRef: string | null;
-  /** The only tools this branch may use; absent = all of them. Fixed at its birth. */
-  tools?: string[] | null;
   createdAt: string;
 }
 
 export function insertChatFork(db: Database, row: ChatForkRow): void {
   db.prepare(
-    `INSERT INTO chat_forks (session_key, parent_topic_id, parent_name, fork_point_message_id, runtime, parent_ref, parent_at, branch_ref, tools, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(row.sessionKey, row.parentTopicId, row.parentName, row.forkPointMessageId, row.runtime, row.parentRef, row.parentAt, row.branchRef, row.tools ? JSON.stringify(row.tools) : null, row.createdAt);
+    `INSERT INTO chat_forks (session_key, parent_topic_id, parent_name, fork_point_message_id, runtime, parent_ref, parent_at, branch_ref, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(row.sessionKey, row.parentTopicId, row.parentName, row.forkPointMessageId, row.runtime, row.parentRef, row.parentAt, row.branchRef, row.createdAt);
 }
 
 /** The fork a session was born from, or null for a chat that is not a branch. */
@@ -58,21 +56,4 @@ export function pendingForkSessions(db: Database): Set<string> {
     .prepare(`SELECT branch_ref FROM chat_forks WHERE runtime = 'claude-cli' AND parent_ref IS NOT NULL AND branch_ref IS NOT NULL`)
     .all() as Array<{ branch_ref: string }>;
   return new Set(rows.map((row) => row.branch_ref));
-}
-
-/** The stored list of `chat_forks.tools`: null = no limit. An unreadable one allows nothing, never everything. */
-export function parseForkTools(raw: string | null | undefined): string[] | null {
-  if (raw == null) return null;
-  try {
-    const list: unknown = JSON.parse(raw);
-    return Array.isArray(list) ? list.filter((t): t is string => typeof t === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The tools a branch was born limited to, or null for every other chat. */
-export function readForkTools(db: Pick<Database, "query">, sessionKey: string): string[] | null {
-  const row = db.query(`SELECT tools FROM chat_forks WHERE session_key = ?`).get(sessionKey) as { tools: string | null } | null;
-  return parseForkTools(row?.tools);
 }

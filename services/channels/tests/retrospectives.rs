@@ -31,6 +31,8 @@ struct State {
     /// clientMessageId → id of the user message
     keys: HashMap<String, String>,
     requests: Vec<String>,
+    /// An older Topics: `tools` is not known and is left out of the chat.
+    ignores_tools: bool,
 }
 
 /// What the agent of a chat answers: (session key, text it received).
@@ -125,6 +127,9 @@ fn serve(mut stream: std::net::TcpStream, s: Arc<Mutex<State>>, working: Arc<Ato
             t["id"] = json!(id);
             t["sessionKey"] = json!(format!("topic:{id}"));
             t["createdAt"] = json!(chrono::Utc::now().to_rfc3339());
+            if st.ignores_tools {
+                t.as_object_mut().unwrap().remove("tools");
+            }
             st.topics.push(t.clone());
             reply("201 Created", t)
         }
@@ -136,7 +141,7 @@ fn serve(mut stream: std::net::TcpStream, s: Arc<Mutex<State>>, working: Arc<Ato
                 let mut st = s.lock().unwrap();
                 let parent = st.topics.iter().find(|t| t["id"] == *id).cloned().unwrap();
                 let n = st.topics.len();
-                let copy = json!({"id": format!("fork{n}"), "name": v["name"], "sessionKey": format!("topic:fork{n}"), "provider": parent["provider"], "gone": parent["gone"], "createdAt": chrono::Utc::now().to_rfc3339(), "archived": false, "forkedFrom": {"topicId": id, "name": parent["name"], "atMessageId": "x", "tools": v["tools"]}});
+                let copy = json!({"id": format!("fork{n}"), "name": v["name"], "sessionKey": format!("topic:fork{n}"), "provider": parent["provider"], "gone": parent["gone"], "createdAt": chrono::Utc::now().to_rfc3339(), "archived": false, "forkedFrom": {"topicId": id, "name": parent["name"], "atMessageId": "x"}, "tools": if st.ignores_tools { Value::Null } else { v["tools"].clone() }});
                 st.topics.push(copy.clone());
                 copy
             };
@@ -456,19 +461,56 @@ async fn a_copy_that_cannot_be_registered_never_gets_a_message() {
 // @covers RETRO-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_without_its_short_list_of_tools_never_gets_a_message() {
-    let b = Bed::new("limited", quick("fatto"));
-    b.thread("900", 1, now_ms() - HOUR, true);
-    // a Topics that does not know the list: the copy it left behind has none
-    b.topics.cut_fork.store(true, Ordering::SeqCst);
+    // the copy of an older Topics comes in the answer, or is found again after a request cut halfway
+    for cut in [false, true] {
+        let b = Bed::new(if cut { "limited-cut" } else { "limited" }, quick("fatto"));
+        b.thread("900", 1, now_ms() - 2 * HOUR, true);
+        b.topics.s.lock().unwrap().ignores_tools = true;
+        b.topics.cut_fork.store(cut, Ordering::SeqCst);
+        b.service().tick(now_ms()).await;
+        if cut {
+            assert_eq!(b.one::<String>("SELECT state FROM retro_runs"), "forking");
+            b.service().tick(now_ms()).await;
+        }
+        let copies = b.topics.copies();
+        assert_eq!((copies.len(), copies[0]["archived"].as_bool()), (1, Some(true)), "cut {cut}: {copies:?}");
+        assert!(b.topics.asked(copies[0]["sessionKey"].as_str().unwrap()).is_empty());
+        assert_eq!(b.one::<String>("SELECT state FROM retro_runs"), "failed");
+        let notes = b.notes("retro_fallita");
+        assert!(notes.len() == 1 && notes[0].contains("senza il limite degli strumenti"), "{notes:?}");
+        // the only other line is the request that was cut
+        assert_eq!(b.notes("retro_errore").len(), usize::from(cut), "{:?}", b.notes("retro_errore"));
+        // the next one starts, and the job that failed is not taken up again
+        b.topics.s.lock().unwrap().ignores_tools = false;
+        b.thread("901", 2, now_ms() - HOUR, true);
+        b.service().tick(now_ms()).await;
+        b.service().tick(now_ms()).await;
+        assert_eq!(b.one::<String>("SELECT GROUP_CONCAT(state) FROM (SELECT state FROM retro_runs ORDER BY id)"), "failed,done");
+        let copies = b.topics.copies();
+        assert_eq!(b.topics.asked(copies[1]["sessionKey"].as_str().unwrap()).len(), 1);
+        let tools = copies[1]["tools"].as_array().unwrap();
+        assert!(tools.contains(&json!("bash")) && !tools.contains(&json!("create_task")), "{tools:?}");
+    }
+}
+
+// @covers RETRO-01
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chat_that_divides_has_no_tools_or_gets_no_message() {
+    let b = Bed::new("divider-limited", divider(&[GOOD]));
+    mixed_day(&b);
+    b.topics.s.lock().unwrap().ignores_tools = true;
     b.service().tick(now_ms()).await;
-    let asked = b.topics.copies()[0]["forkedFrom"]["tools"].clone();
-    assert!(asked.as_array().is_some_and(|l| l.contains(&json!("bash")) && !l.contains(&json!("spawn_agent")) && !l.contains(&json!("send_chat_message"))), "{asked}");
-    b.topics.s.lock().unwrap().topics.iter_mut().filter(|t| t["forkedFrom"].is_object()).for_each(|t| t["forkedFrom"]["tools"] = Value::Null);
+    let d = b.topics.dividers();
+    assert_eq!((d.len(), d[0]["archived"].as_bool()), (1, Some(true)), "{d:?}");
+    assert!(b.topics.asked(d[0]["sessionKey"].as_str().unwrap()).is_empty());
+    let notes = b.notes("retro_divisione_rimandata");
+    assert!(notes.len() == 1 && notes[0].contains("senza il limite degli strumenti"), "{notes:?}");
+    // the day is not lost: a Topics that knows the list gets the question
+    b.topics.s.lock().unwrap().ignores_tools = false;
     b.service().tick(now_ms()).await;
-    let copies = b.topics.copies();
-    assert_eq!(copies.len(), 1);
-    assert!(b.topics.asked(copies[0]["sessionKey"].as_str().unwrap()).is_empty());
-    assert!(b.notes("retro_errore").iter().any(|n| n.contains("senza il limite degli strumenti")), "{:?}", b.notes("retro_errore"));
+    let d = b.topics.dividers();
+    assert_eq!((d.len(), &d[1]["tools"]), (2, &json!([])));
+    assert_eq!(b.topics.asked(d[1]["sessionKey"].as_str().unwrap()).len(), 1);
 }
 
 // @covers RETRO-01

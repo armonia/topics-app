@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 const rust = (path: string) => readFileSync(new URL(`../../services/channels/${path}`, import.meta.url), "utf8");
 
 const TESTS: Record<string, string[]> = {
+  "src/retro/config.rs": ["the_default_tools_start_nothing_and_write_to_nobody"],
   "tests/quiet_sessions.rs": [
     "a_quiet_session_is_refused_every_write_and_changes_nothing",
     "a_quiet_session_can_still_read",
@@ -26,6 +27,7 @@ const TESTS: Record<string, string[]> = {
     "a_copy_that_cannot_be_registered_never_gets_a_message",
     "a_chat_on_a_runtime_that_cannot_be_stopped_is_not_copied",
     "a_copy_without_its_short_list_of_tools_never_gets_a_message",
+    "the_chat_that_divides_has_no_tools_or_gets_no_message",
     "a_copy_topics_never_answers_for_does_not_hold_the_others",
     "switched_off_nothing_happens",
     "a_guest_chat_gets_no_retrospective",

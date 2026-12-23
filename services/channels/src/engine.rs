@@ -869,13 +869,19 @@ pub(crate) fn conversation(home: &Path, conv: &str) -> Option<(String, String)> 
     read_json::<HashMap<String, Chat>>(&home.join("topics.json")).remove(conv).map(|c| (c.id, c.name))
 }
 
-/// A new chat that belongs to no conversation of a channel (retro/split.rs): (id, session key).
-pub(crate) fn side_chat(cfg: &EngineCfg, name: &str, model: &str, system: &str) -> Result<(String, String), String> {
+/// A new chat that belongs to no conversation of a channel (retro/split.rs): (id, session key). It only answers, so it
+/// is asked with no tools at all, and one that Topics does not confirm so is put away and never used.
+pub(crate) fn side_chat(home: &Path, cfg: &EngineCfg, name: &str, model: &str, system: &str) -> Result<(String, String), String> {
     let model = model.rsplit('/').next().filter(|m| !m.is_empty()).unwrap_or(&cfg.model);
     let ws = cfg.agents.get(&cfg.default_agent).map(|a| exp(&a.workspace).display().to_string());
-    let body = json!({"name": name, "provider": "topics", "model": model, "effort": cfg.effort, "projectPath": ws, "systemPrompt": system, "disabledContextSources": FUORI});
+    let body = json!({"name": name, "provider": "topics", "model": model, "effort": cfg.effort, "projectPath": ws, "systemPrompt": system, "disabledContextSources": FUORI, "tools": []});
     let (code, v) = call(&http(30), "POST", &format!("{}/api/topics", cfg.topics), Some(&body))?;
     match (v["id"].as_str().filter(|_| code < 300), v["sessionKey"].as_str()) {
+        // an older Topics ignores the list and gives a chat that can do everything
+        (Some(id), _) if v["tools"] != json!([]) => {
+            let left = archive_topic(home, id).err().map(|e| format!("; non archiviata: {e}")).unwrap_or_default();
+            Err(format!("chat {id} senza il limite degli strumenti, nessun messaggio parte{left}"))
+        }
         (Some(id), Some(sk)) => Ok((id.into(), sk.into())),
         _ => Err(format!("Topics non crea la chat: HTTP {code} {v}")),
     }

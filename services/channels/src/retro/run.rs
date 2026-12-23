@@ -40,6 +40,8 @@ enum Forked {
     Busy,
     /// It will not work by insisting.
     Refused(String),
+    /// The copy came without its limit: put away, and the run is over.
+    Failed,
 }
 
 fn topic_call(home: &Path, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
@@ -152,6 +154,7 @@ impl Retro {
         let run = self.open_run().map_err(|e| e.to_string())?.ok_or("run just written not found")?;
         match self.fork(&run, now).await? {
             Forked::Ready => self.open_run().map_err(|e| e.to_string()),
+            Forked::Failed => Ok(None),
             Forked::Busy => {
                 self.exec("DELETE FROM retro_runs WHERE id = ?1", [run.id])?;
                 Ok(None)
@@ -178,12 +181,12 @@ impl Retro {
             // the service stopped, or the answer was lost, while the copy was being made: it may be there
             let there = self.find_copy(&run).await?;
             let forked = match there {
-                Some(t) => {
-                    self.bind(&run, &t, now)?;
-                    Forked::Ready
-                }
+                Some(t) => self.bind(&run, &t, now).await?,
                 None => self.fork(&run, now).await?,
             };
+            if let Forked::Failed = forked {
+                return Ok(());
+            }
             if let Forked::Busy | Forked::Refused(_) = &forked {
                 self.exec("DELETE FROM retro_runs WHERE id = ?1", [run.id])?;
                 if let Forked::Refused(why) = &forked {
@@ -214,27 +217,40 @@ impl Retro {
         let (home, parent, name, tools) = (self.home.clone(), run.parent.clone(), run.name.clone(), self.cfg.tools.clone());
         let (code, v) = blocking(move || topic_call(&home, "POST", &format!("/{parent}/fork"), Some(&json!({"name": name, "tools": tools})))).await?;
         match (code, v["code"].as_str()) {
-            (200..300, _) => {
-                self.bind(run, &v, now)?;
-                Ok(Forked::Ready)
-            }
+            (200..300, _) => self.bind(run, &v, now).await,
             (409, Some("turn_in_progress")) => Ok(Forked::Busy),
             _ => Ok(Forked::Refused(format!("Topics non copia la chat: HTTP {code} {}", v["error"].as_str().unwrap_or_default()))),
         }
     }
 
     /// The copy and its stop are written together: a copy that is not registered never gets a message.
-    fn bind(&self, run: &Run, topic: &Value, now: i64) -> Result<(), String> {
+    async fn bind(&self, run: &Run, topic: &Value, now: i64) -> Result<Forked, String> {
         let (Some(id), Some(session)) = (topic["id"].as_str(), topic["sessionKey"].as_str()) else { return Err(format!("copia senza id: {topic}")) };
         // an older Topics ignores the list and gives a copy that can do everything, sub-agents and mail included
-        if topic["forkedFrom"]["tools"] != json!(self.cfg.tools) {
-            return Err(format!("copia {id} senza il limite degli strumenti, nessun messaggio parte"));
+        if topic["tools"] != json!(self.cfg.tools) {
+            return self.give_up(run, id, now).await;
         }
         let mut c = self.c();
         let tx = c.transaction().map_err(|e| e.to_string())?;
         crate::quiet::add(&tx, session, "retrospective", now).map_err(|e| format!("copia {id} non registrata, nessun messaggio parte: {e}"))?;
         tx.execute("UPDATE retro_runs SET state = 'asking', topic = ?2, session_key = ?3 WHERE id = ?1", (run.id, id, session)).map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| format!("copia {id} non registrata, nessun messaggio parte: {e}"))
+        tx.commit().map_err(|e| format!("copia {id} non registrata, nessun messaggio parte: {e}"))?;
+        Ok(Forked::Ready)
+    }
+
+    /// A copy without its limit is put away and its run ends, one note in all: left `forking`, it would hold every other one.
+    async fn give_up(&self, run: &Run, id: &str, now: i64) -> Result<Forked, String> {
+        let (home, copy) = (self.home.clone(), id.to_string());
+        let left = match blocking(move || crate::engine::archive_topic(&home, &copy)).await {
+            // Topics went away: the next round finds the copy again and puts it away then
+            Err(e) if unreachable(&e) => return Err(e),
+            Err(e) => format!("; non archiviata: {e}"),
+            Ok(()) => String::new(),
+        };
+        self.exec("UPDATE retro_runs SET state = 'failed', topic = ?2, ended = ?3 WHERE id = ?1", (run.id, id, now))?;
+        self.cover(run)?;
+        note_max(&self.db, "retro_fallita", &format!("{}: copia {id} senza il limite degli strumenti, nessun messaggio parte{left}", run.name), 400);
+        Ok(Forked::Failed)
     }
 
     /// The copy a cut request left behind: same origin, same name, made after the run was written, of no other run.

@@ -1451,7 +1451,12 @@ export interface Topic {
    * `atMessageId` is the branch's copy of the fork point, the row the «Forked
    * from» divider sits under.
    */
-  forkedFrom?: { topicId: string | null; name: string; atMessageId: string; /** The only tools it may use, when it was born limited. */ tools?: string[] };
+  forkedFrom?: { topicId: string | null; name: string; atMessageId: string };
+  /**
+   * CHAT-FORK-06: the only tools this chat may use, fixed at its birth; empty =
+   * none. Absent = no limit. Read-only: projected from `chat_tool_limits`.
+   */
+  tools?: string[];
   /**
    * Phase 30 BROWSER-CHAT-01 — last-known browser state for this topic.
    * Populated by BrowserService on every navigation. Restored on server

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from "fs";
-import { parseForkTools } from "./lib/chat-fork-store";
+import { limitedChatKeys, readChatTools } from "./lib/chat-tools";
 import { gunzipSync } from "zlib";
 import { readTranscriptJsonl } from "./lib/transcript-retention";
 import { writeFileAtomic } from "./lib/atomic-write";
@@ -195,7 +195,7 @@ export function createAppContext(baseDir: string): AppContext {
     try { return db.query(sql).all(...(params as [])); } catch { return []; }
   }
 
-  type ChatForkSql = { session_key: string; parent_name: string; fork_point_message_id: string; tools: string | null; parent_id: string | null };
+  type ChatForkSql = { session_key: string; parent_name: string; fork_point_message_id: string; parent_id: string | null };
   // Pre-grouped topic relations, built once per loadTopics() call by
   // buildTopicRelations() and threaded into rowToTopic to avoid the N+1.
   type TopicRelations = {
@@ -204,6 +204,8 @@ export function createAppContext(baseDir: string): AppContext {
     pinnedMessages: Map<string, string[]>;
     disabledSources: Map<string, string[]>;
     forks: Map<string, ChatForkSql>;
+    /** Session keys of the chats born with a list of tools (CHAT-FORK-06). */
+    limitedChats: ReadonlySet<string>;
     /** One batched role lookup for the client-facing full Topic snapshot. */
     globalOrchestratorTopicIds: ReadonlySet<string>;
     /** Native sub-agent chat session key → the session key of its parent. */
@@ -244,6 +246,7 @@ export function createAppContext(baseDir: string): AppContext {
       pinnedMessages,
       disabledSources,
       forks: new Map(read<ChatForkSql>(stmts.getAllChatForks, stmts.getHalfChatForks).map((r) => [r.session_key, r])),
+      limitedChats: limitedChatKeys(db),
       globalOrchestratorTopicIds: listGlobalOrchestratorTopicIds(db),
       subagentParents: new Map(
         (subagentRows as Array<{ session_key: string; parent_session_key: string }>)
@@ -379,10 +382,10 @@ export function createAppContext(baseDir: string): AppContext {
     if (disabledSources.length > 0) topic.disabledContextSources = disabledSources;
 
     const fork = rels ? rels.forks.get(row.session_key) : stmts.getChatFork.get(row.session_key) as ChatForkSql | null;
-    if (fork) {
-      const tools = parseForkTools(fork.tools);
-      topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id, ...(tools ? { tools } : {}) };
-    }
+    if (fork) topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id };
+
+    const tools = !rels || rels.limitedChats.has(row.session_key) ? readChatTools(db, row.session_key) : null;
+    if (tools) topic.tools = tools;
 
     return topic;
   }

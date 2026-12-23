@@ -20,7 +20,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir, installDaemonToken } from "./helpers";
 import { startFakeClaudeBridge, type FakeBridge, type FakeChild } from "./helpers/fake-claude-bridge";
-import { insertChatFork } from "../../server/lib/chat-fork-store";
+import { insertChatTools } from "../../server/lib/chat-tools";
 import { _setClaudeSessionsDirForTests } from "../../server/lib/claude-live-session";
 import type { SubAgentExitInfo } from "../../server/routes/subagent-exit";
 import type { AIProvider, StreamHandler } from "../../server/providers/types";
@@ -274,18 +274,15 @@ describe("spawn_agent from a chat", () => {
     expect(reportsFor(agentId)).toHaveLength(2);
   }, 30_000);
 
-  test("a branch with a short tool list gets a 403 on every sub-agent route, a branch without one does not (CHAT-FORK-06)", async () => {
-    const branch = (id: string, tools: string[] | null) => {
+  test("a chat with a short tool list gets a 403 on every sub-agent route, a chat without one does not (CHAT-FORK-06)", async () => {
+    const born = (id: string, tools: string[] | null) => {
       const now = new Date().toISOString();
       const sessionKey = `topic:${id}`;
       ctx.saveSingleTopic({
         id, name: id, slug: id, parentId: null, links: [], sessionKey,
         color: "#aabbcc", icon: "chat", createdAt: now, updatedAt: now, archived: false, projectPath: PROJECT,
       } as Topic);
-      insertChatFork(ctx.db, {
-        sessionKey, parentTopicId: TOPIC_ID, parentName: "Sunshine", forkPointMessageId: "m1", runtime: "db-history",
-        parentRef: null, parentAt: null, branchRef: null, tools, createdAt: now,
-      });
+      if (tools) insertChatTools(ctx.db, sessionKey, tools, now);
       return sessionKey;
     };
     const routes: Array<[string, string, object?]> = [
@@ -299,14 +296,14 @@ describe("spawn_agent from a chat", () => {
     };
     const created = () => bridge.received.filter((m) => m.type === "create").length;
     const before = created();
-    expect(await statuses(branch("limited-branch", ["read_file", "bash"]))).toEqual({
+    expect(await statuses(born("limited-chat", ["read_file", "bash"]))).toEqual({
       "": 403, "/spawn": 403, "/nobody/send": 403, "/nobody/read": 403, "/nobody/stop": 403, "/nobody/wait": 403,
     });
     expect(created()).toBe(before);
     // Same calls, no list: they reach the real handlers. (Spawning from a normal chat is every other test here.)
     const open = { "": 200, "/nobody/send": 404, "/nobody/read": 404, "/nobody/stop": 404, "/nobody/wait": 404 };
     const withoutSpawn = routes.filter(([path]) => path !== "/spawn");
-    expect(await statuses(branch("open-branch", null), withoutSpawn)).toEqual(open);
+    expect(await statuses(born("open-chat", null), withoutSpawn)).toEqual(open);
     expect(await statuses(PARENT, withoutSpawn)).toEqual(open);
   });
 

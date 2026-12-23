@@ -1,17 +1,38 @@
-### Requirement: CHAT-FORK-06 — A branch can be born with a limited list of tools
+### Requirement: CHAT-FORK-06 — A chat can be born with a limited list of tools
 
-`POST /api/topics/:id/fork` SHALL accept `tools`, a non-empty list of names. The
-branch uses only those, for its whole life, and never sub-agents, whatever the
-list says: a child would not be held to it. The list is in `forkedFrom.tools`,
-so whoever asked can check it was taken. A branch without it works as always.
+`POST /api/topics` and `POST /api/topics/:id/fork` SHALL accept `tools`, a list
+of names. The chat uses only those, for its whole life, and never sub-agents,
+whatever the list says: a child would not be held to it. The limit belongs to
+the chat (`chat_tool_limits`), written in the same transaction as the chat, and
+it is in `tools` of the topic, so whoever asked can check it was taken. A chat
+without it works as always.
+
+It limits the tools of the engine, not what a listed one can do: a chat with
+`bash` that sets out to get around the limit still reaches the network, the
+files and the API of Topics by hand.
 
 #### Scenario: Only the listed tools
-- **GIVEN** a chat on the native engine forked with `tools`
-- **WHEN** the branch runs a turn
+- **GIVEN** a chat born with `tools`, new or forked
+- **WHEN** it runs a turn
 - **THEN** the turn host SHALL offer only those tools and SHALL refuse a call to any other
 - **AND** the sub-agent routes SHALL answer 403 to it
-- **AND** a fork of the branch SHALL be refused with 409 `limited_fork`
+- **AND** a fork of it SHALL be refused with 409 `limited_fork`
+
+#### Scenario: No tools at all
+- **WHEN** a new chat is asked with an empty list
+- **THEN** its turns SHALL be offered no tool
+- **AND** a fork asked with an empty list SHALL be refused with 400
+
+#### Scenario: A list that cannot be read
+- **WHEN** the stored list is not a list of names
+- **THEN** the chat SHALL have no tools, never all of them
 
 #### Scenario: A runtime that cannot hold the list
-- **WHEN** `tools` is asked for a chat on another runtime
+- **WHEN** `tools` is asked and the provider that resolves is not the native engine
 - **THEN** the answer SHALL be 409 `fork_unsupported`, with nothing written
+
+#### Scenario: The chat stays on the engine that holds the list
+- **GIVEN** a limited chat, which is born pinned to the native engine
+- **WHEN** a `PATCH` changes its `provider`, or its `topicsRouting`, so that it would run elsewhere
+- **THEN** the answer SHALL be 409 `limited_chat`, with nothing changed
+- **AND** a change of the model alone SHALL be accepted, and SHALL leave it on that engine

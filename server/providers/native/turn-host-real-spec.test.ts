@@ -41,7 +41,7 @@ setEnv(ENV);
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
 const { closeDatabase, getDatabase, initDatabase } = await import("../../db");
-const { insertChatFork } = await import("../../lib/chat-fork-store");
+const { insertChatTools } = await import("../../lib/chat-tools");
 const { insertSubagent } = await import("../../lib/subagent-store");
 const { createMcpRouter } = await import("../../routes/mcp");
 
@@ -96,6 +96,7 @@ beforeAll(async () => {
   fake = await startFakeAnthropic({
     "real-bare": [{ tools: planAndPage(page) }, { tools: [GOAL] }, { text: "ALL-DONE" }],
     "real-project": everything, "real-card": everythingAnd(TASK), "real-child": everything, "real-scheduled": everything,
+    "real-no-tools": [{ tools: [{ name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
     "real-limited": [{ tools: [...inProject, { name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
@@ -211,17 +212,25 @@ describe("the spec of a real native turn, on the turn host", () => {
     expectWorked(r, EVERY_TOOL);
   }, 40_000);
 
-  test("a branch born with a short tool list (CHAT-FORK-06): the host offers only those, and no way to delegate", async () => {
-    const session = addTopic("limited-branch", { projectPath: project });
+  test("a chat born with a short tool list (CHAT-FORK-06): the host offers only those, and no way to delegate", async () => {
+    const session = addTopic("limited-chat", { projectPath: project });
     const tools = ["read_file", "grep", "glob", "get_goal", "spawn_agent"];
-    insertChatFork(getDatabase(), {
-      sessionKey: session, parentTopicId: "x", parentName: "x", forkPointMessageId: "x", runtime: "db-history",
-      parentRef: null, parentAt: null, branchRef: null, tools, createdAt: new Date().toISOString(),
-    });
+    insertChatTools(getDatabase(), session, tools, new Date().toISOString());
     const r = await run(session, "real-limited");
     expect(r.spec.policy).toEqual({ allowed: tools, noDelegation: true });
     expect(r.offered.filter((n) => n !== "tool_search").sort()).toEqual(["get_goal", "glob", "grep", "read_file"]);
     expect(r.results.filter((x) => x.name === "bash").map((x) => x.isError)).toEqual([true]);
+  }, 40_000);
+
+  test("a chat born with an empty tool list (CHAT-FORK-06): the host offers nothing, refuses what is called anyway, and the turn ends", async () => {
+    const session = addTopic("no-tools", { projectPath: project });
+    insertChatTools(getDatabase(), session, [], new Date().toISOString());
+    const r = await run(session, "real-no-tools");
+    expect(r.spec.policy).toEqual({ allowed: [], noDelegation: true });
+    expect(r.offered).toEqual([]);
+    expect(r.results.map((x) => [x.name, x.isError])).toEqual([["bash", true], ["get_goal", true]]);
+    expect(r.results[0]!.text).not.toContain("OUT-OF-PROFILE\n");
+    expect([r.ending, r.ended]).toEqual([["done"], true]);
   }, 40_000);
 
   test("a sub-agent of a sub-agent with a short tool list: only those are offered, a call outside them is refused and the turn goes on", async () => {

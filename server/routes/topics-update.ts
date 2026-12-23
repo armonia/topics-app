@@ -10,6 +10,7 @@ import { dropTurnCheckpoints } from "../services/turn-checkpoints";
 import { recordRetirement } from "../services/retirement";
 import { parkTopicSession } from "../lib/session-parking";
 import { EFFORT_TIERS } from "../../shared/effort";
+import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
 import { cancelAsk } from "../lib/ask-user-bridge";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
@@ -59,6 +60,13 @@ export function createTopicUpdateRoutes(
         // the `parent_id` column, one indexed row per ancestor.
         const topic = getTopicById(params.id);
         if (!topic) return json({ error: "not found" }, 404);
+        // CHAT-FORK-06: only the native engine holds a chat to its list. With the
+        // provider pinned to it, neither the switch nor a model leads elsewhere
+        // (`resolveTopicProvider`), so what counts is the pin after this change.
+        if (topic.tools && (body.provider !== undefined || body.topicsRouting !== undefined)
+            && (body.provider === undefined ? topic.provider : body.provider) !== LIMITED_CHAT_PROVIDER) {
+          return json({ error: "a chat with a limited list of tools runs only on the engine of Topics", code: "limited_chat" }, 409);
+        }
         // The model of a board card's agent is the card's, not something the
         // agent declares about itself: the thread shows it next to the agent's
         // signature. Only the interface may change it (card 964ea861).

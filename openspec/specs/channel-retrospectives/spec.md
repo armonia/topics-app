@@ -25,8 +25,21 @@ the compatible command line.
 #### Scenario: The copy has a short list of tools
 <!-- @covers RETRO-01 -->
 - **WHEN** the copy is made
-- **THEN** it SHALL be asked with the configured `tools` (CHAT-FORK-06), so it cannot start sub-agents, write to other chats or send mail
-- **AND** if the copy does not carry exactly that list, it SHALL get no message
+- **THEN** it SHALL be asked with the configured `tools` (CHAT-FORK-06), so none of its tools starts sub-agents, cards or scheduled jobs, writes to other chats or sends mail
+- **AND** the default list SHALL have no tool that does
+- **AND** its instruction SHALL say to look only back: open jobs are not taken up and nothing changes in other systems
+
+#### Scenario: Topics gives a copy without the list
+<!-- @covers RETRO-01 -->
+- **WHEN** the copy, just made or found again after a cut request, does not carry exactly that list
+- **THEN** it SHALL get no message and SHALL be archived
+- **AND** its retrospective SHALL end as failed with one line in the log, and the next ones SHALL go on
+
+#### Scenario: The chat that divides a day has no tools
+<!-- @covers RETRO-01 -->
+- **WHEN** the chat that divides a day into jobs is made
+- **THEN** it SHALL be asked with an empty list of tools
+- **AND** if Topics does not confirm it, the chat SHALL be archived without a message and the day SHALL be asked again later
 
 #### Scenario: Every other session works as before
 <!-- @covers RETRO-01 -->

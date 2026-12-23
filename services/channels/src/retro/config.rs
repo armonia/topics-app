@@ -17,7 +17,8 @@ pub struct Config {
     pub split_hour: u32,
     /// Model that divides a day into jobs; empty = the model of engine.json. The retrospective itself runs on the model of the chat.
     pub model: String,
-    /// The only tools of the copy (names of the native engine). Sub-agents are never among them, listed or not.
+    /// The only tools of the copy (names of the native engine). Sub-agents are never among them, listed or not. No
+    /// `create_task` by default: a card with `wait_minutes` starts by itself, with every tool.
     pub tools: Vec<String>,
     /// Name of the copy: `{chat}` and `{date}` are replaced.
     pub name: String,
@@ -39,7 +40,7 @@ impl Default for Config {
             keep_days: 14,
             split_hour: 4,
             model: String::new(),
-            tools: ["read_file", "write_file", "edit_file", "bash", "grep", "glob", "todo_write", "skill", "web_fetch", "list_tasks", "get_task", "create_task"].map(String::from).to_vec(),
+            tools: ["read_file", "write_file", "edit_file", "bash", "grep", "glob", "todo_write", "skill", "web_fetch", "list_tasks", "get_task"].map(String::from).to_vec(),
             name: "Retrospettiva: {chat}, {date}".into(),
             instruction: INSTRUCTION.into(),
             decision_marker: "DA DECIDERE:".into(),
@@ -55,7 +56,7 @@ impl Config {
     }
 }
 
-const INSTRUCTION: &str = "Fai la retrospettiva di ogni lavoro elencato, usando ciò che c'è in questa chat. Per ognuno: com'è finito, cosa ha richiesto più giri del necessario e perché, da dove nascono le correzioni ricevute, cosa conviene cambiare la prossima volta. Se c'è l'esito di una retrospettiva precedente, aggiornalo invece di ripeterlo. Sii breve e concreto. Se serve la decisione di una persona, chiudi con una riga che comincia con «{marker}».";
+const INSTRUCTION: &str = "Fai la retrospettiva di ogni lavoro elencato, usando ciò che c'è in questa chat. Per ognuno: com'è finito, cosa ha richiesto più giri del necessario e perché, da dove nascono le correzioni ricevute, cosa conviene cambiare la prossima volta. Se c'è l'esito di una retrospettiva precedente, aggiornalo invece di ripeterlo. Guarda solo indietro: non riprendere i lavori ancora aperti e non cambiare niente in altri sistemi. Sii breve e concreto. Se serve la decisione di una persona, chiudi con una riga che comincia con «{marker}».";
 
 const SPLIT_PROMPT: &str = r#"Leggi una giornata di una chat fra alcune persone e l'assistente e dividila in LAVORI, per poter fare una retrospettiva per lavoro.
 
@@ -93,5 +94,17 @@ mod tests {
         assert!(!c.allows("discord", "1"), "listed but switched off");
         let c: Config = serde_json::from_str(r#"{"enabled":true,"chats":["1","whatsapp:2"],"quietHours":3}"#).unwrap();
         assert!(c.allows("discord:second", "1") && c.allows("whatsapp", "2") && !c.allows("discord", "2") && c.quiet_hours == 3);
+    }
+
+    // @covers RETRO-01
+    #[test]
+    fn the_default_tools_start_nothing_and_write_to_nobody() {
+        let c = Config::default();
+        assert!(!c.tools.is_empty());
+        for t in &c.tools {
+            let refused = ["create_task", "update_task", "spawn_agent", "create_scheduled_job", "run_command"].contains(&t.as_str()) || t.starts_with("send_");
+            assert!(!refused, "{t} is in the default list");
+        }
+        assert!(c.instruction.contains("Guarda solo indietro"));
     }
 }

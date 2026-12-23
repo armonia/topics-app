@@ -20,7 +20,7 @@ import { createForkRouter } from "../../server/routes/fork";
 import { ClaudeCodeProvider } from "../../server/providers/claude-code";
 import { nativeHistorySource } from "../../server/providers/native/history-source";
 import { claudeTranscriptCandidates } from "../../server/lib/claude-transcript-path";
-import { consumeFork, parseForkTools, pendingForkSessions, readForkOrigin } from "../../server/lib/chat-fork-store";
+import { consumeFork, pendingForkSessions, readForkOrigin } from "../../server/lib/chat-fork-store";
 import { nativeSubagentToolPolicy, toolAllowedByPolicy } from "../../server/lib/subagent-tool-policy";
 import { registerProvider, removeProvider } from "../../server/providers";
 import { computeProfileStats } from "../../server/services/profile-stats";
@@ -377,17 +377,19 @@ describe("/clear on a branch", () => {
 
 describe("a branch born with a limited list of tools (CHAT-FORK-06)", () => {
   test("uses only those, never delegates, says so in its projection, and cannot be forked again", async () => {
-    const parent = chat(turns(2), { provider: "topics" });
+    const parent = chat(turns(2));
     const res = await fork(parent, { name: "Limited", tools: ["read_file", "bash", "spawn_agent"] });
     expect(res.status).toBe(201);
     const branch = await res.json() as Topic;
-    expect(branch.forkedFrom?.tools).toEqual(["read_file", "bash", "spawn_agent"]);
+    expect(branch.tools).toEqual(["read_file", "bash", "spawn_agent"]);
+    // Pinned: with the parent's own choice the resolver would leave the engine when it is down.
+    expect(branch.provider).toBe("topics");
     const policy = nativeSubagentToolPolicy(branch.sessionKey);
     expect(["read_file", "bash", "spawn_agent", "send_chat_message", "send_mail"].filter((t) => toolAllowedByPolicy(policy, t))).toEqual(["read_file", "bash"]);
     // the original, and an ordinary branch, keep everything
     expect(nativeSubagentToolPolicy(parent.sessionKey)).toBeNull();
     const plain = await (await fork(parent)).json() as Topic;
-    expect(plain.forkedFrom).not.toHaveProperty("tools");
+    expect(plain).not.toHaveProperty("tools");
     expect(nativeSubagentToolPolicy(plain.sessionKey)).toBeNull();
 
     ctx.saveLocalMessages(branch.sessionKey, [{ id: `${branch.sessionKey}:z`, role: "assistant", content: "done", timestamp: new Date().toISOString(), branchIndex: 0, parentId: null } as StoredMessage]);
@@ -396,13 +398,10 @@ describe("a branch born with a limited list of tools (CHAT-FORK-06)", () => {
   });
 
   test("is refused where the runtime cannot hold it to the list, and for a list that is not one", async () => {
-    const cli = await fork(chat(turns(1), { provider: "claude-code" }), { tools: ["bash"] });
-    expect([cli.status, (await cli.json() as { code: string }).code]).toEqual([409, "fork_unsupported"]);
+    for (const provider of ["claude-code", "openai"]) {
+      const res = await fork(chat(turns(1), { provider }), { tools: ["bash"] });
+      expect([res.status, (await res.json() as { code: string }).code]).toEqual([409, "fork_unsupported"]);
+    }
     for (const tools of [[], "bash", [1], [" "]]) expect((await fork(chat(turns(1)), { tools })).status).toBe(400);
-  });
-
-  test("a stored list that cannot be read allows nothing", () => {
-    expect(parseForkTools("{broken")).toEqual([]);
-    expect(parseForkTools(null)).toBeNull();
   });
 });
