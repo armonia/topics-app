@@ -19,6 +19,13 @@ export const REPO = resolve(import.meta.dir, "../..");
 const CLI_STUBS = ["claude", "codex", "opencode", "kimi", "gemini", "muse"];
 const INHERITED = /^(PATH|TMPDIR|LANG|LC_\w+|TERM|USER|LOGNAME|SystemRoot|ComSpec)$/;
 
+/** The certificate of a TLS run is its own. */
+export const anyCert = { tls: { rejectUnauthorized: false } } as RequestInit;
+
+export async function freeTcpPort(): Promise<number> {
+  return freePort();
+}
+
 export interface Target {
   base: string;
   port: number;
@@ -59,7 +66,14 @@ function writePublic(dir: string): void {
   writeFileSync(join(dir, "manifest.json"), `{"name":"contract"}\n`);
 }
 
-export async function startTarget(): Promise<Target> {
+export interface TargetOptions {
+  /** Extra environment for the server. */
+  env?: Record<string, string>;
+  /** Serve over TLS with a certificate made for this run. Needs `openssl`. */
+  tls?: boolean;
+}
+
+export async function startTarget(options: TargetOptions = {}): Promise<Target> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "contract-")));
   const home = join(root, "home");
   const dataDir = join(root, "data");
@@ -74,6 +88,12 @@ export async function startTarget(): Promise<Target> {
     chmodSync(join(bin, name), 0o755);
   }
 
+  const tlsDir = join(root, "certs");
+  if (options.tls) {
+    mkdirSync(tlsDir);
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+      "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", join(tlsDir, "key.pem"), "-out", join(tlsDir, "fullchain.pem")], { stdio: "ignore" });
+  }
   const port = await freePort();
   // An allow list: a key or a switch exported by the caller would change the answers.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.test(name)));
@@ -98,7 +118,7 @@ export async function startTarget(): Promise<Target> {
       PORT: String(port),
       BUN_PORT: String(port),
       SERVER_HOST: "0.0.0.0",
-      NO_TLS: "1",
+      ...(options.tls ? { TOPICS_TLS_DIR: tlsDir } : { NO_TLS: "1" }),
       TOPICS_E2E: "1",
       TOPICS_AUTOMATION_GATE: "off",
       TOPICS_LIVE_TERMINAL_APP: "0",
@@ -111,13 +131,15 @@ export async function startTarget(): Promise<Target> {
       MUSE_BIN: join(bin, "muse"),
       // Nothing in the suite may reach a model API, whatever the caller exports.
       ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
+      ...options.env,
     },
   });
   let log = "";
   child.stdout!.on("data", (chunk) => { log += chunk; });
   child.stderr!.on("data", (chunk) => { log += chunk; });
 
-  const base = `http://127.0.0.1:${port}`;
+  const scheme = options.tls ? "https" : "http";
+  const base = `${scheme}://127.0.0.1:${port}`;
   const stop = async () => {
     const exited = child.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => child.once("exit", () => done()));
     try { process.kill(-child.pid!, "SIGTERM"); } catch { /* already gone */ }
@@ -130,7 +152,7 @@ export async function startTarget(): Promise<Target> {
 
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { if ((await fetch(`${base}/api/topics`)).ok) break; } catch { /* not listening yet */ }
+    try { if ((await fetch(`${base}/api/topics`, anyCert)).ok) break; } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
       throw new Error(`the server under contract did not answer (${command.join(" ")}):\n${log.slice(-4000)}`);
@@ -142,8 +164,8 @@ export async function startTarget(): Promise<Target> {
   return {
     base,
     port,
-    wsBase: `ws://127.0.0.1:${port}`,
-    lanBase: lan ? `http://${lan}:${port}` : null,
+    wsBase: `${options.tls ? "wss" : "ws"}://127.0.0.1:${port}`,
+    lanBase: lan ? `${scheme}://${lan}:${port}` : null,
     home,
     dataDir,
     appDataDir: join(root, "app-data"),

@@ -6,11 +6,14 @@ import { getPrimaryRole } from "../lib/primary-role";
 import { createModelProxyListener, modelProxyPort } from "../services/model-proxy";
 import { bootExternalProxy, externalProxyPort } from "../services/external-proxy";
 import { existsSync } from "fs";
+import { dirname } from "path";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import { topicsHome, listenWithSquatterFallback, PortTakenError } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
+import { adoptFrontCaller, answerFrontPing, closeChannel, frontPublicPort, openChannel } from "../lib/front-channel";
+import { rustFrontBinary, rustFrontEnabled, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
@@ -116,7 +119,7 @@ export function composeApiFetch(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch
 }
 
 export async function bootListen(scope: AfterFront) {
-  const { PORT, ctx, isRemotePeer, logRequest, opzioniServer, useTls } = scope;
+  const { PORT, PUBLIC_DIR, ctx, isRemotePeer, logRequest, opzioniServer, rootDir, tlsCert, useTls } = scope;
   const fetchCompresso = composeApiFetch(opzioniServer.fetch, {
     isRemotePeer,
     logRequest,
@@ -132,6 +135,9 @@ export async function bootListen(scope: AfterFront) {
    * nothing, and only a primary sends that header.
    */
   const fetchMain = async function (this: unknown, req: Request, srv: Server<WSData>) {
+    const ping = answerFrontPing(req);
+    if (ping) return ping;
+    adoptFrontCaller(req);
     const stale = getPrimaryRole()?.rejectStale(req);
     if (stale) return stale;
     return fetchCompresso.call(this as never, req, srv);
@@ -145,36 +151,90 @@ export async function bootListen(scope: AfterFront) {
   // stops the boot instead of opening a second universe on another port.
   // See `listenWithSquatterFallback` in server/services/daemon-state.ts.
   let server: Server<WSData>;
+  /** The port clients call: `server.port` except behind a Rust front. */
+  let publicPort: number;
 
-  try {
-    const attempt = await listenWithSquatterFallback(
-      PORT,
-      (port) => Bun.serve<WSData>({ ...opzioniServer, port, fetch: fetchMain }),
-    );
-    server = attempt.listener;
-    if (attempt.movedToEphemeral) {
-      const holder = attempt.probed?.stato === "estraneo"
-        ? `pid ${attempt.probed.pid ?? "?"}${attempt.probed.comando ? ` (${attempt.probed.comando})` : ""}`
-        : "a foreign process";
-      console.warn(
-        `[Daemon] port ${PORT} is held by ${holder}: listening on ${server.port} instead. ` +
-        `The state file records the real port so the desktop can find us.`
+  const bindPublic = async (): Promise<Server<WSData>> => {
+    try {
+      const attempt = await listenWithSquatterFallback(
+        PORT,
+        (port) => Bun.serve<WSData>({ ...opzioniServer, port, fetch: fetchMain }),
       );
+      if (attempt.movedToEphemeral) {
+        const holder = attempt.probed?.stato === "estraneo"
+          ? `pid ${attempt.probed.pid ?? "?"}${attempt.probed.comando ? ` (${attempt.probed.comando})` : ""}`
+          : "a foreign process";
+        console.warn(
+          `[Daemon] port ${PORT} is held by ${holder}: listening on ${attempt.listener.port} instead. ` +
+          `The state file records the real port so the desktop can find us.`
+        );
+      }
+      return attempt.listener;
+    } catch (err) {
+      if (err instanceof PortTakenError) {
+        console.error(`[Daemon] ${err.message}`);
+        process.exit(1);
+      }
+      throw err;
     }
-  } catch (err) {
-    if (err instanceof PortTakenError) {
-      console.error(`[Daemon] ${err.message}`);
-      process.exit(1);
+  };
+
+  // Behind a front the hop is loopback and plain: TLS ends at the front.
+  const bindPrivate = (port: number): Server<WSData> =>
+    Bun.serve<WSData>({ ...opzioniServer, port, hostname: "127.0.0.1", tls: undefined, fetch: fetchMain });
+
+  const frontedAt = frontPublicPort();
+  // The front this process starts itself, when the setting asks for it.
+  let ownFront: { port: number; stop: () => void } | null = null;
+  let behindOwnFront: Server<WSData> | null = null;
+  const frontSetting = () => (ctx.db.query("SELECT value FROM ui_state WHERE key = ?").get("settings") as { value?: string } | null)?.value;
+  if (frontedAt === null && rustFrontEnabled(process.env, frontSetting())) {
+    const binary = rustFrontBinary(process.env, rootDir);
+    if (!binary) console.warn("[front] the Rust front is switched on but not built: Bun serves alone");
+    else {
+      const behind = bindPrivate(0);
+      ownFront = await startRustFront({
+        binary,
+        env: {
+          ...process.env,
+          TOPICS_FRONT_UPSTREAM_PORT: String(behind.port),
+          TOPICS_FRONT_SECRET: openChannel(),
+          TOPICS_FRONT_ROOT: rootDir,
+          TOPICS_PUBLIC_DIR: PUBLIC_DIR,
+          PORT: String(PORT),
+          BUN_PORT: String(PORT),
+          ...(useTls ? { TOPICS_TLS_DIR: dirname(tlsCert) } : { NO_TLS: "1" }),
+        },
+        onGiveUp: () => { void bindPublic().then((rescue) => { late.rescueListener = rescue; }); },
+      });
+      if (ownFront) behindOwnFront = behind;
+      else {
+        console.warn("[front] the Rust front did not start: Bun serves alone");
+        closeChannel();
+        behind.stop(true);
+      }
     }
-    throw err;
   }
+
+  if (frontedAt !== null) {
+    server = bindPrivate(PORT);
+    publicPort = frontedAt;
+  } else if (ownFront && behindOwnFront) {
+    server = behindOwnFront;
+    publicPort = ownFront.port;
+  } else {
+    server = await bindPublic();
+    publicPort = server.port ?? PORT;
+  }
+  const fronted = frontedAt !== null || ownFront !== null;
 
 
   // THE REAL PORT IS THE ONE THE CHILDREN MUST USE. `PORT` in the environment is
   // what the MCP child (server/providers/claude-code.ts) and the hooks build
   // their base URL from; if we moved, that value now points at the squatter.
   // Overwrite it BEFORE anything spawns.
-  process.env.PORT = String(server.port ?? PORT);
+  process.env.PORT = String(publicPort);
+  if (fronted && process.env.BUN_PORT) process.env.BUN_PORT = String(publicPort);
 
 
   // Da qui in poi un file locale si può MOSTRARE senza che nessuno navighi su
@@ -185,14 +245,14 @@ export async function bootListen(scope: AfterFront) {
   // difficile da capire. Il permesso non è nuovo: è quello di `/api/media`.
   // Senza una porta vera non si cabla niente: meglio il rifiuto di prima che un
   // URL con la porta sbagliata, che sarebbe di nuovo una pane bianca.
-  if (typeof server.port === "number") {
+  if (typeof publicPort === "number") {
     setLocalFileServing({
       isPathAllowed: (p: string) => ctx.isPathAllowed(p),
       resolveProjectPath: (p: string) => ctx.resolveProjectPath(p),
       exists: (p: string) => existsSync(p),
       // Lo schema segue `useTls`: qui il server è in TLS, e un `http://` verso
       // 3333 non risponde affatto (ERR_EMPTY_RESPONSE, cioè pane bianca).
-      origin: `${useTls ? "https" : "http"}://127.0.0.1:${server.port}`,
+      origin: `${useTls ? "https" : "http"}://127.0.0.1:${publicPort}`,
     });
   }
 
@@ -210,7 +270,8 @@ export async function bootListen(scope: AfterFront) {
    */
   const portaTunnel = tunnelPort(process.env);
 
-  const serverTunnel = portaTunnel
+  // Behind a front the two tunnel doors are the front's: it marks what entered them.
+  const serverTunnel = portaTunnel && !fronted
     ? Bun.serve<WSData>({
         ...opzioniServer,
         port: portaTunnel,
@@ -239,7 +300,7 @@ export async function bootListen(scope: AfterFront) {
   // drops on that origin, so the session is never stored.
   const portaTunnelHttp = httpTunnelPort(process.env);
 
-  const serverTunnelHttp = portaTunnelHttp
+  const serverTunnelHttp = portaTunnelHttp && !fronted
     ? Bun.serve<WSData>({
         ...opzioniServer,
         port: portaTunnelHttp,
@@ -305,5 +366,5 @@ export async function bootListen(scope: AfterFront) {
     });
   }
 
-  return { portaTunnel, server, serverTunnel, serverTunnelHttp };
+  return { portaTunnel, publicPort, server, serverTunnel, serverTunnelHttp };
 }

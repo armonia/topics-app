@@ -41,8 +41,8 @@ impl Config {
         let tls = if var("NO_TLS").is_some() {
             None
         } else {
-            let cert = var("TOPICS_FRONT_TLS_CERT").map(PathBuf::from).unwrap_or_else(|| root.join("certs/fullchain.pem"));
-            let key = var("TOPICS_FRONT_TLS_KEY").map(PathBuf::from).unwrap_or_else(|| root.join("certs/key.pem"));
+            let dir = var("TOPICS_TLS_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("certs"));
+            let (cert, key) = (dir.join("fullchain.pem"), dir.join("key.pem"));
             (cert.is_file() && key.is_file()).then_some((cert, key))
         };
         Ok(Self {
