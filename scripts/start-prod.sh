@@ -447,7 +447,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # The Rust turn host of the tree about to run. Built when missing or older than
   # its sources, a no-op otherwise. Here and not above the loop because the tree can
   # change between launches (release, fallback). A build that cannot happen is
-  # logged and the server starts anyway, its turns on the Bun host. A release builds
+  # logged and the server starts anyway, on the older binary if there is one. A release builds
   # in the target dir every release shares (as release-turn-host.ts does), so only
   # its own crate compiles.
   if [ -f "$RUN_DIR/scripts/ensure-turn-host.sh" ]; then

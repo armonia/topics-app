@@ -1419,6 +1419,7 @@ export function createTopicsRouter(
           $cache_creation_tokens: typeof body.cacheCreationTokens === "number" ? body.cacheCreationTokens : null,
           $cache_creation_1h_tokens: typeof body.cacheCreation1hTokens === "number" ? body.cacheCreation1hTokens : null,
         });
+        if (typeof body.model === "string") db.prepare(`UPDATE messages SET model = ? WHERE id = ?`).run(body.model, id);
         // The row as an old closed row is on disk, outputs moved apart (find-in-pane e2e).
         if (body.splitToolOutputs === true) splitStoredToolOutputs(db, id);
         return json({ ok: true, id });

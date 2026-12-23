@@ -5,7 +5,7 @@ import { openTaskInApp } from '@/lib/openTaskLink';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
 import { PHASE_GLYPH, taskCardPhase } from '@/lib/taskCardState';
 import { STATUS_INK } from '../../lib/statusVisual';
-import { COLUMN_GAP, ROW_INSET, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
+import { COLUMN_GAP, ROW_H, ROW_INSET, ROW_STEP, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
 import { cn } from '@/lib/utils';
 import { Button } from '../../ui/primitives/Button';
 import { TaskActionLoader } from '@/components/Layout/StreamingIndicator';
@@ -55,10 +55,12 @@ export function TopicCardsChip({ state, onFill }: { state: TopicCardsChipState; 
 }
 
 // The design system's small ghost button, kept dense: regular weight like the
-// sub-agent rows, and 44 high under a finger.
-const NEST_BUTTON = 'pointer-coarse:h-11 !font-normal !justify-start min-w-0';
+// sub-agent rows, and as high as its row (`ROW_H`: 44 under a finger), so a card
+// nested under a chat keeps the step of the rows around it.
+const NEST_BUTTON = '!h-full !font-normal !justify-start min-w-0';
 // The ghost button's own side padding (`px-2` of size `sm`): taken off the indent
-// so its content starts in the column a plain row would.
+// so its content starts in the column a plain row of that level would, which is
+// its chat's name column.
 const BUTTON_PAD = 8;
 
 /**
@@ -98,15 +100,14 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
       {cards.map((c) => {
         const phase = taskCardPhase(c);
         return (
-          // The row inset on both sides, like every child row: inside a
-          // project's card nothing reaches its edges.
+          // The same base and the same step as every child row (`rowIndent`, index.css).
           <div
             key={c.id}
             data-testid="topic-card-row"
             data-phase={phase}
             title={c.text}
-            className="flex min-w-0"
-            style={{ marginInline: ROW_INSET, paddingLeft: depth * SIDEBAR_INDENT_STEP - BUTTON_PAD }}
+            className={`nested-card-row flex min-w-0 ${ROW_STEP} ${ROW_H}`}
+            style={{ marginInline: `var(--row-base-end, ${ROW_INSET}px)`, paddingLeft: `calc(var(--row-base, ${ROW_INSET}px) - var(--row-base-end, ${ROW_INSET}px) + var(--row-px, ${BUTTON_PAD}px) + ${depth * SIDEBAR_INDENT_STEP - BUTTON_PAD}px)` }}
           >
             <Button variant="ghost" size="sm" onClick={() => openCardWithChat(c.id, topicId)} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
               <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>

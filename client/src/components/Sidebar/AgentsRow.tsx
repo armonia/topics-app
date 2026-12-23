@@ -1,8 +1,8 @@
 /**
  * THE AGENTS ROW, next to Automations: the door to the always-on agents'
  * sessions (Jarvis, Visione…), which the sidebar no longer lists as projects.
- * Its tail says how many sessions are at work and how many wait on you, with
- * the amber dot of every other wait; nothing when neither. It counts only the
+ * Beside its glyph: how many sessions wait on you (the amber of every other
+ * wait) and how many are at work; nothing when neither. It counts only the
  * always-on agents: «Agents and jobs» in the System menu counts more, and the
  * title says so.
  */
@@ -11,44 +11,51 @@ import { useT } from '@/hooks/useT';
 import { useAgentGroups } from '@/state/agentGroups';
 import { agentTotals } from '@/lib/agentSessions';
 import { agentsWaitingText } from '@/lib/agentsWaitingText';
-import { ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_DETAIL } from '@/lib/selectionStyles';
+import { ROW_GLYPH, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE } from '@/lib/selectionStyles';
+import { NotificationBadge } from '@/components/Shared/NotificationBadge';
+import { TileCount, TileGlyph } from './TileCount';
 import { DoorRow } from './DoorRow';
-import { STATUS_DOT, STATUS_INK } from '@/lib/statusVisual';
 
 export function AgentsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
   const groups = useAgentGroups();
   if (groups.length === 0) return null;
   const { working, pending, waiting } = agentTotals(groups);
+  const atWork = working > 0
+    ? { n: working, tone: 'working' as const, text: tr('agents.working', { n: working }) }
+    : pending > 0 ? { n: pending, tone: 'pending' as const, text: tr('agents.pending', { n: pending }) } : null;
+  const words = [
+    working > 0 ? tr('agents.working', { n: working }) : null,
+    // The ones that wait on their own work: their own words.
+    pending > 0 ? tr('agents.pending', { n: pending }) : null,
+    waiting > 0 ? agentsWaitingText(waiting, tr) : null,
+  ].filter(Boolean).join(' · ');
   return (
     <DoorRow
       paneId="__agents__"
       name={tr('agents.open')}
       ariaLabel={tr('agents.open')}
       testId="sidebar-agents"
-      title={tr('agents.rowTitle')}
+      title={words ? `${tr('agents.rowTitle')} · ${words}` : tr('agents.rowTitle')}
       focused={focused}
       open={open}
       tile
       onOpen={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'agents' } }))}
       onClose={onClose}
     >
-      <Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />
+      <TileGlyph glyph={<Bot size={ROW_GLYPH} className="text-app-text-secondary" aria-hidden="true" />}>
+        {atWork && (
+          <TileCount tone={atWork.tone} state={atWork.tone} testId="sidebar-agents-work" title={atWork.text} className={NAV_TILE_SIDE}>
+            {atWork.n}
+          </TileCount>
+        )}
+        {waiting > 0 && (
+          <NotificationBadge count={waiting} variant="needsYou" title={agentsWaitingText(waiting, tr)} ariaLabel={agentsWaitingText(waiting, tr)} className={NAV_TILE_BADGE} testId="sidebar-agents-waiting" />
+        )}
+      </TileGlyph>
       <span className={NAV_TILE_LABEL} data-row-name="agents">{tr('agents.open')}</span>
-      {/* The state in words, as the row said it on main: under the name in a tile. */}
-      <span data-testid="sidebar-agents-tail" className={`${NAV_TILE_DETAIL} text-mini tabular-nums`}>
-        {working > 0 ? <span className={STATUS_INK.working}>{tr('agents.working', { n: working })}</span> : null}
-        {working > 0 && pending > 0 ? <span className="text-app-text-muted"> · </span> : null}
-        {/* The ones that wait on their own work: their own words, in indigo. */}
-        {pending > 0 ? <span className={STATUS_INK.pending}>{tr('agents.pending', { n: pending })}</span> : null}
-        {(working > 0 || pending > 0) && waiting > 0 ? <span className="text-app-text-muted"> · </span> : null}
-        {waiting > 0 ? (
-          <span className={`inline-flex items-center gap-1 ${STATUS_INK.wait}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT.wait}`} aria-hidden="true" />
-            {agentsWaitingText(waiting, tr)}
-          </span>
-        ) : null}
-      </span>
+      {/* The state in words, for the tooltip and a screen reader: the tile itself shows figures only. */}
+      {words && <span data-testid="sidebar-agents-tail" className="sr-only">{words}</span>}
     </DoorRow>
   );
 }

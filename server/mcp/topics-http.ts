@@ -33,6 +33,12 @@ export interface ParsedArgs {
    * construction (`wait_for_process`) closes with it. A CLI's bridge has none.
    */
   turnSignal?: AbortSignal;
+  /**
+   * The identity of THIS tool call, when the caller may make it again after a
+   * server restart (the Rust turn host, `native/turn-host/src/mcp.rs`). Tools
+   * that act once per call use it as their key instead of drawing one.
+   */
+  callId?: string;
 }
 
 /**
