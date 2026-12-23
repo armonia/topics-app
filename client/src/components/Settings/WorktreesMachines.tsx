@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { usePageRows } from '../Shared/rowLook';
 import { worktreesApi } from '../../lib/apiSystem';
 import { formatSize } from '../Browser/downloadsModel';
 import type { MachineWorktreeLine } from '../../../../shared/worktree-summary';
@@ -14,6 +15,7 @@ import type { MachineWorktreeLine } from '../../../../shared/worktree-summary';
  */
 export function WorktreesMachines() {
   const t = useT();
+  const page = usePageRows();
   const [lines, setLines] = useState<MachineWorktreeLine[] | null>(null);
   const alive = useRef(true);
 
@@ -25,7 +27,7 @@ export function WorktreesMachines() {
 
   if (!lines || lines.length === 0) return null;
   return (
-    <div className="space-y-1 border-t border-app-border pt-3" data-testid="worktrees-machines">
+    <div className={`space-y-1 ${page ? 'px-3.5 py-3' : 'border-t border-app-border pt-3'}`} data-testid="worktrees-machines">
       <span className="text-compact text-app-text">{t('worktrees.machines')}</span>
       <ul className="space-y-1">
         {lines.map((line) => <MachineLine key={line.machineId} line={line} />)}

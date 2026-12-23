@@ -76,6 +76,8 @@ export interface ProviderDetailProps {
   onKeySaved: () => Promise<void>;
   onAgentsChanged: (agents: CliAgentPresence[]) => void;
   onRemoveEndpoint: (id: string) => void;
+  /** Inside the row of the Agents page: the name and the way back are the row's, and what holds for every chat has its own place there. */
+  embedded?: boolean;
 }
 
 /** One line of the form: a label column, then the value. */
@@ -210,9 +212,9 @@ export function ProviderDetail(props: ProviderDetailProps) {
   return (
     <div data-testid={`provider-detail-${card.name}`} data-status={card.status} className="@container flex min-h-0 flex-1 flex-col">
       <div data-testid="provider-detail-header" className="flex shrink-0 items-start gap-1 border-b border-app-border px-1 py-1">
-        <LevelBack label={tr('ai.providers.backToList')} onBack={props.onBack} />
+        {!props.embedded && <LevelBack label={tr('ai.providers.backToList')} onBack={props.onBack} />}
         <div className="min-w-0 flex-1 px-1 py-0.5">
-          <div className="break-words text-compact font-semibold text-app-text">{card.label}</div>
+          {!props.embedded && <div className="break-words text-compact font-semibold text-app-text">{card.label}</div>}
           <div data-testid="provider-detail-status" className="flex flex-wrap items-center gap-x-1.5 text-mini text-app-text-secondary">
             <StatusDot status={card.status} />
             <span className="break-words">{status}</span>
@@ -241,7 +243,7 @@ export function ProviderDetail(props: ProviderDetailProps) {
         {props.error && <p role="alert" className="pt-2 text-mini text-red-600 dark:text-red-400">{props.error}</p>}
         {action}
 
-        {card.name === 'claude-code' && card.registered && (
+        {card.name === 'claude-code' && card.registered && !props.embedded && (
           <DetailRow label={tr('ai.providers.row.plan')} testId="provider-detail-plan"><ClaudePlanUsage /></DetailRow>
         )}
 
@@ -371,7 +373,7 @@ export function ProviderDetail(props: ProviderDetailProps) {
               <p className="text-compact text-app-text break-words">{(entry?.models ?? []).filter((id) => !/\[1m\]$/i.test(id)).map((id) => modelDisplayLabel(id)).join(' · ')}</p>
               <p className="text-mini text-app-text-secondary">{tr('ai.providers.oneChat')}</p>
             </DetailRow>
-            {settings && (
+            {settings && !props.embedded && (
               <div data-testid="provider-detail-every-chat" className="border-t border-app-border py-2">
                 <p className="pb-1 text-mini font-semibold uppercase tracking-wide text-app-text-secondary">{tr('ai.providers.everyChat')}</p>
                 <AgentRuntimeChoice

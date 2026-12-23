@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
+import { usePageRows } from '../Shared/rowLook';
 import { apiFetch } from '../../lib/shell/net';
 import { Button } from '@/ui/primitives/Button';
 import { TextField } from '@/ui/primitives/Field';
@@ -24,6 +25,7 @@ const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.rou
  */
 export function MediaCleanupChoice() {
   const tr = useT();
+  const page = usePageRows();
   const [state, setState] = useState<CleanupState | null>(null);
   const pendingId = useId();
   const load = useCallback(() => apiFetch('/api/media-cleanup')
@@ -51,14 +53,15 @@ export function MediaCleanupChoice() {
     </label>
   );
   return (
-    <div className="border-t border-app-border pt-2" data-testid="media-cleanup">
+    <div className={page ? undefined : 'border-t border-app-border pt-2'} data-testid="media-cleanup">
       <ToggleRow
+        setting="mediaCleanup"
         label={tr('settings.mediaCleanup.label')}
         description={tr('settings.mediaCleanup.blurb')}
         value={state.rule.enabled}
         onChange={(v) => save({ enabled: v })}
       />
-      <div className="mt-1 flex flex-col gap-1">
+      <div className={`flex flex-col gap-1 ${page ? 'px-3.5 pb-3' : 'mt-1'}`}>
         {days('proofDays', tr('settings.mediaCleanup.proofDays'))}
         {days('videoDays', tr('settings.mediaCleanup.videoDays'))}
         <p id={pendingId} data-testid="media-cleanup-pending" className="text-mini text-app-text-secondary">

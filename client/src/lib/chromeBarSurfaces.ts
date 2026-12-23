@@ -209,6 +209,7 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
       'automations',
       'agents',
       'system-page',
+      'settings',
       'features',
     ],
     cellBg: 'bg-surface',

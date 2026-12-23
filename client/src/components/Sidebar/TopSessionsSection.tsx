@@ -32,7 +32,10 @@ function modelName(model: string): string {
   return m ? m[1].toLowerCase() : model;
 }
 
-export function TopSessionsSection() {
+export function TopSessionsSection({ emptyText }: {
+  /** What to say with no session; without it the section is not drawn at all. */
+  emptyText?: string;
+} = {}) {
   const tr = useT();
   const [sessions, setSessions] = useState<TopSession[]>([]);
   const [writing, setWriting] = useState<string | null>(null);
@@ -50,7 +53,7 @@ export function TopSessionsSection() {
     return () => { alive = false; };
   }, []);
 
-  if (sessions.length === 0) return null;
+  if (sessions.length === 0) return emptyText ? <p className="text-app-text-secondary">{emptyText}</p> : null;
 
   /** The row's first action: the place of Topics that runs the session, else the command that resumes it. */
   const reach = (s: TopSession) => {

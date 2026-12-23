@@ -42,6 +42,7 @@ export const PANE_TYPES = [
   'automations',
   'agents',
   'system-page',
+  'settings',
   'features',
 ] as const;
 

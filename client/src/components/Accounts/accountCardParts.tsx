@@ -14,6 +14,7 @@ import type { AccountCommand } from '../../lib/accountQuotas';
 export type Tr = ReturnType<typeof useT>;
 export type Run = (c: AccountCommand) => Promise<boolean>;
 
+export const SECTION_TITLE = 'mb-1.5 mt-3.5 flex flex-wrap items-center gap-1.5 text-mini font-semibold text-app-text-secondary first:mt-0';
 export const BUTTON = 'inline-flex h-6.5 flex-none items-center gap-1.25 whitespace-nowrap rounded-sm border border-app-border-light bg-elevated px-2.25 text-compact text-app-text hover:bg-app-hover disabled:opacity-50 @max-2xl:h-9 @max-2xl:px-3 @max-2xl:text-prose';
 export const ICON_BUTTON = 'inline-flex h-6.5 w-6.5 flex-none items-center justify-center rounded-sm border border-app-border-light bg-elevated text-app-text-secondary hover:bg-app-hover hover:text-app-text disabled:opacity-50 @max-2xl:h-9 @max-2xl:w-9';
 export const CHIP = 'ml-auto inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-mini font-semibold';
