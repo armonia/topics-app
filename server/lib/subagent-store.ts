@@ -11,6 +11,8 @@
  *
  * Only `running` holds a slot in the limits (SUBAGENT-15).
  */
+import { estimateBasis, HISTORY_CAP, type EstimateBasis } from "../../shared/task-countdown";
+import { estimatePlan, type EstimatePlan } from "../../shared/work-measure";
 import type { Database } from "bun:sqlite";
 import { markSystemChat } from "./wake-adoption";
 import type { SubAgentResult } from "./subagent-result";
@@ -116,6 +118,32 @@ function attempt<T>(fallback: T, fn: () => T): T {
   }
 }
 
+/**
+ * The estimate of a child of a runtime, from the children of that runtime that
+ * finished, by the rows of the `subagents` table (created to ended), the most
+ * recent first. `undefined` below the sample floor: no history, no estimate.
+ */
+export function childEstimate(db: Db, runtime: SubagentRow["runtime"]): EstimateBasis | undefined {
+  const rows = db
+    .query(
+      `SELECT created_at AS c, ended_at AS e FROM subagents
+        WHERE COALESCE(runtime, 'claude-code') = ? AND ended_at IS NOT NULL AND state IN ('retired', 'stopped')
+        ORDER BY ended_at DESC LIMIT ?`,
+    )
+    .all(runtime, HISTORY_CAP) as Array<{ c: string; e: string }>;
+  const durations = rows.map((r) => ({ agentMs: Date.parse(r.e) - Date.parse(r.c) }));
+  return estimateBasis(durations) ?? undefined;
+}
+
+/** The estimate a child left with; null for one born before it was written, or with no history. */
+export function subagentPlan(db: Db, id: string): EstimatePlan | null {
+  return attempt(null, () => {
+    const r = db.query("SELECT estimate_first_ms AS firstMs, estimate_revise_at_ms AS reviseAtMs, estimate_revised_ms AS revisedMs FROM subagents WHERE id = ?")
+      .get(id) as (Omit<EstimatePlan, "firstMs"> & { firstMs: number | null }) | null;
+    return r?.firstMs ? { ...r, firstMs: r.firstMs } : null;
+  });
+}
+
 export function insertSubagent(
   db: Db,
   row: Omit<SubagentRow, "state" | "turnsReported" | "reportedAt" | "endedAt" | "runtime" | "sessionKey" | "tools" | "remoteMachineId" | "remoteRunId">
@@ -128,6 +156,14 @@ export function insertSubagent(
       [row.id, row.parentSessionKey, row.name, row.model, row.agentType, row.effort, row.promptSnippet, row.cwd, row.branch, row.claudeSessionId, row.createdAt,
         row.runtime ?? "claude-code", row.sessionKey ?? null, row.tools ? JSON.stringify(row.tools) : null],
     );
+  });
+  // The estimate it leaves with, once: read again later it would move with every child that finishes.
+  attempt(undefined, () => {
+    const basis = childEstimate(db, row.runtime ?? "claude-code");
+    if (!basis) return;
+    const plan = estimatePlan(basis);
+    db.run("UPDATE subagents SET estimate_first_ms = ?, estimate_revise_at_ms = ?, estimate_revised_ms = ? WHERE id = ?",
+      [plan.firstMs, plan.reviseAtMs, plan.revisedMs, row.id]);
   });
   if ((row.runtime ?? "claude-code") === "topics") markSystemChat(db, row.id, "subagent");
   // Its own statement: a database without the column still gets the row above.

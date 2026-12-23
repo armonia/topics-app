@@ -6,6 +6,7 @@
  */
 import { type Task } from "./tasks";
 import { type SessionUsage } from "./transcript-usage";
+import type { WorkHoldReason } from "../../shared/work-measure";
 import { daySpendSentence } from "./dispatch-block-signal";
 import { bookSessionCost, type SessionLedger } from "./task-dispatcher-spend-cap";
 import { describeTurnEnd, type TurnEndInfo } from "../providers/stop-reason";
@@ -13,7 +14,7 @@ import { summarizeToolInput, RESUME_WAIT_OPENINGS } from "./task-dispatcher-supp
 import type { DispatcherCtx, FrameMark } from "./task-dispatcher-context";
 
 export function createUsageLedger(ctx: DispatcherCtx) {
-  const { deps, floorHeldNoted, liveTurns, usageLedgers, shared } = ctx.core;
+  const { deps, floorHeldNoted, inFlight, liveTurns, log, usageLedgers, shared } = ctx.core;
 
   /**
    * Quanto la sessione ha consumato finora, oppure `null` se non si è potuto
@@ -124,16 +125,62 @@ export function createUsageLedger(ctx: DispatcherCtx) {
   }
 
   /**
-   * Il tempo del turno, che è l'unica metà additiva.
+   * THE WORK CLOCK of a run on this machine. The service keeps it on the card
+   * (`tasks/work-clock.ts`); here it is started, stopped and held.
    *
-   * Il wall-clock è di CHI HA POSSEDUTO il turno e non si ricava da nessuna
-   * lettura di sessione: un run zombie porta i token (li ha bruciati), non
-   * l'attesa.
+   * What holds a card is counted by source: a question and a freeze can overlap,
+   * and the clock goes on only when the last of them is gone. In memory on
+   * purpose: after a restart neither exists any more.
    */
-  function recordTurnMs(taskId: string, t0: number): void {
+  const holds = new Map<string, Map<string, WorkHoldReason>>();
+
+  /** `cpu:<pid>` and `swap:<pid>` are the two freezers' (`boot/governor.ts`). */
+  function frozenGone(source: string): boolean {
+    const pid = Number(/^(?:cpu|swap):(\d+)$/.exec(source)?.[1]);
+    if (!pid) return false;
+    try { process.kill(pid, 0); return false; } catch { return true; }
+  }
+
+  function tell(task: Task | null): void { if (task) ctx.queue.emit(task); }
+
+  function startWork(taskId: string): void {
+    holds.delete(taskId);
+    try { tell(deps.svc.startWork({ taskId })); } catch (err) { log(`work clock of ${taskId} not started`, err); }
+  }
+
+  function stopWork(taskId: string): void {
+    holds.delete(taskId);
+    try { tell(deps.svc.stopWork({ taskId })); } catch (err) { log(`work clock of ${taskId} not stopped`, err); }
+  }
+
+  function holdWork(taskId: string, source: string, reason: WorkHoldReason): void {
+    if (!inFlight.has(taskId)) return;
+    const held = holds.get(taskId) ?? new Map<string, WorkHoldReason>();
+    held.set(source, reason);
+    holds.set(taskId, held);
+    if (held.size > 1) return;
+    try { tell(deps.svc.holdWork({ taskId, reason })); } catch (err) { log(`work clock of ${taskId} not held`, err); }
+  }
+
+  function releaseWork(taskId: string, source: string): void {
+    const held = holds.get(taskId);
+    const reason = held?.get(source);
+    if (!held || !reason) return;
+    held.delete(source);
+    if (held.size > 0) return;
+    holds.delete(taskId);
+    try { tell(deps.svc.startWork({ taskId, reason: reason === "load" ? "load" : "answered" })); }
+    catch (err) { log(`work clock of ${taskId} not resumed`, err); }
+  }
+
+  /** Each pass: book the open stretches, and stop the clocks no run owns any more. */
+  function keepWork(): void {
     try {
-      ctx.queue.emit(deps.svc.recordAgentUsage({ taskId, addMs: Date.now() - t0, addTokens: 0, addCacheReadTokens: 0 }));
-    } catch { /* metrics never break the loop */ }
+      // A frozen command that died frozen is never thawed: nothing holds the card any more.
+      for (const [taskId, held] of holds) for (const source of [...held.keys()]) if (frozenGone(source)) releaseWork(taskId, source);
+      for (const [taskId, slot] of inFlight) if (!slot.node) deps.svc.bookWork({ taskId });
+      deps.svc.stopForgottenWork((taskId) => inFlight.has(taskId)).forEach((task) => { holds.delete(task.id); tell(task); });
+    } catch (err) { log("work clocks not kept", err); }
   }
 
   /**
@@ -169,9 +216,13 @@ export function createUsageLedger(ctx: DispatcherCtx) {
       } catch { /* keep base */ }
       if (lt.triage && lt.frame && !stillTriaging(taskId, lt.frame)) lt.triage = false;
       try {
+        // The time comes off the card's own clock, the one the countdown reads.
+        const clock = deps.svc.workClockOf(taskId);
         deps.broadcast({
           type: "task:usage-live", projectId: lt.projectId, taskId,
-          turnStartedAt: lt.turnStartedAt, baseMs: lt.baseMs, liveTokens, model: lt.model,
+          ...(clock?.held ? { held: true } : {}),
+          turnStartedAt: clock?.since ? Date.parse(clock.since) : lt.turnStartedAt,
+          baseMs: clock ? clock.bookedMs : lt.baseMs, liveTokens, model: lt.model,
           triage: lt.triage,
           lastTool: liveTool(lt.sessionKey),
         });
@@ -245,6 +296,7 @@ export function createUsageLedger(ctx: DispatcherCtx) {
       baseMs: task.agentMs ?? 0, baseTokens: task.agentTokens ?? 0, usage0, model,
       triage: frame !== null, frame,
     });
+    startWork(task.id);
     if (!shared.usageTicker) shared.usageTicker = setInterval(broadcastLiveUsage, deps.usageTickMs ?? 4000);
     broadcastLiveUsage(); // paint immediately, don't wait a full interval
   }
@@ -252,6 +304,7 @@ export function createUsageLedger(ctx: DispatcherCtx) {
   function endLiveTurn(taskId: string): void {
     const lt = liveTurns.get(taskId);
     liveTurns.delete(taskId);
+    stopWork(taskId);
     if (liveTurns.size === 0 && shared.usageTicker) { clearInterval(shared.usageTicker); shared.usageTicker = null; }
     // The card drops its live chip on the NEXT `task:updated` whose chip is not
     // `working` — and a turn that dies and is retried never sends one: the chip
@@ -266,5 +319,5 @@ export function createUsageLedger(ctx: DispatcherCtx) {
       });
     } catch { /* best-effort */ }
   }
-  return { anchorUsage, bookUsageFloor, broadcastRetryWait, currentMachineBlock, endLiveTurn, forgetUsage, noteCurrentMachineBlock, recordTurnMs, sessionUsage, startLiveTurn };
+  return { anchorUsage, bookUsageFloor, broadcastRetryWait, currentMachineBlock, endLiveTurn, forgetUsage, holdWork, keepWork, noteCurrentMachineBlock, releaseWork, sessionUsage, startWork, stopWork, startLiveTurn };
 }

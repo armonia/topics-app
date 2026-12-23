@@ -438,7 +438,6 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.usage.bookUsageFloor(taskId, sessionKey, t.model ?? null);   // prima della guardia: vedi launch
       if (!ctx.runs.ownsRun(taskId, runId)) return; // buried mid-turn (see launch)
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       ctx.turnEnd.onTurnEnd(taskId, Date.now() - t0, turnEnd);
       if (policy) {
         const after = deps.svc.get(taskId)?.task;
@@ -521,7 +520,6 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.usage.bookUsageFloor(taskId, sessionKey, t.model ?? null);   // prima della guardia: vedi launch
       if (!ctx.runs.ownsRun(taskId, runId)) return; // buried mid-turn (see launch)
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       ctx.turnEnd.onTurnEnd(taskId, Date.now() - t0, turnEnd);
       // The adopted turn was opened by a launch that died with the old server,
       // so nobody else closes its attempt. Left `running`, it reads as a live

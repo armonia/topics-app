@@ -129,8 +129,8 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
 
   /**
    * The last HISTORY_CAP closed cards with agent time of each board, as SQL: the
-   * cards a working card's countdown estimates from (`estimatesByProject`, same
-   * order). One `ORDER BY ... LIMIT` per board, which idx_tasks_agent_history
+   * cards a page opened before the estimate travelled on the card still computes
+   * it from, in that order. One `ORDER BY ... LIMIT` per board, which idx_tasks_agent_history
    * hands over already sorted, so each stops at the Nth. It was one
    * ROW_NUMBER() over every closed card of the family with agent time, all of
    * them read and sorted to keep 50 per board: 2.1 ms of the list on the
@@ -206,7 +206,7 @@ export function createListQueries(db: Database, idParam: (ids: Iterable<string>)
         //    client's `showsLandingDebt` (shared/board-questions.ts); a JS `!!''` is false.
         //  - it is the parent of an open step on the list: the step's card names it.
         //  - it is one of its project's last HISTORY_CAP closed cards with agent time: the
-        //    countdown of a working card estimates from those (`estimatesByProject`, same order).
+        //    countdown of a page opened before 23/12 estimates from those.
         clauses.push(
           `(status != 'done' OR id IN (
               SELECT id FROM tasks WHERE ${doneWhere}

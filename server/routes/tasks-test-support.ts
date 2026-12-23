@@ -16,7 +16,7 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { writeWorkflowRules } from "../services/board-workflow";
 import type { CiPhaseMode } from "../../shared/workflow";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
 
 export function freshDb(): Database {
   const db = new Database(":memory:");
@@ -46,6 +46,7 @@ export function freshDb(): Database {
   db.run(TASKS_FK_STUBS_DDL);
   db.run("CREATE TABLE IF NOT EXISTS scheduled_review_outcomes (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, commit_sha TEXT, outcome TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)");
   db.run(TASK_LABELS_DDL); // migration 100 — rowToTask la legge per OGNI task
+  db.run(TASK_WORK_MARKS_DDL);
   db.run(`CREATE UNIQUE INDEX idx_tasks_claude_task_id ON tasks(claude_task_id) WHERE claude_task_id IS NOT NULL`);
   db.run(`CREATE TABLE board_settings (
     project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,
