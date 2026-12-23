@@ -1023,9 +1023,14 @@ When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults b
 
 ### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
 
-A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`; a bare project chat created without either SHALL NOT, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that enters a project as its only chat SHALL be marked `listed` too, with no person's action: when it creates or opens the project (`create_project`, `open_project`, `/project`) or is moved there (`PATCH` of `projectPath`, move). Archived, standalone, sub-agent, adopted and card chats do not count as another chat of the project, and a sub-agent or card chat is never marked by this rule. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
 
 #### Scenario: A handed-over chat is visible with no tab
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
+
+#### Scenario: A project made by a chat with no tab is visible
+- **GIVEN** a chat that no tab holds
+- **WHEN** it creates a project with `create_project`
+- **THEN** the chat SHALL be `listed`, and the sidebar SHALL show the project holding it
