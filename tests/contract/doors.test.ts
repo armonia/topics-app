@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { get } from "node:https";
 import { join } from "node:path";
-import { anyCert, freeTcpPort, startTarget, type Target } from "./target";
+import { anyCertificate, freeTcpPort, startTarget, type Target } from "./target";
 
 const lanNeeded = process.env.TOPICS_CONTRACT_NO_LAN !== "1";
 
@@ -26,33 +26,33 @@ describe("TLS and the tunnel ports", () => {
   const doors = () => [`https://127.0.0.1:${tunnel}`, `http://127.0.0.1:${tunnelHttp}`];
 
   test("this computer is the owner over TLS", async () => {
-    expect((await fetch(`${target.base}/api/topics`, anyCert)).status).toBe(200);
-    expect(await (await fetch(`${target.base}/api/auth/session`, anyCert)).json()).toMatchObject({ as: "loopback" });
+    expect((await fetch(`${target.base}/api/topics`, anyCertificate)).status).toBe(200);
+    expect(await (await fetch(`${target.base}/api/auth/session`, anyCertificate)).json()).toMatchObject({ as: "loopback" });
   });
 
   test("what enters a tunnel port is not this computer, from loopback too", async () => {
     for (const door of doors()) {
-      expect((await fetch(`${door}/api/topics`, anyCert)).status, door).toBe(401);
-      const daemon = await fetch(`${door}/__daemon/healthz`, { ...anyCert, headers: { authorization: `Bearer ${target.daemonToken()}` } });
+      expect((await fetch(`${door}/api/topics`, anyCertificate)).status, door).toBe(401);
+      const daemon = await fetch(`${door}/__daemon/healthz`, { ...anyCertificate, headers: { authorization: `Bearer ${target.daemonToken()}` } });
       expect(daemon.status, door).toBe(401);
-      expect((await fetch(`${door}/`, anyCert)).status, door).toBe(200);
+      expect((await fetch(`${door}/`, anyCertificate)).status, door).toBe(200);
     }
   });
 
   test("a forwarded address is read on a tunnel port only", async () => {
     const headers = { "x-forwarded-for": "203.0.113.7" };
     const asked = (await (await fetch(`http://127.0.0.1:${tunnelHttp}/api/auth/pair/request`, { method: "POST", headers })).json()) as { requestId: string };
-    const local = (await (await fetch(`${target.base}/api/auth/pair/request`, { ...anyCert, method: "POST", headers })).json()) as { requestId: string };
-    const pending = (await (await fetch(`${target.base}/api/auth/pair/pending`, anyCert)).json()) as { requests: Array<{ id: string; ip: string }> };
+    const local = (await (await fetch(`${target.base}/api/auth/pair/request`, { ...anyCertificate, method: "POST", headers })).json()) as { requestId: string };
+    const pending = (await (await fetch(`${target.base}/api/auth/pair/pending`, anyCertificate)).json()) as { requests: Array<{ id: string; ip: string }> };
     expect(pending.requests.find((r) => r.id === asked.requestId)?.ip).toBe("203.0.113.7");
     expect(pending.requests.find((r) => r.id === local.requestId)?.ip).toBe("127.0.0.1");
   });
 
   /** Pairs from `door` and returns the cookie line the server set there. */
   async function pairFrom(door: string): Promise<string> {
-    const asked = (await (await fetch(`${door}/api/auth/pair/request`, { ...anyCert, method: "POST" })).json()) as { requestId: string; claim: string };
-    await fetch(`${target.base}/api/auth/pair/approve`, { ...anyCert, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ requestId: asked.requestId }) });
-    const status = await fetch(`${door}/api/auth/pair/status?requestId=${asked.requestId}&claim=${asked.claim}`, anyCert);
+    const asked = (await (await fetch(`${door}/api/auth/pair/request`, { ...anyCertificate, method: "POST" })).json()) as { requestId: string; claim: string };
+    await fetch(`${target.base}/api/auth/pair/approve`, { ...anyCertificate, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ requestId: asked.requestId }) });
+    const status = await fetch(`${door}/api/auth/pair/status?requestId=${asked.requestId}&claim=${asked.claim}`, anyCertificate);
     return status.headers.getSetCookie()[0] ?? "";
   }
 
