@@ -1,9 +1,11 @@
 /**
  * The ejection evidence reads the merge group of a removed pull request across run pages.
- * @covers LAND-23, LAND-31
+ * @covers LAND-23, LAND-31, LAND-33
  */
 import { describe, expect, test } from "bun:test";
-import { classifyEjection, failedTestFiles, ghEjectionEvidence } from "./merge-queue-ejection";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { classifyEjection, decideEjection, failedTestFiles, ghEjectionEvidence } from "./merge-queue-ejection";
 import type { GithubJob } from "./ci-evidence";
 
 const SHA = "a".repeat(40);
@@ -54,5 +56,45 @@ describe("classifyEjection on a suspected flaky test", () => {
     expect(classifyEjection(jobs, { ...facts, touched: failedTests }).kind).toBe("own");
     expect(classifyEjection(jobs, { ...facts, greenOnPr: false }).kind).toBe("own");
     expect(classifyEjection(jobs, { ...facts, failedTests: [] }).kind).toBe("own");
+  });
+});
+
+const realJobs = (run: number): GithubJob[] =>
+  JSON.parse(readFileSync(join(import.meta.dir, `__fixtures__/merge-group-run-${run}-jobs.json`), "utf8")).jobs;
+
+describe("classifyEjection on a red the summary jobs only add up", () => {
+  const jobs = realJobs(50617962556);
+
+  test("run 50617962556: lost runners and a time limit under unit, check and verdict is the infrastructure", () => {
+    expect(jobs.filter((j) => j.conclusion === "failure").map((j) => j.name)).toEqual(expect.arrayContaining(["unit", "check", "verdict"]));
+    expect(classifyEjection(jobs)).toMatchObject({ kind: "environmental", proven: true });
+  });
+  test("a failed test in a job under them stays the card's", () => {
+    const withTest = jobs.map((j) => j.name !== "unit (1)" ? j
+      : { ...j, steps: [{ name: "Unit + integration tests", status: "completed", conclusion: "failure" }] });
+    expect(classifyEjection(withTest)).toMatchObject({ kind: "own", job: { name: "unit (1)" } });
+  });
+  test("run 50984141443: gates over its time limit under check and verdict", () => {
+    expect(classifyEjection(realJobs(50984141443)).kind).toBe("environmental");
+  });
+  test("a summary red with nothing under it to explain it is still read", () => {
+    expect(classifyEjection(jobs.filter((j) => j.name === "unit")).kind).toBe("own");
+  });
+  test("the summary names are the ones ci.yml uses", () => {
+    const ci = readFileSync(join(import.meta.dir, "../../.github/workflows/ci.yml"), "utf8");
+    for (const step of ["Every shard green", "Unit + integration tests", "Gates (typecheck, lint, guard rails, budgets)", "Red when a blocking job failed or was cancelled"]) {
+      expect(ci).toContain(`- name: ${step}`);
+    }
+  });
+
+  const decide = (earlierRed: boolean, asked: number[]) => decideEjection(
+    { ok: true, value: { run: { id: 50617962556, html_url: "u" }, jobs, log: async () => null } },
+    4837, SHA, "o/r", { earlierRed, enqueue: async (pr) => { asked.push(pr); return { ok: true, value: "" }; } },
+  );
+  test("an infrastructure fall goes back in the queue once per head", async () => {
+    const asked: number[] = [];
+    expect(await decide(false, asked)).toMatchObject({ code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
+    expect(await decide(true, asked)).not.toHaveProperty("note");
+    expect(asked).toEqual([4837]);
   });
 });

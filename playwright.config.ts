@@ -695,6 +695,8 @@ export default defineConfig({
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // A project a sub-agent made stays in the column: the desktop shell is WebKit.
+        "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture
@@ -952,6 +954,7 @@ export default defineConfig({
         // a longer run. It runs in `chromium` too (its heap and listener ratios): the
         // gate picks one with `--project`, see scripts/check-session-growth.ts.
         "**/long-session-growth.spec.ts",
+        "**/pane-unsaved-work.spec.ts",
       ],
       use: {
         browserName: "webkit",
