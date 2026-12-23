@@ -7,7 +7,7 @@
  * @covers LEAK-02
  */
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { mount } from '../../../test/reactHarness';
 import { useVoiceRecording } from '../../../components/Chat/useVoiceRecording';
 import { useDictation } from '../../../hooks/useDictation';
@@ -51,7 +51,11 @@ const held = () => Object.keys(__residencyDebug().holds).sort();
 
 test('a voice note holds the chat and its project while it records, and lets go after', async () => {
   let voice!: ReturnType<typeof useVoiceRecording>;
-  const Chat = () => { voice = useVoiceRecording(async () => true, 's', false, () => {}); return null; };
+  const Chat = () => {
+    const recording = useVoiceRecording(async () => true, 's', false, () => {});
+    useEffect(() => { voice = recording; });
+    return null;
+  };
   const h = mount(createElement(PaneKeysContext.Provider, { value: CHAIN }, createElement(Chat)));
   try {
     expect(held()).toEqual([]);
@@ -68,7 +72,11 @@ test('a voice note holds the chat and its project while it records, and lets go 
 
 test('a dictation holds the chat and its project while it listens', async () => {
   let dictation!: ReturnType<typeof useDictation>;
-  const Chat = () => { dictation = useDictation({ onText: () => {} }); return null; };
+  const Chat = () => {
+    const listening = useDictation({ onText: () => {} });
+    useEffect(() => { dictation = listening; });
+    return null;
+  };
   const h = mount(createElement(PaneKeysContext.Provider, { value: CHAIN }, createElement(Chat)));
   try {
     await settle();
