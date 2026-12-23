@@ -164,6 +164,15 @@ function isAlive(pid: number): boolean {
 }
 
 /**
+ * `ps` runs inside the end-of-run `afterAll`, which has the 30s hook timeout.
+ * Unbounded, a `ps` that stalled on a loaded machine turned a file with every
+ * test green into `(unnamed) a beforeEach/afterEach hook timed out` (card
+ * 10562db8, 23/12/2026, 74s). The sweep is a net: giving it up costs at most a
+ * daemon that retires on its own orphan grace.
+ */
+const PS_TIMEOUT_MS = 10_000;
+
+/**
  * The daemons a process's own client spawned: the client passes its pid as
  * `--parent-pid`, AND the kernel still names this process as their parent.
  *
@@ -174,7 +183,7 @@ function isAlive(pid: number): boolean {
  * daemon this process started is its child while it lives; one whose spawner
  * died has launchd for a parent.
  */
-function aiBridgesSpawnedBy(parentPid: number): number[] {
+function aiBridgesSpawnedBy(parentPid: number, psTimeoutMs: number): number[] {
   if (process.platform === "win32") {
     // The parent's pid stays on the record after it dies, so this is the same double check as below.
     const query = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${parentPid}' | Where-Object { $_.CommandLine -match 'ai-bridge' } | ForEach-Object { $_.ProcessId }`;
@@ -186,8 +195,14 @@ function aiBridgesSpawnedBy(parentPid: number): number[] {
   }
   let out = "";
   try {
-    out = execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  } catch {
+    out = execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: psTimeoutMs,
+      killSignal: "SIGKILL",
+    });
+  } catch (error) {
+    console.warn(`stray-ai-bridges: ps gave no list, no daemon stopped here: ${(error as Error).message}`);
     return [];
   }
   const parent = new RegExp(`--parent-pid ${parentPid}(?:\\s|$)`);
@@ -222,8 +237,8 @@ async function endAiBridges(pids: number[], graceMs = 3_000): Promise<void> {
  * its `afterAll`, which bun runs after a failed or timed-out test too, and the
  * preload calls it once more at the end of the run.
  */
-export async function stopOwnAiBridges(): Promise<void> {
-  const pids = aiBridgesSpawnedBy(process.pid);
+export async function stopOwnAiBridges(psTimeoutMs = PS_TIMEOUT_MS): Promise<void> {
+  const pids = aiBridgesSpawnedBy(process.pid, psTimeoutMs);
   if (pids.length === 0) return;
   // The client first. Left connected, it takes the daemon's death for a crash
   // and spawns a new one.
