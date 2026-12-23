@@ -12,7 +12,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startTarget, REPO, type Target } from "./target";
 import { scenarios, writeFixtureRepo, SWEEP_SKIPPED, SWEEP_KEYS_ONLY, type Case } from "./cases";
-import { normalize, normalizeString, shapeOf } from "./normalize";
+import { headersOf, normalize, normalizeString, shapeOf, sortLists } from "./normalize";
 
 const GOLDEN = join(import.meta.dir, "golden.json");
 const record = process.env.TOPICS_CONTRACT_RECORD === "1";
@@ -28,8 +28,6 @@ const sweep: string[] = (() => {
     .filter((path) => !SWEEP_SKIPPED[path]).sort();
 })();
 
-const HEADERS = ["content-type", "cache-control", "content-encoding", "access-control-allow-origin"];
-
 let target: Target;
 let repo: string;
 
@@ -37,13 +35,12 @@ async function answer(c: Case): Promise<unknown> {
   const abort = new AbortController();
   const res = await fetch(target.base + c.path, {
     method: c.method,
-    headers: c.body === undefined ? {} : { "content-type": "application/json" },
+    headers: { ...(c.body === undefined ? {} : { "content-type": "application/json" }), ...c.headers },
     body: c.body === undefined ? undefined : typeof c.body === "string" ? c.body : JSON.stringify(c.body),
     redirect: "manual",
     signal: abort.signal,
   });
-  const headers = Object.fromEntries(HEADERS.flatMap((name) => (res.headers.has(name) ? [[name, res.headers.get(name)!]] : [])));
-  if (res.headers.has("etag")) headers.etag = "present";
+  const headers = headersOf(res);
   const type = headers["content-type"] ?? "";
   const scratch = [repo, target.home, target.dataDir, join(target.home, "..")];
   let body: unknown;
@@ -53,7 +50,7 @@ async function answer(c: Case): Promise<unknown> {
   } else if (type.includes("json")) {
     const parsed = await res.json();
     c.keep?.(parsed);
-    body = c.match === "value" ? normalize(parsed, scratch) : c.match === "shape" ? shapeOf(parsed) : Object.keys(parsed).sort();
+    body = c.match === "value" ? normalize(c.unordered ? sortLists(parsed) : parsed, scratch) : c.match === "shape" ? shapeOf(parsed) : Object.keys(parsed).sort();
   } else {
     const text = await res.text();
     body = c.match === "value" ? normalizeString(text, scratch) : text ? "<text>" : "";
