@@ -30,12 +30,7 @@ import { useCloseLevel } from '../Shared/levelClose';
 import { useMobile } from '@/hooks/useMobile';
 import { focusableWithin } from '@/hooks/useModalDialog';
 import { stepFocus } from './stepFocus';
-import { POPOVER_MARGIN } from '@/lib/popoverStyles';
 import { useT } from '@/hooks/useT';
-
-/** Wide enough for an API key field with its button beside it, and for the
- *  provider cards; narrow enough to sit beside a 400px column on a laptop. */
-const FORM_LEVEL_WIDTH = 400;
 
 export type Glyph = React.ComponentType<{ size?: number; className?: string }>;
 
@@ -50,17 +45,13 @@ export function FormLevel({ icon, label, testId, tail, defaultOpen = false, onOp
   /** The form, usually a `lazy` component. */
   children: ReactNode;
 }) {
-  // Read on render, which is every time the menu opens: a level never wider
-  // than the window it opens in.
-  const width = Math.max(240, Math.min(FORM_LEVEL_WIDTH, window.innerWidth - 2 * POPOVER_MARGIN));
   return (
     <SubmenuItem
       icon={icon}
       label={label}
       testId={testId}
       tail={tail}
-      minWidth={width}
-      maxWidth={width}
+      width="panel"
       defaultOpen={defaultOpen}
       onOpenChange={onOpenChange}
       // A form is not a list of menu items: the level is a dialog named after

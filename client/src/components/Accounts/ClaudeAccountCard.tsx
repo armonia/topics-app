@@ -110,7 +110,7 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
         >
           <MoreHorizontal size={14} aria-hidden="true" />
         </button>
-        <Menu open={menu} anchorRef={more} onClose={() => setMenu(false)} align="right" minWidth={190} testId="account-menu" ariaLabel={tr('accounts.cmd.more', { name: a.label })}>
+        <Menu open={menu} anchorRef={more} onClose={() => setMenu(false)} align="right" testId="account-menu" ariaLabel={tr('accounts.cmd.more', { name: a.label })}>
           <MenuItem icon={ArrowUp} testId="account-cmd-up" onClick={() => void act({ kind: 'priority', name: a.name, priority: a.priority + 1 })}>{tr('accounts.cmd.up')}</MenuItem>
           <MenuItem icon={ArrowDown} testId="account-cmd-down" onClick={() => void act({ kind: 'priority', name: a.name, priority: a.priority - 1 })}>{tr('accounts.cmd.down')}</MenuItem>
           <MenuItem icon={SlidersHorizontal} testId="account-cmd-cap" onClick={() => { setMenu(false); setEditCap(true); }}>{tr('accounts.cmd.cap')}</MenuItem>

@@ -74,8 +74,6 @@ const MAX_WIDTH = 460;
 const MIN_WIDTH = 288;
 /** Each suggestion list contributes at most this many rows. */
 const SUGGESTIONS = 5;
-/** A level is at least this wide, so its longest row (detach the group into a new window) fits. */
-const LEVEL_MIN_WIDTH = 248;
 
 interface TabSheetBodyProps {
   door: TabSheetDoor;
@@ -427,7 +425,6 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
               label={entry.label}
               icon={entry.icon}
               testId={`tab-sheet-level-${entry.id}`}
-              minWidth={LEVEL_MIN_WIDTH}
               // The downloads cue lands on its list: the Tools level is open.
               defaultOpen={entry.id === 'tools' && controls.door === 'downloads'}
               tail={entry.tail ? (

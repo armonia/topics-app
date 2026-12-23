@@ -300,7 +300,7 @@ export function ProjectFilterPicker({ tasks, mode, selectedIds: selectedFilterId
       {/* THE SAME `ProjectPickerBody` as the composer, in multi-selection mode:
           the menu does not close on every click because a filter is built out
           of several choices. */}
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={230} role="listbox" unmanagedFocus>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list" role="listbox" unmanagedFocus>
         <ProjectPickerBody
           projects={projectOptions}
           selectedIds={selectedRowIds}

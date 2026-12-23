@@ -48,10 +48,8 @@ export function AppearanceLevel({ preferences, isMobile, onClose, defaultOpen = 
       icon={Palette}
       label={tr('settings.section.appearance')}
       testId="topics-menu-appearance"
-      minWidth={288}
       // A ceiling, so the language's one-line gloss wraps instead of pulling
       // the level out to its length.
-      maxWidth={340}
       defaultOpen={defaultOpen}
       tail={
         <span data-testid="topics-menu-appearance-tail" className="flex-shrink-0 text-mini text-app-text-tertiary">

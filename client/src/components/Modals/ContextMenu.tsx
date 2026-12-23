@@ -135,7 +135,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
   // time, Esc and outside close, focus back on the right-clicked row. This
   // file used to carry its own copy of each, minus the focus.
   return (
-    <ContextMenuPortal open x={x} y={y} onClose={onClose} minWidth={200} ariaLabel={`Azioni per ${topic.name}`}>
+    <ContextMenuPortal open x={x} y={y} onClose={onClose} ariaLabel={`Azioni per ${topic.name}`}>
       {subMenu === 'none' && (
         <>
           {/* STOP FIRST, ARCHIVE AFTER: the trailing rail's order

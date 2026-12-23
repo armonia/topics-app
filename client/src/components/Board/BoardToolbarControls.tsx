@@ -143,7 +143,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
           </span>
         )}
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" minWidth={384} className="max-h-[70vh] w-96 overflow-y-auto" unmanagedFocus>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" width="panel" className="max-h-[70vh] overflow-y-auto" unmanagedFocus>
           {/* RUNG 1 - the work that has not even reached main. It sits on top
               because it is the only one of the two that signals a FAULT: a
               closed task whose work shows up nowhere. */}
@@ -287,7 +287,7 @@ export function WorktreeControl({ count, branches, gcRunning, gcResult, onGc }: 
           ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25'
           : 'bg-black/5 dark:bg-white/10 text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/20'}`}
       >{tr('board.worktree.count', { n: count })}{orphan > 0 && <span className="tabular-nums">{tr('board.worktree.orphanBranches', { n: orphan })}</span>}</button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={320}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list">
         <div className="space-y-1.5 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
           <p className="text-compact font-medium text-app-text-heading">{tr('board.worktree.countOpen', { n: count })}</p>
           <p>{tr('board.worktree.whatStart')}<span className="font-mono">git worktree</span>{tr('board.worktree.whatEnd')}</p>
@@ -377,7 +377,7 @@ export function LoadAdviceChip() {
         <AlertTriangle className="h-3 w-3 shrink-0" />
         {tr('board.load.stopN', { n: over })}
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={288}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list">
         <div className="space-y-1.5 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
           <p className="text-compact font-medium text-app-text-heading">
             {tr('board.load.headline', { running: cap.running ?? 0, recommended: cap.recommended })}
@@ -430,7 +430,7 @@ export function MissionsMenu({ onStart }: { onStart: (m: Mission) => void }) {
         title={tr('board.toolbar.missionsTitle')}
         className={`flex ${TOOLBAR_CONTROL_H} items-center gap-1 rounded px-2 text-mini ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10'}`}
       ><Target className="h-3 w-3 shrink-0" /><span className="hidden sm:inline">{tr('board.toolbar.missions')}</span></button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={330}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list">
         <div className="px-3 pb-1 pt-2 text-mini font-semibold uppercase tracking-wide text-app-text-muted">
           {tr('board.mission.toProject')}
         </div>

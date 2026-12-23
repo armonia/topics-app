@@ -22,27 +22,17 @@ import { createPortal } from 'react-dom';
 import { useDismissable } from '@/hooks/useDismissable';
 import { computeMenuPosition } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
-import { POPOVER_PANEL, Z_POPOVER } from '@/lib/popoverStyles';
+import { POPOVER_PANEL, Z_POPOVER, menuWidthCss, type MenuWidth } from '@/lib/popoverStyles';
+import { MenuWidthContext } from '../Shared/menuWidthContext';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useMenuKeyboard } from '@/hooks/useMenuKeyboard';
-
-/** The width of the panel. The default for all of them, and wider than the
- *  column: the list of people carries whole names, which the sidebar would
- *  truncate. A panel that truncates exactly like the row that opened it is no
- *  help.
- *
- *  A PANEL MAY ASK FOR MORE, and only one does: the account panel holds two
- *  text fields, and at this width an email address is typed into a two-word
- *  window. The exception is a prop rather than a second constant here, so the
- *  number stays the argument of the panel that needs it. */
-const LARGHEZZA = 244;
 
 export function PresencePopover({
   anchorEl,
   onClose,
   children,
   testId,
-  width = LARGHEZZA,
+  width = 'menu',
   focusFirstRow = false,
   focusRequest = 0,
 }: {
@@ -50,8 +40,8 @@ export function PresencePopover({
   onClose: () => void;
   children: React.ReactNode;
   testId?: string;
-  /** Wider than the default, for a panel that holds fields and not names. */
-  width?: number;
+  /** A role of the one scale (`MENU_WIDTH`, default 'menu'). */
+  width?: MenuWidth;
   /** Opened from the keyboard (⌘,): the focus goes to the first row instead
    *  of the panel, so Enter acts and the arrows continue from there. */
   focusFirstRow?: boolean;
@@ -114,7 +104,7 @@ export function PresencePopover({
       const p = panel.getBoundingClientRect();
       setPos(toFixed(computeMenuPosition(
         { top: a.top, right: a.right, bottom: a.bottom, left: a.left },
-        { width, height: p.height },
+        { width: p.width, height: p.height },
         { align: 'left', gap: 6 },
       )));
     };
@@ -177,7 +167,7 @@ export function PresencePopover({
       onKeyDown={onKeyDown}
       className={`fixed ${POPOVER_PANEL} overflow-hidden outline-none`}
       style={{
-        width,
+        width: menuWidthCss(width),
         zIndex: Z_POPOVER,
         top: pos?.top ?? 0,
         left: pos?.left ?? 0,
@@ -186,7 +176,7 @@ export function PresencePopover({
         visibility: pos ? 'visible' : 'hidden',
       }}
     >
-      {children}
+      <MenuWidthContext.Provider value={width}>{children}</MenuWidthContext.Provider>
     </div>,
     document.body,
   );
