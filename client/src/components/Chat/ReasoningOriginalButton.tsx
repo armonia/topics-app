@@ -1,5 +1,6 @@
 import { Languages } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { Button } from '../../ui/primitives/Button';
 import { applyReasoningTranslations, toggleReasoningOriginal, useReasoningTranslationsVersion, useShowReasoningOriginal } from '../../state/reasoningTranslations';
 
 /**
@@ -18,8 +19,9 @@ export function ReasoningOriginalButton({ messageId, texts, className }: {
   if (!texts.some((t) => applyReasoningTranslations(t).count > 0)) return null;
   const label = showOriginal ? tr('reasoning.showTranslatedTitle') : tr('reasoning.showOriginalTitle');
   return (
-    <button type="button" data-testid="reasoning-original-toggle" aria-pressed={showOriginal} aria-label={label} title={label} onClick={() => toggleReasoningOriginal(messageId)} className={className}>
-      <Languages size={14} />
-    </button>
+    <Button variant="ghost" testId="reasoning-original-toggle" pressed={showOriginal} title={label} onClick={() => toggleReasoningOriginal(messageId)} className={`!px-0 ${className}`}>
+      <Languages size={14} aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+    </Button>
   );
 }
