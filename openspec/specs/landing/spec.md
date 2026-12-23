@@ -793,6 +793,9 @@ tornare in coda (mutation `enqueuePullRequest`, mai `gh pr merge`) al massimo un
 volta per la stessa testa. La spazzata dei main non pubblicati NON SHALL tentare il push e
 NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
 comportamento SHALL restare quello di LAND-14 e LAND-21.
+Un'approvazione data DOPO l'uscita SHALL rimettere in coda, una sola volta e sulla
+stessa testa, solo una PR tolta a mano (motivo `manual`); per ogni altro motivo
+l'approvazione NON SHALL rimetterla in coda.
 
 #### Scenario: coda attiva, il land mette in coda
 - **GIVEN** un repo con la merge queue su main e una card pronta al land
