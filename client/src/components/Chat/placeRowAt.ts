@@ -67,6 +67,13 @@ const JUMP_MAX_FRAMES = 180;
 /** Frames Virtuoso gets to draw the target before it is asked again. */
 const JUMP_ASK_EVERY = 6;
 
+const placing = new WeakSet<HTMLElement>();
+
+/** Is a jump still settling in this list? Its rows move by themselves until then. */
+export function isPlacingRow(el: HTMLElement): boolean {
+  return placing.has(el);
+}
+
 /**
  * Puts a row `offset` px from the top and keeps it there until it rests, or
  * until the reader touches the list. Returns the function that lets go earlier.
@@ -88,6 +95,7 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
   const gestures = ['wheel', 'touchstart', 'pointerdown'] as const;
   const release = (): void => {
     cancelAnimationFrame(frameRequest);
+    placing.delete(el);
     for (const g of gestures) el.removeEventListener(g, release);
   };
   const tick = (): void => {
@@ -113,6 +121,7 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     else release();
   };
   for (const g of gestures) el.addEventListener(g, release, { passive: true });
+  placing.add(el);
   tick();
   return release;
 }
