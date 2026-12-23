@@ -34,11 +34,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "updatedago-e2e001";
+const BOARD_PATH = boardProjectPath("updatedago");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 const MINUTE = 60_000;
 
 test.describe("Board: a quiet card's «Nm fa» moves on with time", () => {
@@ -47,6 +50,10 @@ test.describe("Board: a quiet card's «Nm fa» moves on with time", () => {
 
   const stamp = Date.now();
   const created: string[] = [];
+
+  test.beforeEach(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
+  });
 
   test.afterAll(async ({ request }) => {
     await Promise.all(created.map((id) => deleteTask(request, BOARD_ID, id).catch(() => {})));

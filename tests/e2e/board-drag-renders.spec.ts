@@ -36,11 +36,14 @@ import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { beginGesture, endGesture, installProbe, settlePanes } from "./helpers/react-commit-probe";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 /** Its own ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "dragrender-e2e001";
+const BOARD_PATH = boardProjectPath("dragrender");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 const DONE_SEEDED = 150;
 const TODO_SEEDED = 8;
 /** Counted passes, after one discarded warm-up. */
@@ -94,6 +97,7 @@ test.describe("@nightly Kanban drag - renders per pointer move", () => {
   const todoIds: string[] = [];
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     const seed = async (text: string, done: boolean): Promise<string> => {
       const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text, status: "todo" } });
       expect(res.ok(), `the board API refused to seed "${text}"`).toBe(true);

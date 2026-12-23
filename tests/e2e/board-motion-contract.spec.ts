@@ -35,11 +35,14 @@ import {
   presentSamples,
   readTimeline,
 } from "./helpers/frame-probe";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 const BASE = E2E_BASE;
-const BOARD_ID = "panemotion-e2e001";
+const BOARD_PATH = boardProjectPath("panemotion");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 /** A word only the seeded todo cards carry: filtering on it empties Review. */
 const stamp = Date.now().toString(36);
 const TODO_WORD = `pmtodo${stamp}`;
@@ -68,6 +71,7 @@ test.describe("board motion contract", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     const seed = async (text: string, status: string) => {
       const res = await request.post(`${BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text, status: "todo" } });
       expect(res.ok(), `seed ${text}`).toBe(true);

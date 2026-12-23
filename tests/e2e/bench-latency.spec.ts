@@ -72,11 +72,14 @@ import { measureInk, median } from "./helpers/ink";
 import { seedMessage } from "./helpers/seed-messages";
 import { suiteStorageState } from "./helpers/tabs-position";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
-/** Ad-hoc board id, like `inkbench-e2e001`: the general board aggregates every board. */
-const BOARD_ID = "benchlat-e2e001";
+/** A board of its own: the general board aggregates every board. */
+const BOARD_PATH = boardProjectPath("benchlat");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 
 /** Samples for boot and cold open. Odd, so the median is a value that happened. */
 const SAMPLES = Number(process.env.BENCH_LATENCY_SAMPLES ?? 5);
@@ -160,6 +163,7 @@ test.describe("@nightly Latency bench — boot, cold topic open, board paint", (
   test.use({ viewport: { width: 1600, height: 900 } });
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     for (let i = 0; i < SAMPLES; i++) {
       const topic = await createTopic(request, `E2E-Bench-Lat-${i}-${stamp}`);
       topics.push(topic);

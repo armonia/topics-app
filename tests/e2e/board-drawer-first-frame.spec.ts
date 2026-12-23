@@ -19,11 +19,14 @@ import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardProjectPath, registerBoardProject } from "./helpers/board-project";
+import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "drawerfirst-e2e001";
+const BOARD_PATH = boardProjectPath("drawerfirst");
+const BOARD_ID = projectIdForPath(BOARD_PATH);
 /** How long the task read is held back. */
 const HELD_MS = 3_000;
 
@@ -35,6 +38,7 @@ test.describe("Board drawer: the title is on the first frame", () => {
   const title = `Drawer first frame ${stamp}`;
 
   test.beforeAll(async ({ request }) => {
+    await registerBoardProject(request, BOARD_PATH);
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "todo" } });
     expect(res.ok(), "the board API refused to seed the card").toBe(true);
     taskId = ((await res.json()) as { id: string }).id;
