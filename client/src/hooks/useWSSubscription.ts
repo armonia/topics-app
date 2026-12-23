@@ -10,7 +10,7 @@
  *     });
  *   }, [onWSMessage]);
  *
- * The shape is identical across useMemory, useClaudeSessionState,
+ * The shape is identical across useClaudeSessionState,
  * useAgents, useChat, useCompletionNotifier, etc. — only the type
  * literal and the handler body change. Centralising eliminates the
  * subscribe/unsubscribe boilerplate and guarantees the cleanup contract

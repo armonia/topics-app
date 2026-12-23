@@ -5,7 +5,7 @@ import { createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
-import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
+import { reviewChecksStopping, serverChecksMemoryFloor } from "../services/review-checks-brakes";
 import { cpus, loadavg } from "node:os";
 import { teardownArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { getClaudeSessionsForDetection, countBusyAgentTerminals } from "../routes/terminal";
@@ -370,9 +370,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // The planted delivery branch is handed in as a fallback: a node-check
     // checkout is detached on the delivered commit (`openNodeCheckWorktree`),
     // so `git symbolic-ref` inside it finds nothing on its own.
-    ciEvidence: async ({ onCiWait, ...input }) => {
+    ciEvidence: async ({ onCiWait, signal, ...input }) => {
       const ref = await resolveDeliveryBranch(deliveryBranchDeps(), input.taskId).catch(() => null);
-      return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait });
+      return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait, stopping: () => reviewChecksStopping() || !!signal?.aborted });
     },
     // A delivery written by a free model is read by a paid one before review.
     freeGateVerifier: createBilledFreeGateVerifier({

@@ -220,6 +220,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       return false;
     }
     deps.broadcast({ type: "task:updated", projectId, task });
+    if (task.status !== "in_progress") return false; // bounce cap refused: the card waits in review for the owner
     console.warn(`[red-bounce] ${taskId.slice(0, 8)} rimandata all'agente`);
     const dispatcher = deps.dispatcher;
     if (!dispatcher) return true;
