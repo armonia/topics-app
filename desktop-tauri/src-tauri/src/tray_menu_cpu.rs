@@ -62,9 +62,16 @@ mod tests {
         std::thread::spawn(move || {
             for c in l.incoming() {
                 let Ok(mut c) = c else { continue };
-                let mut buf = [0u8; 4096];
-                let k = c.read(&mut buf).unwrap_or(0);
-                let request = String::from_utf8_lossy(&buf[..k]).into_owned();
+                // Up to the blank line: `http_reply` writes the request in pieces, and one
+                // `read` may see only `GET `.
+                let (mut got, mut buf) = (Vec::new(), [0u8; 512]);
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match c.read(&mut buf) {
+                        Ok(k) if k > 0 => got.extend_from_slice(&buf[..k]),
+                        _ => break,
+                    }
+                }
+                let request = String::from_utf8_lossy(&got);
                 let (status, body) = match request.split_whitespace().nth(1) {
                     Some("/api/mac/cpu") => (status, ANSWER),
                     Some("/api/mac/procs") => ("200 OK", r#"{"units":[]}"#),
@@ -83,6 +90,8 @@ mod tests {
         assert_eq!(snap.cpu, HashMap::from([(4_000_000_000, 12.5)]));
     }
 
+    /// Unix only: there is no `ps` on Windows, and the tray menu that asks is macOS only.
+    #[cfg(unix)]
     #[test]
     fn a_service_without_the_route_keeps_the_old_read() {
         let cpu = from_service(&service("404 Not Found"), &Mutex::new(None));
@@ -93,6 +102,8 @@ mod tests {
     fn a_failed_read_keeps_the_last_numbers() {
         let last = Mutex::new(None);
         let good = from_service(&service("200 OK"), &last);
+        // Not just equal to each other below: two empty reads are equal too.
+        assert_eq!(good, HashMap::from([(4_000_000_000, 12.5)]));
         assert_eq!(from_service(&service("500 Internal Server Error"), &last), good);
         assert_eq!(from_service("http://127.0.0.1:1", &last), good);
     }
