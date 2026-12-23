@@ -1,6 +1,7 @@
 /**
  * @covers SYSTEM-DISK-07
  */
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,7 +143,7 @@ test("the disk is low under the floor, and an unreadable volume is not called lo
 
 test("the routes: read, measure now, and nothing else", async () => {
   const space = service([entry({})]);
-  const route = createDiskSpaceRouter({ json: (body: unknown, status = 200) => Response.json(body, { status }), readJSON: async () => null }, space);
+  const route = createDiskSpaceRouter({ db: new Database(":memory:"), json: (body: unknown, status = 200) => Response.json(body, { status }), readJSON: async () => null }, space);
   const call = (method: string, path: string) => route(new Request(`http://x${path}`, { method }), new URL(`http://x${path}`), path, method);
   expect((await call("POST", "/api/disk-space/measure"))!.status).toBe(202);
   while (space.state().measuring) await Bun.sleep(1);

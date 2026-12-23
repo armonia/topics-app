@@ -4,12 +4,15 @@
  *
  * @covers SYSTEM-DISK-08
  */
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spaceEntries, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
 import { isFilling, isHeld, readMachineUse, type MachineUse } from "../lib/disk-space-use";
+import { setRootAnchorForTests } from "../lib/person-key-store";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { createDiskSpaceService } from "./disk-space-service";
 
@@ -193,20 +196,103 @@ describe("who is using what", () => {
   }, 60_000);
 });
 
-test("the routes: choose, free now, and the refusals", async () => {
-  const space = service([entry(), entry({ id: "shown", command: null, shownOnly: "own-rule" })]);
+/** A request to the routes as whoever the headers and the key say; `db` is the real type with no topics in it. */
+const db = new Database(":memory:");
+type As = Omit<NonNullable<Parameters<typeof personRequest>[2]>, "body">;
+async function ask(space: Service, method: string, path: string, body?: unknown, as: As = { headers: INTERFACE_MARK }) {
   const route = createDiskSpaceRouter({
-    json: (body: unknown, status = 200) => Response.json(body, { status }), readJSON: async (req: Request) => await req.json(),
+    db, json: (answer: unknown, status = 200) => Response.json(answer, { status }), readJSON: async (req: Request) => await req.json(),
   } as Parameters<typeof createDiskSpaceRouter>[0], space);
-  const call = async (method: string, path: string, body?: unknown) =>
-    (await route(new Request(`http://x${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }), new URL(`http://x${path}`), path, method))!;
-  expect((await call("PUT", "/api/disk-space/entries/npm", { auto: "yes" })).status).toBe(400);
-  expect(await (await call("PUT", "/api/disk-space/entries/npm", { auto: true })).json()).toMatchObject({ entries: [{ id: "npm", auto: true }, { auto: false }] });
-  expect((await call("PUT", "/api/disk-space/entries/shown", { auto: true })).status).toBe(409);
-  expect((await call("POST", "/api/disk-space/entries/nope/clear")).status).toBe(404);
-  expect((await call("POST", "/api/disk-space/entries/npm/clear")).status).toBe(202);
-  expect((await call("POST", "/api/disk-space/entries/npm/clear")).status).toBe(409);
+  const answer = (await route(await personRequest(method, path, { ...as, body }), new URL(`http://topics.test${path}`), path, method))!;
+  return { status: answer.status, body: await answer.json() as Record<string, unknown> };
+}
+
+test("the routes: choose, free now, and the refusals", async () => {
+  clearTestKey();
+  const space = service([entry(), entry({ id: "shown", command: null, shownOnly: "own-rule" })]);
+  expect((await ask(space, "PUT", "/api/disk-space/entries/npm", { auto: "yes" })).status).toBe(400);
+  expect((await ask(space, "PUT", "/api/disk-space/entries/npm", { auto: true })).body).toMatchObject({ entries: [{ id: "npm", auto: true }, { auto: false }] });
+  expect((await ask(space, "PUT", "/api/disk-space/entries/shown", { auto: true })).status).toBe(409);
+  expect((await ask(space, "POST", "/api/disk-space/entries/nope/clear")).status).toBe(404);
+  expect((await ask(space, "POST", "/api/disk-space/entries/npm/clear")).status).toBe(202);
+  expect((await ask(space, "POST", "/api/disk-space/entries/npm/clear")).status).toBe(409);
   while (space.state().measuring) await Bun.sleep(1);
   expect(calls).toEqual([["npm", "cache", "clean", "--force"]]);
   expect(existsSync(cache)).toBe(true);
+});
+
+const AGENT = { "x-agent-token": "a".repeat(64) };
+const gestures = [
+  ["turning an entry on", "PUT", "/api/disk-space/entries/npm", { auto: true }, 200],
+  ["free now", "POST", "/api/disk-space/entries/npm/clear", undefined, 202],
+] as const;
+
+describe.each(gestures)("%s is the person's", (_name, method, path, body, done) => {
+  beforeEach(clearTestKey);
+  afterEach(() => { clearTestKey(); setRootAnchorForTests(undefined); delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE; });
+
+  /** Refused, and nothing happened: no choice saved, no command started. */
+  async function refused(as: As) {
+    const space = service([entry()]);
+    const answer = await ask(space, method, path, body, as);
+    while (space.state().measuring) await Bun.sleep(1);
+    expect([answer.status, answer.body.code]).toEqual([403, "person_only"]);
+    expect(space.state().entries[0]!.auto).toBe(false);
+    expect(calls).toEqual([]);
+  }
+  async function passes(as: As) {
+    const space = service([entry()]);
+    expect((await ask(space, method, path, body, as)).status).toBe(done);
+    while (space.state().measuring) await Bun.sleep(1);
+    expect(method === "PUT" ? space.state().entries[0]!.auto : calls.length === 1).toBe(true);
+  }
+
+  for (const keyed of [false, true]) {
+    test(`an agent with its token, dressed as the interface or not: refused, key registered ${keyed}`, async () => {
+      if (keyed) await enrollTestKey();
+      await refused({ headers: AGENT });
+      await refused({ headers: { ...AGENT, ...INTERFACE_MARK } });
+    });
+    test(`a request with no credential: refused, key registered ${keyed}`, async () => {
+      if (keyed) await enrollTestKey();
+      await refused({});
+    });
+  }
+
+  test("a process imitating the interface: refused once the person has a key", async () => {
+    await enrollTestKey();
+    await refused({ headers: INTERFACE_MARK });
+  });
+
+  test("the person with a key: the signed request passes, a signature for another entry does not", async () => {
+    const { privateKey } = await enrollTestKey();
+    await refused({ headers: INTERFACE_MARK, key: privateKey, sign: { signedTarget: path.replace("npm", "bun") } });
+    await passes({ headers: INTERFACE_MARK, key: privateKey });
+  });
+
+  test("the person without a key is not shut out, on macOS too, where a key needs a paired phone", async () => {
+    await passes({ headers: INTERFACE_MARK });
+    calls = [];
+    rmSync(join(root, "data"), { recursive: true, force: true });
+    setRootAnchorForTests(join(root, "nowhere", "person-key.pub"));
+    await passes({ headers: INTERFACE_MARK });
+  });
+
+  test("an installation that demands the signature gets it", async () => {
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    await refused({ headers: INTERFACE_MARK });
+  });
+});
+
+test("the safe direction stays open to anyone: turning off, reading, measuring", async () => {
+  await enrollTestKey();
+  try {
+    const space = service([entry()]);
+    space.setAuto("npm", true);
+    expect((await ask(space, "PUT", "/api/disk-space/entries/npm", { auto: false }, { headers: AGENT })).body).toMatchObject({ entries: [{ auto: false }] });
+    expect((await ask(space, "GET", "/api/disk-space", undefined, {})).status).toBe(200);
+    expect((await ask(space, "POST", "/api/disk-space/measure", undefined, {})).status).toBe(202);
+    while (space.state().measuring) await Bun.sleep(1);
+    expect(calls).toEqual([]);
+  } finally { clearTestKey(); }
 });
