@@ -16,6 +16,7 @@ import type { TerminalSessionInfo, Topic } from "../types";
 import { agentTopicIds, groupAgentSessions } from "./agentSessions";
 import { questionsOfLiveChats } from "./bellGroups";
 import { buildSidebarItems } from "./buildSidebarItems";
+import { topicBySessionKey } from "./topicList";
 
 const N = 2_000;
 const JARVIS = "/Users/x/.topics/agents/jarvis";
@@ -62,20 +63,46 @@ describe("one topic change", () => {
     expect(questionsOfLiveChats(asked, topics)).toEqual([{ question: asked[0], chatName: "t0", sessionKey: "topic:t0" }]);
   });
 
-  test("sidebar and agents share one index by session key", () => {
-    const topics = map();
+  test("ten changes of a topic build no new index by session key, a new topic builds one", () => {
     const terminals = [{ id: "term1", name: "term1", type: "claude-code", cwd: "/work/app", parentSessionKey: "topic:t0", createdAt: "2026-11-01T10:00:00.000Z" }] as TerminalSessionInfo[];
+    const draw = (topics: Record<string, Topic>) => {
+      buildSidebarItems({ topics, terminalSessions: terminals, showArchived: false });
+      groupAgentSessions(topics, new Set(), new Set(), new Set(), terminals);
+      return agentTopicIds(topics);
+    };
+    let topics = map();
+    const agents = draw(topics);
     let indexed = 0;
     Map.prototype.set = function (this: Map<unknown, unknown>, k: unknown, v: unknown) {
       if (typeof k === "string" && k.startsWith("topic:")) indexed++;
       return setOf.call(this, k, v);
     } as typeof setOf;
-    buildSidebarItems({ topics, terminalSessions: terminals, showArchived: false });
-    groupAgentSessions(topics, new Set(), new Set(), new Set(), terminals);
+    for (let i = 0; i < 10; i++) {
+      topics = { ...topics, t5: { ...topics.t5, name: `renamed ${i}` } };
+      expect(draw(topics)).toBe(agents);
+    }
+    // The few chats that nest are grouped by parent at each draw; an index is N more.
+    const perDraw = indexed / 10;
+    expect(perDraw).toBeLessThan(N / 2);
+    indexed = 0;
+    topics = { ...topics, fresh: { ...topics.t0, id: "fresh", sessionKey: "topic:fresh" } };
+    draw(topics);
     Map.prototype.set = setOf;
-    // The index itself, plus the few chats that nest: not one entry per topic again.
-    expect(indexed).toBeGreaterThanOrEqual(N);
-    expect(indexed).toBeLessThan(N * 1.5);
+    expect(indexed).toBeGreaterThan(N);
+    expect(indexed).toBeLessThan(N + perDraw * 2);
+  });
+
+  test("the topic of a session key follows the map: renamed, key changed, gone", () => {
+    const a = map();
+    expect(topicBySessionKey(a, "topic:t5")).toBe(a.t5);
+    const renamed = { ...a, t5: { ...a.t5, name: "new" } };
+    expect(topicBySessionKey(renamed, "topic:t5")).toBe(renamed.t5);
+    expect(topicBySessionKey(a, "topic:t5")).toBe(a.t5);
+    const changed = { ...a, t5: { ...a.t5, sessionKey: "topic:other" } };
+    expect(topicBySessionKey(changed, "topic:t5")).toBeUndefined();
+    expect(topicBySessionKey(changed, "topic:other")).toBe(changed.t5);
+    const { t5: _gone, ...without } = a;
+    expect(topicBySessionKey(without, "topic:t5")).toBeUndefined();
   });
 
   test("a path that is nobody's is told without copying it", () => {
@@ -97,7 +124,7 @@ describe("one topic change", () => {
       const expected = listed(topics)
         .filter((t) => isAgentPath(t.projectPath) || isAgentPath(t.subagentOf ? byKey.get(t.subagentOf)?.projectPath : undefined))
         .map((t) => t.id);
-      expect([...agentTopicIds(topics)]).toEqual(expected);
+      expect([...agentTopicIds(topics)].sort()).toEqual(expected.sort());
     }
   });
 });

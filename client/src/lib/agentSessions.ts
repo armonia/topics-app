@@ -15,7 +15,7 @@
  */
 import type { TerminalSessionInfo, Topic } from '../types';
 import { MAIN_AGENT, agentName, agentOfPath, isAgentPath } from '../../../shared/agent-home';
-import { topicList, topicsBySessionKey } from './topicList';
+import { topicBySessionKey, topicList } from './topicList';
 
 // The criterion lives in `shared/agent-home.ts` (the server reads it too, for the
 // card's origin); re-exported so the client keeps importing it from here.
@@ -190,7 +190,7 @@ export function groupAgentSessions(
     for (let hops = 0; cur && hops < 8; hops++) {
       const key: string | null | undefined = cur.parentSessionKey;
       if (!key) return undefined;
-      const topic = topicsBySessionKey(topics).get(key);
+      const topic = topicBySessionKey(topics, key);
       if (topic) return topic;
       cur = termById.get(key);
     }
@@ -199,7 +199,7 @@ export function groupAgentSessions(
   for (const n of termNodes.values()) {
     const key = n.terminal.parentSessionKey!;
     const parentTerm = termNodes.get(key);
-    const chat = topicsBySessionKey(topics).get(key);
+    const chat = topicBySessionKey(topics, key);
     const root = rootTopicOf(n.terminal);
     const agent = agentOfPath(root?.projectPath) ?? MAIN_AGENT;
     if (parentTerm && parentTerm !== n) parentTerm.children.push(n);
@@ -266,20 +266,23 @@ export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
   return ids;
 }
 
+let lastAgentIds: Set<string> = new Set();
+
+/** The ids of the map before when they are the same ones: thousands of chats are an agent's. */
 function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
-  // Only an agent's own chat makes its child an agent's: the keys of those few
-  // are enough, an index of every topic is not needed.
-  const agentKeys = new Set<string>();
-  const own = new Set<Topic>();
+  const isAgents = (t: Topic): boolean => isAgentPath(t.projectPath)
+    || (!!t.subagentOf && isAgentPath(topicBySessionKey(topics, t.subagentOf)?.projectPath));
+  let found = 0;
+  let same = true;
   for (const t of topicList(topics)) {
-    if (!isAgentPath(t.projectPath)) continue;
-    own.add(t);
-    if (t.sessionKey) agentKeys.add(t.sessionKey);
+    if (!isAgents(t)) continue;
+    found++;
+    if (!lastAgentIds.has(t.id)) { same = false; break; }
   }
+  if (same && found === lastAgentIds.size) return lastAgentIds;
   const ids = new Set<string>();
-  for (const t of topicList(topics)) {
-    if (own.has(t) || (t.subagentOf && agentKeys.has(t.subagentOf))) ids.add(t.id);
-  }
+  for (const t of topicList(topics)) if (isAgents(t)) ids.add(t.id);
+  lastAgentIds = ids;
   return ids;
 }
 
