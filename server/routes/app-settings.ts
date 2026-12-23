@@ -3,6 +3,7 @@ import { parseReservedAskClasses } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
+import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
@@ -74,6 +75,8 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
   if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
+  if ("worktreeGcMode" in patch && resolveWorktreeGcMode(before) === "list" && resolveWorktreeGcMode(after) === "remove") return true;
   return false;
 }
 
@@ -506,7 +509,7 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
-        return json(personOnlyBody("loosening an agent permission, approval mode or deletable folders"), 403);
+        return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders or the worktree cleanup"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into
