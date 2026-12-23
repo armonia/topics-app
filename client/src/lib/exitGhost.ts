@@ -54,7 +54,7 @@ export const EXIT_MS: Record<ExitKind, number> = {
  * `pairs` maps every node of `src` to its copy, so the scroll offsets land on
  * the right element whatever the swap changed.
  */
-function copyWithStills(src: Node, pairs: Map<Node, Node>): Node {
+export function copyWithStills(src: Node, pairs: Map<Node, Node>): Node {
   let out: Node;
   if (src instanceof HTMLMediaElement) {
     const still = document.createElement('canvas');

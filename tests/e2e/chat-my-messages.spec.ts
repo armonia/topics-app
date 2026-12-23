@@ -45,6 +45,30 @@ async function expectLanded(page: Page, n: number): Promise<void> {
   await expect.poll(() => gapUnderLine(page, n)).toBeLessThan(60);
 }
 
+/**
+ * Counts, right after every paint, the frames with no line of text between the
+ * pinned line and the composer. The old view kept over a jump counts as text:
+ * it is what is seen.
+ */
+async function watchBlankFrames(page: Page): Promise<() => Promise<{ frames: number; blank: number }>> {
+  await page.evaluate(() => {
+    const seen = { frames: 0, blank: 0 };
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    const channel = new MessageChannel();
+    channel.port2.onmessage = () => {
+      const list = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="chat-message-list"]')).find((l) => l.offsetParent)!;
+      const top = list.getBoundingClientRect().top + 76;
+      const bottom = document.querySelector('[data-testid="chat-input-area"]')!.getBoundingClientRect().top;
+      const texts = list.parentElement!.querySelectorAll('p, [data-role="user"]');
+      seen.frames++;
+      if (!Array.from(texts).some((t) => { const r = t.getBoundingClientRect(); return r.width > 0 && r.bottom > top && r.top < bottom; })) seen.blank++;
+    };
+    const frame = () => { channel.port1.postMessage(0); requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  });
+  return () => page.evaluate(() => (window as unknown as { __seen: { frames: number; blank: number } }).__seen);
+}
+
 async function wheel(page: Page, dy: number): Promise<void> {
   const box = (await page.locator(SCROLLER).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -94,6 +118,33 @@ test("the message being answered stays on one line at the top, and changes with 
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
+test("nothing is readable above the line, and a wheel over it moves the chat once", async ({ page, request }) => {
+  const chat = await longChat(request, "Fatture di dicembre", 30);
+  await openChat(page, chat.name);
+  await expect(page.getByTestId("my-prompt-ground")).toHaveCount(0);
+  await wheel(page, -400);
+  await expect(shownLine(page)).toHaveCount(1);
+  const list = (await page.locator(SCROLLER).boundingBox())!;
+  const line = (await page.locator(LINE).boundingBox())!;
+  const ground = page.getByTestId("my-prompt-ground");
+  const cover = (await ground.boundingBox())!;
+  expect(cover.y).toBeLessThanOrEqual(list.y + 0.5);
+  expect(cover.y + cover.height).toBeGreaterThanOrEqual(line.y - 0.5);
+  expect(cover.width).toBeGreaterThan(line.width);
+  expect(await ground.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/rgba|\/|transparent/);
+
+  const at = () => page.locator(SCROLLER).evaluate((el) => el.scrollTop);
+  const before = await at();
+  await page.mouse.move(line.x + 200, line.y + 12);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(at).toBeLessThan(before - 100);
+  let last = NaN;
+  await expect.poll(async () => { const now = await at(); const still = now === last; last = now; return still; }).toBe(true);
+  // The rows drawn on the way correct the offset a little; twice the wheel is 400.
+  expect(before - last).toBeLessThan(330);
+  await deleteTopic(request, chat.id).catch(() => {});
+});
+
 test("the arrows and the list reach a message that is not loaded, and it lands clear of the line", async ({ page, request }) => {
   const chat = await longChat(request, "Ordini e magazzino", 90);
   await openChat(page, chat.name);
@@ -127,6 +178,7 @@ test("a message far up a long chat is reached, in both directions", async ({ pag
   const chat = await longChat(request, "Assistenza clienti", 400);
   await openChat(page, chat.name);
   await wheel(page, -400);
+  const seen = await watchBlankFrames(page);
   for (const n of [215, 390, 40]) {
     await page.getByTestId("my-prompt-list-open").click();
     await page.getByTestId("my-prompt-filter").fill(`(${n})`);
@@ -134,6 +186,11 @@ test("a message far up a long chat is reached, in both directions", async ({ pag
     await expectLanded(page, n);
     await expect(page.locator(LINE)).toHaveAttribute("data-prompt-number", String(n));
   }
+  // The first of these jumps fetched the whole history: no frame of any of them
+  // showed an empty chat.
+  const jumps = await seen();
+  expect(jumps.frames).toBeGreaterThan(20);
+  expect(jumps.blank, `${jumps.blank} empty frames of ${jumps.frames}`).toBe(0);
   await deleteTopic(request, chat.id).catch(() => {});
 });
 

@@ -18,7 +18,12 @@ export function promptLineTop(list: HTMLElement | null): number {
   return Math.max(0, list?.offsetTop ?? 0);
 }
 
+/** How far the transcript rises above the line, under the title bar: 0 when something sits above the chat. */
+export function promptLineRise(list: HTMLElement | null): number {
+  return promptLineTop(list) - (list?.offsetTop ?? 0);
+}
+
 /** Px from the scroller's top at which a jump puts a prompt: clear of the title bar and of the line. */
 export function promptLandingOffset(list: HTMLElement | null, isMobile: boolean): number {
-  return promptLineTop(list) - (list?.offsetTop ?? 0) + promptEdge(isMobile);
+  return promptLineRise(list) + promptEdge(isMobile);
 }
