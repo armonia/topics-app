@@ -76,6 +76,9 @@ beforeAll(async () => {
       { text: "Second. ", tools: [{ name: "bash", input: { command: "sleep 30" } }] },
     ],
     edited: [{ text: "Edited answer." }],
+    refused: [{ failFirst: { status: 400, times: 999, body: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "THE-REQUEST-IS-BROKEN" } }) } }],
+    "signed-out": [{ requireToken: "none-has-this" }],
+    dying: [{ textPieces: 200, pieceMs: 100 }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
 });
@@ -293,4 +296,52 @@ describe("the routes of a chat, on the real turn host", () => {
       __resetAiBridgeClientForTests();
     }
   }, 60_000);
+
+  /** Ends the turn host that serves the chat replies, once it is answering. */
+  const killHostOnceAnswering = async () => {
+    await until(() => fake.requests.some((r) => r.scen === "dying"));
+    await new Promise((r) => setTimeout(r, 400));
+    const pids = (await getAiBridgeClient().list()).filter((x) => x.id.startsWith("native:chat-reply:") && x.alive).map((x) => x.pid);
+    expect(pids.length).toBeGreaterThan(0);
+    for (const pid of pids) process.kill(pid!, "SIGKILL");
+  };
+
+  for (const [scen, reason] of [["refused", "THE-REQUEST-IS-BROKEN"], ["signed-out", "API 401"], ["dying", "ended without finishing"]] as const) {
+    for (const how of ["edit", "regenerate", "fallback"] as const) {
+      test(`${how}, ${scen}: the person gets the reason, no answer is saved and the old rows stay as they were`, async () => {
+        const sk = topic(`${how}-${scen}`);
+        const provider = new NativeProvider(cfg());
+        fake.requests.length = 0;
+        try {
+          if (how !== "fallback") {
+            ctx.appendLocalMessage(sk, "user", `SCEN:${scen}`);
+            ctx.appendLocalMessage(sk, "assistant", "old answer");
+          }
+          const before = ctx.loadLocalMessages(sk);
+          const edit = createEditRouter(ctx, { resolveProvider: () => provider as unknown as AIProvider, updateUnreadCount: () => {} });
+          // The path without streaming: the same provider, which says it cannot stream.
+          const plain = new Proxy(provider, { get: (t, k) => {
+            if (k === "capabilities") return new Set<string>();
+            const v = Reflect.get(t, k, t) as unknown;
+            return typeof v === "function" ? v.bind(t) : v;
+          } }) as unknown as AIProvider;
+          const asked = how === "edit" ? edit(...post(`/api/messages/${before[0]!.id}/edit`, { content: `SCEN:${scen}` }))
+            : how === "regenerate" ? edit(...post(`/api/messages/${before[1]!.id}/regenerate`, {}))
+            : chatRouter(plain)(...post("/api/chat", { sessionKey: sk, messages: [{ role: "user", content: `SCEN:${scen}` }] }));
+          if (scen === "dying") await killHostOnceAnswering();
+          const resp = (await asked)!;
+          expect(resp.status).toBe(502);
+          expect(((await resp.json()) as { error: string }).error).toContain(reason);
+          const all = ctx.db.query("SELECT id, role, content FROM messages WHERE session_key = ?").all(sk) as Array<{ id: string; role: string; content: string }>;
+          expect(all.filter((m) => m.role === "assistant")).toHaveLength(how === "fallback" ? 0 : 1);
+          for (const m of before) expect(ctx.getMessageById(m.id)).toMatchObject({ role: m.role, content: m.content });
+          // A regenerate that fails leaves the old answer on screen.
+          if (how === "regenerate") expect((await history(sk)).at(-1)?.content).toBe("old answer");
+        } finally {
+          provider.stop();
+          __resetAiBridgeClientForTests();
+        }
+      }, 60_000);
+    }
+  }
 });

@@ -8,7 +8,7 @@
  *
  * HOW IT GETS THERE.
  *  - An installed app ships it beside `topics-server` (`externalBin`,
- *    `scripts/build-turn-host.sh`).
+ *    `scripts/build-turn-host-sidecar.sh`).
  *  - A release folder builds it at `bun install` (`scripts/release-turn-host.ts`);
  *    a build that fails fails the release.
  *  - A checkout builds it with `scripts/ensure-turn-host.sh`: `start-prod.sh`
@@ -22,6 +22,9 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const TREE = join(import.meta.dir, "../../..");
+/** In a checkout or a release the sources are there to build from; an installed app has none, and its own copy came with it. */
+const howToFix = (tree: string) => (existsSync(join(tree, "scripts/ensure-turn-host.sh")) ? BUILD_HINT : INSTALL_HINT);
+const INSTALL_HINT = "install Topics again: this file is part of the app";
 const BUILD_HINT = "build it with `bash scripts/ensure-turn-host.sh` in the Topics checkout (it needs Rust, https://rustup.rs), or point TOPICS_NATIVE_HOST_BIN at one";
 
 /** What `turnHostBinary` reads from the machine, injected by the tests. */
@@ -52,12 +55,12 @@ export class TurnHostStartError extends Error {
   }
 }
 
-export function missingHostMessage(bin: string): string {
-  return `The turn could not start: the turn host binary is missing at ${bin}. To fix it, ${BUILD_HINT}.`;
+export function missingHostMessage(bin: string, tree = TREE): string {
+  return `The turn could not start: the turn host binary is missing at ${bin}. To fix it, ${howToFix(tree)}.`;
 }
 
 export function hostSpawnFailedMessage(bin: string, detail: string): string {
-  return `The turn could not start: the turn host at ${bin} did not run (${detail}). To fix it, ${BUILD_HINT}.`;
+  return `The turn could not start: the turn host at ${bin} did not run (${detail}). To fix it, ${howToFix(TREE)}.`;
 }
 
 /** The build `bootTurnHost` is running, if any: a turn that finds no binary waits for it. */
