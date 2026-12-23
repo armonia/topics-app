@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * scripts/ci-dynamic-server.ts - the second CI server, born when the merge queue waits too long
- * and deleted when the queue is empty or the budget is spent (card 1559e9fe).
+ * scripts/ci-dynamic-server.ts - the second CI server, born when the merge queue waits too long or
+ * grows too deep, and deleted at the end of a paid hour if the queue is empty or the next hour does
+ * not fit the budget (card 1559e9fe).
  *
  * Decision logic is pure (`decide`), the Hetzner and GitHub calls are thin clients, `tick` glues them.
  * Nothing about a machine, an account or a location lives here: token, location, types, prices,
@@ -25,6 +26,7 @@
  *         the first one that Hetzner can place wins), HCLOUD_IMAGE (default ubuntu-24.04),
  *         CI_DYNAMIC_BOOT_MIN (30: no runner online by then, the server is deleted),
  *         CI_DYNAMIC_BUDGET (currency per month, default 31.51), CI_DYNAMIC_THRESHOLD_MIN (45),
+ *         CI_DYNAMIC_QUEUE_DEPTH (4: that many entries in the queue create the server without waiting),
  *         CI_DYNAMIC_TICK_MIN (5), CI_DYNAMIC_RUNNER_PREFIX (ci-dynamic), CI_DYNAMIC_ALERT_URL (optional
  *         webhook for failures), CI_REPO (owner/name), CI_RAW_BASE (optional), GH_TOKEN (admin)
  */
@@ -48,6 +50,8 @@ export type Config = {
   image: string;
   budget: number;
   thresholdMin: number;
+  /** Entries in the merge queue that create the server without waiting for `thresholdMin`. */
+  queueDepth: number;
   tickMin: number;
   repo: string;
   runnerPrefix: string;
@@ -155,11 +159,11 @@ export function maxWaitMin(queue: QueueEntry[], now: number): number {
   return max;
 }
 
-export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Ledger; now: number; onlineRunners?: number; cfg: Pick<Config, "thresholdMin" | "budget" | "types" | "tickMin" | "bootMin"> }): Action {
+export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Ledger; now: number; onlineRunners?: number; cfg: Pick<Config, "thresholdMin" | "queueDepth" | "budget" | "types" | "tickMin" | "bootMin"> }): Action {
   const { queue, servers, ledger, now, cfg } = i;
   const ours = servers.filter((s) => s.labels?.[SERVER_LABEL] === "1");
   // The project limit leaves room for one extra server: never two.
-  if (queue.length === 0) return ours.length ? { kind: "delete", id: ours[0].id, reason: "queue empty" } : { kind: "none", reason: "queue empty, no server" };
+  if (queue.length === 0 && !ours.length) return { kind: "none", reason: "queue empty, no server" };
   const spend = spendOf(ledger, ours, now, cfg);
   if (ours.length) {
     const s = ours[0];
@@ -174,12 +178,16 @@ export function decide(i: { queue: QueueEntry[]; servers: HServer[]; ledger: Led
     // The next started hour is billed whole: delete just before it if it would not fit the month or the day. The window
     // is the longest of the configured rhythm and the gap the scheduler really kept since its previous run.
     const realGapMin = ledger.lastTick ? (now - ledger.lastTick) / MIN : 0;
-    if (leftMin <= Math.max(2 * cfg.tickMin, realGapMin) && noRoom) {
+    const hourEnding = leftMin <= Math.max(2 * cfg.tickMin, realGapMin);
+    // An empty queue can fill up again in minutes, and the started hour is paid anyway: keep the server until it ends.
+    if (queue.length === 0) return hourEnding ? { kind: "delete", id: s.id, reason: "queue empty" } : { kind: "none", reason: "queue empty, hour already paid" };
+    if (hourEnding && noRoom) {
       return { kind: "delete", id: s.id, reason: price > spend.monthLeft ? "monthly budget spent" : "daily quota spent" };
     }
     return { kind: "none", reason: "server already exists" };
   }
-  if (maxWaitMin(queue, now) <= cfg.thresholdMin) return { kind: "none", reason: "wait under threshold" };
+  const deepQueue = queue.length >= cfg.queueDepth;
+  if (!deepQueue && maxWaitMin(queue, now) <= cfg.thresholdMin) return { kind: "none", reason: "wait under threshold" };
   if (!cfg.types.length) return { kind: "none", reason: "price list unavailable" };
   // Rigid: the first started hour must fit the month and the day before anything is created.
   const affordable = cfg.types.filter((t) => thousandths(t.hourly) <= spend.monthLeft && thousandths(t.hourly) <= spend.dayLeft);
@@ -228,6 +236,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     image: env.HCLOUD_IMAGE || "ubuntu-24.04",
     budget: Number(env.CI_DYNAMIC_BUDGET || 31.51),
     thresholdMin: Number(env.CI_DYNAMIC_THRESHOLD_MIN || 45),
+    queueDepth: Number(env.CI_DYNAMIC_QUEUE_DEPTH || 4),
     tickMin: Number(env.CI_DYNAMIC_TICK_MIN || 5),
     repo,
     runnerPrefix: env.CI_DYNAMIC_RUNNER_PREFIX || "ci-dynamic",

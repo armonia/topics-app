@@ -5,7 +5,7 @@
  */
 import { describe, expect, test, afterEach, beforeAll } from "bun:test";
 import { join } from "path";
-import { setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
+import { cleanupTestDataDir, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { existsSync, readFileSync, rmSync } from "fs";
 import { flushState, persistPath, saveState, SAVE_STATE_COALESCE_MS } from "./processes-persist";
 
@@ -32,5 +32,26 @@ describe("saveState coalescing", () => {
     saveState();
     await new Promise((r) => setTimeout(r, SAVE_STATE_COALESCE_MS + 150));
     expect(existsSync(persistPath())).toBe(true);
+  });
+});
+
+describe("a save still pending when a test file hands DATA_DIR back", () => {
+  test("is written by the cleanup, not later into the folder DATA_DIR moved to", async () => {
+    await cleanupTestDataDir(join(ROOT, "data")); // forget the beforeAll setup, so this test picks what gets restored
+    const outer = process.env.DATA_DIR;
+    const next = testTmpDir("processes-persist-next");
+    try {
+      process.env.DATA_DIR = next;
+      const dir = testTmpDir("processes-persist-cleanup");
+      setupTestDataDir(dir);
+      saveState();
+      await cleanupTestDataDir(dir);
+      // Past the window: a timer left pending would have written into `next` by now.
+      await Bun.sleep(SAVE_STATE_COALESCE_MS * 2);
+      expect(existsSync(join(next, ".state", "scripts.json"))).toBe(false);
+    } finally {
+      if (outer === undefined) delete process.env.DATA_DIR;
+      else process.env.DATA_DIR = outer;
+    }
   });
 });

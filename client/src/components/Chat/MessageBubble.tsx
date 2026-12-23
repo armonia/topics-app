@@ -14,6 +14,9 @@ import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
+import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
+import { providerLabel } from '../../../../shared/provider-labels';
+import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
 import { hookNudgeOf, machineStopOf } from './machineRow';
@@ -144,7 +147,13 @@ interface MessageBubbleProps {
  */
 function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; children: ReactNode }) {
   if (!fold) return <>{children}</>;
-  return <TaskWorkAccordion msg={msg}>{children}</TaskWorkAccordion>;
+  // Flat rows inside: the fold already says «N actions», a second «N actions»
+  // group inside it would be the same count twice (CHAT-USAB-13).
+  return (
+    <TaskWorkAccordion msg={msg}>
+      <FlatToolRowsContext.Provider value={true}>{children}</FlatToolRowsContext.Provider>
+    </TaskWorkAccordion>
+  );
 }
 
 
@@ -176,6 +185,12 @@ export const MessageBubble = memo(function MessageBubble({
   const locale = useLocale();
   // Only inside the chat of a board task, and only on wordless machine work.
   const foldWork = useTaskWorkFold() && isMachineWork(msg);
+  const turnHeader = useMemo<TurnHeaderInfo>(() => ({
+    agent: topic.provider ? providerLabel(topic.provider) : undefined,
+    model: msg.model ? friendlyModelLabel(msg.model) : undefined,
+    durationMs: msg.latencyMs ?? undefined,
+    failed: !!turnErrorOf(msg),
+  }), [topic.provider, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =
@@ -446,7 +461,7 @@ export const MessageBubble = memo(function MessageBubble({
               in rows that climbed under the pane header. The toolbar takes its own
               width and wraps only when the viewport (max-w) is narrower than it. */}
           {!grouped && (
-            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div data-testid="message-toolbar" className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
@@ -539,6 +554,7 @@ export const MessageBubble = memo(function MessageBubble({
                   closed row; everywhere else this is the transcript as it has
                   always been. `isMachineWork` decides, and the accordion opens
                   onto exactly these same rows. */}
+              <TurnHeaderContext.Provider value={turnHeader}>
               <FoldWork fold={foldWork} msg={msg}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
               <MessageContent
@@ -556,6 +572,7 @@ export const MessageBubble = memo(function MessageBubble({
               />
               </MediaSizesContext.Provider>
               </FoldWork>
+              </TurnHeaderContext.Provider>
             </div>
           </div>
           )}
