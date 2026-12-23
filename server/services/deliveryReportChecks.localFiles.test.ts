@@ -52,6 +52,13 @@ describe("names git does not track", () => {
     expect(await accused("Estensioni `.ts/.tsx` coperte.")).toEqual([]);
   });
 
+  test("a list of compound suffixes is not a file", async () => {
+    expect(await accused("Coperti `.test.ts/.test.tsx` e .d.ts/.spec.js.")).toEqual([]);
+    expect(await accused("Solo i file `.test.ts`.")).toEqual([]);
+    // Two dot names that are not suffixes are still a path.
+    expect(await accused("Scritto `.cache/.inventato.json`.")).toEqual([".cache/.inventato.json"]);
+  });
+
   test("MEMORY.md living outside the repo is not accused", async () => {
     expect(await accused("Aggiornato MEMORY.md.")).toEqual([]);
     expect(await accused("Aggiornato `memory/MEMORY.md`.")).toEqual([]);
