@@ -271,6 +271,57 @@ describe("only news wakes the chat", () => {
     for (const text of s.posted) expect(text).not.toContain("Verdetto");
   });
 
+  test("card d9569283, the thread of 21/12 event by event", async () => {
+    const s = server();
+    let comments: Comment[] = [];
+    let commit = "";
+    let approved = false;
+    let n = 0;
+    const at = async (column: Partial<CardFrame>) => s.see({
+      ...column, deliveryCommit: commit, landIntent: approved ? "human" : null, recentComments: [...comments],
+    });
+    const review: Partial<CardFrame> = { status: "review", dispatchState: "needs_input" };
+    /** A new delivery from the worker: the card enters review. */
+    const deliver = async () => { n++; commit = `commit-${n}`; approved = false; comments.push(delivery(n)); await at(review); };
+    const bounce = async (why?: string) => { if (why) comments.push(note(why)); await at(atWork); };
+    /** The chat writes its verdict, then the land is queued again and again, a restart in between. */
+    const queueLands = async (times: number) => {
+      approved = true;
+      comments.push(verdict);
+      await at(review);
+      for (let i = 0; i < times; i++) {
+        comments.push(queued);
+        await at(review);
+        if (i === 0) { s.restart(); await at(review); }
+      }
+    };
+
+    await at(atWork);
+    await deliver(); await bounce(); // 01:02, 01:04
+    await deliver(); await bounce(); // 01:43, 01:44
+    await deliver(); await bounce(); // 03:39
+    await deliver(); await bounce(); // 06:47, 06:48
+    await deliver(); // 07:49
+    await queueLands(1); // 08:11, 08:17
+    await bounce("⚠️ Land NON riuscito: il ramo porta anche commit di un'altra sessione."); // allow-italian: board note, 08:18
+    await deliver(); // 08:39
+    await queueLands(38); // 08:40 to 15:06
+    approved = false;
+    await bounce("Merge automatico in conflitto con main. Rimando all'agent per risolvere."); // allow-italian: board note, 15:06
+    await deliver(); await bounce(); // 15:38, 15:56
+    await deliver(); await bounce(); // 16:50
+    await deliver(); // 17:16
+    await queueLands(9); // 17:19 to 18:45
+    await bounce(); // 18:51
+    await deliver(); // 19:03
+    await queueLands(7); // 19:07 to 20:23
+
+    const landFailures = s.posted.filter((t) => t.includes('status="land_failed"'));
+    expect(n).toBe(10);
+    expect(landFailures.length).toBe(2);
+    expect(s.posted.length - landFailures.length).toBe(n);
+  });
+
   test("the queue moving the commit of an approved card is not a delivery", async () => {
     const s = server();
     await s.see(atWork);
