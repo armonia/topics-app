@@ -1019,12 +1019,17 @@ When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults b
 
 ### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
 
-A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that creates or opens a project by an explicit gesture (`create_project`, `open_project`, `/project`) SHALL be marked `listed` with no person's action, whoever the chat's parent is, even when another chat of the project is already listed, so that archiving one leaves the project to the others. A chat that enters a project as its only chat without such a gesture (`PATCH` of `projectPath`, move, auto-bind) SHALL be marked too, and a sub-agent is never marked that way. Archived, standalone, adopted and card chats do not count as another chat of the project, and a standalone or card chat is never marked. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session, or a sub-agent that only works in a folder, SHALL NOT be listed. A listed sub-agent in a project SHALL be drawn under the project, not under its parent and not left out with an agent's sessions; its chat SHALL NOT be archived by the end of its turn, by `stop_agent` or by the ended sub-agents sweep, so a resume by its parent finds the project where it was; once the person archives it, a later resume SHALL NOT list it again. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that creates or opens a project by an explicit gesture (`create_project`, `open_project`, `/project`) SHALL be marked `listed` with no person's action, whoever the chat's parent is, even when another chat of the project is already listed, so that archiving one leaves the project to the others. A chat that enters a project with no other listed chat without such a gesture (`PATCH` of `projectPath`, move, auto-bind) SHALL be marked too, and a sub-agent is never marked that way. Unlisted, archived, standalone, sub-agent, adopted and card chats do not count as another listed chat, and a standalone or card chat is never marked. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session, or a sub-agent that only works in a folder, SHALL NOT be listed. A listed sub-agent in a project SHALL be drawn under the project, not under its parent and not left out with an agent's sessions; its chat SHALL NOT be archived by the end of its turn, by `stop_agent` or by the ended sub-agents sweep, so a resume by its parent finds the project where it was; once the person archives it, a later resume SHALL NOT list it again. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
 
 #### Scenario: A handed-over chat is visible with no tab
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
+
+#### Scenario: An unlisted chat already there does not hide the newcomer
+- **GIVEN** a project with a live chat that was never opened and is not `listed`
+- **WHEN** another chat is moved into the project
+- **THEN** the moved chat SHALL be `listed`
 
 #### Scenario: A project made by a sub-agent of an agent's chat is visible
 - **GIVEN** a sub-agent (a `subagents` row) whose parent is a chat in an agent's folder
@@ -1045,3 +1050,22 @@ A chat created through `POST /api/topics` inside a project with its first messag
 - **GIVEN** a chat that no tab holds
 - **WHEN** it creates a project with `create_project`
 - **THEN** the chat SHALL be `listed`, and the sidebar SHALL show the project holding it
+
+### Requirement: TOPIC-FOLDER-01 - A project with folders of its own under it is a folder in the sidebar
+
+A project merged (`accorpa`) under another whose folder exists and is not a linked git worktree SHALL be drawn as a project row inside the parent's row, listed even with no chat or tab, and SHALL NOT have a row on the first level unless the person pinned it. The parent SHALL have a row even with nothing of its own open, and SHALL open and close with its arrow, remembering the state across reloads. A linked worktree keeps sharing the parent's list of chats (WORKTREE-STD-06).
+
+#### Scenario: A folder of three projects with no chats
+- **GIVEN** a project with three merged folders under it, none with a chat
+- **WHEN** the person opens its row in the sidebar
+- **THEN** the three names SHALL be listed under it and none SHALL be on the first level
+- **AND** closing it SHALL hide them
+
+### Requirement: TOPIC-FOLDER-02 - Projects are dragged in and out of a folder
+
+Dragging a project row onto a folder (its row, a row inside it or its pinned tile) SHALL merge that project under it. Dragging a project of a folder elsewhere on the sidebar, outside the pinned section, SHALL detach it and open it, so it keeps a row. Dropping on a plain project SHALL NOT create a folder.
+
+#### Scenario: Out and back in
+- **GIVEN** a folder with a project inside
+- **WHEN** the person drags that project outside the folder, then back onto it
+- **THEN** it SHALL leave the folder and then return inside it
