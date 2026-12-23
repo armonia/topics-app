@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { createLeftoverBranchSweep } from "./leftover-branches";
 import { checkMergedPr } from "./merged-pr-files";
-import { squashRepo, type SquashRepo } from "./merged-pr.testkit";
+import { squashRepo, type SquashRepo } from "./merged-pr.harness";
 
 describe("merged pull request rule", () => {
   let fx: SquashRepo;
