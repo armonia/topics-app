@@ -1,10 +1,10 @@
 /**
  * A NEW CHAT ASKS NOBODY FOR A SIGNATURE (PERSON-GESTURE-01).
  *
- * On 23/12 at 14:36 opening a chat flashed «Serve la tua firma» in the desktop app. The last autonomy chosen
- * anywhere was «Libero»: the new chat inherited it, sent it to the server at its birth, the server refused it
- * (`person_only`: only the person frees a chat) and the refusal brought the offer to register a key. The chat
- * then ran as «Agisce». Here: the desktop shell, a server with no key that refuses «Libero», and a new chat.
+ * On 23/12 at 14:36 opening a chat flashed the offer to register the signing key in the desktop app. The last
+ * autonomy chosen anywhere was «Libero»: the new chat inherited it, sent it to the server at its birth, the server
+ * refused it (`person_only`: only the person frees a chat) and the refusal brought the offer. The chat then ran as
+ * «Agisce». Here: the desktop shell, a server with no key that refuses «Libero», and a new chat.
  *
  * The refusal is played by a route: off macOS a test server with no key takes the interface mark alone.
  *
