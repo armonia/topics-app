@@ -10,14 +10,14 @@
 - [x] 0.7 Sottocard create con parent bc16fce8: abcf591b, 67b79973, 95e14847, 417e8c5e, 6bf531bb
 
 ## 1. Chat: il turno e le sue azioni (sottocard «chat-turno»)
-- [ ] 1.1 CHAT-USAB-01 testata del turno
-- [ ] 1.2 CHAT-USAB-02 comando in cima e spiegazione all'hover
-- [ ] 1.3 CHAT-USAB-03 anteprima dei percorsi
-- [ ] 1.4 CHAT-USAB-04 ragionamento al suo posto, aperto
-- [ ] 1.5 CHAT-USAB-07 linea del sotto-agente
-- [ ] 1.6 CHAT-USAB-09 primo clic sul riepilogo
-- [ ] 1.7 CHAT-USAB-12 toolbar nel perimetro del messaggio
-- [ ] 1.8 CHAT-USAB-13 azioni su un livello
+- [x] 1.1 CHAT-USAB-01 testata del turno
+- [x] 1.2 CHAT-USAB-02 comando in cima e spiegazione all'hover
+- [x] 1.3 CHAT-USAB-03 anteprima dei percorsi
+- [x] 1.4 CHAT-USAB-04 ragionamento al suo posto, aperto
+- [x] 1.5 CHAT-USAB-07 linea del sotto-agente
+- [x] 1.6 CHAT-USAB-09 primo clic sul riepilogo
+- [x] 1.7 CHAT-USAB-12 toolbar nel perimetro del messaggio
+- [x] 1.8 CHAT-USAB-13 azioni su un livello
 
 ## 2. Chat: numeri, lingua, 375 (sottocard «chat-dettagli»)
 - [x] 2.1 CHAT-USAB-05 riga dei metadati sempre visibile e coerente
