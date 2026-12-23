@@ -3,12 +3,19 @@ import { ChevronRight } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 
-/** The part of a delivery that stays in view: what changes, and the decision when nothing else asks it. */
-export function DeliveryChange({ summary, asked }: { summary: { change: string; decision: string | null }; asked: boolean }) {
+/**
+ * The part of a delivery that stays in view: what changes, and the decision.
+ * With a question open the risk stays in view too: nobody answers it unread.
+ */
+export function DeliveryChange({ summary, asked }: { summary: { change: string; risk: string | null; decision: string | null }; asked: boolean }) {
+  const tr = useT();
   return (
     <div data-testid="task-delivery-change" className="space-y-1 break-words text-body-lg leading-5 text-app-text-heading">
       <p>{stripMarkdown(summary.change)}</p>
-      {summary.decision && !asked && <p data-testid="task-delivery-decision">{stripMarkdown(summary.decision)}</p>}
+      {asked && summary.risk && (
+        <p data-testid="task-delivery-risk"><span className="text-app-text-muted">{tr('board.task.deliveryRisk')}: </span>{stripMarkdown(summary.risk)}</p>
+      )}
+      {summary.decision && <p data-testid="task-delivery-decision">{stripMarkdown(summary.decision)}</p>}
     </div>
   );
 }

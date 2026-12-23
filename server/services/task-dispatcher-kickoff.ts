@@ -5,7 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
+import { COMMENT_AUDIENCE_RULE, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
@@ -245,6 +245,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         "- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.",
         // One line, not the full rule: PREVIEW_RULE lives in the `preview_image` tool description (and the resume).
         PREVIEW_KICKOFF_LINE,
+        `- ${COMMENT_AUDIENCE_RULE}`,
         `- On delivery, BEFORE moving to review: ONE summary comment with comment_task for THIS turn. The server refuses the review if you have not commented in this turn.`,
         ...(task.bar ? [`- ${ACCEPTANCE_BAR_RULE}`] : []),
         REVIEW_CARD_KICKOFF_LINE,

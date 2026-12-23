@@ -18,7 +18,7 @@ export function DeliveryEvidence({ paths, fit }: { paths: readonly string[]; fit
     const path = slide.kind === 'pair' ? slide.after : slide.path;
     // Fixed aspect box: the bitmap loads after first paint and must not shift the thread under the reader.
     // `fit`: under a change line and above a question, the picture takes what is left of the column (cqh).
-    const height = fit ? 'max-h-[max(6rem,calc(100cqh-15rem))]' : 'max-h-[60vh]';
+    const height = fit ? 'max-h-[max(6rem,calc(100cqh-22rem))]' : 'max-h-[60vh]';
     const cls = `block aspect-[16/10] w-full ${height} rounded border border-app-border bg-black/20 object-contain cursor-zoom-in`;
     const isComposite = slide.kind === 'sideBySide';
     return (

@@ -531,8 +531,8 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
         {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
         {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
-        {task.status === 'review' && leadDetails}
         {details}
+        {task.status === 'review' && leadDetails}
         {detailsOpen && chronicle.length > 0 && (
           <div data-testid="task-chronicle" className="rounded-md border border-app-border-subtle px-2 py-2">
             <div className="mb-1 text-mini font-medium uppercase tracking-wide text-app-text-muted">{tr('board.task.chronicle')} · {chronicle.length}</div>

@@ -1,7 +1,8 @@
 /**
- * A delivery with its five fields leaves in view only what changes, the preview
- * and the question. The full delivery and the notes between agents sit under a
- * closed «Details», with no text cut. The board card shows the change line only.
+ * A delivery with its five fields and an open question leaves in view what
+ * changes, the risk, the decision, the preview and the question. The full delivery
+ * and the notes between agents sit under a closed «Details», with no text cut.
+ * The board card shows the change line only.
  *
  * The thread is written through the agent's own door (the session routes), so
  * the `delivery` kind and the note mark are the server's, not faked here.
@@ -47,11 +48,14 @@ const FOLDED = [
   'bun run gates:deliver',
   'affiancate a 1440, 768 e 375 allegate',
   'guarda le affiancate desktop e telefono',
-  'si annulla con il revert della PR',
-  'unire, se le tre impaginazioni ti vanno',
   "rifaccio l'affiancata del telefono",
   'titoli allineati agli orari',
 ];
+/** Read before answering: outside «Details», next to the change, and once more inside the full delivery. */
+const IN_VIEW = [
+  ['task-delivery-risk', 'si annulla con il revert della PR'],
+  ['task-delivery-decision', 'unire, se le tre impaginazioni ti vanno'],
+] as const;
 
 async function post(request: APIRequestContext, path: string, data: unknown) {
   const response = await request.post(path, { data });
@@ -112,6 +116,20 @@ async function expectFolded(drawer: Locator) {
   }
 }
 
+/** With the question open, risk and decision are drawn outside the closed «Details». */
+async function expectRiskAndDecisionOutsideDetails(drawer: Locator) {
+  const details = drawer.getByTestId('task-delivery-details');
+  await expect(details).toHaveCount(1);
+  await expect(details).not.toHaveAttribute('open', '');
+  for (const [testId, text] of IN_VIEW) {
+    await expect(drawer.getByTestId(testId), testId).toContainText(text);
+    await expect(drawer.getByTestId(testId), testId).toBeVisible();
+    await expect(details.getByTestId(testId), `${testId} is outside Details`).toHaveCount(0);
+    await expect(details.getByText(text), text).toHaveCount(1);
+    await expect(details.getByText(text), text).toBeHidden();
+  }
+}
+
 test.beforeAll(async ({ request }) => {
   mkdirSync(projectPath, { recursive: true });
   mkdirSync(`${testServerEnv().TOPICS_HOME}/media`, { recursive: true });
@@ -130,7 +148,7 @@ test.afterAll(async ({ request }) => {
   unlinkSync(preview);
 });
 
-test('a review drawer shows the change, the preview and the question; the rest waits under Details', async ({ page, request }, testInfo) => {
+test('a review drawer shows the change, the risk, the decision, the preview and the question; the rest waits under Details', async ({ page, request }, testInfo) => {
   test.info().annotations.push({ type: 'spec', description: 'KANBAN-161' });
   const id = await seed(request);
   const drawer = page.getByTestId('task-detail-drawer');
@@ -143,8 +161,8 @@ test('a review drawer shows the change, the preview and the question; the rest w
     await expect(change).toBeInViewport();
     await expect(drawer.getByTestId('delivery-evidence').locator('img')).toBeVisible();
     await expect(drawer.getByTestId('task-ask-box')).toContainText(QUESTION);
-    // The question is already on screen: the decision line is not repeated next to the change.
-    await expect(drawer.getByTestId('task-delivery-decision')).toHaveCount(0);
+    await expectRiskAndDecisionOutsideDetails(drawer);
+    for (const [testId] of IN_VIEW) await expect(drawer.getByTestId(testId), testId).toBeInViewport({ ratio: 1 });
     await expect(drawer.getByTestId('task-head-outcome')).toHaveCount(0);
     await expect(drawer.getByTestId('task-thread-empty')).toHaveCount(0);
     await expectFolded(drawer);
@@ -153,7 +171,7 @@ test('a review drawer shows the change, the preview and the question; the rest w
     const details = drawer.getByTestId('task-delivery-details');
     await details.locator('> summary').click();
     await expect(details).toHaveAttribute('open', '');
-    for (const text of FOLDED) await expect(details.getByText(text), text).toBeVisible();
+    for (const text of [...FOLDED, ...IN_VIEW.map(([, text]) => text)]) await expect(details.getByText(text), text).toBeVisible();
     // The delivery is whole in there, its first section and its headings included.
     await expect(details.getByText(CHANGE)).toBeVisible();
     for (const heading of ['Cosa e perché', 'Prova', 'Come verificarlo tu', 'Rischio e come si annulla', 'Decisione']) {
@@ -173,7 +191,37 @@ test('the board card of that delivery shows the change line only', async ({ page
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(card.getByText(CHANGE)).toBeVisible({ timeout: 15_000 });
-    for (const text of [...FOLDED, 'Cosa e perché', 'Come verificarlo tu']) await expect(card, text).not.toContainText(text);
+    for (const text of [...FOLDED, ...IN_VIEW.map(([, text]) => text), 'Cosa e perché', 'Come verificarlo tu']) await expect(card, text).not.toContainText(text);
     await testInfo.attach(`card-${width}`, { body: await card.screenshot({ path: testInfo.outputPath(`card-${width}.png`) }), contentType: 'image/png' });
   }
+});
+
+test.describe('on a touch phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the question opens whole above the reply field and above Approve', async ({ page, request }, testInfo) => {
+    test.info().annotations.push({ type: 'spec', description: 'KANBAN-161' });
+    const id = await seed(request);
+    await page.goto(`/task/${id}`);
+    const drawer = page.getByTestId('task-detail-drawer');
+    const ask = drawer.getByTestId('task-ask-box');
+    await expect(ask).toContainText(QUESTION);
+    await expect(drawer.getByTestId('delivery-evidence').locator('img')).toBeVisible();
+    await expectRiskAndDecisionOutsideDetails(drawer);
+    // No scroll before the measure: this is what the person sees on opening the card.
+    await expect(ask).toBeInViewport({ ratio: 1 });
+    const composer = drawer.getByTestId('task-composer');
+    const approve = drawer.getByTestId('task-approve');
+    await expect(composer).toBeVisible();
+    await expect(approve).toBeVisible();
+    // The drawer slides in: the boxes are read again until the layout holds.
+    await expect(async () => {
+      const [askBox, composerBox, approveBox] = await Promise.all([ask.boundingBox(), composer.boundingBox(), approve.boundingBox()]);
+      if (!askBox || !composerBox || !approveBox) throw new Error('a box is not on screen');
+      const askBottom = askBox.y + askBox.height;
+      expect(askBottom, 'question above the reply field').toBeLessThanOrEqual(composerBox.y + 1);
+      expect(askBottom, 'question above Approve').toBeLessThanOrEqual(approveBox.y + 1);
+    }).toPass({ timeout: 10_000 });
+    await testInfo.attach('drawer-touch-390', { body: await page.screenshot({ path: testInfo.outputPath('drawer-touch-390.png') }), contentType: 'image/png' });
+  });
 });

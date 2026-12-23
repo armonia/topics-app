@@ -1256,6 +1256,7 @@ const IT: Dict = {
   'board.card.liveToolTitle': 'Sta eseguendo {tool} da {since}',
   'board.task.deliveryBand': 'Consegna',
   'board.task.deliveryDetails': 'Dettagli',
+  'board.task.deliveryRisk': 'Rischio',
   'board.action.unblock.namedTitle': 'Non aspetta più «{name}»: togli il legame e manda il task in Todo, così può partire.',
   'board.action.unlink': 'Togli il legame',
   'board.action.unlink.title': "Toglie l'attesa lasciando il task dov'è (resta fermo finché non lo muovi).",

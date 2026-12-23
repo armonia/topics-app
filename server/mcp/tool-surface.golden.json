@@ -1499,7 +1499,7 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them or a request written in prose. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -4207,7 +4207,7 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them or a request written in prose. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -6717,7 +6717,7 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them or a request written in prose. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -9004,7 +9004,7 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them or a request written in prose. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -11329,7 +11329,7 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them or a request written in prose. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -13532,7 +13532,7 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them or a request written in prose. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [

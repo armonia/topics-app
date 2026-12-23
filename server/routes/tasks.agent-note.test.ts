@@ -6,7 +6,9 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { splitDeliverySummary } from "../../shared/board";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { COMMENT_AUDIENCE_RULE, splitDeliverySummary } from "../../shared/board";
 import { callCommentTask } from "../mcp/board-tools";
 import { createTaskService } from "../services/tasks";
 import { createTasksRouter } from "./tasks";
@@ -22,11 +24,11 @@ const FIVE = [
 
 describe("splitDeliverySummary", () => {
   test("keeps the change line and a real decision", () => {
-    expect(splitDeliverySummary(FIVE)).toEqual({ change: "La scheda mostra solo cosa cambia.", decision: "Unire (consigliata)." });
+    expect(splitDeliverySummary(FIVE)).toEqual({ change: "La scheda mostra solo cosa cambia.", risk: "Revert.", decision: "Unire (consigliata)." });
   });
 
   test("drops the decision of a technical card, and a colon after the heading", () => {
-    expect(splitDeliverySummary("**Cosa e perché**: meno rumore.\n**Decisione** nessuna: atterra da sola")).toEqual({ change: "meno rumore.", decision: null });
+    expect(splitDeliverySummary("**Cosa e perché**: meno rumore.\n**Decisione** nessuna: atterra da sola")).toEqual({ change: "meno rumore.", risk: null, decision: null });
   });
 
   test("a text without the first heading is not split", () => {
@@ -70,6 +72,23 @@ describe("agent_note through the comment route", () => {
     createTaskService(db).addComment({ taskId, author, content: "A che punto siamo?" });
     expect(row((await comment({ content: "Quasi finito." })).id).agent_note).toBeNull();
     expect(row((await comment({ content: "Ancora un giro." })).id).agent_note).toBe(1);
+  });
+
+  test.each([
+    ["an approving verdict", { content: "Verdetto: unire" }, 1],
+    ["a send-back", { content: "Verdetto: rimandare", forPerson: true }, null],
+    ["a request in prose", { content: "Mi serve il tuo accesso.", forPerson: true }, null],
+    ["a question block", { content: "```question\nQuale?\n- A\n- B\n```" }, null],
+  ] as const)("board route: %s", async (_name, body, mark) => {
+    const path = `/api/boards/${(db.query("SELECT project_id FROM tasks WHERE id = ?").get(taskId) as { project_id: string }).project_id}/tasks/${taskId}/comments`;
+    const c = await post(path, { ...body, author: "reviewer", quiet: true });
+    expect(row(c.id).agent_note).toBe(mark);
+  });
+
+  test("the writers' rule names the send-back and the kickoff carries it", () => {
+    expect(COMMENT_AUDIENCE_RULE).toContain("sends the card back");
+    const kickoff = readFileSync(join(import.meta.dir, "../services/task-dispatcher-kickoff.ts"), "utf8");
+    expect(kickoff).toContain("`- ${COMMENT_AUDIENCE_RULE}`");
   });
 
   test("a wait note is marked", () => {

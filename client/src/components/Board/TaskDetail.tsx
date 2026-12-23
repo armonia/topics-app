@@ -1429,14 +1429,20 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               sending={sending} sessionKey={sessionKey} sessionRuns={sessionRuns} stickRef={stickRef} task={task} threadContentRef={threadContentRef}
               threadScrollRef={threadScrollRef} timeline={timeline} tr={tr} uploading={uploading}
               details={<>
-                  {task.status === 'review' && (
-                    <div className="-mx-3 -mt-3 mb-3 px-3 pt-3">
+                  {/* Under a lead the question rides above the composer, however long the
+                      text over it is; with «Details» open it takes its own place again.
+                      The dock is a direct child of the column: a sticky box travels only
+                      inside its parent. The exits stay in the flow, they would cover the text. */}
+                  {task.status === 'review' && (<>
+                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
+                    </div>
+                    <div className="mb-3">
                       {/* The same two exits on every card in Review, whatever the question. */}
                       <div data-testid="task-review-bar" className="mt-1.5 flex flex-wrap gap-1.5">
                         <button type="button" disabled={busy || sending} data-testid="task-resend-note"
@@ -1451,7 +1457,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                         </button>
                       </div>
                     </div>
-                  )}
+                  </>)}
                 </>} />
           </div>
           {workspaceOpen && !twoCol && (
