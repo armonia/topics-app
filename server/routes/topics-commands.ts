@@ -181,7 +181,7 @@ export function createCommandRoutes(
               } catch (err: any) {
                 return json({ error: `Failed to create project: ${err.message}` }, 500);
               }
-              projects.bindTopicToProject(topic.id, targetDir, { focus: true });
+              projects.bindTopicToProject(topic.id, targetDir, { focus: true, gesture: true });
               return json({ ok: true, command: "project", sub: "create", code: "project_created", name: safeName, path: targetDir });
             }
 
@@ -191,7 +191,7 @@ export function createCommandRoutes(
               if (!targetDir) {
                 return json({ error: `Project not found: ${value}`, code: "project_not_found" }, 404);
               }
-              projects.bindTopicToProject(topic.id, targetDir, { focus: true });
+              projects.bindTopicToProject(topic.id, targetDir, { focus: true, gesture: true });
               return json({ ok: true, command: "project", sub: "open", code: "project_opened", path: targetDir });
             }
 
