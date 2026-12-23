@@ -9,7 +9,11 @@
 //! GOTCHA: a live page does not notice the new value. WebKit works out the
 //! cadence again when the page becomes visible, so a change needs the view
 //! hidden for a frame. Measured on macOS 27.3: hiding and showing in the same
-//! turn does nothing, a reload does nothing, one hidden frame is enough.
+//! turn does nothing, one hidden frame is enough.
+//!
+//! GOTCHA: that always works going up. Going back to 60 it does not once an
+//! animation has run at the full rate: the page keeps it, whatever is done to
+//! the animations or the view, until it is loaded again.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 

@@ -1023,7 +1023,7 @@ const IT: Dict = {
   'settings.updateRelaunch.never': 'Mai',
   'settings.updateRelaunch.minutes': '{n} minuti',
   'settings.refreshRate.label': 'Fluidità',
-  'settings.refreshRate.blurb': "Quante volte al secondo si ridisegna l'app sugli schermi oltre i 60 Hz. Automatica usa il massimo con l'alimentatore e 60 a batteria o in risparmio energia.",
+  'settings.refreshRate.blurb': "Per gli schermi oltre i 60 Hz. Automatica usa il massimo con l'alimentatore e 60 a batteria o in risparmio energia. Il ritorno a 60 può aspettare il prossimo ricarico dell'app.",
   'settings.refreshRate.auto': 'Automatica',
   'settings.refreshRate.sixty': '60',
   'settings.refreshRate.max': 'Massima',

@@ -1018,7 +1018,7 @@ const EN = {
   'settings.updateRelaunch.never': 'Never',
   'settings.updateRelaunch.minutes': '{n} minutes',
   'settings.refreshRate.label': 'Smoothness',
-  'settings.refreshRate.blurb': 'How many times a second the app redraws on displays faster than 60 Hz. Automatic uses the maximum on the power adapter, and 60 on battery or in Low Power Mode.',
+  'settings.refreshRate.blurb': 'For displays faster than 60 Hz. Automatic uses the maximum on the power adapter, and 60 on battery or in Low Power Mode. Going back to 60 may wait for the next reload of the app.',
   'settings.refreshRate.auto': 'Automatic',
   'settings.refreshRate.sixty': '60',
   'settings.refreshRate.max': 'Maximum',

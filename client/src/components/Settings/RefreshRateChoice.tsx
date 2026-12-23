@@ -24,22 +24,22 @@ export function RefreshRateChoice() {
   if (mode === null) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-app-border pt-2">
-      <span className="flex min-w-0 flex-col">
-        <span className="text-compact text-app-text">{tr('settings.refreshRate.label')}</span>
-        <span className="text-mini text-app-text-muted break-words">{tr('settings.refreshRate.blurb')}</span>
-      </span>
-      <Select
-        ariaLabel={tr('settings.refreshRate.label')}
-        align="right"
-        value={mode}
-        onChange={(v) => {
-          const next = v as Mode;
-          void tauriInvoke('refresh_rate_set', { mode: next }).then(() => setMode(next)).catch(() => {});
-        }}
-        className="max-w-full flex-shrink-0 min-w-35"
-        options={MODES.map((m) => ({ value: m, label: tr(`settings.refreshRate.${m}`) }))}
-      />
+    <div className="border-t border-app-border py-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 text-compact text-app-text">{tr('settings.refreshRate.label')}</span>
+        <Select
+          ariaLabel={tr('settings.refreshRate.label')}
+          align="right"
+          value={mode}
+          onChange={(v) => {
+            const next = v as Mode;
+            void tauriInvoke('refresh_rate_set', { mode: next }).then(() => setMode(next)).catch(() => {});
+          }}
+          className="flex-shrink-0 min-w-35"
+          options={MODES.map((m) => ({ value: m, label: tr(`settings.refreshRate.${m}`) }))}
+        />
+      </div>
+      <p className="mt-1 text-mini text-app-text-muted break-words">{tr('settings.refreshRate.blurb')}</p>
     </div>
   );
 }

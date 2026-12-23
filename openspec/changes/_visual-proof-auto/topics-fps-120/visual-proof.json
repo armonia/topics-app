@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Settings/ProviderDetail.tsx",
+    "widths": {
+      "375": "setting-375.jpg",
+      "768": "setting-768.jpg",
+      "1440": "setting-1440.jpg",
+      "3440": "setting-3440.jpg"
+    },
+    "reference": "setting-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/RefreshRateChoice.tsx",
+    "widths": {
+      "375": "setting-375.jpg",
+      "768": "setting-768.jpg",
+      "1440": "setting-1440.jpg",
+      "3440": "setting-3440.jpg"
+    },
+    "reference": "setting-1440.jpg"
+  }
+]
