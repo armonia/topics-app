@@ -5,12 +5,11 @@
  */
 import { stat } from "fs/promises";
 import { join } from "path";
+import type { LatestFile } from "../../shared/latest-file";
 
 const WRITTEN_BY_TOOLS = /(^|\/)(bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|composer\.lock|[^/]+\.(log|tsbuildinfo))$/;
 /** Reads in flight at once: enough to be quick, few enough to leave the disk to the rest. */
 const BATCH = 64;
-
-export interface LatestFile { path: string; at: number }
 
 export async function latestFile(root: string, files: readonly string[]): Promise<LatestFile | null> {
   const own = files.filter((path) => !WRITTEN_BY_TOOLS.test(path));

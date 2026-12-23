@@ -60,7 +60,8 @@ export function pickPackageManager(presenti: (f: string) => boolean, declared?: 
   if (presenti("bun.lock") || presenti("bun.lockb")) return "bun";
   if (presenti("pnpm-lock.yaml")) return "pnpm";
   if (presenti("yarn.lock")) return "yarn";
-  return declared ?? "npm";
+  if (declared) return declared;
+  return "npm";
 }
 
 /** Corepack's `packageManager` field (`pnpm@9.1.0`), for a project with no lockfile yet. */

@@ -945,7 +945,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
 
       dropPane(groupId, paneId);
     },
-    [dropPane, projectPath, pushClosedTab, removeClosedTab, tr, panesRef, groupsRef, rowsRef, rowHeightsRef,focusedGroupIdRef],
+    [dropPane, projectPath, pushClosedTab, removeClosedTab, tr, panesRef, groupsRef, rowsRef],
   );
 
   // RECLAIM: hand a browser pane back to the topic window.
