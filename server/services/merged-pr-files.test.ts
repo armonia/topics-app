@@ -5,6 +5,7 @@
  * @covers WORKTREE-09
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createLeftoverBranchSweep } from "./leftover-branches";
 import { checkMergedPr } from "./merged-pr-files";
@@ -43,7 +44,7 @@ describe("merged pull request rule", () => {
     fx.git("branch", "topics/patient", pr.tip);
     fx.commitOn("topics/patient", "b.txt", "edited after the merge\n");
     const named: string[][] = [];
-    const sweep = createLeftoverBranchSweep({ lookup: fx.lookupOf(pr), log: () => {} });
+    const sweep = createLeftoverBranchSweep({ index: fx.indexOf(pr, [pr.branch, "topics/held", "topics/checked-out", "topics/patient"]), log: () => {} });
     const removed = await sweep([{ repoPath: fx.repo, held: new Set(["topics/held"]), onDiffers: (b, d) => named.push([b, ...d.files]) }]);
     expect(removed).toEqual([pr.branch]);
     expect(fx.branchExists(pr.branch)).toBe(false);
@@ -52,4 +53,20 @@ describe("merged pull request rule", () => {
     // The tip stays reachable behind the custody ref.
     expect(fx.git("for-each-ref", "--format=%(objectname)", "refs/topics/archive/custody/")).toBe(pr.tip);
   });
+
+  // The first version asked GitHub one branch at a time, 30 per pass, its place kept in memory.
+  test("1500 branches without a pull request and 40 differing ones do not keep a fresh sweep from the last", async () => {
+    const pr = fx.squashedBranch("topics/zz-last");
+    fx.git("checkout", "-qb", "topics/patient", pr.tip);
+    fx.git("checkout", "-q", "main");
+    fx.commitOn("topics/patient", "b.txt", "edited after the merge\n");
+    const differing = Array.from({ length: 40 }, (_, i) => `topics/differs-${i}`);
+    const patient = fx.git("rev-parse", "topics/patient");
+    for (const b of differing) fx.git("update-ref", `refs/heads/${b}`, patient);
+    for (let i = 0; i < 1500; i += 1) writeFileSync(join(fx.repo, ".git", "refs", "heads", "topics", `aaa-${i}`), `${pr.tip}\n`);
+    // A new sweep has no memory, as after a restart: one pass is enough.
+    const sweep = createLeftoverBranchSweep({ index: fx.indexOf(pr, [...differing, pr.branch]), log: () => {} });
+    expect(await sweep([{ repoPath: fx.repo, held: new Set() }])).toEqual([pr.branch]);
+    expect(fx.branchExists("topics/aaa-1499")).toBe(true);
+  }, 60_000);
 });

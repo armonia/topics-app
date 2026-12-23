@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { MergedPrLookup } from "./merged-pr-files";
+import type { MergedPrIndex } from "./merged-pr-index";
 
 export interface SquashedPr { branch: string; tip: string; mergeCommit: string }
 
@@ -64,6 +65,10 @@ export function squashRepo() {
     },
     lookupOf(pr: SquashedPr, over: { intoDefault?: boolean } = {}): MergedPrLookup {
       return async () => ({ ok: true, value: [{ number: 5063, state: "MERGED", mergeCommit: pr.mergeCommit, headRefOid: pr.tip, armed: false, dequeued: false, intoDefault: true, ...over }] });
+    },
+    /** The bulk listing: the pull request of `pr`, under each of `branches`. */
+    indexOf(pr: SquashedPr, branches: string[] = [pr.branch]): MergedPrIndex {
+      return async () => ({ ok: true, value: new Map(branches.map((b) => [b, [{ number: 5063, state: "MERGED" as const, mergeCommit: pr.mergeCommit, headRefOid: pr.tip, armed: false, dequeued: false, intoDefault: true }]])) });
     },
     dispose: () => { rmSync(dir, { recursive: true, force: true }); },
   };
