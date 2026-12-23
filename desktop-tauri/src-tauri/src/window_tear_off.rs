@@ -97,6 +97,13 @@ pub(crate) fn settle(point: (f64, f64), listed: &[Listed], known: Option<Names>,
     outcome_of(&zone_of(point, listed, names.as_ref(), source), point)
 }
 
+/// Where a release happened. The system says where the pointer is NOW: once it
+/// moved on, the last place seen with the button held stands for the release,
+/// and with none seen the place is not known.
+pub(crate) fn release_point(now: (f64, f64), held: Option<(f64, f64)>, moved_on: bool) -> Option<(f64, f64)> {
+    if moved_on { held } else { Some(now) }
+}
+
 /// `None` while the drag goes on. Esc wins over a release seen in the same look.
 pub(crate) fn drag_end(pressed: bool, cancelled: bool) -> Option<bool> {
     if cancelled { Some(false) } else if pressed { None } else { Some(true) }
@@ -121,14 +128,19 @@ static CANCELLED: AtomicBool = AtomicBool::new(false);
 
 /// Follows the drag that just started in `window` and answers when it is over.
 #[tauri::command]
-pub(crate) async fn window_drag_track(window: tauri::Window, text: DragText) -> Result<DragOutcome, String> {
+pub(crate) async fn window_drag_track(
+    window: tauri::Window,
+    text: DragText,
+    // When the page saw the drag start, in ms since 1970: a busy app gets here late.
+    started_at: Option<f64>,
+) -> Result<DragOutcome, String> {
     #[cfg(target_os = "macos")]
     {
-        tauri::async_runtime::spawn_blocking(move || follow(&window, &text)).await.map_err(|e| e.to_string())
+        tauri::async_runtime::spawn_blocking(move || follow(&window, &text, started_at)).await.map_err(|e| e.to_string())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, text, ended as fn(&'static str) -> DragOutcome);
+        let _ = (window, text, started_at, ended as fn(&'static str) -> DragOutcome);
         Ok(ended("unsupported"))
     }
 }
@@ -150,6 +162,7 @@ extern "C" {
     fn CGEventGetLocation(event: *const std::ffi::c_void) -> NSPoint;
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> id;
 }
 #[cfg(target_os = "macos")]
@@ -162,6 +175,12 @@ extern "C" {
 fn button_down() -> bool {
     // 0 = the combined session state, 0 = the left button.
     unsafe { CGEventSourceButtonState(0, 0) }
+}
+
+/// Seconds since the left button went up (2) or the pointer moved with no button (5).
+#[cfg(target_os = "macos")]
+fn seconds_since(kind: u32) -> f64 {
+    unsafe { CGEventSourceSecondsSinceLastEventType(0, kind) }
 }
 
 /// Global, logical, origin at the top left of the primary display: the space
@@ -245,12 +264,22 @@ fn our_window_numbers(app: &tauri::AppHandle) -> std::sync::mpsc::Receiver<Names
 const NAMES_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[cfg(target_os = "macos")]
-fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
+fn follow(window: &tauri::Window, text: &DragText, started_at: Option<f64>) -> DragOutcome {
     use tauri::Manager;
     let mine = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
     CANCELLED.store(false, Ordering::SeqCst);
     let app = window.app_handle().clone();
     let source = window.label().to_string();
+    // Released and pressed again before we got here: the button held now is
+    // another gesture, and where this one ended nobody saw.
+    let age = started_at.and_then(|at| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(now.as_secs_f64() - at / 1000.0)
+    });
+    if button_down() && age.is_some_and(|age| seconds_since(2) < age) {
+        return ended("cancelled");
+    }
+    let mut held = None;
     let numbers = our_window_numbers(&app);
     let mut names: Option<Names> = None;
     let started = std::time::Instant::now();
@@ -266,7 +295,10 @@ fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
             names = numbers.try_recv().ok();
         }
         match end {
-            Some(true) => break settle(at, &listed, names, || numbers.recv_timeout(NAMES_LIMIT).ok(), &source),
+            Some(true) => break match release_point(at, held, seconds_since(5) < seconds_since(2)) {
+                Some(at) => settle(at, &listed, names, || numbers.recv_timeout(NAMES_LIMIT).ok(), &source),
+                None => ended("cancelled"),
+            },
             Some(false) => break ended("cancelled"),
             None => {}
         }
@@ -278,6 +310,7 @@ fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
             draw_preview(&app, zone.clone(), at, text.clone());
         }
         shown = zone;
+        held = Some(at);
         std::thread::sleep(std::time::Duration::from_millis(16));
     };
     draw_preview(&app, Zone::Inside, (0.0, 0.0), text.clone());
@@ -485,6 +518,13 @@ mod tests {
         let listed = [Listed { number: 9, rect: (0.0, 0.0, 400.0, 300.0) }];
         assert_eq!(settle((900.0, 10.0), &listed, None, || None, "main").kind, "inside");
         assert_eq!(settle((900.0, 10.0), &listed, Some(Names::new()), || None, "main").kind, "inside");
+    }
+
+    #[test]
+    fn a_pointer_that_moved_on_does_not_say_where_the_release_was() {
+        assert_eq!(release_point((5.0, 5.0), None, false), Some((5.0, 5.0)));
+        assert_eq!(release_point((900.0, 5.0), Some((5.0, 5.0)), true), Some((5.0, 5.0)));
+        assert_eq!(release_point((900.0, 5.0), None, true), None);
     }
 
     #[test]

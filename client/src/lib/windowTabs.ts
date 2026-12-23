@@ -11,7 +11,7 @@
 import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { generateUUID } from '../utils/uuid';
-import { isTauri } from './shell/index';
+import { isTauri, isTauriMac } from './shell/index';
 import { tauriInvoke } from './shell/tauri';
 
 /** In the ID and not in a new field: the id crosses every older client's
@@ -74,10 +74,10 @@ export async function showPaneInWindow(label: string, paneId: string, adopt = fa
   }
 }
 
-/** Ask this window to move these tabs into a new one. `false` off the desktop
- *  app, where the caller keeps its own pop-out. */
+/** Ask this window to move these tabs into a new one. `false` anywhere but on
+ *  the Mac app, where the caller keeps its own pop-out. */
 export function requestTearOff(paneIds: string[]): boolean {
-  if (!isTauri || paneIds.length === 0) return false;
+  if (!isTauriMac || paneIds.length === 0) return false;
   return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
 }
 

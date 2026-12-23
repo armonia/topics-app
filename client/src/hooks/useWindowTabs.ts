@@ -17,7 +17,7 @@ import { draggedPaneId, onPaneDragStart } from '../lib/dragPayload';
 import { endDragPreview } from '../lib/dragPreview';
 import { popOutSpace } from '../lib/popOutSpace';
 import { beginNativeViewMovesToAnotherWindow } from '../lib/shell/nativeBrowserViews';
-import { isTauri, isTauriWindows } from '../lib/shell/index';
+import { isTauri, isTauriMac } from '../lib/shell/index';
 import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
@@ -137,7 +137,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
   // ── The drag ──────────────────────────────────────────────────────────────
   const dragged = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!isTauri || isTauriWindows || isDetached) return;
+    if (!isTauriMac || isDetached) return;
     const remember = (e: DragEvent) => { dragged.current = e.target instanceof HTMLElement ? e.target : null; };
     const away = (e: Event) => {
       const el = dragged.current;
@@ -166,6 +166,7 @@ export function useWindowTabs(args: WindowTabsArgs) {
       if (holderOf(id) && s.panes[id]) return;
       const title = topic?.name ?? s.panes[id]?.title ?? '';
       void tauriInvoke<DragOutcome>('window_drag_track', {
+        startedAt: Date.now(),
         text: { title, releaseNew: t('window.drag.releaseNew'), releaseThere: t('window.drag.releaseThere'), esc: 'Esc', escHint: t('window.drag.escHint') },
       }).then(async (out) => {
         if (out.kind !== 'window' && out.kind !== 'outside') return;

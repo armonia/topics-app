@@ -1,6 +1,7 @@
 //! Checks window_tear_off.rs on real Tauri webviews: a real drag, started in the
 //! page and moved by posted mouse events, released outside, on a second window,
-//! inside, cancelled with Esc, and released while the app is busy.
+//! inside, cancelled with Esc, released while the app is busy, and released
+//! before the shell began to follow it.
 //!
 //! It MOVES THE POINTER, so it runs only on a CI runner (`CI` set).
 //! Exit 0 = every case as expected; 1 = one was not; 2 = this machine does not
@@ -111,6 +112,10 @@ fn main() {
                     ("cancelled", "cancelled", (from.0 + 100.0, 410.0)),
                     // The app is busy from the start of the drag until after the release.
                     ("busy", "window", (650.0, 240.0)),
+                    // The shell comes to it after the release: the pointer still there, moved on, pressed again.
+                    ("late", "window", (650.0, 240.0)),
+                    ("late-moved", "cancelled", (650.0, 240.0)),
+                    ("late-pressed", "cancelled", (650.0, 240.0)),
                 ];
                 for (n, (case, expected, to)) in cases.into_iter().enumerate() {
                     mouse(5, from.0, from.1);
@@ -132,8 +137,12 @@ fn main() {
                         std::thread::sleep(Duration::from_millis(300));
                         let _ = app.run_on_main_thread(|| std::thread::sleep(Duration::from_secs(6)));
                     }
+                    let late = case.starts_with("late");
+                    let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0;
                     let window = app.get_window("main").unwrap();
-                    let answer = std::thread::spawn(move || tauri::async_runtime::block_on(window_tear_off::window_drag_track(window, text)));
+                    let track = move || std::thread::spawn(move || tauri::async_runtime::block_on(window_tear_off::window_drag_track(window, text, Some(started_at))));
+                    let mut track = Some(track);
+                    let mut answer = if late { None } else { track.take().map(|t| t()) };
                     for i in 1..=20 {
                         let t = i as f64 / 20.0;
                         mouse(6, from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
@@ -150,7 +159,15 @@ fn main() {
                     }
                     mouse(2, to.0, to.1);
                     let released = std::time::Instant::now();
-                    let got = answer.join().unwrap().unwrap();
+                    if late {
+                        std::thread::sleep(Duration::from_millis(300));
+                        if case != "late" { mouse(5, 700.0, 600.0); }
+                        if case == "late-pressed" { mouse(1, 700.0, 600.0); }
+                        answer = track.take().map(|t| t());
+                        std::thread::sleep(Duration::from_millis(300));
+                        if case == "late-pressed" { mouse(2, 700.0, 600.0); }
+                    }
+                    let got = answer.unwrap().join().unwrap().unwrap();
                     // macOS closes a drag after the release (3.5 s on the Intel runner,
                     // 50 ms on Apple Silicon) and holds the mouse meanwhile: a gesture made
                     // before the page's `dragend` reaches it late and starts no drag.
