@@ -1,10 +1,11 @@
 import type { NoticeSound, NoticeTestOutcome, NoticeType } from '../../../shared/notice-routing';
 import { request } from './apiBase';
+import type { runNoticeTest } from './notify/noticeTest';
 
 const INTERFACE = { 'X-Topics-Action-Origin': 'interface' };
 
 /** The fields to change; the others stay as they are. */
-export interface NoticePreferencePatch {
+interface NoticePreferencePatch {
   mac?: boolean;
   phone?: boolean;
   sound?: Partial<NoticeSound> & { on?: boolean; quietHours?: { from: string; to: string; tz?: string | null } | null };
@@ -20,5 +21,9 @@ export const noticesApi = {
   /** A real notice of that type. Never asks for a signature. */
   async sendTest(type: NoticeType): Promise<{ type: NoticeType; channels: Record<'mac' | 'phone' | 'sound', NoticeTestOutcome> }> {
     return request('/notifications/test', { method: 'POST', headers: INTERFACE, body: JSON.stringify({ type }) });
+  },
+  /** What this window did with a test it was asked to show. */
+  async answerTest(id: string, outcome: Awaited<ReturnType<typeof runNoticeTest>>): Promise<unknown> {
+    return request(`/notifications/test/${id}/answer`, { method: 'POST', headers: INTERFACE, body: JSON.stringify(outcome) });
   },
 };
