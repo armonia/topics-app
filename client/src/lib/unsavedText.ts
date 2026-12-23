@@ -40,6 +40,9 @@ export interface UnsavedEntry {
   at: number;
 }
 
+/** The editor turns CRLF into LF: that alone is not an edit. */
+const sameText = (a: string, b: string) => a === b || a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
+
 const keyOf = (owner: string, openAs: string) => `${PREFIX}${owner}:${openAs}`;
 
 function parse(raw: string | null): UnsavedEntry | null {
@@ -159,6 +162,10 @@ export interface UnsavedText {
   takeOver(file: string, openAs: string, ownPlace?: boolean): Promise<UnsavedEntry | null>;
   /** The files left unsaved in this surface, by an editor that is gone. */
   leftHere(): Promise<UnsavedEntry[]>;
+  /** Does this editor hold text not saved? */
+  pending(): boolean;
+  /** `pending` may have changed. */
+  onPending(tell: () => void): () => void;
   /** Something may be free now: let go of, here or in another window, or left
    *  by a window that died. */
   onFreed(tell: () => void): () => void;
@@ -170,14 +177,22 @@ export const hasUnsavedText = (openAs: string) => allEntries().some((e) => e.ope
 export function createUnsavedText(place: string | null = null): UnsavedText {
   const owner = generateUUID();
   const mine = new Map<string, UnsavedEntry>();
+  const watchers = new Set<() => void>();
+  const keep = (openAs: string, entry: UnsavedEntry) => {
+    mine.set(openAs, entry);
+    if (mine.size === 1) watchers.forEach((tell) => tell());
+  };
+  const forget = (openAs: string) => {
+    if (mine.delete(openAs) && mine.size === 0) watchers.forEach((tell) => tell());
+  };
   const stored = (openAs: string) => parse(localStorage.getItem(keyOf(owner, openAs)));
 
   const free = (entry: UnsavedEntry) => {
     put({ ...entry, free: true });
-    mine.delete(entry.openAs);
+    forget(entry.openAs);
   };
   const settle = (openAs: string) => {
-    mine.delete(openAs);
+    forget(openAs);
     drop(owner, openAs);
   };
 
@@ -199,9 +214,9 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       };
     },
     typed(file, openAs, base, text) {
-      if (text === base) { settle(openAs); return true; }
+      if (sameText(text, base)) { settle(openAs); return true; }
       const entry: UnsavedEntry = { file, openAs, base, text, place, owner, free: false, at: Date.now() };
-      mine.set(openAs, entry);
+      keep(openAs, entry);
       return put(entry);
     },
     saved(openAs, text) {
@@ -211,7 +226,7 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       if (!entry) return;
       if (entry.text === text) { settle(openAs); return; }
       const next = { ...entry, base: text };
-      if (mine.has(openAs)) mine.set(openAs, next);
+      if (mine.has(openAs)) keep(openAs, next);
       put(next);
     },
     settle,
@@ -229,7 +244,7 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
         if (!entry) continue;
         // Ours first, theirs after: at every moment one of the two is there.
         const ours: UnsavedEntry = { ...entry, openAs, place, owner, free: false };
-        mine.set(openAs, ours);
+        keep(openAs, ours);
         if (put(ours) && keyOf(entry.owner, entry.openAs) !== keyOf(owner, openAs)) drop(entry.owner, entry.openAs);
         return ours;
       }
@@ -241,6 +256,11 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
         if (entry.place === place && entry.owner !== owner && await canBeTaken(entry)) out.push(entry);
       }
       return out;
+    },
+    pending: () => mine.size > 0,
+    onPending(tell) {
+      watchers.add(tell);
+      return () => { watchers.delete(tell); };
     },
     onFreed(tell) {
       const onStorage = (e: StorageEvent) => { if (e.key?.startsWith(PREFIX) && parse(e.newValue)?.free) tell(); };

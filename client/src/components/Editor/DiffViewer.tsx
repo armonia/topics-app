@@ -3,7 +3,7 @@ import { MergeView } from '@codemirror/merge';
 import { search } from '@codemirror/search';
 import { createCodeMirrorFinder, findMarks } from '../../lib/cmFind';
 import { registerFinder } from '../../state/findRegistry';
-import { EditorView, lineNumbers } from '@codemirror/view';
+import { EditorView, lineNumbers, showPanel } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
 import { javascript } from '@codemirror/lang-javascript';
@@ -19,6 +19,10 @@ interface DiffViewerProps {
   modifiedContent: string;
   filename: string;
   darkMode?: boolean;
+  /** What each side is. Side by side there is room only on a wide screen: with
+   *  names the two go one above the other below 768 px. */
+  originalName?: string;
+  modifiedName?: string;
   /** Register the two sides as the find engine of pane `findPaneId` (FILE-FIND-02). */
   findPaneId?: string | null;
 }
@@ -49,6 +53,14 @@ function getLanguageExtension(filename: string) {
       return null;
   }
 }
+
+/** Inside its side, so it goes wherever that side goes. */
+const named = (name?: string) => (name ? [showPanel.of(() => {
+  const dom = document.createElement('div');
+  dom.textContent = name;
+  dom.className = 'px-3 py-1 text-mini font-medium text-app-text-secondary bg-elevated';
+  return { dom, top: true };
+})] : []);
 
 const lightTheme = EditorView.theme({
   '&': {
@@ -93,7 +105,7 @@ const darkThemeStyles = EditorView.theme({
   },
 });
 
-export function DiffViewer({ originalContent, modifiedContent, filename, darkMode = false, findPaneId }: DiffViewerProps) {
+export function DiffViewer({ originalContent, modifiedContent, filename, darkMode = false, originalName, modifiedName, findPaneId }: DiffViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mergeViewRef = useRef<MergeView | null>(null);
 
@@ -125,11 +137,11 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
     const mergeView = new MergeView({
       a: {
         doc: originalContent,
-        extensions: [...commonExtensions],
+        extensions: [...commonExtensions, ...named(originalName)],
       },
       b: {
         doc: modifiedContent,
-        extensions: [...commonExtensions],
+        extensions: [...commonExtensions, ...named(modifiedName)],
       },
       parent: containerRef.current,
       collapseUnchanged: COLLAPSE,
@@ -141,7 +153,7 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
       mergeView.destroy();
       mergeViewRef.current = null;
     };
-  }, [originalContent, modifiedContent, filename, darkMode]);
+  }, [originalContent, modifiedContent, filename, darkMode, originalName, modifiedName]);
 
   // Find over BOTH sides, left then right, counted on the documents and not
   // on the DOM (folded and off-screen lines included), FILE-FIND-02.
@@ -157,7 +169,8 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
     <div
       ref={containerRef}
       data-testid="diff-viewer"
-      className="h-full w-full overflow-auto [&_.cm-mergeView]:h-full [&_.cm-editor]:outline-none [&_.cm-mergeViewEditors]:h-full [&_.cm-scroller]:overflow-auto"
+      className={`h-full w-full overflow-auto [&_.cm-mergeView]:h-full [&_.cm-editor]:outline-none [&_.cm-mergeViewEditors]:h-full [&_.cm-scroller]:overflow-auto ${
+        originalName ? 'max-md:[&_.cm-mergeViewEditors]:h-auto! max-md:[&_.cm-mergeViewEditors]:flex-col! max-md:[&_.cm-mergeViewEditor]:basis-auto!' : ''}`}
     />
   );
 }

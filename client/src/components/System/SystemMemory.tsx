@@ -186,7 +186,7 @@ export function SystemMemory() {
           {notice && source && (
             <UnsavedNotice notice={notice} text={draft} filename={open.file} onSave={() => { void save(); }} onThrowAway={() => { const text = throwAway(unsaved, source, notice); setDraft(text); setOpen({ ...open, content: text }); setNotice(null); }} />
           )}
-          <textarea data-testid="memory-card-text" value={draft} onChange={(e) => { setDraft(e.target.value); if (source) setNotice(typed(unsaved, source, e.target.value, notice)); }} rows={10} className={`${FIELD} font-mono`} />
+          <textarea data-testid="memory-card-text" value={draft} onChange={(e) => { setDraft(e.target.value); if (source) setNotice(typed(unsaved, source, e.target.value, notice)); }} rows={10} className={`${FIELD} font-mono peer-data-[comparing=true]/unsaved:hidden`} />
           <div className="flex items-center gap-2">
             <button type="button" data-testid="memory-card-save" disabled={draft === open.content && !notice} onClick={() => { void save(); }} className={SAVE}>{tr('system.memory.save')}</button>
             <button type="button" data-testid="memory-card-archive" onClick={() => { void archive(); }} className={BTN}><Archive size={12} aria-hidden="true" className="mr-1 inline" />{tr('system.memory.archive')}</button>

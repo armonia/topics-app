@@ -73,7 +73,7 @@ export interface ProjectWindowPaneProps {
   chatError: Record<string, string | null>;
   sendWS: (msg: WSMessage) => void;
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
-  onUpdateTopic: (id: string, data: UpdateTopicRequest) => Promise<Topic | null>;
+  onUpdateTopic: (id: string, data: UpdateTopicRequest, options?: import('../../lib/shell/personGesture').GestureOptions) => Promise<Topic | null>;
   pendingPane?: PaneType;
   pendingTerminalSessionId?: string;
   pendingTerminalType?: TerminalAgentType;
@@ -748,7 +748,7 @@ export function ProjectWindowPane({
             topic={topics[settingsTopicId]}
             isOpen={!!settingsTopicId}
             onClose={() => setSettingsTopicId(null)}
-            onUpdate={onUpdateTopic}
+            onUpdate={(id, data) => onUpdateTopic(id, data, { personGesture: true })}
           />
         </Suspense>
       )}

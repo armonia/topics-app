@@ -8,7 +8,6 @@ import { hasUnsavedText } from '../../lib/unsavedText';
 import { basename } from '../../lib/path-utils';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
 import { useRefMirror } from '../../hooks/useRefMirror';
-import { UnsavedNotice } from './UnsavedNotice';
 import { getFileIconDef } from '../../lib/fileIcons';
 import { markdownComponents } from '../MessageContent';
 import { BreadcrumbNav } from './BreadcrumbNav';
@@ -28,6 +27,8 @@ import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 // `lazyWarm`, same reason as in `FilePane`: this module is itself warmed from
 // the boot snapshot, and a bare `lazy()` here would put the spinner one hop
 // further down instead of removing it.
+// Asked for only when there is something to say: most files never need it.
+const UnsavedNotice = lazy(() => import('./UnsavedNotice').then((m) => ({ default: m.UnsavedNotice })));
 const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 
 export interface TabInfo {
@@ -369,19 +370,21 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
       )}
 
       {activeTab?.source && activeTab.notice && (
-        <UnsavedNotice
-          key={activeTab.path}
-          notice={activeTab.notice}
-          text={activeTab.content}
-          filename={activeTab.name}
-          darkMode={darkMode}
-          onSave={() => { const { path, source, notice, content } = activeTab; void write(path, source!, saveOver(unsaved, source!, notice!, content)); }}
-          onThrowAway={() => { const text = throwAway(unsaved, activeTab.source!, activeTab.notice ?? null); patchTab(activeTab.path, { content: text, originalContent: text, notice: null }); }}
-        />
+        <Suspense fallback={null}>
+          <UnsavedNotice
+            key={activeTab.path}
+            notice={activeTab.notice}
+            text={activeTab.content}
+            filename={activeTab.name}
+            darkMode={darkMode}
+            onSave={() => { const { path, source, notice, content } = activeTab; void write(path, source!, saveOver(unsaved, source!, notice!, content)); }}
+            onThrowAway={() => { const text = throwAway(unsaved, activeTab.source!, activeTab.notice ?? null); patchTab(activeTab.path, { content: text, originalContent: text, notice: null }); }}
+          />
+        </Suspense>
       )}
 
       {/* Editor */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden peer-data-[comparing=true]/unsaved:hidden">
         {activeTab?.loading ? (
           <div className="flex items-center justify-center h-full">
             <Spinner size="md" />

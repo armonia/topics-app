@@ -13,7 +13,9 @@ window that holds it is to answer.
 
 A save SHALL say which text it started from. If the file on disk holds another one,
 nothing SHALL be overwritten: the person SHALL see that it changed, SHALL be able to
-compare the two versions, and SHALL choose. If there is no room to keep the text, the
+compare the two versions, each under its name and without the editor repeating one of
+them, and SHALL choose. While an editor holds text not saved, its pane SHALL NOT be
+unmounted to make room. If there is no room to keep the text, the
 person SHALL be told at once.
 
 #### Scenario: a project dragged out

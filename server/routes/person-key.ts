@@ -10,7 +10,7 @@
  */
 import type { AppContext, RouteHandler } from "../types";
 import { sendPersonKeyCode } from "../lib/person-key-code";
-import { enrollPersonKey, isPairedOwnerDevice, personKeyStatus } from "../lib/person-signature";
+import { enrollPersonKey, isPairedOwnerDevice, isVerifiedPerson, personKeyStatus } from "../lib/person-signature";
 import { approvePersonKey, onEnrollRequest } from "../lib/person-key-approval";
 import { onPersonKeyChange, rootAnchorPath } from "../lib/person-key-store";
 import { readPasskeys, registerPasskey } from "../lib/person-passkey";
@@ -65,7 +65,9 @@ export function createPersonKeyRoutes(ctx: AppContext): RouteHandler {
       return outcome.ok ? json({ registered: true, fingerprint: outcome.fingerprint }) : json({ error: outcome.error }, outcome.status);
     }
     if (pathname !== "/api/person-key") return null;
-    if (method === "GET") return json(await personKeyStatus(home));
+    // `accepted`: a reserved write from this same caller would pass as it is. It only repeats the verdict the
+    // routes give, so the app can ask before it shows a choice the server would refuse.
+    if (method === "GET") return json({ ...(await personKeyStatus(home)), accepted: await isVerifiedPerson(req, db, home) });
     if (method !== "POST") return null;
     if (resolveRequestSigner(req, db, home).kind !== "human") return json({ error: "only the app enrols its key", code: "person_only" }, 403);
     const body = ((await readJSON(req).catch(() => null)) ?? {}) as Record<string, unknown>;

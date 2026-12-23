@@ -7,7 +7,7 @@ import { projectAttentionChildren } from '../state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { tryHostname } from './path-utils';
 import { getProjectLabel } from './projectLabel';
-import { agentTerminalIds, agentTopicIds, isAgentPath } from './agentSessions';
+import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import { topicBySessionKey, topicList } from './topicList';
 
@@ -459,7 +459,9 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   const chatChildrenByParent = new Map<string, Topic[]>();
   // A chat nests under the chat that spawned it, or the one a person (or an
   // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
-  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
+  // A sub-agent that made or opened a project is drawn under the project: under
+  // a parent whose row is closed, the project had no row at all.
+  const nestParentOf = (t: Topic) => (t.subagentOf && holdsProjectRow(t) ? undefined : t.subagentOf ?? t.adoptedBy);
   // Only the topics that name a parent can nest: the index keeps them apart, so
   // this loop does not walk every topic (archived included) on each rebuild.
   for (const t of topicIndex.nestCandidates) {

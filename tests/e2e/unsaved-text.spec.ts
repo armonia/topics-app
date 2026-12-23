@@ -200,7 +200,36 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
   await notice.getByRole("button", { name: "Confronta" }).click();
   await expect(main.getByTestId("unsaved-compare")).toContainText("riga dell'agente");
   await expect(main.getByTestId("unsaved-compare")).toContainText("la mia riga");
-  await shot(main, "compare-1440");
+  // Each side says what it is, and the text is not there twice.
+  const sides = main.getByTestId("unsaved-compare").locator(".cm-mergeViewEditor");
+  await expect(sides.nth(0)).toContainText("Nel file");
+  await expect(sides.nth(0)).toContainText("riga dell'agente");
+  await expect(sides.nth(1)).toContainText("Il tuo testo");
+  await expect(sides.nth(1)).toContainText("la mia riga");
+  await expect(editorOf(main)).toHaveCount(0);
+  for (const width of [375, 768, 1440]) {
+    await main.setViewportSize({ width, height: 900 });
+    const compare = notice.getByRole("button", { name: "Confronta" });
+    // Across 768 px the editor is made again, on the text.
+    await expect(notice.getByRole("button", { name: /^(Confronta|Torna al testo)$/ })).toBeVisible();
+    if (await compare.isVisible()) await compare.click();
+    await expect(sides.nth(1)).toContainText("la mia riga");
+    await expect.poll(async () => {
+      const [a, b] = [await sides.nth(0).boundingBox(), await sides.nth(1).boundingBox()];
+      if (!a || !b || b.x + b.width > width + 1) return "outside";
+      return b.y >= a.y + a.height - 1 ? "stacked" : "beside";
+    }).toBe(width < 768 ? "stacked" : "beside");
+    await shot(main, `compare-${width}`);
+    if (process.env.SHOTS_DIR) {
+      await main.emulateMedia({ colorScheme: "dark" });
+      await expect(sides.nth(1)).toContainText("la mia riga");
+      await shot(main, `compare-dark-${width}`);
+      await main.emulateMedia({ colorScheme: "light" });
+    }
+  }
+  await notice.getByRole("button", { name: "Torna al testo" }).click();
+  await expect(main.getByTestId("unsaved-compare")).toHaveCount(0);
+  await expect(editorOf(main)).toContainText("la mia riga");
   // A reload asks again: the choice is still open.
   await main.reload();
   await inProject(main, FILE_TAB).click({ timeout: 15_000 });

@@ -92,6 +92,12 @@ export interface CatchupPayload {
   thinking?: string;
   toolCalls?: ToolCall[];
   blocks?: ContentBlock[];
+  /**
+   * The server is replaying this turn after a restart and sends what it has
+   * re-emitted so far; the chunks that follow start from there. Anything the
+   * bubble holds beyond it would be written twice.
+   */
+  reattached?: boolean;
 }
 
 const hasLiveOutput = (tc: ToolCall | undefined): boolean =>
@@ -186,8 +192,11 @@ export function mergeCatchupIntoPartial(
       (b) => (b.kind === 'tool' ? b.toolCall : undefined),
       (b, next) => ({ ...b, toolCall: next }) as ContentBlock,
     );
+    const kept: ChatMessage = payload.reattached
+      ? { ...lastMessage, content: '', thinking: undefined, toolCalls: undefined, blocks: undefined }
+      : lastMessage;
     return {
-      ...lastMessage,
+      ...kept,
       // L'id durevole si ADOTTA, ma solo sopra un segnaposto coniato qui. Un id
       // che viene dal DB non si tocca mai (ci sono già dei marker ancorati, e il
       // server non cambia idea sul nome di una riga a metà turno); un `msg_…`
@@ -196,10 +205,10 @@ export function mergeCatchupIntoPartial(
       ...(payload.messageId && isClientGeneratedMessageId(lastMessage.id)
         ? { id: payload.messageId }
         : {}),
-      content: payload.content || lastMessage.content || '',
-      thinking: payload.thinking || lastMessage.thinking,
-      toolCalls: toolCalls ?? lastMessage.toolCalls,
-      blocks: blocks ?? lastMessage.blocks,
+      content: payload.content || kept.content || '',
+      thinking: payload.thinking || kept.thinking,
+      toolCalls: toolCalls ?? kept.toolCalls,
+      blocks: blocks ?? kept.blocks,
     };
   }
 

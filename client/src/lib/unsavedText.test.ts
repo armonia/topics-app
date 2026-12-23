@@ -94,6 +94,19 @@ describe('text not saved yet', () => {
     expect(await next.takeOver(FILE, FILE)).toMatchObject({ text: 'last words' });
   });
 
+  test('is announced while there is some, and only then', () => {
+    const unsaved = createUnsavedText();
+    let told = 0;
+    unsaved.onPending(() => { told++; });
+    unsaved.typed(FILE, FILE, 'a\r\nb', 'a\nb');
+    expect([unsaved.pending(), told, entries().length]).toEqual([false, 0, 0]);
+    unsaved.typed(FILE, FILE, 'a', 'ab');
+    unsaved.typed(FILE, FILE, 'a', 'abc');
+    expect([unsaved.pending(), told]).toEqual([true, 1]);
+    unsaved.saved(FILE, 'abc');
+    expect([unsaved.pending(), told]).toEqual([false, 2]);
+  });
+
   test('of a window too slow to answer stays its own, until the window dies', async () => {
     createUnsavedText().typed(FILE, FILE, 'a', 'half a wor');
     const [key] = [...store.keys()];
