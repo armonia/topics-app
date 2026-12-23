@@ -698,9 +698,12 @@ export function ChatInput({
       // The wanted height, cut to the side it opens on. In an empty chat the
       // composer sits mid-page: with a fixed height the panel ran past the top
       // of the window and took its header, close button included, with it.
-      const wanted = Math.min(window.innerHeight * 0.6, 560);
-      const above = rect.top - 6 - 8;
-      const below = window.innerHeight - rect.bottom - 6 - 8;
+      // Both sides are measured inside the fixed frame, never against the
+      // window: with an iPad keyboard up the anchor's rect carries the page's
+      // scroll, and the side would flip just because the keyboard came up.
+      const wanted = Math.min((frame.bottom - frame.top) * 0.6, 560);
+      const above = rect.top - frame.top - 6 - 8;
+      const below = frame.bottom - rect.bottom - 6 - 8;
       const opensAbove = above >= wanted || above >= below;
       panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
       panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
